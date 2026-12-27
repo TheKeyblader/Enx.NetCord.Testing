@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Enx.NetCord.Testing.Probe.Cli;
@@ -258,6 +259,81 @@ public sealed class HumanStepTests
 
         Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => Describe(s, named: false)));
         Assert.Equal("second", GatewayFixture.Plan(s => Describe(s, named: true)).Steps[^1].Human!.Completion.Handle!.Label);
+    }
+
+    [Fact]
+    public async Task Human_LineTypedBeforeAnInstruction_DoesNotAnswerIt()
+    {
+        var (fixture, _) = Fixture();
+        var lines = Channel.CreateUnbounded<string?>();
+        fixture.Typed = async token => await lines.Reader.ReadAsync(token);
+        fixture.DiscardTyped = () =>
+        {
+            while (lines.Reader.TryRead(out _)) { }
+        };
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                lines.Writer.TryWrite("skip");
+            }
+            else if (text.StartsWith("  -> ", StringComparison.Ordinal))
+            {
+                lines.Writer.TryWrite(string.Empty); // Enter, between two gestures
+            }
+        };
+        lines.Writer.TryWrite(string.Empty); // Enter, before the first gesture
+        var plan = GatewayFixture.Plan(s =>
+        {
+            s.Step("1", "look").Human($"Look", HumanCompletion.Enter());
+            s.Step("2", "look again").Human($"Look again", HumanCompletion.Enter());
+        });
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal(["skipped", "skipped"], Human(fixture).Select(Outcome));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WriterConsole_Discard_DropsTheCompleteLinesAndKeepsWhatIsTypedAfter(bool aReadIsInFlight)
+    {
+        using var input = new BlockingCollection<string>();
+        var console = new GuardedConsole(
+            new WriterConsole(
+                TextWriter.Null,
+                () => input.TryTake(out var line, Timeout.Infinite) ? line : null,
+                TimeSpan.FromMilliseconds(500)
+            ),
+            () => null
+        );
+        if (aReadIsInFlight)
+        {
+            // Left by a gesture that ended on its dispatch.
+            using var cancel = new CancellationTokenSource();
+            var waiting = console.WaitLineAsync(cancel.Token);
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+
+        input.Add("first", TestContext.Current.CancellationToken);
+        input.Add("second", TestContext.Current.CancellationToken);
+        console.DiscardTypedLines();
+        input.Add("after", TestContext.Current.CancellationToken);
+
+        Assert.Equal("after", await console.WaitLineAsync(TestContext.Current.CancellationToken));
+        input.CompleteAdding();
+    }
+
+    [Fact]
+    public void WriterConsole_DiscardAtTheEndOfTheInput_ReturnsAndTheEndStays()
+    {
+        var console = new WriterConsole(TextWriter.Null, () => null);
+
+        console.DiscardTypedLines();
+
+        Assert.Null(console.ReadLine("confirm? "));
     }
 
     [Fact]

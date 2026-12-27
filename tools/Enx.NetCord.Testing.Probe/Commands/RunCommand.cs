@@ -186,7 +186,7 @@ internal static class RunCommand
                     services.Time,
                     Progress,
                     gateway,
-                    services.Console.WaitLineAsync,
+                    services.Console,
                     session.NetCordRest
                 );
                 var settings = new RunSettings(

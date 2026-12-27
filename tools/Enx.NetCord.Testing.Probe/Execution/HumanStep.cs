@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -24,7 +25,7 @@ internal sealed class HumanStepRunner(
     ProbeConfiguration configuration,
     TimeProvider time,
     Action<string> say,
-    Func<CancellationToken, Task<string?>>? replies
+    IProbeConsole? input
 )
 {
     private const string Skip = "skip";
@@ -44,6 +45,8 @@ internal sealed class HumanStepRunner(
         }
 
         var instruction = human.Instruction.Render(state.Name);
+        // A line typed before the instruction shows answers nothing that was asked.
+        input?.DiscardTypedLines();
         var started = time.GetTimestamp();
         say($"ACTION ({completion.Actor} account): {instruction}");
         say(
@@ -66,7 +69,7 @@ internal sealed class HumanStepRunner(
                     continue;
                 }
 
-                if (!IsActor(completion.Actor, frame.Frame.Data))
+                if (!IsActor(completion, frame.Frame.Data))
                 {
                     Write("ignored", "a gesture of an account that is not the one asked for", frame.JournalSeq);
                 }
@@ -94,7 +97,7 @@ internal sealed class HumanStepRunner(
                 : capture!.WaitUntilAsync(Seen, human.Timeout, stop.Token);
         try
         {
-            var line = replies?.Invoke(stop.Token);
+            var line = input?.WaitLineAsync(stop.Token);
             while (true)
             {
                 await Task.WhenAny(line is null ? [fact] : new Task[] { fact, line }).ConfigureAwait(false);
@@ -135,7 +138,7 @@ internal sealed class HumanStepRunner(
                 }
 
                 say($"  still waiting: {(completion is EnterCompletion ? "press Enter" : "do the gesture")}, or type {Skip} + Enter");
-                line = replies!(stop.Token);
+                line = input!.WaitLineAsync(stop.Token);
             }
         }
         catch (OperationCanceledException)
@@ -203,11 +206,12 @@ internal sealed class HumanStepRunner(
             : details?["custom_id"]?.ToString() == wanted.CustomId;
     }
 
-    // A dispatch that names no account (GUILD_DELETE) has nobody to attribute the gesture to: it counts.
-    private bool IsActor(HumanActor actor, JsonNode? data)
+    // A dispatch that names no account (GUILD_DELETE) has nobody to attribute the gesture to: it counts. An interaction always has
+    // an author, and its token is used: without one it is refused.
+    private bool IsActor(HumanCompletion completion, JsonNode? data)
     {
         var id = ActorOf(data);
-        return id is null || id == configuration.Get("Users:" + actor);
+        return id is null ? completion is not InteractionCompletion : id == configuration.Get("Users:" + completion.Actor);
     }
 
     private static string? ActorOf(JsonNode? data) =>

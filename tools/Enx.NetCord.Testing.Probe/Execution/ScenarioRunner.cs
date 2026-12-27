@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -51,7 +52,7 @@ internal sealed class ScenarioRunner(
     TimeProvider time,
     Action<string> progress,
     GatewaySession? gateway = null,
-    Func<CancellationToken, Task<string?>>? replies = null,
+    IProbeConsole? input = null,
     IProbeNetCordRest? netCord = null
 )
 {
@@ -451,7 +452,7 @@ internal sealed class ScenarioRunner(
         CancellationToken cancellationToken
     )
     {
-        var runner = new HumanStepRunner(journal, gateway, configuration, time, progress, replies);
+        var runner = new HumanStepRunner(journal, gateway, configuration, time, progress, input);
         var result = await runner.RunAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
         if (!result.Done)
         {

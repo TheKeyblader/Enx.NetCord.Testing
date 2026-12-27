@@ -107,6 +107,21 @@ public sealed class InteractionStepTests
     }
 
     [Fact]
+    public async Task Interaction_WithoutAnAuthor_IsRefusedAndTheNextOneEndsTheStep()
+    {
+        var nameless = JsonNode.Parse(Click())!;
+        nameless["d"]!.AsObject().Remove("member");
+        var said = new List<string>();
+        var fixture = Fixture(said, nameless.ToJsonString(), Click(sequence: 11));
+        var transport = new ScriptedTransport(_ => Replies.Empty(204));
+
+        await fixture.RunAsync(Plan(Answer), transport: transport);
+
+        Assert.Equal(["ignored", "done"], fixture.Journal.Of("human").Select(e => e["outcome"]!.GetValue<string>()));
+        AssertNoToken(fixture, said);
+    }
+
+    [Fact]
     public async Task Interaction_AnotherComponent_DoesNotEndTheStep()
     {
         var said = new List<string>();

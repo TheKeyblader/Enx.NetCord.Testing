@@ -227,6 +227,18 @@ internal sealed class FlakyJournal(IJournal inner, Func<string, string?, bool> f
         fails(kind, step) ? throw new IOException("disk full") : inner.Write(kind, step, fields);
 }
 
+/// <summary>The console of a runner under test, which only reads what the user types during a human step.</summary>
+internal sealed class TypedInput(Func<CancellationToken, Task<string?>> next, Action? discard) : IProbeConsole
+{
+    public void WriteLine(string text) { }
+
+    public string? ReadLine(string prompt) => null;
+
+    public Task<string?> WaitLineAsync(CancellationToken cancellationToken) => next(cancellationToken);
+
+    public void DiscardTypedLines() => discard?.Invoke();
+}
+
 /// <summary>A scripted console: answers are given in order, every line is kept.</summary>
 internal sealed class ScriptedConsole(params string[] answers) : IProbeConsole
 {

@@ -497,9 +497,13 @@ listé.
 consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch
 gardé (jamais une frame `dropped`) qui correspond, du bon compte et, avec `In`, du bon salon ; un
 autre compte ou un autre salon est journalisé `ignored` (et, pour le salon, redit à
-l'utilisateur) sans arrêter l'attente. Un dispatch qui ne nomme aucun compte compte. `skip` puis
+l'utilisateur) sans arrêter l'attente. Un dispatch qui ne nomme aucun compte compte, sauf pour une
+interaction (`InteractionCompletion`) : sans auteur, elle est `ignored`. `skip` puis
 Entrée passe l'étape ; la ligne est lue par `IProbeConsole.WaitLineAsync`, et le fait l'emporte sur
-une ligne arrivée en même temps. Passée, expirée ou sans handle connecté : `inconclusive`, et les
+une ligne arrivée en même temps. Avant la consigne, `IProbeConsole.DiscardTypedLines` jette les
+lignes déjà complètes, pour qu'une Entrée tapée entre deux gestes ne réponde pas au suivant.
+`WriterConsole` lit tant qu'une ligne vient en moins de 100 ms (temps réel, sur la vraie entrée),
+garde la lecture qui attend et ne jette pas la fin de l'entrée. Passée, expirée ou sans handle connecté : `inconclusive`, et les
 étapes qui citent ses captures le sont aussi. Ctrl+C interrompt la run, nettoyage fait.
 
 Étape `NetCord` (`NetCordStep.SendAsync`) : la réponse jugée est celle du transport, pas celle que
