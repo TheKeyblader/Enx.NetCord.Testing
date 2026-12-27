@@ -403,6 +403,44 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_Sweep_DeletesTheProbeEmojisAndStickersAndKeepsTheOthers()
+    {
+        using var directory = new TempDirectory();
+        static string Item(string id, string name) => $$"""{"id":"{{id}}","name":"{{name}}"}""";
+        ProbeRestResponse Script(ProbeRestRequest request) =>
+            request.Method != HttpMethod.Get ? Replies.Empty(204)
+            : request.Path == $"/guilds/{Ids.G1}/emojis"
+                ? Replies.Json(200, $"[{Item("600000000000000001", "probe_ur077_1")},{Item("600000000000000002", "probably_mine")}]")
+            : request.Path == $"/guilds/{Ids.G1}/stickers"
+                ? Replies.Json(200, $"[{Item("600000000000000003", "probe-ur081")},{Item("600000000000000004", "probe")}]")
+            : request.Path == $"/applications/{Ids.App}/emojis"
+                ? Replies.Json(
+                    200,
+                    $$"""{"items":[{{Item("600000000000000005", "probe_ur079_1")}},{{Item("600000000000000006", "logo")}}]}"""
+                )
+            : request.Path.EndsWith("/channels", StringComparison.Ordinal)
+            || request.Path.EndsWith("/roles", StringComparison.Ordinal)
+            || request.Path.EndsWith("/commands", StringComparison.Ordinal)
+                ? Replies.Json(200, "[]")
+            : Preflight(request);
+
+        var (services, console, transport, _) = Create(directory.Path, Script, answers: "y");
+
+        var code = await ProbeApp.RunAsync(["sweep"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Equal(
+            [
+                $"/guilds/{Ids.G1}/emojis/600000000000000001",
+                $"/guilds/{Ids.G1}/stickers/600000000000000003",
+                $"/applications/{Ids.App}/emojis/600000000000000005",
+            ],
+            transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
+        );
+        Assert.DoesNotContain("probably_mine", console.Text);
+    }
+
+    [Fact]
     public async Task SweepAndDoctor_WithAScriptedSession_ListTheLeftoversAndTheChecks()
     {
         using var directory = new TempDirectory();
@@ -414,6 +452,9 @@ public sealed class RunCommandTests
                     $$"""[{"id":"{{Ids.TempChannel}}","name":"probe-ur004-1"},{"id":"{{Ids.CH1}}","name":"general"}]"""
                 ),
                 var p when p == $"/guilds/{Ids.G1}/roles" => Replies.Json(200, "[]"),
+                var p when p == $"/guilds/{Ids.G1}/emojis" => Replies.Json(200, "[]"),
+                var p when p == $"/guilds/{Ids.G1}/stickers" => Replies.Json(200, "[]"),
+                var p when p == $"/applications/{Ids.App}/emojis" => Replies.Json(200, """{"items":[]}"""),
                 var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
                 var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
                 var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
