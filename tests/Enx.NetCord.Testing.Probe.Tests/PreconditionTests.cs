@@ -140,6 +140,8 @@ public sealed class PreconditionTests
 
         Assert.Equal(
             [
+                ("UR-001", "11.0"),
+                ("UR-003", "3.0"),
                 ("UR-019", "0.a"),
                 ("UR-019", "0.b"),
                 ("UR-019", "14.a"),

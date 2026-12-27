@@ -50,12 +50,6 @@ public sealed class ScenarioRunnerTests
     {
         var body = request.Body ?? string.Empty;
         var path = request.Path;
-        // The replica keeps one error per field, and these steps expect two on the name.
-        if (request.Step is "16.a" or "16.b")
-        {
-            return Replies.FormErrors(("name", EmptyName), ("type", [("BASE_TYPE_CHOICES", GuildTypeList)]));
-        }
-
         if (!request.IsCleanup && IsLater(request.Step))
         {
             return new PlanReplica(ScenarioPlans.Build(new Ur004PatchChannel()), Ids.Configuration()).Answer(request);

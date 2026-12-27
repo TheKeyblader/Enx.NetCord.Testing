@@ -2044,6 +2044,51 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : 1 ou 2 ⇒ ajouter les textes concernés à `MentionTextsOf`. 3 reste `[]` ⇒ sur un message V2, ne reconstruire qu'à l'envoi de `components`.
 - **Réponse** : _(à remplir)_
 
+### UR-164 — Sonde : mentions réelles de tes deux comptes pour UR-163 (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15F, amendement 15F de l'[ADR 0015](adr/0015-real-discord-probe-tool.md) (« Proposé »), § 1 et § 2
+- **Concerne** : règle des mentions de l'outil de sonde ; MP-01J, MP-UR163
+- **Hypothèse / décision** : règle de sûreté assouplie. Les quatre requêtes d'UR-163 partent avec des mentions réelles de `$Operator` et `$Second`, dans un salon temporaire, avec `SUPPRESS_NOTIFICATIONS` (un badge, pas de notification poussée d'après les docs). Jamais `@everyone`, `@here` ni un rôle. En contrepartie, l'outil refuse à l'envoi, pour tous les scénarios, tout message qui pourrait mentionner quelqu'un : fils de forum, réponses et modifications d'un message qui porte déjà une mention compris. Non observé : que le drapeau ne change pas `mentions` ; l'étape 1 le contrôle.
+- **Si différent** : refuser ⇒ UR-163 reste manuel. Sans le drapeau ⇒ amendement court, deux ou trois vraies notifications sur ces comptes.
+- **Réponse** : _(à remplir)_
+
+### UR-165 — Sonde : message privé du bot vers lui-même (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15F, amendement 15F de l'ADR 0015, § 3
+- **Concerne** : garde 9 du § 7 de l'ADR 0015 ; UR-003 2.b ; `POST /users/@me/channels`, `50007`
+- **Hypothèse / décision** : règle assouplie pour la seule étape UR-003 2.b. Si Discord crée le salon, il est fermé au nettoyage, et la garde n'y laisse passer rien d'autre que cette fermeture.
+- **Si différent** : refuser ⇒ 2.b reste un `curl` à la main.
+- **Réponse** : _(à remplir)_
+
+### UR-166 — Sonde : ID `1` admis en expulsion, ban et `bulk-ban` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15F, amendement 15F de l'ADR 0015, § 5
+- **Concerne** : garde 9 ; UR-019 19.b et 19.c, UR-132 cas 9, UR-027
+- **Hypothèse / décision** : règle assouplie, générale et non par étape. `1` n'est pas un compte (UR-019 1.a, UR-003 2.a). Un ban de `1` accepté dans une guilde du bot serait levé au nettoyage. En contrepartie, la garde lit désormais `user_ids` d'un `bulk-ban`, ce qu'elle ne faisait pas.
+- **Si différent** : exiger une exception nommée par étape ⇒ amendement court.
+- **Réponse** : _(à remplir)_
+
+### UR-167 — Sonde : expulsion et ban du bot ou du propriétaire, toujours à la main (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15F, amendement 15F de l'ADR 0015, § 4
+- **Concerne** : UR-019 4, UR-027 4 ; `50013` ; `DELETE /guilds/{guild_id}/members/{user_id}`, `PUT /guilds/{guild_id}/bans/{user_id}` (`rest.md`, à confirmer)
+- **Hypothèse / décision** : refus d'automatiser. Si Discord acceptait, le bot sortirait de `$G1` en plein run et plus aucun nettoyage ne serait possible. L'ID du bot est refusé même s'il est inscrit par erreur sous `Users:*`. Limite : l'outil ne connaît pas le propriétaire de la guilde ; `Users:Second` ne doit donc jamais être ce compte (avertissement de `doctor` prévu, MP-01J).
+- **Si différent** : étape isolée en fin de scénario, coût destructif annoncé, propriétaire configuré sous sa propre clé.
+- **Réponse** : _(à remplir)_
+
+### UR-168 — Sonde : aucun jeton OAuth2 d'utilisateur, group DM créé à la main (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-05, amendement 15F de l'ADR 0015, § 6
+- **Concerne** : garde 1 du § 7 de l'ADR 0015 ; UR-022, UR-027 7, UR-019 5, UR-002
+- **Hypothèse / décision** : l'outil ne saisit jamais d'`access_token` d'utilisateur. Un group DM créé à la main et inscrit sous `Channels:GDM…` devient une cible, après lecture que tous ses destinataires sont des `Users:*` ou le bot ; un groupe refusé ne laisse au journal ni payload ni profil. UR-022 2 à 6 s'automatisent ainsi ; les créations de groupe (1 et 7) restent à la main.
+- **Si différent** : accepter un jeton collé ⇒ nouvel amendement. Refuser le groupe configuré ⇒ UR-022 entièrement manuel.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)

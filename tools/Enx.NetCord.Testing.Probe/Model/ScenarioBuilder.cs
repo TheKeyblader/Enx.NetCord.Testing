@@ -16,6 +16,8 @@ internal sealed partial class ScenarioBuilder
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
     private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _optional = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _mandatory = new(StringComparer.Ordinal);
 
     /// <summary>Plain references the plan was given (kept to compute the requirements).</summary>
     private readonly Dictionary<string, Ref> _configured = new(StringComparer.Ordinal);
@@ -35,10 +37,37 @@ internal sealed partial class ScenarioBuilder
     }
 
     /// <summary>A configured channel, by its alias (<c>CH1</c>).</summary>
-    public Ref Channel(string alias) => Configured("Channels", alias, "$" + alias);
+    public Ref Channel(string alias) => Mandatory(Configured("Channels", alias, "$" + alias));
 
     /// <summary>A configured user (<c>Operator</c>, <c>Second</c>, <c>OtherBot</c>).</summary>
-    public Ref User(string alias) => Configured("Users", alias, "$" + alias);
+    public Ref User(string alias) => Mandatory(Configured("Users", alias, "$" + alias));
+
+    /// <summary>
+    /// A configured channel the run does <b>not</b> require: without its key, the steps that send it are inconclusive and the
+    /// rest of the scenario runs. For a resource that only a human can create (a media channel). A key that is set is
+    /// validated and guarded like any other.
+    /// </summary>
+    public Ref OptionalChannel(string alias) => Optional(Configured("Channels", alias, "$" + alias));
+
+    /// <summary>A configured user the run does <b>not</b> require, like <see cref="OptionalChannel"/>.</summary>
+    public Ref OptionalUser(string alias) => Optional(Configured("Users", alias, "$" + alias));
+
+    private Ref Mandatory(Ref reference) => Declare(reference, _mandatory, other: _optional);
+
+    private Ref Optional(Ref reference) => Declare(reference, _optional, other: _mandatory);
+
+    // A key is one or the other: asked both ways, the plan would not say whether the run refuses to start without it.
+    private static Ref Declare(Ref reference, HashSet<string> declared, HashSet<string> other)
+    {
+        var key = reference.ConfigurationKey!;
+        if (other.Contains(key))
+        {
+            throw new ScenarioException($"'{key}' is asked both as a required key and as an optional one.");
+        }
+
+        declared.Add(key);
+        return reference;
+    }
 
     /// <summary>The application (<c>$APP</c>).</summary>
     public Ref Application { get; } = new(RefKind.Application, "$APP", "ApplicationId");
@@ -299,6 +328,7 @@ internal sealed partial class ScenarioBuilder
             }
         }
 
+        requires.ExceptWith(_optional);
         return new ProbePlan(
             id,
             title,
