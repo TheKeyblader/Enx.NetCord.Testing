@@ -114,6 +114,32 @@ public sealed class EmojiStateTests
     }
 
     [Fact]
+    public async Task UpdateAndDeleteGuildEmoji_PublishOneFactPerEffectiveChange()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var first = guild.Role("first");
+        var second = guild.Role("second");
+        var emoji = guild.Emoji("wave", options: new() { Roles = [first, second] });
+        using var subscription = discord.State.SubscribeGateway();
+
+        var unchanged = discord.State.UpdateGuildEmoji(
+            StateCaller.Bot,
+            new UpdateGuildEmojiInput(guild.Id, emoji, "wave", Change<IReadOnlyList<ulong>>.To([second, first]))
+        );
+        Assert.True(unchanged.IsSuccess);
+        Assert.Empty(Drain(subscription));
+
+        var renamed = discord.State.UpdateGuildEmoji(StateCaller.Bot, new UpdateGuildEmojiInput(guild.Id, emoji, "party"));
+        Assert.True(renamed.IsSuccess);
+        var update = Assert.IsType<GuildEmojisUpdated>(Assert.Single(Drain(subscription)));
+        Assert.Equal("party", Assert.Single(update.Emojis).Name);
+
+        Assert.True(discord.State.DeleteGuildEmoji(StateCaller.Bot, guild.Id, emoji).IsSuccess);
+        Assert.Empty(Assert.IsType<GuildEmojisUpdated>(Assert.Single(Drain(subscription))).Emojis);
+    }
+
+    [Fact]
     public async Task ListGuildEmojis_GuildWithoutTheBot_IsMissingAccessForTheBotOnly()
     {
         await using var discord = FakeDiscord.Create();

@@ -1,5 +1,6 @@
 using System.Net;
 using Enx.NetCord.Testing.Conformance.Contract;
+using NetCord;
 using NetCord.Rest;
 using Xunit;
 
@@ -44,6 +45,36 @@ public sealed class EmojisConformanceTests
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/emojis");
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/emojis")]
+    [Parity("GET /guilds/{guild_id}/emojis/{emoji_id}")]
+    [Parity("PATCH /guilds/{guild_id}/emojis/{emoji_id}")]
+    [Parity("DELETE /guilds/{guild_id}/emojis/{emoji_id}")]
+    public async Task GuildEmojiLifecycle_CreateGetModifyDelete_Conforms()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var role = guild.Role("Moderators");
+        using var rest = discord.CreateRestClient();
+
+        var created = await rest.CreateGuildEmojiAsync(
+            guild.Id,
+            new GuildEmojiProperties("wave", new ImageProperties(ImageFormat.Gif, "GIF89a"u8.ToArray())),
+            cancellationToken: Ct
+        );
+        var read = await rest.GetGuildEmojiAsync(guild.Id, created.Id, cancellationToken: Ct);
+        var modified = await rest.ModifyGuildEmojiAsync(guild.Id, created.Id, o => o.AllowedRoles = [role], cancellationToken: Ct);
+        await rest.DeleteGuildEmojiAsync(guild.Id, created.Id, cancellationToken: Ct);
+        await Assert.ThrowsAsync<RestException>(() => rest.GetGuildEmojiAsync(guild.Id, created.Id, cancellationToken: Ct));
+
+        Assert.True(read.Animated);
+        Assert.Equal([role], modified.AllowedRoles!);
+        ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/emojis");
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/emojis/{emoji_id}");
+        ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/emojis/{emoji_id}");
+        ContractAssert.Conforms(discord, "DELETE /guilds/{guild_id}/emojis/{emoji_id}");
     }
 
     [Fact]

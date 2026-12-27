@@ -210,11 +210,17 @@ internal enum StateFailureKind
     /// </summary>
     CannotForwardUnreadableMessage,
 
-    /// <summary>The application already owns 2000 emojis: only reachable by the seed, so with no catalog error yet (<c>30008</c>, M4-REST-04).</summary>
+    /// <summary>The application already owns 2000 emojis: 400 <c>30008</c> (status is a hypothesis).</summary>
     MaxApplicationEmojis,
 
-    /// <summary>Another emoji of the application has this name: only reachable by the seed, so with no catalog error yet (M4-REST-04).</summary>
+    /// <summary>Another emoji of the application has this name: 400 <c>50035</c> on <c>name</c> (observed, UR-079).</summary>
     DuplicateEmojiName,
+
+    /// <summary>The bot creates a static emoji in a guild whose static slots are full: 400 <c>30008</c> (status is a hypothesis).</summary>
+    MaxGuildEmojis,
+
+    /// <summary>The bot creates an animated emoji in a guild whose animated slots are full: 400 <c>30018</c> (status is a hypothesis).</summary>
+    MaxGuildAnimatedEmojis,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
