@@ -122,6 +122,9 @@ public sealed class PlanTests
                 "15.c",
                 "15.d",
                 "15.e",
+                "15.f",
+                "15.g",
+                "15.h",
                 "16.a",
                 "16.b",
                 "16.c",
@@ -165,6 +168,8 @@ public sealed class PlanTests
                 "24.f",
                 "24.g",
                 "24.h",
+                "24.i",
+                "24.j",
             ],
             plan.Steps.Select(s => s.Number)
         );
@@ -214,16 +219,26 @@ public sealed class PlanTests
     }
 
     [Fact]
-    public void Costs_Ur004_AreDeducedAndNone()
+    public void Costs_Ur004_DeclareTheChannelCreations()
     {
-        var summary = CostAnalyzer.Analyze(ScenarioPlans.Build(new Ur004PatchChannel()));
+        var plan = ScenarioPlans.Build(new Ur004PatchChannel());
+        var summary = CostAnalyzer.Analyze(plan);
 
-        // 2 for the temporary channel, 51 requests of steps (12.c sends none), 8 cleanups of steps: the DM, the voice channel and
-        // the six creations of step 12, which only run if Discord created the channel after all (an upper bound).
-        Assert.Equal(122, summary.Requests);
+        // 2 for the temporary channel, 106 requests of steps (12.c sends none), 19 cleanups of steps: the DM and the channels of
+        // 11.a, 12, 16, 20, 23 and 24, which only run if Discord created the channel (an upper bound).
+        Assert.Equal(127, summary.Requests);
         Assert.Equal(0, summary.Identify);
-        Assert.False(summary.RequiresTypedConfirmation);
-        Assert.StartsWith("none (122 requests, about 61 s, 0 IDENTIFY)", summary.Describe());
+        Assert.True(summary.RequiresTypedConfirmation);
+        Assert.Contains("quota channels-create: 19 (", summary.Describe(), StringComparison.Ordinal);
+
+        // The declared quota is the number of requests that create a channel, the setup included.
+        var creations = plan.Steps.Count(s =>
+            s.Request is { } request
+            && request.Method == HttpMethod.Post
+            && request.Route.Template.StartsWith("/guilds/", StringComparison.Ordinal)
+            && request.Route.Template.EndsWith("/channels", StringComparison.Ordinal)
+        );
+        Assert.Equal(19, plan.Setup.Count + creations);
     }
 
     [Fact]
@@ -455,7 +470,8 @@ public sealed class PlanTests
         Assert.Equal(0, code);
         Assert.Contains("UR-004", console.Text);
         Assert.Contains("requires  Channels:CH2  Guilds:G1  Users:Operator", console.Text);
-        Assert.Contains("none (122 requests", console.Text);
+        Assert.Contains("quota channels-create: 19 (", console.Text);
+        Assert.Contains("(127 requests", console.Text);
     }
 
     [Fact]

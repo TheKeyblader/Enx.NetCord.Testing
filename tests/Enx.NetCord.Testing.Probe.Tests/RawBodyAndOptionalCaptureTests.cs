@@ -357,9 +357,14 @@ public sealed class RawBodyAndOptionalCaptureTests
     [InlineData("14.a", """{"nsfw":"x","rate_limit_per_user":"x"}""")]
     [InlineData("14.b", """{"name":"","nsfw":"x"}""")]
     [InlineData("15.b", """{"nsfw":"false"}""")]
-    [InlineData("15.c", """{"nsfw":"True"}""")]
-    [InlineData("15.d", """{"nsfw":"1"}""")]
-    [InlineData("15.e", """{"nsfw":"yes"}""")]
+    [InlineData("15.c", """{"nsfw":false}""")]
+    [InlineData("15.d", """{"nsfw":"True"}""")]
+    [InlineData("15.e", """{"nsfw":false}""")]
+    [InlineData("15.f", """{"nsfw":"1"}""")]
+    [InlineData("15.g", """{"nsfw":false}""")]
+    [InlineData("15.h", """{"nsfw":"yes"}""")]
+    [InlineData("24.i", """{"default_sort_order":99}""")]
+    [InlineData("24.j", """{"default_forum_layout":99}""")]
     [InlineData("16.a", """{"name":"","type":1}""")]
     [InlineData("16.b", """{"name":"","type":1}""")]
     [InlineData("16.d", """{"type":1}""")]
@@ -481,6 +486,14 @@ public sealed class RawBodyAndOptionalCaptureTests
         "an enumeration like type"
     )]
     [InlineData("24.b", "type", "BASE_TYPE_CHOICES", "Value must be one of (4,).", "the list of what this channel may be")]
+    [InlineData(
+        "17.b",
+        "type",
+        "BASE_TYPE_CHOICES",
+        "Value must be one of (0, 5).",
+        "in the enumeration, refused for this channel, guild with NEWS"
+    )]
+    [InlineData("17.e", "type", "ENUM_TYPE_COERCE", "Value \"16\" is not a valid enum value.", "outside the enumeration")]
     public async Task Ur004_AFormerOrOtherAnswerOfAField_IsANamedAlternative(
         string step,
         string field,
@@ -504,6 +517,22 @@ public sealed class RawBodyAndOptionalCaptureTests
             "an enumeration like type: the conversion error cuts the validation"
         );
         await AssertNamedAlternativeAsync("22.b", Replies.FormErrors(level, name), "an enumeration like type, gathered with the name");
+    }
+
+    [Fact]
+    public async Task Ur004_Step22b_AnAcceptedPatchOfTheGuild_IsNamedForTheHandRestoration()
+    {
+        await AssertNamedAlternativeAsync("22.b", Replies.Json(200, "{}"), "the guild was changed: put it back by hand");
+    }
+
+    [Fact]
+    public async Task Ur004_Step24g_TheObservedRefusalOfAMediaChannel_IsANamedAlternative()
+    {
+        await AssertNamedAlternativeAsync(
+            "24.g",
+            Replies.Json(400, """{"message":"Cannot execute action on this channel type","code":50024}"""),
+            "a bot cannot create a media channel (observed, UR-010)"
+        );
     }
 
     [Theory]

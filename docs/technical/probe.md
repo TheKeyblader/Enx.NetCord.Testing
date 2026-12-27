@@ -647,7 +647,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé contient alors le hash d'avatar du bot |
-| UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`). Sans Community, en plus : 24.d et 24.h si la création du salon de stage ou de média est refusée | `$G1` sans Community : 24.c et 24.g (alternative « guild without the Community feature »). Avec `NEWS` (non testé) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS », et 13.b ramène le salon au type 0. Ailleurs, les étapes 14 à 24 portent des hypothèses du fake jamais observées |
+| UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0) ; 24.g, alternative « a bot cannot create a media channel (observed, UR-010) ». Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
 | UR-010 | dans une guilde sans NEWS : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 4, 7.f à 7.j, 7.m (forum et media absents) | 0.a, 0.b, 0.d, 0.e (alternatives « guild without … ») ; 1.b si la guilde a NEWS |
@@ -659,14 +659,19 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
 
-UR-004 : les créations acceptées (12.a à 12.g, 16.b, 20.a à 20.d, 23, 24.c, 24.e, 24.g par
+UR-004 : les créations acceptées (12.a, 12.b, 12.d à 12.g, 16.b, 20.a à 20.d, 23, 24.c, 24.e, 24.g par
 `CaptureIfCreated` ; les salons vocaux de 11.a et 16.c et la catégorie de 24.a) et le DM de 4.a
 (fermé, pas supprimé : ses messages restent) sont nettoyés à l'envers avant le salon
 temporaire ; si une fermeture échoue, le geste manuel est écrit dans le journal et le résumé.
 Les étapes 14 à 24 créent ce qu'il leur faut : `--steps 14,15,16,17,18,19,20,21,22,23,24` les
-relance seules. 22.b (`PATCH /guilds/$G1`) n'envoie que des valeurs invalides, dont un nom d'un
-caractère qui la fait refuser quel que soit le sort de `verification_level` ; il n'y a donc pas de
-`Cleanup` de restauration, et 22.a observe le nom et le niveau à remettre à la main sinon.
+relance seules. Le scénario déclare `quota channels-create: 19` (toutes les demandes de création,
+la préparation comprise) : la run, même partielle, demande de taper « UR-004 ». 22.b
+(`PATCH /guilds/$G1`) n'envoie que des valeurs invalides, dont un nom d'un caractère qui la fait
+refuser quel que soit le sort de `verification_level` ; il n'y a donc pas de `Cleanup` de
+restauration. Si la guilde changeait quand même (alternative « the guild was changed »), le nom et
+le niveau à remettre sont dans la réponse de 22.a au journal ; seul le niveau est observé.
+24.i et 24.j renvoient 21.b et 21.c au forum créé en 24.e.
+Les étapes 14 à 24 attendent ce que fait le fake, jamais observé ailleurs que ci-dessus.
 UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé) et nomme « CHANNEL_PARENT_INVALID
 (current fake, before PAR-REST-02A) ».
 UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et

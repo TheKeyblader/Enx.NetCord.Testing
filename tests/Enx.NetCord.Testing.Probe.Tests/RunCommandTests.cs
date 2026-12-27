@@ -52,7 +52,7 @@ public sealed class RunCommandTests
     public async Task RunAsync_Confirmed_WritesTheJournalAndTheSummaryAndCleansUp()
     {
         using var directory = new TempDirectory();
-        var (services, console, transport, session) = Create(directory.Path, answers: "y");
+        var (services, console, transport, session) = Create(directory.Path, answers: "UR-004");
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -60,7 +60,7 @@ public sealed class RunCommandTests
         Assert.True(session.Disposed);
         Assert.Contains("bot: probe-bot", console.Text);
         Assert.Contains("guild $G1: Probe Guild", console.Text);
-        Assert.Equal("Run UR-004? [y/N] ", Assert.Single(console.Prompts));
+        Assert.Equal("Type \"UR-004\" to confirm: ", Assert.Single(console.Prompts));
         var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
         Assert.StartsWith("UR-004-20261203T101500Z", Path.GetFileName(journalPath));
         var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
@@ -283,7 +283,7 @@ public sealed class RunCommandTests
                 request.Method == HttpMethod.Patch && request.Path == $"/channels/{Ids.TempChannel}"
                     ? throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.")
                     : Preflight(request),
-            answers: "y"
+            answers: "UR-004"
         );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
@@ -299,7 +299,7 @@ public sealed class RunCommandTests
     public async Task RunAsync_StepsSelection_RunsOnlyThoseSteps()
     {
         using var directory = new TempDirectory();
-        var (services, _, transport, _) = Create(directory.Path, answers: "y");
+        var (services, _, transport, _) = Create(directory.Path, answers: "UR-004");
 
         var code = await ProbeApp.RunAsync(
             ["run", "UR-004", "--steps", "5", "--out", directory.Path],

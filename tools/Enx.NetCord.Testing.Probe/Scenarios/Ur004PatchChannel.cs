@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// a named alternative. Steps 14 to 23 close the limits of the third run (MP-UR004E): two conversions in one body, the cut of
 /// the constraints, the boolean strings, the list of ten values, the bounds of the enumeration, the values that are no
 /// <c>int32</c>, the other <c>$ref</c> enumerations and the creations. Step 24 asks for <c>CHANNEL_TYPE_CHANGE_INVALID</c> on a
-/// category, a stage, a forum and a media channel (MP-UR004D). Steps 14 and later create what they need, so that
-/// <c>--steps 14,15,…</c> runs them alone.
+/// category, a stage, a forum and a media channel (MP-UR004D), then sends two enumerations of step 21 to the forum. Steps 14
+/// and later create what they need, so that <c>--steps 14,15,…</c> runs them alone.
 /// </summary>
 internal sealed class Ur004PatchChannel : IProbeScenario
 {
@@ -43,11 +43,15 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         // General substitution: the procedure's $CH1 is a temporary text channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur004", replaces: "CH1");
 
+        // Every POST that creates a channel, the setup included: most of them are expected to be refused.
+        scenario.Costs(
+            Cost.Quota("channels-create", 19, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+        );
         scenario.Deviation(
             "14 to 24 are not in the procedure: they close the limits of the third run (MP-UR004E, MP-UR004D). Each group creates the channels it needs, so --steps 14,15,16,17,18,19,20,21,22,23,24 runs them alone"
         );
         scenario.Deviation(
-            "22.b sends an invalid name (one character) with the invalid verification_level, so that PATCH /guilds/$G1 is refused whatever Discord does with the level; nothing is restored, the values to put back by hand are the observations of 22.a"
+            "22.b sends an invalid name (one character) with the invalid verification_level, so that PATCH /guilds/$G1 is refused whatever Discord does with the level; nothing is restored: if the guild was changed all the same, put back by hand the name and the verification_level answered to 22.a, kept in the journal"
         );
 
         // Step 1: the number fields and the boolean field.
@@ -849,15 +853,15 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Or("outside the enumeration", Expect.Status(400).Code(50035).FieldError("type", "ENUM_TYPE_COERCE", NotAnEnumValue(type)));
 
     // A type of the list of ten that a text channel cannot become: the list of what this channel may be.
-    private static RestExpectation ListOfThisChannel(string type) =>
+    private static RestExpectation ListOfThisChannel(
+        string type,
+        string outsideLabel = "outside the enumeration (the fake before PAR-ERR-03H)"
+    ) =>
         Expect
             .Status(400)
             .Code(50035)
             .FieldError("type", "BASE_TYPE_CHOICES", ChoicesTextOnly)
-            .Or(
-                "outside the enumeration (the fake before PAR-ERR-03H)",
-                Expect.Status(400).Code(50035).FieldError("type", "ENUM_TYPE_COERCE", NotAnEnumValue(type))
-            )
+            .Or(outsideLabel, Expect.Status(400).Code(50035).FieldError("type", "ENUM_TYPE_COERCE", NotAnEnumValue(type)))
             .Or("guild with NEWS", Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES", ChoicesWithNews));
 
     // Step 14: two conversion errors in one body, and whether BOOLEAN_TYPE_CONVERT cuts the constraints like NUMBER_TYPE_COERCE.
@@ -923,12 +927,20 @@ internal sealed class Ur004PatchChannel : IProbeScenario
                     .Or("the text is not read", Expect.Status(200).WithBody("nsfw", Json.Is(true)))
             );
 
-        BooleanStringRefused(scenario, channel, "15.c", "True");
-        BooleanStringRefused(scenario, channel, "15.d", "1");
-        BooleanStringRefused(scenario, channel, "15.e", "yes");
+        BooleanStringRefused(scenario, channel, "15.c", "15.d", "True");
+        BooleanStringRefused(scenario, channel, "15.e", "15.f", "1");
+        BooleanStringRefused(scenario, channel, "15.g", "15.h", "yes");
     }
 
-    private static void BooleanStringRefused(ScenarioBuilder scenario, Ref channel, string number, string text) =>
+    // nsfw is false before the string, so that a 200 with true shows the string was read as true.
+    private static void BooleanStringRefused(ScenarioBuilder scenario, Ref channel, string reset, string number, string text)
+    {
+        scenario
+            .Step(reset, $"set nsfw back to false before the string \"{text}\"")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}")
+            .Json($$"""{"nsfw": false}""")
+            .Expect(Expect.Status(200).WithBody("nsfw", Json.Is(false)));
+
         scenario
             .Step(number, $"nsfw is the string \"{text}\"")
             .Rest(HttpMethod.Patch, $"/channels/{channel}")
@@ -939,8 +951,9 @@ internal sealed class Ur004PatchChannel : IProbeScenario
                     .Code(50035)
                     .FieldError("nsfw", "BOOLEAN_TYPE_CONVERT", MustBeBoolean)
                     .Or("the text is true", Expect.Status(200).WithBody("nsfw", Json.Is(true)))
-                    .Or("the text is accepted as false or ignored", Expect.Status(200))
+                    .Or("the text is accepted as false or ignored", Expect.Status(200).WithBody("nsfw", Json.Is(false)))
             );
+    }
 
     // Step 16: the list of ten values gathered with an error of the form, at the update and at the creation, then on a channel that is
     // not a text channel; and video_quality_mode that is no integer.
@@ -1029,7 +1042,7 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         TypeStep(scenario, channel, "17.b", 7, OutsideTheEnumeration("7"));
         TypeStep(scenario, channel, "17.c", 10, ListOfTen("10"));
         TypeStep(scenario, channel, "17.d", 12, ListOfTen("12"));
-        TypeStep(scenario, channel, "17.e", 16, ListOfThisChannel("16"));
+        TypeStep(scenario, channel, "17.e", 16, ListOfThisChannel("16", "outside the enumeration"));
         TypeStep(scenario, channel, "17.f", 17, OutsideTheEnumeration("17"));
         TypeStep(scenario, channel, "17.g", 20, OutsideTheEnumeration("20"));
         TypeStep(scenario, channel, "17.h", 22, OutsideTheEnumeration("22"));
@@ -1056,6 +1069,10 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Or(
                 "in the enumeration, refused for this channel",
                 Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES", ChoicesTextOnly)
+            )
+            .Or(
+                "in the enumeration, refused for this channel, guild with NEWS",
+                Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES", ChoicesWithNews)
             );
 
     // Step 18: values of type that are no int32. The value quoted by the message is the text of a string, else the JSON as written.
@@ -1173,9 +1190,16 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         EnumerationStep(scenario, channel, "21.c", "default_forum_layout", "Value must be one of (0, 1, 2).");
     }
 
-    private static void EnumerationStep(ScenarioBuilder scenario, Ref channel, string number, string field, string choices) =>
+    private static void EnumerationStep(
+        ScenarioBuilder scenario,
+        Ref channel,
+        string number,
+        string field,
+        string choices,
+        string where = ""
+    ) =>
         scenario
-            .Step(number, $"{field} outside its enumeration")
+            .Step(number, $"{field} outside its enumeration{where}")
             .Rest(HttpMethod.Patch, $"/channels/{channel}")
             .Json(ProbeJson.FromLiteral($$"""{"{{field}}":99}"""))
             .Expect(
@@ -1198,13 +1222,12 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         const string nameLength = "Must be between 2 and 100 in length.";
         const string choices = "Value must be one of (0, 1, 2, 3, 4).";
 
-        // Both values are invalid, so there is nothing to restore; 22.a records what to put back by hand if Discord took them anyway.
-        // The name is not captured for a restoring cleanup: a captured text becomes an alias that the summary replaces everywhere.
+        // Both values are invalid, so there is nothing to restore. If Discord took them anyway, the journal of 22.a holds what to put
+        // back by hand. The name is neither observed (the summary would show it) nor captured (a captured text becomes an alias).
         scenario
-            .Step("22.a", "read the name and the verification level of the guild before the invalid PATCH")
+            .Step("22.a", "read the guild before the invalid PATCH")
             .Rest(HttpMethod.Get, $"/guilds/{g1}")
             .Expect(Expect.Status(200))
-            .Observe("name before", "name")
             .Observe("verification_level before", "verification_level");
 
         scenario
@@ -1234,9 +1257,10 @@ internal sealed class Ur004PatchChannel : IProbeScenario
                             .FieldErrorPresent("name")
                     )
                     .Or(
-                        "the level is not validated",
+                        "only the name is reported (level ignored or judged later)",
                         Expect.Status(400).Code(50035).FieldErrorPresent("name").WithBody("errors.verification_level", Json.Absent)
                     )
+                    .Or("the guild was changed: put it back by hand", Expect.Status(200))
             )
             .Observe("errors tree", "errors");
     }
@@ -1268,7 +1292,8 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Observe("errors tree", "errors");
 
     // Step 24: MP-UR004D, the channels that never convert besides the voice channel (E15). A category can always be created; a stage
-    // and a media channel need a Community guild (a media channel was refused even with it), so their creation may be refused.
+    // channel needs a Community guild. A bot could not create a media channel even in one (observed, UR-010), so 24.h is not expected
+    // to conclude. 24.i and 24.j are 21.b and 21.c again, on the forum, which has these two fields.
     private static void NeverConverted(ScenarioBuilder scenario, Ref g1)
     {
         scenario
@@ -1309,10 +1334,18 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Json($$"""{"name": "probe-ur004-media-<run>", "type": 16}""")
             .CaptureIfCreated("id", out var media)
             .Cleanup(HttpMethod.Delete, $"/channels/{media}")
-            .Expect(Expect.Status(201).WithBody("type", Json.Is(16)).Or("guild without the Community feature", Expect.Status(400)))
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("type", Json.Is(16))
+                    .Or("a bot cannot create a media channel (observed, UR-010)", Expect.Status(400).Code(50024))
+                    .Or("another refusal", Expect.Status(400))
+            )
             .Observe("error message", "message");
 
         NotChangeableStep(scenario, "24.h", "media channel", media, 16);
+        EnumerationStep(scenario, forum, "24.i", "default_sort_order", "Value must be one of (0, 1).", " on the forum");
+        EnumerationStep(scenario, forum, "24.j", "default_forum_layout", "Value must be one of (0, 1, 2).", " on the forum");
     }
 
     private static void NotChangeableStep(ScenarioBuilder scenario, string number, string kind, Ref channel, int ownType) =>
