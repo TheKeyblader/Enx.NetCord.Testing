@@ -275,8 +275,9 @@ public sealed class ModifyGuildTests
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":"not an image"}"""), $"/guilds/{guild.Id}", cancellationToken: Ct)
         );
 
-        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(level, "verification_level")).Code);
-        Assert.Equal("Value must be one of (60, 300, 900, 1800, 3600).", Assert.Single(FieldErrors(timeout, "afk_timeout")).Message);
+        // verification_level observed with 99 (UR-004, fourth run); afk_timeout extrapolated from the other enumerations.
+        Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(level, "verification_level")).Code);
+        Assert.Equal("Value \"61\" is not a valid enum value.", Assert.Single(FieldErrors(timeout, "afk_timeout")).Message);
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(locale, "preferred_locale")).Code);
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(description, "description")).Code);
         Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(icon, "icon")).Code);

@@ -318,7 +318,7 @@ public sealed class GroupDmRecipientTests
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(lengths, "access_token")).Code);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(lengths, "nick")).Code);
 
-        // UR-074 (extrapolated outside channels, MP-UR004E): the wrong type cuts the length of the other field.
+        // UR-074 (extrapolated outside guild channels and guilds): the wrong type cuts the length of the other field.
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(mixed, "access_token")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(mixed, "nick"));
     }

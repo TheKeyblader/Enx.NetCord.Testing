@@ -20,8 +20,10 @@ internal sealed partial class FakeDiscordState
     /// <param name="input">The channel to create.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private channel, or a value that is
-    /// no guild channel the fake models: 14, and 6 and 21 by hypothesis), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
+    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.StoreChannelRequiresSku"/> (type 6),
+    /// <see cref="StateFailureKind.AppChannelRequiresApplication"/> (type 21), <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private
+    /// channel, or another value that is no guild channel the fake models, such as 14), <see cref="StateFailureKind.InvalidChannelParent"/>,
+    /// <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
     /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
@@ -45,10 +47,19 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxGuildChannels, guild.Id);
             }
 
+            // Store and app channels name what they miss, as a field error (observed, UR-004, fourth run).
+            if ((int)input.Kind is 6 or 21)
+            {
+                return new StateFailure(
+                    (int)input.Kind == 6 ? StateFailureKind.StoreChannelRequiresSku : StateFailureKind.AppChannelRequiresApplication,
+                    guild.Id
+                );
+            }
+
             if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
             {
-                // A type of the guild channel list that the fake does not model (14 observed; 6 and 21, hypotheses): 400 50024, without an errors
-                // tree (UR-004, second run, 12.b). The structural validator already refused the other types (1, 3, 10 to 12: BASE_TYPE_CHOICES).
+                // A type of the guild channel list that the fake does not model (14, observed): 400 50024, without an errors tree
+                // (UR-004, second run, 12.b). The structural validator already refused the types outside that list (BASE_TYPE_CHOICES).
                 return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, guild.Id);
             }
 

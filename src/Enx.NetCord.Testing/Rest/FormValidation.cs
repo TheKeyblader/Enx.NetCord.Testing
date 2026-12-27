@@ -25,14 +25,14 @@ internal static class FormValidation
 
     /// <summary>
     /// The enumeration of the <c>ChannelTypes</c> schema Discord checks (UR-004): the thirteen types of the docs (<c>channel.mdx</c>, "Channel Types") plus
-    /// <c>6</c> and <c>21</c>, which the third run showed to be inside it (7.f, 7.g). Observed for the <c>type</c> of a channel
+    /// <c>6</c>, <c>17</c>, <c>20</c> and <c>21</c>, which the third and fourth runs showed to be inside it. Observed for the <c>type</c> of a channel
     /// (<c>ChannelValidators</c>); the same <c>$ref</c> types the <c>channel_types</c> of a channel select (M2-06B), so the same list, extrapolated.
     /// </summary>
-    internal static ReadOnlySpan<int> ChannelTypeEnumeration => [0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21];
+    internal static ReadOnlySpan<int> ChannelTypeEnumeration => [0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21];
 
     /// <summary>
     /// The channel types the <c>channel_types</c> of a command option accepts: the spec's <c>ChannelTypes</c> (0-5, 10-15) plus 16 (<c>channel.mdx</c>), refused
-    /// otherwise with <c>BASE_TYPE_CHOICES</c> (an older hypothesis, kept as is: it is not <see cref="ChannelTypeEnumeration"/>, which also holds 6 and 21).
+    /// otherwise with <c>BASE_TYPE_CHOICES</c> (an older hypothesis, kept as is: it is not <see cref="ChannelTypeEnumeration"/>, which also holds 6, 17, 20 and 21).
     /// </summary>
     internal static ReadOnlySpan<int> CommandChannelTypes => [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
 
@@ -124,13 +124,20 @@ internal static class FormValidation
     }
 
     /// <summary>
-    /// Reads an optional, nullable integer field that is a <c>$ref</c> to an enumeration of the spec: the value is read as an <c>int32</c> and must
-    /// be one of <paramref name="enumeration"/>. Absent and <c>null</c> give <see langword="null"/>. Observed on Discord for the <c>type</c> of a
-    /// channel (UR-004, third run): a value that is not an <c>int32</c> (<c>"x"</c>) is <c>NUMBER_TYPE_COERCE</c> "Value "x" is not int32."
-    /// (7.c); an <c>int32</c> outside the enumeration (<c>99</c>) is <c>ENUM_TYPE_COERCE</c> (second run, 7.a); the text of a string is read
-    /// with a tolerant integer parser: <c>"00"</c>, <c>"+0"</c> and <c>" 0"</c> are <c>0</c> (7.j, 7.k). Extrapolated, to confirm with MP-UR004E:
-    /// whitespace after the digits, <c>"-0"</c>, JSON numbers with a fraction or an exponent (<c>99.0</c>, <c>1e3</c>), a number beyond <c>int32</c>,
-    /// a boolean, an array and an object are not an <c>int32</c> either, and the other enumerations <c>$ref</c> of the spec read the same way.
+    /// Reads an optional, nullable integer field that is a <c>$ref</c> to an enumeration of the spec: the value must be one of
+    /// <paramref name="enumeration"/>. Absent and <c>null</c> give <see langword="null"/>. Observed on Discord for the <c>type</c> of a channel
+    /// (UR-004, runs two to four):
+    /// <list type="bullet">
+    /// <item><description>a string is read as an integer with surrounding spaces, a sign and <c>_</c> between digits (<c>"00"</c>, <c>"+0"</c>,
+    /// <c>"-0"</c>, <c>" 0 "</c>, <c>"0_0"</c> are <c>0</c>); any other string (<c>"x"</c>, <c>""</c>, <c>"0.0"</c>) is
+    /// <c>NUMBER_TYPE_COERCE</c> "Value "x" is not int32.";</description></item>
+    /// <item><description><c>true</c> is read as <c>1</c>;</description></item>
+    /// <item><description>everything else that is not a value of the enumeration (<c>99</c>, <c>99.0</c>, <c>1e3</c>, <c>4294967296</c>, <c>[]</c>,
+    /// <c>{}</c>) is <c>ENUM_TYPE_COERCE</c>, a whole number with a fraction or an exponent being quoted as an integer ("99", "1000").</description></item>
+    /// </list>
+    /// Extrapolated: <c>false</c> is <c>0</c>, a number with a fraction or an exponent is refused even when its value is in the enumeration, a
+    /// numeric string beyond <c>int32</c> is <c>ENUM_TYPE_COERCE</c>, and the other enumerations read the same way (their <c>99</c> and
+    /// <c>"x"</c> are observed).
     /// </summary>
     /// <param name="root">The JSON object.</param>
     /// <param name="name">The property name, also the error path.</param>
@@ -152,7 +159,7 @@ internal static class FormValidation
     /// Reads one value that is a <c>$ref</c> to an enumeration of the spec, the way <see cref="ReadEnumeration"/> reads a property: an item of an array
     /// of enumeration values (<c>channel_types.0</c>) has no property name to look up, only a path.
     /// </summary>
-    /// <param name="element">The value; <c>null</c> is not an <c>int32</c> either (an array item is not optional).</param>
+    /// <param name="element">The value; <c>null</c> is not an <c>int32</c> (an array item is not optional).</param>
     /// <param name="path">The path of the value, where the error is added.</param>
     /// <param name="enumeration">The values of the enumeration.</param>
     /// <param name="errors">The collector.</param>
@@ -160,28 +167,84 @@ internal static class FormValidation
     public static int? ReadEnumerationValue(JsonElement element, string path, ReadOnlySpan<int> enumeration, FormErrors errors)
     {
         ArgumentNullException.ThrowIfNull(errors);
-        var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
-        if (
-            element.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
-            || !int.TryParse(
-                shown,
-                NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign,
-                CultureInfo.InvariantCulture,
-                out var value
-            )
-        )
+        int? value = null;
+        string shown;
+        switch (element.ValueKind)
         {
-            errors.Add(path, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
-            return null;
+            case JsonValueKind.True or JsonValueKind.False:
+                value = element.ValueKind == JsonValueKind.True ? 1 : 0;
+                shown = value.Value.ToString(CultureInfo.InvariantCulture);
+                break;
+
+            case JsonValueKind.Number:
+                shown = element.GetRawText();
+                if (element.TryGetInt32(out var number))
+                {
+                    value = number;
+                }
+                else if (element.TryGetDouble(out var real) && double.IsInteger(real) && Math.Abs(real) < 1e15)
+                {
+                    shown = ((long)real).ToString(CultureInfo.InvariantCulture);
+                }
+
+                break;
+
+            case JsonValueKind.String:
+                shown = element.GetString()!;
+                if (!TryNormalizeIntegerText(shown, out var digits))
+                {
+                    errors.Add(path, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
+                    return null;
+                }
+
+                if (int.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    value = parsed;
+                }
+
+                break;
+
+            case JsonValueKind.Array
+            or JsonValueKind.Object:
+                shown = element.GetRawText();
+                break;
+
+            default:
+                errors.Add(path, "NUMBER_TYPE_COERCE", $"Value \"{element.GetRawText()}\" is not int32.");
+                return null;
         }
 
-        if (!enumeration.Contains(value))
+        if (value is not { } read || !enumeration.Contains(read))
         {
             AddEnumCoerce(errors, path, shown);
             return null;
         }
 
-        return value;
+        return read;
+    }
+
+    // The integer a string spells, as Discord reads it: surrounding spaces, a sign, digits with single underscores between them.
+    private static bool TryNormalizeIntegerText(string text, out string normalized)
+    {
+        normalized = string.Empty;
+        var body = text.AsSpan().Trim();
+        var start = body.Length > 0 && body[0] is '+' or '-' ? 1 : 0;
+        var digits = body[start..];
+        if (digits.IsEmpty || digits[0] == '_' || digits[^1] == '_' || digits.IndexOf("__", StringComparison.Ordinal) >= 0)
+        {
+            return false;
+        }
+
+        foreach (var character in digits)
+        {
+            if (character != '_' && !char.IsAsciiDigit(character))
+            {
+                return false;
+            }
+        }
+
+        normalized = string.Concat(body[..start], digits.ToString().Replace("_", string.Empty, StringComparison.Ordinal));
+        return true;
     }
 
     /// <summary>Adds a <c>BASE_TYPE_CHOICES</c> error at a path for a field that takes strings (single-quoted, a hypothesis of form: only the integer tuple is observed).</summary>
@@ -442,18 +505,24 @@ internal static class FormValidation
             return null;
         }
 
-        if (raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw == "1")
+        if (ReadBooleanText(raw) is { } value)
         {
-            return true;
-        }
-
-        if (raw.Equals("false", StringComparison.OrdinalIgnoreCase) || raw == "0")
-        {
-            return false;
+            return value;
         }
 
         errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
         return null;
+    }
+
+    // The strings read as a boolean, in a query as in a body: true and false whatever their case, 1 and 0.
+    private static bool? ReadBooleanText(string text)
+    {
+        if (text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1")
+        {
+            return true;
+        }
+
+        return text.Equals("false", StringComparison.OrdinalIgnoreCase) || text == "0" ? false : null;
     }
 
     private static int? CoerceInteger(string? raw, string shown, string name, int minimum, int maximum, FormErrors errors)
@@ -489,13 +558,13 @@ internal static class FormValidation
 
     /// <summary>
     /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean, the JSON number <c>1</c> (<see langword="true"/>)
-    /// or <c>0</c> (<see langword="false"/>), or the string <c>"true"</c> (<see langword="true"/>) or <c>"false"</c> (<see langword="false"/>).
-    /// Anything else is <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false.".
+    /// or <c>0</c> (<see langword="false"/>), or one of the strings <c>"true"</c>, <c>"false"</c> (whatever their case), <c>"1"</c> and
+    /// <c>"0"</c>. Anything else is <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false.".
     /// <para>
     /// Observed on Discord (UR-004): <c>{"nsfw":1}</c> is accepted as <see langword="true"/> (2026-12-03), <c>0</c> as <see langword="false"/>,
-    /// <c>2</c>, <c>-1</c>, <c>1.0</c> and <c>1.5</c> are refused, and <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c> (2026-12-06, third run, 6.a to 6.h);
-    /// the string <c>"true"</c> is accepted as <see langword="true"/> (6.i). Extrapolated, to confirm with MP-UR004E: <c>"false"</c> is
-    /// <see langword="false"/>, and the other spellings (<c>"True"</c>, <c>"1"</c>, <c>"yes"</c>), an object and an array are refused.
+    /// <c>2</c>, <c>-1</c>, <c>1.0</c> and <c>1.5</c> are refused, and <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c> (2026-12-06);
+    /// <c>"true"</c>, then <c>"false"</c>, <c>"True"</c> and <c>"1"</c> are accepted and <c>"yes"</c> refused (2026-12-27). Extrapolated:
+    /// <c>"0"</c> and the other cases of <c>"true"</c> and <c>"false"</c> are accepted, an object and an array are refused.
     /// </para>
     /// Absent and <c>null</c> both give <see langword="null"/> (the field is left as it is).
     /// </summary>
@@ -519,10 +588,8 @@ internal static class FormValidation
                 return false;
             case JsonValueKind.Number when element.TryGetInt64(out var number) && number is 0 or 1:
                 return number == 1;
-            case JsonValueKind.String when element.ValueEquals("true"):
-                return true;
-            case JsonValueKind.String when element.ValueEquals("false"):
-                return false;
+            case JsonValueKind.String when ReadBooleanText(element.GetString()!) is { } spelled:
+                return spelled;
             default:
                 errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
                 return null;

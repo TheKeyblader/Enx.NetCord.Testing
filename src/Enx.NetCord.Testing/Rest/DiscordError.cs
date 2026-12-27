@@ -295,6 +295,24 @@ internal sealed class DiscordError
         InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
 
     /// <summary>
+    /// 400 <c>50035</c> on <c>sku_id</c>, <c>CHANNEL_STORE_SKU_INVALID</c>: a store channel (type 6) is created without an SKU. Observed on Discord
+    /// (UR-004, fourth run).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError StoreChannelRequiresSku() =>
+        InvalidFormBody(new FormErrors().Add("sku_id", "CHANNEL_STORE_SKU_INVALID", "Store (and only) channels need an associated SKU"));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>application_id</c>, <c>APP_CHANNEL_REQUIRES_APPLICATION</c>: an app channel (type 21) is created without an
+    /// application. Observed on Discord (UR-004, fourth run).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError AppChannelRequiresApplication() =>
+        InvalidFormBody(
+            new FormErrors().Add("application_id", "APP_CHANNEL_REQUIRES_APPLICATION", "App channels need an associated application")
+        );
+
+    /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
     /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; the same
     /// rule is assumed at creation, E12 of ADR 0005, amendment 05C). The only writer of the second code.
@@ -580,6 +598,8 @@ internal sealed class DiscordError
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
             StateFailureKind.CannotMessageUser => CannotMessageUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
+            StateFailureKind.StoreChannelRequiresSku => StoreChannelRequiresSku(),
+            StateFailureKind.AppChannelRequiresApplication => AppChannelRequiresApplication(),
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),

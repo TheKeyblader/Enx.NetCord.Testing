@@ -550,10 +550,11 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
   une seule règle, `ChannelValidators.CheckGuildChannelName` ; ne pas ré-appeler `CheckLength` à côté.
 - **`BASE_TYPE_CHOICES`** : un seul écrivain, `FormValidation.AddChoices(errors, path, choices)` ; ne jamais
-  composer le message à la main. **Champ `$ref` d'énumération** (`type`, `video_quality_mode`) :
-  `FormValidation.ReadEnumeration` (lu comme un `int32` : `NUMBER_TYPE_COERCE`, puis `ENUM_TYPE_COERCE`), jamais
-  `ReadOptionalInteger` ni `ReadChoice` (réservé aux énumérations restreintes non observées comme `$ref` :
-  `BASE_TYPE_CHOICES`). **`type` d'un salon** : `ChannelValidators.ReadChannelType`, lu en premier ; un `[Theory]
+  composer le message à la main. **Champ d'énumération entière** (`type`, `video_quality_mode`,
+  `verification_level`, `default_sort_order`…) : `FormValidation.ReadEnumeration` (chaîne non entière :
+  `NUMBER_TYPE_COERCE` ; tout le reste hors énumération : `ENUM_TYPE_COERCE` ; `true` lu `1`), jamais
+  `ReadOptionalInteger` suivi d'une liste de choix. `BASE_TYPE_CHOICES` reste aux listes **plus courtes** que
+  l'énumération (types de salon de guilde). **`type` d'un salon** : `ChannelValidators.ReadChannelType`, lu en premier ; un `[Theory]
   public` ne prend pas un type `internal` (`ChannelKind`) : passer des `int`/`string`. Détail : `rest-validation.md`,
   « `type` d'un salon de guilde ».
 - **Une erreur de conversion coupe les contraintes** (UR-074) : le validateur ajoute **toutes** les erreurs qu'il

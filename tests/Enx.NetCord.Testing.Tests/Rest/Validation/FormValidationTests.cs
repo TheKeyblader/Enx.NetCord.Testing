@@ -295,7 +295,10 @@ public sealed class FormValidationTests
     [InlineData("{\"b\":1}", true)] // Observed on Discord, 2026-12-03 (UR-004, second run, § 6.a): {"nsfw":1} is accepted as true.
     [InlineData("{\"b\":0}", false)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.a to 6.h).
     [InlineData("{\"b\":\"true\"}", true)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.i): {"nsfw":"true"} is accepted.
-    [InlineData("{\"b\":\"false\"}", false)] // Extrapolated from "true" (MP-UR004E).
+    [InlineData("{\"b\":\"false\"}", false)] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as "True" and "1".
+    [InlineData("{\"b\":\"True\"}", true)]
+    [InlineData("{\"b\":\"1\"}", true)]
+    [InlineData("{\"b\":\"0\"}", false)] // Extrapolated from "1".
     public void ReadOptionalBoolean_ValidOrAbsent_ReturnsTheValue(string body, bool? expected)
     {
         using var document = JsonDocument.Parse(body);
@@ -308,8 +311,8 @@ public sealed class FormValidationTests
     [Theory]
     [InlineData("{\"b\":\"yes\"}")]
     [InlineData("{\"b\":\"x\"}")]
-    [InlineData("{\"b\":\"True\"}")] // Other spellings of the text stay refused: extrapolation (MP-UR004E).
-    [InlineData("{\"b\":\"1\"}")]
+    [InlineData("{\"b\":\"2\"}")] // Extrapolated: only the spellings of true, false, 1 and 0 are read.
+    [InlineData("{\"b\":\"\"}")]
     [InlineData("{\"b\":2}")] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.c to 6.h): 2, -1, 1.0 and 1.5 are refused.
     [InlineData("{\"b\":-1}")]
     [InlineData("{\"b\":1.5}")]
@@ -353,12 +356,13 @@ public sealed class FormValidationTests
     [InlineData("{\"e\":\"99\"}", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
     [InlineData("{\"e\":\"x\"}", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // UR-004, third run, 7.c.
     [InlineData("{\"e\":\"\"}", "NUMBER_TYPE_COERCE", "Value \"\" is not int32.")]
-    [InlineData("{\"e\":99.0}", "NUMBER_TYPE_COERCE", "Value \"99.0\" is not int32.")] // Extrapolated (MP-UR004E).
-    [InlineData("{\"e\":1e3}", "NUMBER_TYPE_COERCE", "Value \"1e3\" is not int32.")]
-    [InlineData("{\"e\":4294967296}", "NUMBER_TYPE_COERCE", "Value \"4294967296\" is not int32.")]
-    [InlineData("{\"e\":true}", "NUMBER_TYPE_COERCE", "Value \"true\" is not int32.")]
-    [InlineData("{\"e\":[1]}", "NUMBER_TYPE_COERCE", "Value \"[1]\" is not int32.")]
-    [InlineData("{\"e\":{}}", "NUMBER_TYPE_COERCE", "Value \"{}\" is not int32.")]
+    [InlineData("{\"e\":99.0}", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")] // UR-004, fourth run.
+    [InlineData("{\"e\":1e3}", "ENUM_TYPE_COERCE", "Value \"1000\" is not a valid enum value.")]
+    [InlineData("{\"e\":4294967296}", "ENUM_TYPE_COERCE", "Value \"4294967296\" is not a valid enum value.")]
+    [InlineData("{\"e\":[]}", "ENUM_TYPE_COERCE", "Value \"[]\" is not a valid enum value.")]
+    [InlineData("{\"e\":{}}", "ENUM_TYPE_COERCE", "Value \"{}\" is not a valid enum value.")]
+    [InlineData("{\"e\":\"0.0\"}", "NUMBER_TYPE_COERCE", "Value \"0.0\" is not int32.")]
+    [InlineData("{\"e\":false}", "ENUM_TYPE_COERCE", "Value \"0\" is not a valid enum value.")] // Extrapolated: false is 0.
     public void ReadEnumeration_ValueOutsideTheEnumerationOrNotAnInt32_AddsTheObservedError(string body, string code, string message)
     {
         using var document = JsonDocument.Parse(body);
@@ -376,8 +380,10 @@ public sealed class FormValidationTests
     [InlineData("{\"e\":\"+1\"}")] // UR-004, third run, 7.j and 7.k: the text of a string is read tolerantly.
     [InlineData("{\"e\":\" 1\"}")]
     [InlineData("{\"e\":\"01\"}")]
-    [InlineData("{\"e\":\" 1 \"}")] // Extrapolated (MP-UR004E).
-    public void ReadEnumeration_TolerantStringOfAValue_IsAccepted(string body)
+    [InlineData("{\"e\":\" 1 \"}")] // UR-004, fourth run, as the underscore.
+    [InlineData("{\"e\":\"0_1\"}")]
+    [InlineData("{\"e\":true}")] // UR-004, fourth run: true is read as 1.
+    public void ReadEnumeration_TolerantSpellingOfAValue_IsAccepted(string body)
     {
         using var document = JsonDocument.Parse(body);
         var errors = new FormErrors();
@@ -409,7 +415,7 @@ public sealed class FormValidationTests
     [Parity("50035")]
     public void FormErrors_SeveralConversionErrors_KeepsAllOfThemInTheOrderAdded()
     {
-        // Two conversions gathered: extrapolation, to confirm with MP-UR004E.
+        // Two conversions gathered: observed on Discord, 2026-12-27 (UR-004, fourth run).
         var errors = new FormErrors();
         errors.Add("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
         errors.Add("name", "BASE_TYPE_REQUIRED", "This field is required");

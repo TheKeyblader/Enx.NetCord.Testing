@@ -228,7 +228,7 @@ public sealed class PositionsAndDeleteRoleTests
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "0", "id"));
 
-        // UR-074 (extrapolated outside channels, MP-UR004E): the missing `id` is a constraint and the conversion of the guild ID cuts it.
+        // UR-074 (extrapolated outside guild channels and guilds): the missing `id` is a constraint and the conversion of the guild ID cuts it.
         Assert.Single(FieldErrors(required, "guild_id"));
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(required, "0"));
     }

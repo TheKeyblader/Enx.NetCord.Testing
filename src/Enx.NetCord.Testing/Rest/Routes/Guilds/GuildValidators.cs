@@ -140,11 +140,11 @@ internal static class GuildValidators
 
             _ = FormValidation.ReadNullableString(root, "region", errors, out _);
             var icon = ReadImage(root, "icon", errors);
-            var verification = ChannelValidators.ReadChoice(root, "verification_level", VerificationLevels, errors);
-            var notifications = ChannelValidators.ReadChoice(root, "default_message_notifications", MessageNotificationLevels, errors);
-            var contentFilter = ChannelValidators.ReadChoice(root, "explicit_content_filter", ContentFilters, errors);
+            var verification = FormValidation.ReadEnumeration(root, "verification_level", VerificationLevels, errors);
+            var notifications = FormValidation.ReadEnumeration(root, "default_message_notifications", MessageNotificationLevels, errors);
+            var contentFilter = FormValidation.ReadEnumeration(root, "explicit_content_filter", ContentFilters, errors);
             var locale = ReadLocale(root, errors);
-            var afkTimeout = ChannelValidators.ReadChoice(root, "afk_timeout", AfkTimeouts, errors);
+            var afkTimeout = FormValidation.ReadEnumeration(root, "afk_timeout", AfkTimeouts, errors);
             var afkChannel = ReadChannelReference(root, "afk_channel_id", errors);
             var systemChannel = ReadChannelReference(root, "system_channel_id", errors);
             var splash = ReadImage(root, "splash", errors);
@@ -270,7 +270,7 @@ internal static class GuildValidators
 
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out _);
             var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", ChannelValidators.VideoQualityModes, errors);
-            var autoArchive = ChannelValidators.ReadChoice(
+            var autoArchive = FormValidation.ReadEnumeration(
                 root,
                 "default_auto_archive_duration",
                 ChannelValidators.AutoArchiveDurations,
@@ -284,8 +284,8 @@ internal static class GuildValidators
                 ChannelValidators.MaxRateLimitPerUser,
                 errors
             );
-            var sortOrder = ChannelValidators.ReadChoice(root, "default_sort_order", ChannelValidators.SortOrders, errors);
-            var forumLayout = ChannelValidators.ReadChoice(root, "default_forum_layout", ChannelValidators.ForumLayouts, errors);
+            var sortOrder = FormValidation.ReadEnumeration(root, "default_sort_order", ChannelValidators.SortOrders, errors);
+            var forumLayout = FormValidation.ReadEnumeration(root, "default_forum_layout", ChannelValidators.ForumLayouts, errors);
             ChannelValidators.ValidateTagSetting(root, errors);
             ChannelValidators.ValidateAvailableTags(root, errors);
 
