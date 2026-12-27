@@ -149,11 +149,12 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
 - Avant la confirmation, `run` nomme chaque guilde visée (`RunCommand.GuildNamesAsync`) : les requises,
   les facultatives dont la clé est posée (`ProbePlan.OptionalGuilds`, `$G5`) et celle que
   `GuildOnShard` choisit (`ProbePlan.ShardGuilds`), sous la forme `$G[shard 1 of 2] = $G3`.
-- `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
+- `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord et des `IDENTIFY` bruts
+  des échanges, binaires compris (`GUILD_MEMBERS`,
   `GUILD_PRESENCES`, `MESSAGE_CONTENT` : drapeau de l'intent ou sa variante limitée dans
   `flags`), puis `GET /gateway/bot` ; refus si `session_start_limit.remaining` est inférieur à
   la somme des `IDENTIFY` des plans plus `Reserve` (50). Rend `GatewayLimits`
-  (`Remaining`, `MaxConcurrency`). Les `intents` d'un `IDENTIFY` brut ne sont pas contrôlés.
+  (`Remaining`, `MaxConcurrency`).
 - Confirmation (`RunCommand.Confirm`) : `y`, ou l'ID du scénario à taper quand
   `CostSummary.RequiresTypedConfirmation` (quota ou effet destructif déclaré, effet
   d'application, plus de 2 min d'attentes ; une `Cost.Note` seule ne le demande pas). Aucune option
@@ -864,7 +865,10 @@ vraie socket).
   `{"guild_id": {{guild}}}`) est la seule frame qui nomme un ID, et seulement en op 4 ou op 8.
   `FrameTargets.Refusal` juge le `d` : `guild_id` est une guilde de la liste blanche (`Guilds:*`)
   ou `1` ; `user_ids` (une valeur ou une liste) sont le bot, des comptes `Users:*` ou `1` ;
-  `channel_id` est un ID ou `null` ; aucune autre propriété ne contient d'ID. Les valeurs sont des
+  `channel_id` est un ID ou `null` ; aucune autre propriété ne contient d'ID. Tout `channel_id` est
+  admis parce que l'op 4 ne déplace que le bot, dans une guilde de la liste blanche : la frame ne vise
+  aucun compte et n'écrit rien dans le salon, et UR-144 vise exprès un salon textuel et un salon
+  inexistant. Les valeurs sont des
   chaînes, et un nom écrit deux fois est jugé deux fois. Une valeur citée qui n'est pas faite de
   chiffres est refusée : aucune frame ne peut porter un jeton.
   - Au plan (`StepBuilder.CheckFrame`, `CheckCitedFields`) : la même garde sur des valeurs de
@@ -1282,7 +1286,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 | UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
-| UR-144 | 8.stage (salon de scène : serveur Communauté) et 9.expel (le bot ne peut pas revenir seul) ; `NotAutomated` ; 2 gestes de `$Second` ; 3.c sans guilde de la liste blanche sur le shard 1 de 2 ; 4.b si 4.a ne donne pas de pseudo au bot ; les limites de 100 membres et de 100 `user_ids` ne sont pas vérifiées ; exige `Guilds:G2` sans le bot, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` | l'ordre des membres de 6 n'est pas jugé ; « ignoré » est « pas de `VOICE_STATE_UPDATE` en 5 s » ; si Discord met fin seul à l'état vocal (le bot n'ouvre pas de connexion vocale), les départs de 9, 10 et 11 ne sont pas ceux du point |
+| UR-144 | 8.stage (salon de scène : serveur Communauté) et 9.expel (le bot ne peut pas revenir seul) ; `NotAutomated` ; 2 gestes de `$Second` ; 3.c sans guilde de la liste blanche sur le shard 1 de 2 ; 4.b si 4.a ne donne pas de pseudo au bot ; 12 si le geste de 12.w est passé ; 7.d et 9.a si la jonction de 7.c n'est pas lue, 10.f si 10.d ne la lit pas (un silence ne prouverait rien) ; les limites de 100 membres et de 100 `user_ids` ne sont pas vérifiées ; exige `Guilds:G2` sans le bot, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` | l'ordre des membres de 6 n'est pas jugé ; « ignoré » est « pas de `VOICE_STATE_UPDATE` en 5 s » ; si Discord met fin seul à l'état vocal (le bot n'ouvre pas de connexion vocale), les départs de 9, 10 et 11 ne sont pas ceux du point |
 | UR-145 (avec les cas 1 et 2 d'UR-152) | hors geste passé ou expiré (4 gestes de `$Second`, 2 de l'opérateur) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS`, un bot avec `MANAGE_CHANNELS`, `CONNECT`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` et un opérateur avec `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé ; 152.1b n'est pas le cas du point si Discord a mis fin à l'état vocal du bot avant le geste |
 | UR-150 (avec UR-151) | hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
 | UR-153 | 2.c et 2.d si 2.b n'est pas `match` ; 3.0, 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.0 si `$Join` n'est pas un salon de `$G1` ; 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 1.b, 1.c, 2.d et 3.b n'ont jamais été observées. 1.b et 1.c déclarent `SelfReply` (« Réponse à soi-même »). Aucun geste, aucune connexion |

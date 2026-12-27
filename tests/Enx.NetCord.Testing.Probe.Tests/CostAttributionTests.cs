@@ -60,6 +60,7 @@ public sealed class CostAttributionTests
     [InlineData("UR-081", "guild emoji creates", 1)]
     [InlineData("UR-125", "global application-command creates", 1)]
     [InlineData("UR-135", "global application-command creates", 2)]
+    [InlineData("UR-144", "identify", 16)]
     public void WholeRun_KeepsTheTotalOfTheQuota(string id, string name, int total)
     {
         var plan = PlanOf(id);
@@ -76,6 +77,27 @@ public sealed class CostAttributionTests
             Assert.Equal((step.Number, step.Exchange?.IdentifyCount ?? 0), (step.Number, Quota(step.Costs, "identify")))
         );
     }
+
+    [Fact]
+    public void Ur144_EachStepCountsTheIdentifyItSends()
+    {
+        var plan = PlanOf("UR-144");
+
+        Assert.All(plan.Steps, step =>
+            Assert.Equal((step.Number, CostAnalyzer.Analyze(plan, [step]).Identify), (step.Number, Quota(step.Costs, "identify")))
+        );
+    }
+
+    [Fact]
+    public void Ur017_TheWaitsOfStep3AreOnlyAnnouncedWithIt()
+    {
+        var plan = PlanOf("UR-017");
+
+        Assert.DoesNotContain("251", Text(plan, "1", "2"), StringComparison.Ordinal);
+        Assert.Contains("the 251 messages of step 3", Text(plan, "3"), StringComparison.Ordinal);
+    }
+
+    private static string Text(ProbePlan plan, params string[] selection) => CostAnalyzer.Analyze(plan, plan.Select(selection)).Describe();
 
     [Theory]
     [InlineData("UR-025", "0,1", "0,5")]

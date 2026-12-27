@@ -17,6 +17,7 @@ public sealed class GestureDependencyTests
 
     private static readonly ProbePlan Voice = ScenarioPlans.Build(new Ur145VoiceByMemberPatch());
     private static readonly ProbePlan Presences = ScenarioPlans.Build(new Ur150Presences());
+    private static readonly ProbePlan Commands = ScenarioPlans.Build(new Ur144GatewayCommands());
 
     [Fact]
     public async Task Run_Ur145_EveryGesturePlayed_EveryStepIsJudged()
@@ -153,6 +154,26 @@ public sealed class GestureDependencyTests
 
         AssertInconclusive(run, dependents);
         Assert.Contains("151.1", run.Asked);
+    }
+
+    // The silence of UR-144 (12) means nothing unless 12.w showed that a PRESENCE_UPDATE is received: without that gesture, its
+    // connection is not even opened.
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData("12.w", 0)]
+    public async Task Run_Ur144_TheSilenceOfTheOwnPresence_RestsOnItsWitness(string? skipped, int connections)
+    {
+        var run = await RunAsync(Commands, skipped);
+
+        // GUILDS | GUILD_PRESENCES: the IDENTIFY of step 12 alone.
+        var opened = run.Fixture.Transports.Sockets.Count(socket =>
+            socket.Sent.Any(text => JsonNode.Parse(text) is { } frame && frame["d"] is JsonObject d && d["intents"]?.ToString() == "257")
+        );
+        Assert.Equal(connections, opened);
+        if (skipped is not null)
+        {
+            Assert.Equal("inconclusive", run.Verdicts["12"]);
+        }
     }
 
     // The departure of 151.3 is undone by the return of 151.1, which gives back neither the roles nor the nickname; the custom
@@ -307,7 +328,7 @@ public sealed class GestureDependencyTests
 
             // The first connection is the one of the bot: every gesture is read on it.
             // The moderator of UR-152 (case 1) moves the bot to the second voice channel of the run.
-            foreach (var (type, data) in Gesture(plan.Id, step, step == "152.1b" ? secondVoiceChannel : voiceChannel))
+            foreach (var (type, data) in Gesture(plan.Id, step, step is "152.1b" or "11.a" ? secondVoiceChannel : voiceChannel))
             {
                 data["guild_id"] = Ids.G1;
                 connections[0].Push(Wire.Dispatch(type, sequence++, data.ToJsonString()));
@@ -423,6 +444,8 @@ public sealed class GestureDependencyTests
 
         return (scenario, step) switch
         {
+            ("UR-144", "11.a") => [InVoice(voiceChannel)],
+            ("UR-144", "12.w") => [Presence("dnd")],
             ("UR-145", "2.a" or "5.c") => [InVoice(voiceChannel)],
             // UR-152, case 1: the facts are about the bot.
             ("UR-145", "152.1b") => [OfTheBot(voiceChannel)],

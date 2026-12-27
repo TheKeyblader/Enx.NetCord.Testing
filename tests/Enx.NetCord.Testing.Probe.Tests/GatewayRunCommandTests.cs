@@ -184,4 +184,22 @@ public sealed class GatewayRunCommandTests
             )
         );
     }
+
+    [Fact]
+    public void MissingIntents_TheIntentsOfARawIdentifyCountToo()
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var text = s.RawGateway("text");
+            var binary = s.RawGateway("binary");
+            s.Step("1", "members").Raw(text, e => e.Open().Send(Frames.Identify(TokenKind.Bot, 1 | (1L << 1))));
+            s.Step("2", "presences").Raw(binary, e => e.Open().Send(Frames.Binary(Frames.Identify(TokenKind.Bot, 1 | (1L << 8)))));
+        });
+
+        Assert.Equal(
+            ["Server Members Intent (GUILD_MEMBERS)", "Presence Intent (GUILD_PRESENCES)"],
+            Commands.GatewayPreflight.MissingIntents(0, [plan])
+        );
+        Assert.Empty(Commands.GatewayPreflight.MissingIntents((1L << 15) | (1L << 13), [plan]));
+    }
 }

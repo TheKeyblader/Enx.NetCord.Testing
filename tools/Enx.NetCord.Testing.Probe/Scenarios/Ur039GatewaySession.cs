@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur039GatewaySession : IProbeScenario
 {
-    private const string IdentifyLimit = "1000 IDENTIFY per 24 h per bot: past it Discord closes the sessions and resets the bot token";
+    internal const string IdentifyLimit = "1000 IDENTIFY per 24 h per bot: past it Discord closes the sessions and resets the bot token";
     private const int DocumentedMinimum = 50;
     private const string Before = "(the fake before PAR-GW-06)";
     private const string Before08 = "(the fake before PAR-GW-08)";

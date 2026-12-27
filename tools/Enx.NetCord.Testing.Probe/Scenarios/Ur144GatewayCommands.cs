@@ -81,9 +81,29 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
     {
+        // One IDENTIFY for each step that connects the bot or a raw connection with a new session.
+        scenario.CostsOf(
+            Cost.Quota("identify", 1, Ur039GatewaySession.IdentifyLimit),
+            "0.connect",
+            "1.a",
+            "1.b",
+            "1.c",
+            "1.d",
+            "2.a",
+            "3.0",
+            "3.c",
+            "4.0",
+            "7.0",
+            "10.0",
+            "10.a",
+            "10.c",
+            "11.b",
+            "11.c",
+            "12"
+        );
         scenario.Costs(
             Cost.Note(
-                "before the run: $Second is in no voice channel and Online; the bot has no nickname in $G1, has VIEW_CHANNEL, CONNECT, CHANGE_NICKNAME and MANAGE_CHANNELS; Server Members and Presence intents enabled; $G2 is a guild without the bot"
+                "before the run: $Second is in no voice channel and Online, $Operator is in no voice channel; neither account changes state (voice, status, membership) other than by the gestures asked; the bot has no nickname in $G1, has VIEW_CHANNEL, CONNECT, CHANGE_NICKNAME and MANAGE_CHANNELS; Server Members and Presence intents enabled; $G2 is a guild without the bot"
             ),
             Cost.Note(
                 "select 0 with any part (--steps 0,4): it holds the channels and the connection of the bot; 9.a also needs 7.0 and 7.c"
@@ -260,6 +280,10 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
             );
 
         scenario
+            .Step("4.wait", "wait before asking for all the members again")
+            .Wait(TimeSpan.FromSeconds(30), "Discord admits one request for all the members per guild every 30 s, and 2.a made one");
+
+        scenario
             .Step("4.d", "op 8, query empty and limit 0, with GUILD_MEMBERS: the members")
             .Raw(members, e =>
                 e.Send(Frames.Targeting(8, $$"""{"guild_id": {{guild}}, "query": "", "limit": 0}"""))
@@ -309,6 +333,8 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
     {
         var connection = scenario.RawGateway("voice");
         Ref session = null!;
+        // The guild of the join of 7.c: without it, the silence of 7.d and a departure missing at 9.a would mean nothing.
+        Ref inVoice = null!;
         scenario
             .Step("7.0", "identify the connection of 7 (GUILDS, GUILD_VOICE_STATES)")
             .Raw(connection, e =>
@@ -340,16 +366,19 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
             {
                 var joined = Joined(scenario.Bot, voice);
                 e.Send(Join(guild, voice))
-                    .Expect(joined.Where("d.session_id", Json.Is(session)).Where("d.suppress", Json.Is(false)).Or("another state", joined));
+                    .Expect(joined.Where("d.session_id", Json.Is(session)).Where("d.suppress", Json.Is(false)).Or("another state", joined))
+                    .Capture("d.guild_id", out inVoice);
             });
 
         scenario
             .Step("7.d", "op 4 to the same voice channel again: no second event")
+            .Needs(inVoice)
             .Raw(connection, e => e.Send(Join(guild, voice)).Expect(Frame.NoDispatch(VoiceUpdate, NoAnswer)));
 
         scenario
             .Step("9.a", "delete the voice channel the bot is in: CHANNEL_DELETE, then its departure")
             .Rest(HttpMethod.Delete, $"/channels/{voice}")
+            .Needs(inVoice)
             .Expect(Expect.Status(200))
             .ExpectDispatches(bot, window =>
             {
@@ -402,9 +431,11 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
                     .Expect(joined)
                     .Abort()
             );
+        // Seen by the observer: without it, 10.f would read a silence about a voice state that may never have been there.
+        Ref stillIn = null!;
         scenario
             .Step("10.d", "the second session: the join, and no departure at the cut")
-            .Raw(observer, e => e.Expect(joined).Expect(Frame.NoDispatch(VoiceUpdate, NoDeparture)));
+            .Raw(observer, e => e.Expect(joined).Capture("d.guild_id", out stillIn).Expect(Frame.NoDispatch(VoiceUpdate, NoDeparture)));
 
         var resumed = scenario.RawGateway("resumed");
         scenario
@@ -414,6 +445,7 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
             );
         scenario
             .Step("10.f", "the second session: no departure after the RESUME")
+            .Needs(stillIn)
             .Raw(observer, e => e.Expect(Frame.NoDispatch(VoiceUpdate, NoDeparture)));
 
         scenario
@@ -476,11 +508,13 @@ internal sealed class Ur144GatewayCommands : IProbeScenario
                 $"with the account $Second (Online now), set the status to Do Not Disturb",
                 HumanCompletion.Event(changed.Where("status", Json.Is("dnd"))).By(HumanActor.Second).On(bot)
             )
+            .Capture("guild_id", out var dndIn)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(changed));
 
         var presence = scenario.RawGateway("presence");
         scenario
             .Step("12", "op 3 with GUILD_PRESENCES: no PRESENCE_UPDATE of the bot")
+            .Needs(dndIn)
             .Raw(presence, e =>
                 e.Open()
                     .ExpectOp(10)

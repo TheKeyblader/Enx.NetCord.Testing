@@ -27,8 +27,8 @@ internal sealed record GuardExceptionEntry(string Scenario, string Step, GuardEx
 
 /// <summary>
 /// The closed list of the exceptions to the mention rule and to the guard of the accounts (ADR 0015, amendment 15F, section 1, and
-/// amendment 15G, section 1). A step that declares an exception which is not here does not build. Adding an entry takes a new amendment; the file is reviewed line by
-/// line, like <see cref="TargetPolicy"/>.
+/// amendment 15G, section 1). A step that declares an exception which is not here does not build. Adding an entry takes a new
+/// amendment; the file is reviewed line by line, like <see cref="TargetPolicy"/>.
 /// </summary>
 internal static class GuardExceptions
 {
