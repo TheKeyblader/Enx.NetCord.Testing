@@ -110,7 +110,9 @@ internal sealed class ScenarioRunner(
                 await gateway.ShutdownAsync().ConfigureAwait(false);
             }
 
-            failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+            (failures, var leaked) = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+            // The fuse during the cleanup lets it finish, then ends the run as any other trip does.
+            abort ??= leaked;
         }
 
         if (lost.Count > 0)
@@ -253,20 +255,19 @@ internal sealed class ScenarioRunner(
             }
 
             ProbeRestResponse response;
+            var trace = new SendTrace();
             try
             {
-                response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
+                response = await rest.SendAsync(request with { OnSuccess = Record, Trace = trace }, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 // The request may have reached Discord before the response was read (an interruption): the ID is lost, so say
                 // how to find the resource.
-                if (id is null)
+                if (id is null && trace.MayHaveTakenEffect(exception))
                 {
-                    lost.Add(
-                        $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
-                            + $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it"
-                    );
+                    lost.Add(CreationCutShort(resource, state, exception.GetType().Name));
                 }
 
                 throw;
@@ -275,6 +276,12 @@ internal sealed class ScenarioRunner(
             if (response.Failure == RestFailure.None && response.Status is >= 200 and < 300)
             {
                 Record(response);
+            }
+
+            // A timeout or a network error comes back as a response, not as an exception: the creation may have succeeded.
+            if (response.Failure == RestFailure.Network)
+            {
+                lost.Add(CreationCutShort(resource, state, NoResponse));
             }
 
             if (id is null)
@@ -434,6 +441,7 @@ internal sealed class ScenarioRunner(
         var pending = new List<(string Kind, JsonObject Fields)>();
         var captureFailures = new List<string>();
         var recorded = false;
+        var registered = false;
         void Record(ProbeRestResponse received)
         {
             if (recorded)
@@ -452,6 +460,7 @@ internal sealed class ScenarioRunner(
 
             if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && received.Status is >= 200 and < 300)
             {
+                registered = true;
                 cleanup.Add(
                     new CleanupItem(
                         stepCleanup.Route.Render(),
@@ -464,16 +473,19 @@ internal sealed class ScenarioRunner(
             }
         }
 
+        // What would have to be undone by hand if the request took effect without the tool knowing.
+        var undoable = step.Request!.Method == HttpMethod.Get ? null : step.Cleanup;
+        var trace = new SendTrace();
         ProbeRestResponse response;
         try
         {
-            response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
+            response = await rest.SendAsync(request with { OnSuccess = Record, Trace = trace }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            if (!recorded && step.Cleanup is { } cut && step.Request!.Method != HttpMethod.Get)
+            if (!registered && undoable is not null && trace.MayHaveTakenEffect(exception))
             {
-                lost.Add(CutShort(step, cut, exception));
+                lost.Add(CutShort(step, undoable, exception.GetType().Name));
             }
 
             throw;
@@ -484,6 +496,11 @@ internal sealed class ScenarioRunner(
 
         if (response.Failure != RestFailure.None)
         {
+            if (response.Failure == RestFailure.Network && undoable is not null)
+            {
+                lost.Add(CutShort(step, undoable, NoResponse));
+            }
+
             reason = response.FailureReason ?? response.Failure.ToString();
             WriteInconclusive(step, reason);
             return (Verdict.Inconclusive, reason, false);
@@ -635,16 +652,20 @@ internal sealed class ScenarioRunner(
                 };
             }
 
+            var undoable = item < series.CleanupEach.Count && spec.Method != HttpMethod.Get ? series.CleanupEach[item] : null;
+            var trace = new SendTrace();
             ProbeRestResponse response;
             try
             {
-                response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
+                response = await rest.SendAsync(request with { OnSuccess = Record, Trace = trace }, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                if (!recorded && item < series.CleanupEach.Count)
+                // A resource entry means that the cleanup of this item is registered.
+                if (resource is null && undoable is not null && trace.MayHaveTakenEffect(exception))
                 {
-                    lost.Add(CutShort(step, series.CleanupEach[item], exception));
+                    lost.Add(CutShort(step, undoable, exception.GetType().Name));
                 }
 
                 throw;
@@ -652,6 +673,11 @@ internal sealed class ScenarioRunner(
 
             if (response.Failure != RestFailure.None)
             {
+                if (response.Failure == RestFailure.Network && undoable is not null)
+                {
+                    lost.Add(CutShort(step, undoable, NoResponse));
+                }
+
                 failure = $"iteration {i + 1} of {series.Count}: {response.FailureReason ?? response.Failure.ToString()}";
                 break;
             }
@@ -835,31 +861,33 @@ internal sealed class ScenarioRunner(
         journal.Write("expectation", step.Number, entry);
     }
 
-    private async Task<IReadOnlyList<string>> UnwindAsync(List<CleanupItem> cleanup, RunState state)
+    private async Task<(IReadOnlyList<string> Failures, string? Redaction)> UnwindAsync(List<CleanupItem> cleanup, RunState state)
     {
         var failures = new List<string>();
+        string? redaction = null;
         for (var i = cleanup.Count - 1; i >= 0; i--)
         {
             var item = cleanup[i];
+            var done = item.Request.Method == HttpMethod.Delete ? "deleted" : "restored";
+            var succeeded = false;
             string outcome;
             long evidence = 0;
             try
             {
                 var request = RequestFactory.Build(item.Request, "cleanup", state, redactor, Expect.Status(200), isCleanup: true);
-                var response = await rest.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
+                // A 2xx is known before its entry is written: a fuse on the body does not turn a success into a failure.
+                var response = await rest.SendAsync(request with { OnSuccess = _ => succeeded = true }, CancellationToken.None)
+                    .ConfigureAwait(false);
                 evidence = response.JournalSeq;
                 outcome =
-                    response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
-                        ? (
-                            response.Status == 404 ? "already-gone"
-                            : item.Request.Method == HttpMethod.Delete ? "deleted"
-                            : "restored"
-                        )
-                        : "failed";
+                    response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? done
+                    : response.Failure == RestFailure.None && response.Status == 404 ? "already-gone"
+                    : "failed";
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                outcome = "failed";
+                redaction ??= (exception as RedactionFailureException)?.Message;
+                outcome = succeeded ? done : "failed";
             }
 
             if (outcome == "failed")
@@ -884,15 +912,23 @@ internal sealed class ScenarioRunner(
             catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
             {
                 // A journal that cannot be written (redaction failure, disk): the cleanup of the other resources goes on.
+                redaction ??= (journalFailure as RedactionFailureException)?.Message;
             }
         }
 
-        return failures;
+        return (failures, redaction);
     }
 
+    private const string NoResponse = "no response: timeout or network error";
+
+    /// <summary>The leftover of a setup creation whose ID never came back.</summary>
+    private static string CreationCutShort(SetupResource resource, RunState state, string cause) =>
+        $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
+        + $"({cause}) and may have succeeded: run `sweep` to remove it";
+
     /// <summary>The leftover of a request that changed something but whose response never came back: what to check by hand.</summary>
-    private static string CutShort(ProbeStep step, ProbeRequestSpec undo, Exception exception) =>
-        $"step {step.Number} was cut short ({exception.GetType().Name}) and may have taken effect: check, and undo by hand "
+    private static string CutShort(ProbeStep step, ProbeRequestSpec undo, string cause) =>
+        $"step {step.Number} was cut short ({cause}) and may have taken effect: check, and undo by hand "
         + $"({undo.Method.Method} {undo.Route.Render()}) or run `sweep` (channels, roles and guild commands named probe-…)";
 
     /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>

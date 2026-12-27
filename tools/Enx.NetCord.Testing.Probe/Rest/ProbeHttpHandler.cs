@@ -67,6 +67,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             );
         }
 
+        info.Trace?.Held();
         var path = CheckHost(request.RequestUri);
         var bodyBytes = request.Content is null
             ? null
@@ -122,6 +123,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
     {
         for (var attempt = 1; ; attempt++)
         {
+            info.Trace?.Held();
             await PaceAsync(info, cancellationToken).ConfigureAwait(false);
 
             using var message = Clone(original, bodyBytes, authorization);
@@ -133,6 +135,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             {
                 try
                 {
+                    info.Trace?.Left();
                     received = await base.SendAsync(message, linked.Token).ConfigureAwait(false);
                     bytes = await received.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
                 }
@@ -170,6 +173,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             outcome.RateLimitExhausted = false;
 
             // What the request created is recorded before anything that can fail: the entry below may be refused by the fuse.
+            info.Trace?.Answered(status);
             if (status is >= 200 and < 300)
             {
                 info.OnSuccess?.Invoke(
