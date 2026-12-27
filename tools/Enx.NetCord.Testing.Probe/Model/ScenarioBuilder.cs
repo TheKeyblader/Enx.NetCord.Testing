@@ -386,6 +386,13 @@ internal sealed partial class ScenarioBuilder
 
     private static void CheckMentions(string where, ProbeRequestSpec spec)
     {
+        // The mention of an account, even inert, only goes where the exception of that step names it.
+        var named = spec.Exemption?.Kind == GuardExceptionKind.RealMentions ? spec.Exemption.Accounts : [];
+        if (spec.Body?.Mentions.FirstOrDefault(account => named.All(n => n.ConfigurationKey != account.ConfigurationKey)) is { } stranger)
+        {
+            throw new ScenarioException($"{where}: the mention of {stranger.Label} needs RealMentions for that account on this request.");
+        }
+
         if (MessageRoutes.Classify(spec.Method, spec.Route.Template) is not { } route)
         {
             return;

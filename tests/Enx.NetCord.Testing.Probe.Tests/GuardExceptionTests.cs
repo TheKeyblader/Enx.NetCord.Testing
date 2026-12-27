@@ -229,6 +229,72 @@ public sealed class GuardExceptionTests
             )
         );
 
+    // --- The mention of a reference (MP-01I) -------------------------------------------------------------------------
+
+    private static void MentionStep(ScenarioBuilder s, string number, Func<ScenarioBuilder, ProbeJson> body, params string[] accounts)
+    {
+        var channel = s.TempTextChannel(s.Guild("G1"), "m");
+        var step = s.Step(number, "post").Rest(HttpMethod.Post, $"/channels/{channel}/messages").Json(body(s));
+        if (accounts.Length > 0)
+        {
+            step.RealMentions([.. accounts.Select(s.User)]);
+        }
+    }
+
+    [Fact]
+    public void Json_AMentionOfAReference_IsWrittenInsideItsString()
+    {
+        IProbeScenario scenario = new Inline(
+            "UR-903",
+            s =>
+            {
+                var operatorUser = s.User("Operator");
+                ProbeJson body = $$"""{"content": "hi {{operatorUser.Mention}}!", "id": {{operatorUser}} }""";
+
+                Assert.Equal("""{"content": "hi <@$Operator>!", "id": "$Operator" }""", body.RenderForPlan());
+                // Both forms stay inside their string, whatever the value holds.
+                Assert.Equal("""{"content": "hi <@1\"2>!", "id": "1\u00222" }""", body.Render(_ => "1\"2"));
+                Assert.Equal([operatorUser], body.Mentions);
+            }
+        );
+
+        ScenarioPlans.Build(scenario);
+    }
+
+    [Fact]
+    public void Build_AMentionOfAReferenceWithoutTheExceptionForIt_IsAPlanError()
+    {
+        var withoutException = Refusal(
+            "UR-903",
+            s => MentionStep(s, "1", s => $$"""{"content": "{{s.User("Operator").Mention}}", "allowed_mentions": {"parse": []} }""")
+        );
+        var notAMessage = Refusal(
+            "UR-903",
+            s =>
+                s.Step("1", "topic")
+                    .Rest(HttpMethod.Patch, $"/channels/{s.Channel("CH1")}")
+                    .Json($$"""{"topic": "{{s.User("Operator").Mention}}"}""")
+        );
+
+        Assert.Contains("needs RealMentions", withoutException);
+        Assert.Contains("needs RealMentions", notAMessage);
+    }
+
+    [Theory]
+    [InlineData("""{"content": "<@123456789012345678>"}""")]
+    [InlineData("""{"content": "see <#123456789012345678> now"}""")]
+    [InlineData("""{"content": "<@&123456789012345678>"}""")]
+    public void Build_ALiteralIdInAMention_IsAPlanError(string body)
+    {
+        var message = Refusal(
+            "UR-903",
+            s => s.Step("1", "post").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Json(ProbeJson.FromLiteral(body))
+        );
+
+        Assert.Contains("literal ID", message);
+        Assert.DoesNotContain("123456789012345678", message);
+    }
+
     // --- Routes ------------------------------------------------------------------------------------------------------
 
     [Theory]

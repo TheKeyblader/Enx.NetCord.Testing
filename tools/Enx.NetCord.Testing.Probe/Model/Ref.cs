@@ -62,9 +62,18 @@ internal sealed class Ref
     /// </summary>
     public int DefinedAt { get; }
 
+    /// <summary>
+    /// The mention of this account, written inside a JSON string: <c>"hello {{account.Mention}}"</c>. Only a step that declares
+    /// real mentions for the account accepts it.
+    /// </summary>
+    public UserMention Mention => new(this);
+
     /// <inheritdoc />
     public override string ToString() => Label;
 }
+
+/// <summary>The mention <c>&lt;@id&gt;</c> of a symbolic account, inside a string of a JSON body.</summary>
+internal sealed record UserMention(Ref Account);
 
 /// <summary>
 /// A symbolic secret (an interaction or webhook token): usable in a route, masked everywhere else. It is refused in a

@@ -57,9 +57,7 @@ internal sealed class Ur019Members : IProbeScenario
         scenario.Deviation(
             "4: kicking the bot itself and the owner is refused by amendment 15F, 4 of ADR 0015 (if Discord accepted, the bot would leave the guild in the middle of the run and nothing would be cleaned up): a human gesture, with no run in progress; the intended result is 403 50013 twice"
         );
-        scenario.Deviation(
-            "19.b and 19.c name the sentinel 1, which is not an account: the guard lets it through (amendment 15F, 5)"
-        );
+        scenario.Deviation("19.b and 19.c name the sentinel 1, which is not an account: the guard lets it through (amendment 15F, 5)");
         scenario.Deviation(
             "6.a: the date is a fixed date far in the future (2099-01-01), which is more than 28 days after any run: the point's now+29 days cannot be written in a static plan"
         );
