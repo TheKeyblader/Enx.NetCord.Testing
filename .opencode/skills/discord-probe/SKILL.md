@@ -211,6 +211,11 @@ s'assouplit pour les besoins d'un scénario.
 Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../../../docs/technical/probe.md),
 « Modèle de scénario ». Ce qui suit est la façon de s'en servir.
 
+- **Raison d'une étape dépendante** : `Capture(path, out var x, "libellé-sans-espace")` nomme la référence ; ce
+  libellé est ce que lit l'analyse dans « {…} has no value » quand la précondition manque (UR-011 0.b). Ajouter à
+  l'étape de précondition une alternative qui dit le geste (`empty DM: write to the bot from the operator account`).
+- **Corps énorme** (limite de taille) : `ProbeJson.FromLiteral` avec une suite d'un même caractère : `plan`
+  l'abrège, le journal le tronque à 1 024 caractères ; au-delà de 30 s d'envoi, l'étape est `inconclusive`.
 - **Références** : `Guild("G1")`, `Channel("CH2")`, `User("Operator")`, `Application`, `Bot`,
   `Unknown` (l'ID `1`) donnent des `Ref`. `TempTextChannel(guild, "ur004", replaces: "CH1")` crée le
   salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (le plan affiche `replaces
@@ -288,10 +293,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 L'attendu d'une étape est ce que **fait le fake** ; ce que Discord a
 répondu d'autre et qui reste plausible est une alternative nommée (`guild with NEWS`, `structure checked
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
-alternative nommée est une information, pas une régression. Quand l'attendu est la cible d'une
-correction du fake pas encore faite (PAR-ERR-03C/D), l'alternative est `<libellé> (current fake, before
-PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`, routes `/channels/{channel_id}…`) ou `… before PAR-ERR-03D)`
-(`ScenarioLabels.CurrentFakeGuild`, routes `/guilds/{guild_id}…`) : tableau et lecture dans
+alternative nommée est une information, pas une régression. Quand une tâche change le fake, **le
+scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne une alternative
+`ScenarioLabels.FormerFake(libellé, tâche)`. Quand l'attendu est une observation ou la cible d'une
+correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
+(`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
 [`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Quand le **point** et le
 **fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
@@ -490,7 +496,8 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un champ numérique légitime de 15
   chiffres ou plus (masque de permissions) devra être déclaré par un `Ref` ou une exception à créer.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
-  littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1`.
+  littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
+  écrit `1` se passe donc par `Unknown`).
 - **Nettoyage** : il passe toujours par le registre (`Cleanup`, `CleanupEach`, ressources temporaires), jamais par
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).

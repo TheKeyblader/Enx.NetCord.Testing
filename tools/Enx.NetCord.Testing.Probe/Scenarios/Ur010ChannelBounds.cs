@@ -8,7 +8,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-010, lot C: the conversion of a channel and the bounds by type (ADR 0013, § 1 and § 5). The expectation of a step is the
 /// hypothesis of the point, which the fake follows: a guild without <c>NEWS</c> refuses the conversion to an announcement channel
 /// (UR-004, UR-065) but lets the bot create one (E19, UR-066); the topic is at most 1024 characters outside a forum; a voice channel
-/// has a user limit of 99 at most and a bitrate bound (30052); a message in a media channel is 40058; a field that the type has no use
+/// has a user limit of 99 at most and a bitrate bound (30052); a message in a media channel is 50008; a field that the type has no use
 /// for is ignored without a <c>CHANNEL_UPDATE</c>. What UR-004 already settles on <c>PATCH /channels/{channel_id}</c> (the type of a
 /// text channel, the empty name, the creation of a type 14) is not asked again: steps 8.b and 8.c of the point are UR-004 12.a and
 /// 12.b, and 9.f is UR-004 2.a. The channels that need the Community feature (forum, media) are created with
@@ -238,7 +238,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Step("4", "send a message in a media channel")
             .Rest(HttpMethod.Post, $"/channels/{media}/messages")
             .Json($$"""{"content": "probe message"}""")
-            .Expect(Expect.Status(400).Code(40058).Or("another code for a channel that takes no message", Expect.Status(400).Code(50024)));
+            .Expect(Expect.Status(400).Code(50008).Or("another code for a channel that takes no message", Expect.Status(400).Code(50024)));
 
         // Step 5: the thread defaults of an announcement channel.
         scenario

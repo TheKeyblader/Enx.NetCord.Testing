@@ -4,12 +4,11 @@ using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-014: reactions, the codes and the rules of the emoji. The expectation of a step is the point's hypotheses (M1-REST-04),
-/// which the fake follows, with the order of the checks of amendment 05C of ADR 0005: the channel (E1), then the form of the
-/// emoji (E3), then the message, and a malformed message ID under an unknown channel is a <c>10003</c> (E7). The routes of
-/// reactions have no route scope yet (PAR-ERR-03D), so the fake still validates the path first: for steps 7 and 8.b the
-/// expectation is the target of the amendment and the named alternative "(current fake, before PAR-ERR-03C)" is what the fake
-/// answers today. What the point says Discord might answer instead is another named alternative.
+/// UR-014: reactions, the codes and the rules of the emoji, completed by what its first run left open (step 9), by UR-140
+/// (step 10) and by UR-160 (step 11). The expectation of a step is what the fake does, which follows the observations of
+/// 2026-12-06 (the channel, then the message, then the form of the emoji; the form of an ID of the path before them); the answer
+/// the fake gave before is a named alternative, as is what a point says Discord might answer. Steps 9 to 11 hold hypotheses that
+/// nobody has observed yet.
 /// </summary>
 internal sealed class Ur014Reactions : IProbeScenario
 {
@@ -18,6 +17,10 @@ internal sealed class Ur014Reactions : IProbeScenario
     private const string Heart = "❤";
     private const string HeartWithSelector = "❤️";
     private const string EAcute = "é";
+    private const string Japan = "日本";
+    private const string Information = "ℹ";
+    private const string InformationWithSelector = "ℹ️";
+    private const string Euro = "€";
 
     // Twenty-one distinct unicode emoji: the twenty the limit allows, then one more. The thumbs up of steps 1 and 5 is the ninth.
     private static readonly string[] Emojis =
@@ -62,7 +65,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         var channel = scenario.TempTextChannel(g1, "ur014", replaces: "CH1");
 
         scenario.Deviation(
-            "steps 0.a to 0.c send three messages of the bot in $CH1: $M for steps 1 to 3 and 6.a, a second one for the 21 emoji of step 4 (so that the reaction of step 3 does not count in the limit), a third one for steps 6.b to 6.d"
+            "steps 0.a to 0.c send three messages of the bot in $CH1: $M for steps 1 to 3, 6.a, 9 and 10, a second one for the 21 emoji of step 4 (so that the reaction of step 3 does not count in the limit), a third one for steps 6.b to 6.d"
         );
         scenario.Deviation("1.b: the user of the reaction is $Operator, who did not react");
         scenario.Deviation("3: the emoji that does not exist is wave:1 (the snowflake 1), not wave:1234");
@@ -70,11 +73,12 @@ internal sealed class Ur014Reactions : IProbeScenario
             "4: the 21 emoji are unicode emoji chosen by the scenario (steps 4.a to 4.u), then 4.v puts the first one again"
         );
         scenario.Deviation(
-            "a partial rerun (--steps) must include 0, which sends the messages: --steps 0,3 and not --steps 3, or the steps that use them are inconclusive"
+            "a partial rerun (--steps) must include 0, which sends the messages: --steps 0,9 and not --steps 9, or the steps that use them are inconclusive (9.e to 9.h and 11 need nothing from step 0)"
         );
         scenario.Deviation(
             "6: the e acute goes on $M; the heart and the heart with its variation selector go on the third message, which the final GET reads alone"
         );
+        scenario.Deviation("9.j and 10.e: the emoji or the user written 1 is the snowflake 1 the tool calls unknown (the same bytes)");
 
         // Step 0: the messages of the bot.
         scenario
@@ -99,10 +103,12 @@ internal sealed class Ur014Reactions : IProbeScenario
             .Expect(Expect.Status(200).WithBody("id", Json.Present));
 
         // Step 1: remove a reaction that is not there.
+        var formerRemoval = FormerFake("unknown emoji", "PAR-ERR-05A");
+
         scenario
             .Step("1.a", "remove the reaction of the bot when it did not react")
             .Rest(HttpMethod.Delete, Reaction(channel, message, ThumbsUp, "/@me"))
-            .Expect(Expect.Status(404).Code(10014).Or("fauxcord: 204", Expect.Status(204)));
+            .Expect(Expect.Status(204).Or(formerRemoval, Expect.Status(404).Code(10014)));
 
         scenario
             .Step("1.b", "remove the reaction of a user who did not react")
@@ -110,12 +116,12 @@ internal sealed class Ur014Reactions : IProbeScenario
                 HttpMethod.Delete,
                 ProbeRoute.From("/channels/", channel, "/messages/", message, "/reactions/", Encode(ThumbsUp), "/", operatorUser)
             )
-            .Expect(Expect.Status(404).Code(10014).Or("fauxcord: 204", Expect.Status(204)));
+            .Expect(Expect.Status(204).Or(formerRemoval, Expect.Status(404).Code(10014)));
 
         scenario
             .Step("1.c", "remove every reaction of an emoji nobody used")
             .Rest(HttpMethod.Delete, Reaction(channel, message, ThumbsUp, string.Empty))
-            .Expect(Expect.Status(404).Code(10014).Or("fauxcord: 204", Expect.Status(204)));
+            .Expect(Expect.Status(204).Or(formerRemoval, Expect.Status(404).Code(10014)));
 
         scenario
             .Step("1.d", "remove every reaction of a message that has none")
@@ -133,7 +139,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         scenario
             .Step("3", "react with a custom emoji that does not exist (wave:1)")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/{message}/reactions/wave:{unknown}/@me")
-            .Expect(Expect.Status(204).Or("unknown emoji", Expect.Status(404).Code(10014)));
+            .Expect(Expect.Status(400).Code(10014).Or(FormerFake("accepted", "PAR-ERR-05A"), Expect.Status(204)));
 
         // Step 4: the limit of twenty distinct emoji on one message, then the first one again.
         for (var i = 0; i < Emojis.Length; i++)
@@ -148,7 +154,8 @@ internal sealed class Ur014Reactions : IProbeScenario
             }
             else
             {
-                step.Expect(Expect.Status(400).Code(30010)).Observe("error message", "message");
+                step.Expect(Expect.Status(403).Code(30010).Or(FormerFake("status 400", "PAR-ERR-05A"), Expect.Status(400).Code(30010)))
+                    .Observe("error message", "message");
             }
         }
 
@@ -162,24 +169,34 @@ internal sealed class Ur014Reactions : IProbeScenario
             .Step("5", "list the users of an emoji with the type 2")
             .Rest(HttpMethod.Get, Reaction(channel, crowded, ThumbsUp, string.Empty))
             .Query("type", "2")
-            .Expect(Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES"))
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 1).")
+                    .FieldError("type", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")
+                    .Or(
+                        FormerFake("the choices alone", "PAR-ERR-05A"),
+                        Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES")
+                    )
+            )
             .Observe("errors tree", "errors");
 
         // Step 6: what counts as a unicode emoji.
         scenario
             .Step("6.a", "react with an e acute")
             .Rest(HttpMethod.Put, Reaction(channel, message, EAcute, "/@me"))
-            .Expect(Expect.Status(204).Or("not an emoji", Expect.Status(404).Code(10014)));
+            .Expect(Expect.Status(400).Code(10014).Or(FormerFake("accepted", "PAR-ERR-05A"), Expect.Status(204)));
 
         scenario
             .Step("6.b", "react with the heart")
             .Rest(HttpMethod.Put, Reaction(channel, hearts, Heart, "/@me"))
-            .Expect(Expect.Status(204).Or("the form without the variation selector is refused", Expect.Status(404).Code(10014)));
+            .Expect(Expect.Status(204).Or("the form without the variation selector is refused", Expect.Status(400).Code(10014)));
 
         scenario
             .Step("6.c", "react with the heart and its variation selector")
             .Rest(HttpMethod.Put, Reaction(channel, hearts, HeartWithSelector, "/@me"))
-            .Expect(Expect.Status(204).Or("the form with the variation selector is refused", Expect.Status(404).Code(10014)));
+            .Expect(Expect.Status(204).Or("the form with the variation selector is refused", Expect.Status(400).Code(10014)));
 
         scenario
             .Step("6.d", "read the message of the hearts: one reaction or two")
@@ -205,7 +222,7 @@ internal sealed class Ur014Reactions : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10003)
-                    .Or(CurrentFake("emoji checked first"), Expect.Status(404).Code(10014))
+                    .Or(FormerFake("emoji checked first", "PAR-ERR-03C"), Expect.Status(404).Code(10014))
                     .Or("emoji checked first, status 400 (the point words it so)", Expect.Status(400).Code(10014))
             );
 
@@ -216,16 +233,187 @@ internal sealed class Ur014Reactions : IProbeScenario
             .Expect(
                 Expect
                     .Status(404)
-                    .Code(10014)
-                    .Or("message looked up first", Expect.Status(404).Code(10008))
-                    .Or("status 400 (the point words it so)", Expect.Status(400).Code(10014))
+                    .Code(10008)
+                    .Or(FormerFake("emoji checked first", "PAR-ERR-03C"), Expect.Status(404).Code(10014))
+                    .Or("emoji checked first, status 400 (the point words it so)", Expect.Status(400).Code(10014))
             );
 
         scenario
             .Step("8.b", "react in a channel that does not exist, with a message ID that is not a number")
             .Rest(HttpMethod.Put, ProbeRoute.From("/channels/", unknown, "/messages/abc/reactions/", Encode(ThumbsUp), "/@me"))
-            .Expect(Expect.Status(404).Code(10003).Or(CurrentFake("form of the path first"), Expect.Status(400).Code(50035)));
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake.")
+                    .Or("channel looked up first", Expect.Status(404).Code(10003))
+            )
+            .Observe("errors tree", "errors");
+
+        // Step 9: what the first run left open (UR-072: status and order of 10014 outside the PUT; UR-071: the letters).
+        scenario
+            .Step("9.a", "list the users of a malformed emoji")
+            .Rest(HttpMethod.Get, Reaction(channel, message, "x", string.Empty))
+            .Expect(Malformed(Expect.Status(200).WithBody("[0]", Json.Absent), "an empty list"))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("9.b", "remove the reaction of the bot with a malformed emoji")
+            .Rest(HttpMethod.Delete, Reaction(channel, message, "x", "/@me"))
+            .Expect(Malformed(Expect.Status(204), "accepted"))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("9.c", "remove the reaction of a user with a malformed emoji")
+            .Rest(HttpMethod.Delete, ProbeRoute.From("/channels/", channel, "/messages/", message, "/reactions/x/", operatorUser))
+            .Expect(Malformed(Expect.Status(204), "accepted"))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("9.d", "remove every reaction of a malformed emoji")
+            .Rest(HttpMethod.Delete, Reaction(channel, message, "x", string.Empty))
+            .Expect(Malformed(Expect.Status(204), "accepted"))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("9.e", "list the users of a malformed emoji on a message that does not exist")
+            .Rest(HttpMethod.Get, ProbeRoute.From("/channels/", channel, "/messages/", unknown, "/reactions/x"))
+            .Expect(UnknownMessageFirst());
+
+        scenario
+            .Step("9.f", "remove the reaction of the bot with a malformed emoji on a message that does not exist")
+            .Rest(HttpMethod.Delete, ProbeRoute.From("/channels/", channel, "/messages/", unknown, "/reactions/x/@me"))
+            .Expect(UnknownMessageFirst());
+
+        scenario
+            .Step("9.g", "remove the reaction of a user with a malformed emoji on a message that does not exist")
+            .Rest(HttpMethod.Delete, ProbeRoute.From("/channels/", channel, "/messages/", unknown, "/reactions/x/", operatorUser))
+            .Expect(UnknownMessageFirst());
+
+        scenario
+            .Step("9.h", "remove every reaction of a malformed emoji on a message that does not exist")
+            .Rest(HttpMethod.Delete, ProbeRoute.From("/channels/", channel, "/messages/", unknown, "/reactions/x"))
+            .Expect(UnknownMessageFirst());
+
+        scenario
+            .Step("9.i", "react with two Japanese characters")
+            .Rest(HttpMethod.Put, Reaction(channel, message, Japan, "/@me"))
+            .Expect(Expect.Status(400).Code(10014).Or("accepted", Expect.Status(204)));
+
+        scenario
+            .Step("9.j", "react with the digit 1 alone")
+            .Rest(HttpMethod.Put, ProbeRoute.From("/channels/", channel, "/messages/", message, "/reactions/", unknown, "/@me"))
+            .Expect(Expect.Status(400).Code(10014).Or("accepted", Expect.Status(204)));
+
+        scenario
+            .Step("9.k", "react with the letter a alone")
+            .Rest(HttpMethod.Put, Reaction(channel, message, "a", "/@me"))
+            .Expect(Expect.Status(400).Code(10014).Or("accepted", Expect.Status(204)));
+
+        scenario
+            .Step("9.l", "react with an existing custom emoji of another guild")
+            .NotAutomated(
+                "needs a custom emoji of a guild other than $G1 that the tool can name: no configured key holds one ($G2 is the guild without the bot, whose emojis it cannot read)"
+            );
+
+        scenario
+            .Step("9.m", "list the users of an emoji with the type -1")
+            .Rest(HttpMethod.Get, Reaction(channel, crowded, ThumbsUp, string.Empty))
+            .Query("type", "-1")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 1).")
+                    .FieldError("type", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.")
+                    .Or("the choices alone", Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES"))
+                    .Or("accepted", Expect.Status(200))
+            )
+            .Observe("errors tree", "errors");
+
+        // Step 10 (UR-140): the only letter that is an emoji, a symbol that is not one, an unknown user, super reactions.
+        scenario
+            .Step("10.a", "UR-140 (1): react with the information sign and its variation selector")
+            .Rest(HttpMethod.Put, Reaction(channel, message, InformationWithSelector, "/@me"))
+            .Expect(Expect.Status(204).Or("refused as a letter", Expect.Status(400).Code(10014)));
+
+        scenario
+            .Step("10.b", "UR-140 (1): react with the information sign alone")
+            .Rest(HttpMethod.Put, Reaction(channel, message, Information, "/@me"))
+            .Expect(Expect.Status(204).Or("refused without the variation selector", Expect.Status(400).Code(10014)));
+
+        scenario
+            .Step("10.c", "UR-140 (2): react with the euro sign, a symbol that is no emoji")
+            .Rest(HttpMethod.Put, Reaction(channel, message, Euro, "/@me"))
+            .Expect(Expect.Status(204).Or("refused like any text (the point expects it of Discord)", Expect.Status(400).Code(10014)));
+
+        scenario
+            .Step("10.d", "UR-140 (3): react with the thumbs up")
+            .Rest(HttpMethod.Put, Reaction(channel, message, ThumbsUp, "/@me"))
+            .Expect(Expect.Status(204));
+
+        scenario
+            .Step("10.e", "UR-140 (3): remove the thumbs up of a user who does not exist")
+            .Rest(
+                HttpMethod.Delete,
+                ProbeRoute.From("/channels/", channel, "/messages/", message, "/reactions/", Encode(ThumbsUp), "/", unknown)
+            )
+            .Expect(Expect.Status(204).Or("unknown user", Expect.Status(404).Code(10013)));
+
+        scenario
+            .Step("10.f", "UR-140 (4): a 21st emoji on a message whose 20 emoji include a super reaction")
+            .NotAutomated("needs a Nitro account that puts a super reaction by hand: no bot can add one (the point marks it optional)");
+
+        // Step 11 (UR-160): several errors of the path and of the query in one request.
+        scenario
+            .Step("11.a", "UR-160: a message ID and a limit that are not numbers")
+            .Rest(HttpMethod.Get, MalformedIdRoute(channel))
+            .Query("limit", "abc")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("message_id", "NUMBER_TYPE_COERCE")
+                    .FieldError("limit", "NUMBER_TYPE_COERCE")
+                    .Or("the path alone", Expect.Status(400).Code(50035).FieldError("message_id", "NUMBER_TYPE_COERCE"))
+                    .Or("the query alone", Expect.Status(400).Code(50035).FieldError("limit", "NUMBER_TYPE_COERCE"))
+            )
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("11.b", "UR-160: the same message ID with a limit of 0, a bound and not a conversion")
+            .Rest(HttpMethod.Get, MalformedIdRoute(channel))
+            .Query("limit", "0")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("message_id", "NUMBER_TYPE_COERCE")
+                    .WithBody("errors.limit", Json.Absent)
+                    .Or(
+                        "the conversion and the bound are both reported",
+                        Expect.Status(400).Code(50035).FieldError("message_id", "NUMBER_TYPE_COERCE").FieldErrorPresent("limit")
+                    )
+                    .Or("the query alone", Expect.Status(400).Code(50035).FieldErrorPresent("limit"))
+            )
+            .Observe("errors tree", "errors");
     }
+
+    // A malformed emoji on the GET and the DELETEs: the fake keeps 404 until it is observed (UR-072), unlike the PUT (400).
+    private static RestExpectation Malformed(RestExpectation success, string successLabel) =>
+        Expect.Status(404).Code(10014).Or("status 400, as on the PUT", Expect.Status(400).Code(10014)).Or(successLabel, success);
+
+    // The message is looked up before the form of the emoji (observed on the PUT, extrapolated to the GET and the DELETEs).
+    private static RestExpectation UnknownMessageFirst() =>
+        Expect
+            .Status(404)
+            .Code(10008)
+            .Or("emoji checked first", Expect.Status(404).Code(10014))
+            .Or("emoji checked first, status 400 as on the PUT", Expect.Status(400).Code(10014));
+
+    // …/channels/{channel}/messages/abc/reactions/👍
+    private static ProbeRoute MalformedIdRoute(Ref channel) =>
+        ProbeRoute.From("/channels/", channel, "/messages/abc/reactions/", Encode(ThumbsUp));
 
     // The percent-encoding of the UTF-8 bytes of a unicode emoji, as the route takes it.
     private static string Encode(string emoji) => Uri.EscapeDataString(emoji);
