@@ -308,10 +308,21 @@ public sealed partial class Mp02AScenarioTests
         );
 
         Assert.Equal("mismatch", harness.Verdicts()["2.c"]);
-        Assert.Equal("a DM channel with a bot is created (the fake does not refuse it yet)", harness.AlternativeOf("2.c"));
+        Assert.Equal("a DM channel with a bot is created (current fake, before PAR-REST-01A)", harness.AlternativeOf("2.c"));
         Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^1].Path);
         Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
         Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Theory]
+    [InlineData("1", 403, 50025, "the grant is refused as a permission (current fake, before PAR-REST-01A)")]
+    [InlineData("2.a", 404, 10013, "the user is unknown (current fake, before PAR-REST-01A)")]
+    public async Task Ur003_TheObservedRefusalIsTheExpectation_AndTheAnswerOfTheFakeIsNamed(string step, int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync("UR-003", replica => replica.Overrides[step] = Error(status, code, "replica"));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
     }
 
     // --- UR-009 -------------------------------------------------------------------------------------------------------
@@ -556,7 +567,7 @@ public sealed partial class Mp02AScenarioTests
 
         Assert.DoesNotContain(plan.Steps.SelectMany(s => s.Observes), o => o.Path is "avatar" or "banner");
         var current = plan.Steps.Single(s => s.Number == "4").Expectation!;
-        Assert.Contains(current.Body, b => b.Path == "avatar" && b.Value is JsonExpectation.AbsentOrNullValue);
+        Assert.DoesNotContain(current.Body, b => b.Path is "avatar" or "discriminator" or "mfa_enabled");
         Assert.Contains(current.Body, b => b.Path == "banner" && b.Value is JsonExpectation.AbsentOrNullValue);
     }
 

@@ -743,7 +743,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | --- | --- | --- |
 | UR-001 | 7 (geste humain) ; 10.5 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.d à 2.f et 10 n'ont jamais été observés |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
-| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé montre `<profile avatar>`, le hash reste dans le JSONL |
+| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | aucun inattendu : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
@@ -872,6 +872,9 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-001 4.b | 403 `50001` (observé) | 404 `10004` | PAR-ERR-02A |
 | UR-001 9.a, 9.b | 404 `10004` (observé) | 400 `50035` | PAR-ERR-03D |
 | UR-001 10.7 | `50035` sur `role_id` seul (hypothèse, amendement 05I) | `50035` sur `role_id` et `color` | PAR-ERR-03D |
+| UR-003 1 | 400 `50033` (observé) | 403 `50025` | PAR-REST-01A |
+| UR-003 2.a | 400 `50033` (observé) | 404 `10013` | PAR-REST-01A |
+| UR-003 2.c | 400 `50007`, aucun salon (observé) | 200, DM créé (refermé à la fin) | PAR-REST-01A |
 | UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
 | UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
 | UR-004 24.g, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | aucune |
@@ -882,12 +885,10 @@ Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolati
 l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
 dit qu'elle est juste. À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
 
-Deux écarts du **point lui-même** avec le fake, écrits chacun dans le sens de ce que le point dit du
-fake. UR-009 6.b : le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
+Un écart du **point lui-même** avec le fake reste écrit dans le sens de ce que le point dit du
+fake : UR-009 6.b. Le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
 fake compte les salons, non les entrées, et rend 204 ; l'attendu principal est le fake (204), le texte
-du point est l'alternative nommée. UR-003 2.c : le point écrit 403 `50007` pour un DM vers un autre bot
-et dit que le fake « manque » ; l'attendu principal est le point (403), l'alternative nommée est ce que
-fait le fake aujourd'hui (il crée le DM). Aucune tâche de correction n'existe encore pour 2.c.
+du point est l'alternative nommée.
 
 ## Hypothèses et observations
 
