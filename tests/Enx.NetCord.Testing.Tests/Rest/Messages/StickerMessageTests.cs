@@ -457,8 +457,10 @@ public sealed class StickerMessageTests
         var wave = guild.Sticker("wave");
         var smile = guild.Sticker("smile");
         var other = guild.Sticker("other");
-        using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(
+        using var client = discord.CreateGatewayClient(new() { Intents = GuildMessages });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var sent = await client.Rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "hi", StickerIds = [wave, smile] },
             cancellationToken: Ct
@@ -475,13 +477,15 @@ public sealed class StickerMessageTests
         var list = string.Join(",", ids.Select(id => $"\"{id}\""));
 
         var exception = await SendRawFailingAsync(
-            rest,
+            client.Rest,
             HttpMethod.Patch,
             $"/channels/{general.Id}/messages/{sent.Id}",
             $$"""{"content":"edited","sticker_ids":[{{list}}]}"""
         );
-        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+        var read = await client.Rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
 
+        discord.Recorded.GatewayFrames.ShouldNotHaveDispatched("MESSAGE_UPDATE");
         AssertError(exception, HttpStatusCode.BadRequest, 50080);
         Assert.Equal("Cannot edit stickers within a message", exception.Error!.Message);
         Assert.Equal("hi", read.Content);
@@ -653,8 +657,10 @@ public sealed class StickerMessageTests
     // UR-180: the author is judged first, whatever the list is.
     [Theory]
     [InlineData("""{"sticker_ids":[]}""")]
+    [InlineData("""{"sticker_ids":null}""")]
     [InlineData("""{"sticker_ids":["424242"]}""")]
     [InlineData("""{"sticker_ids":["SAME"]}""")]
+    [InlineData("""{"flags":4,"sticker_ids":["SAME"]}""")]
     [Parity(EditRoute)]
     [Parity("50005")]
     [Parity("50080")]

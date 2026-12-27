@@ -1630,14 +1630,13 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, retire les stickers **et
   pose `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; `sticker_ids`, quel qu'il soit,
   est réservé à l'auteur, qui reçoit ensuite `CannotEditStickers` (`50080`) pour une autre liste que celle du message ;
-  un autre ne change que
-  `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une pièce à conserver que le message n'a
-  pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une édition ») ; des composants dont le premier niveau ne
-  convient pas au drapeau du message, ou un message V2 qui garde un `content`, des `embeds`, des stickers ou un `poll`
-  après l'édition ⇒ `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans
-  contenu, embed, pièce jointe, composant, sticker, sondage ni snapshot de forward ⇒ `EmptyMessage`, avant toute écriture.
-  `EditMessageInput.Components` est le
-  tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
+  un autre ne change que `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une pièce à conserver
+  que le message n'a pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une
+  édition ») ; des composants dont le premier niveau ne convient pas au drapeau du message, ou un message V2 qui garde
+  un `content`, des `embeds`, des stickers ou un `poll` après l'édition ⇒ `InvalidMessageComponents` (`50035`, voir
+  ci-dessous) ; une édition qui laisserait le message sans contenu, embed, pièce jointe, composant, sticker, sondage ni
+  snapshot de forward ⇒ `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le tableau complet
+  normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
   `JsonElement?` : une entrée d'édition sans liste passe `null`).
 - **Texte lu pour les mentions** (`MentionTextsOf`, `FakeDiscordState.Messages.cs`, seule sélection, commune à
@@ -1746,11 +1745,11 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   public n'a pas d'option de stickers. Une édition ne sait que les retirer (`EditMessageInput.StickerIds` vide) :
   `null` veut dire « non envoyé », la liste du message (mêmes IDs, même ordre, lue sur sa copie) est acceptée sans
   effet, et toute autre liste rend `StateFailureKind.CannotEditStickers` (`50080`), après `CannotEditOtherAuthor` et
-  avant toute écriture. Le callback 7 et les éditions par jeton ne les touchent pas : un message qui en a n'y est jamais vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`). Un forward copie ceux
-  du message source dans `ForwardedMessageValue.Stickers`. Rendu : `sticker_items` (`MessageWire.ToStickerItems`),
-  omis sans sticker, au premier niveau et dans le snapshot d'un forward ; `MessageContentAccess.Hide` les laisse (les
-  champs vidés sans `MESSAGE_CONTENT` sont `content`, `embeds`, `attachments`, `components`, `poll`). Règles et
-  hypothèses des refus : [`rest-validation.md`](rest-validation.md), « Messages : stickers ».
+  avant toute écriture. Le callback 7 et les éditions par jeton ne les touchent pas : un message qui en a n'y est
+  jamais vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`). Un forward copie ceux du message source dans
+  `ForwardedMessageValue.Stickers`. Rendu : `sticker_items` (`MessageWire.ToStickerItems`), omis sans sticker, au
+  premier niveau et dans le snapshot d'un forward ; `MessageContentAccess.Hide` les laisse (les champs vidés sans
+  `MESSAGE_CONTENT` sont `content`, `embeds`, `attachments`, `components`, `poll`). Règles et hypothèses des refus : [`rest-validation.md`](rest-validation.md), « Messages : stickers ».
 - **Médias des composants V2** (M2-06, « Unfurled Media Item », `components/reference.mdx` : seul `url` est
   réglable, le reste est donné par l'API) : `MessageComponents.Normalize` ne garde de chaque média (miniature,
   élément de galerie, fichier) que son `url` et pose les défauts que les schémas de réponse exigent (séparateur :
