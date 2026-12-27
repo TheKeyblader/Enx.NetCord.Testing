@@ -36,7 +36,7 @@ modifié) ; le journal la porte.
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092, UR-125 (qui porte aussi UR-126,
-UR-127 et UR-139).
+UR-127 et UR-139), UR-135 (qui porte aussi le point (7) d'UR-125).
 
 ## Commandes
 
@@ -861,7 +861,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `UserInstallScenarioTests` (UR-125, payloads du fake écrits à la main) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
@@ -933,6 +933,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 | UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.events, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
+| UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
 avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
@@ -1104,7 +1105,9 @@ donc trois handles de deux shards connectés l'un après l'autre, les passes 2 e
 ### Application installée par l'utilisateur (MP-UR125)
 
 `Ur125UserInstall` porte UR-125, UR-126, UR-127 et UR-139 : un geste par lieu, les attendus étant
-ceux du fake. Les aides communes sont dans `UserInstallProbe`.
+ceux du fake. `Ur135InstalledWithoutBot` porte UR-135, `$G2` cette fois autorisée sans le bot, et le
+point (7) d'UR-125. Les aides communes sont dans `UserInstallProbe`. Lancer **UR-125 d'abord** : il
+exige `$G2` sans autorisation, UR-135 l'exige autorisée.
 
 **Préparation, à la main** (l'outil ne prend aucun jeton OAuth2, UR-168) :
 
@@ -1143,6 +1146,37 @@ l'expulsion du bot, se joue dans UR-135.
 **Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes et le group DM. La
 commande globale est créée par `POST` sous un nom propre à la run et supprimée au nettoyage ;
 `sweep` ne la liste pas, la supprimer à la main après un processus tué.
+
+**UR-135, préparation en plus** (les lignes 1, 2 et 4 ci-dessus restent) :
+
+| À faire | Vérifié par | À remettre après |
+| --- | --- | --- |
+| Portail des développeurs, *OAuth2* → *URL Generator* : scope `applications.commands` **seul** ; ouvrir l'URL avec `$Operator` et choisir `$G2` | `0.g2` (200) ; contrôle « without the bot » avant la run | *Server Settings* → *Integrations* de `$G2` → retirer l'application (obligatoire avant de rejouer UR-125) |
+
+Pendant la run : `6.run` donne *Administrator* à `@everyone` de `$G2`, `7.run` commence par le
+retirer ; `7.run` et `8.run` invitent le bot (URL à scope `bot`), `8.run` l'expulse ; `9.run`
+réautorise `applications.commands` seul ; `11.g2` et `11.g1` désactivent une commande pour
+`@everyone` (retirer la surcharge de `$G1` avant `10c.run` si la commande n'est plus proposée).
+
+| Geste | Fait par | Ce qui le termine | Points |
+| --- | --- | --- | --- |
+| `4.run` commande de guilde dans `$CH2` | `$Operator` | interaction | UR-135 (4) |
+| `5.run` commande globale `[0, 1]` | `$Operator` | interaction | UR-135 (5) |
+| `6.run` `@everyone` administrateur, commande | `$Operator` | interaction | UR-135 (6) |
+| `7.run` retirer *Administrator*, inviter le bot | `$Operator` | `GUILD_CREATE` | UR-135 (7) |
+| `8.run` réinviter puis expulser | `$Operator` | `GUILD_DELETE` | UR-135 (8) |
+| `8.click` clic sur le bouton de `5.a` | `$Second` | interaction | UR-125 (7) |
+| `9.run` réautoriser | `$Operator` | Entrée | UR-135 (9) |
+| `11.g2`, `11.g1` permissions d'une commande | `$Operator` | Entrée, puis `APPLICATION_COMMAND_PERMISSIONS_UPDATE` | UR-135 (11) |
+| `10.run`, `10c.run` commandes dans `$G1` | `$Operator` | interaction | UR-135 (10) et son contrôle |
+
+**Relances** : `0` porte les préconditions, la connexion et les créations de commandes globales et de
+`$G1` ; la commande de `$G2` est l'étape `1.a`. Groupes : `0,2` (lectures), `0,1` (routes de
+commandes), `0,1,4`, `0,1,6`, `0,5`, `0,5,7,8` (le clic a besoin du bouton et de l'expulsion),
+`0,1,8,9`, `0,1,11`, `0,10,10c`.
+
+**Effets qui restent** : l'autorisation de `$G2` (à retirer), les messages envoyés dans `$CH2`, et
+après un processus tué le bot dans `$G2`, *Administrator* sur `@everyone` et les commandes globales.
 
 ### Effets qui restent après un run (MP-02A)
 

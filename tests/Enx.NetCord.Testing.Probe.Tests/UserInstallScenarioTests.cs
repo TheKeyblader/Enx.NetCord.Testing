@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -17,6 +18,9 @@ public sealed class UserInstallScenarioTests
     private const string BotDm = "1600000000000000003";
     private const string PairDm = "1600000000000000004";
     private const string GroupDm = "1600000000000000005";
+    private const string GuildCommandId = "1600000000000000006";
+    private const string BothId = "1600000000000000007";
+    private const string UserOnlyId = "1600000000000000008";
 
     private static string Token(int gesture) => FakeTokens.Interaction($"SyntheticUr125Token{gesture}0123456789");
 
@@ -166,10 +170,21 @@ public sealed class UserInstallScenarioTests
         fixture.Transports.Client = fixture.ScriptedClient((connection, shard) => shards[shard] = connection, Ids.G1);
         var said = new List<string>();
         var played = 0;
+        var lines = Channel.CreateUnbounded<string?>();
+        fixture.Typed = async token => await lines.Reader.ReadAsync(token);
         fixture.Say = text =>
         {
             said.Add(text);
-            if (text.StartsWith("ACTION", StringComparison.Ordinal) && played < payloads.Length)
+            if (!text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (text.Contains("press Enter", StringComparison.Ordinal))
+            {
+                lines.Writer.TryWrite(string.Empty);
+            }
+            else if (played < payloads.Length)
             {
                 shards[0].Push(payloads[played++]);
             }
@@ -272,5 +287,112 @@ public sealed class UserInstallScenarioTests
         Assert.Equal("mismatch", run.Fixture.Verdicts()["5.f"]);
         var alternative = run.Fixture.Expectations("5.f").Single()["alternative"]!.GetValue<string>();
         Assert.StartsWith("accepted", alternative, StringComparison.Ordinal);
+    }
+
+    private static string[] Ur135Payloads(string clickPermissions = "311296") =>
+        [
+            Interaction(1, 2, Command(GuildCommandId), Owners(Ids.G2, null), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "311296", null)),
+            Interaction(2, 2, Command(BothId), Owners(Ids.G2, Ids.Operator), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "311296", null)),
+            Interaction(3, 2, Command(GuildCommandId), Owners(Ids.G2, null), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "442368", null)),
+            Wire.GuildCreate(Ids.G2, 150),
+            Wire.Dispatch("GUILD_DELETE", 152, new JsonObject { ["id"] = Ids.G2 }.ToJsonString()),
+            Interaction(
+                6,
+                3,
+                Click("probe-ur135-go"),
+                Owners(null, Ids.Operator),
+                0,
+                InGuild(Ids.G2, Ids.CH2, Ids.Second, clickPermissions, null)
+            ),
+            PermissionsUpdate(Ids.G1, 160),
+            Interaction(
+                8,
+                2,
+                Command(UserOnlyId),
+                Owners(null, Ids.Operator),
+                0,
+                InGuild(Ids.G1, Ids.TempChannel, Ids.Operator, "442368", "8")
+            ),
+            Interaction(9, 2, Command(LocalId), Owners(Ids.G1, null), 0, InGuild(Ids.G1, Ids.TempChannel, Ids.Operator, "8", "8")),
+        ];
+
+    private static string PermissionsUpdate(string guild, int sequence) =>
+        Wire.Dispatch(
+            "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
+            sequence,
+            new JsonObject
+            {
+                ["id"] = LocalId,
+                ["application_id"] = Ids.App,
+                ["guild_id"] = guild,
+                ["permissions"] = new JsonArray(),
+            }.ToJsonString()
+        );
+
+    private static ProbeRestResponse Ur135Rest(ProbeRestRequest request, ScriptedWebSocketConnection shard, PlanReplica replica)
+    {
+        switch (request.Step)
+        {
+            case "1.a":
+                return Replies.Json(201, $$"""{"id":"{{GuildCommandId}}"}""");
+            case "0.global01":
+                return Replies.Json(201, $$"""{"id":"{{BothId}}"}""");
+            case "0.global1":
+                return Replies.Json(201, $$"""{"id":"{{UserOnlyId}}"}""");
+            case "0.g1cmd":
+                return Replies.Json(201, $$"""{"id":"{{LocalId}}"}""");
+            case "4.d":
+                return Replies.Json(200, """{"id":"1800000000000000001"}""");
+            case "9.a":
+                return Replies.Json(200, $$"""{"id":"{{GuildCommandId}}"}""");
+            case "7.b":
+                shard.Push(Wire.Dispatch("GUILD_DELETE", 151, new JsonObject { ["id"] = Ids.G2 }.ToJsonString()));
+                return replica.Answer(request);
+            default:
+                return replica.Answer(request);
+        }
+    }
+
+    [Fact]
+    public async Task Ur135_WithThePayloadsOfTheFake_MatchesEveryStepAndUndoesWhatItCreated()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest);
+
+        Assert.Null(run.Outcome.AbortReason);
+        Assert.Equal(0, run.Outcome.CleanupFailures);
+        Assert.Equal(9, run.Outcome.Gestures);
+        Assert.Equal(11, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        var verdicts = run.Fixture.Verdicts();
+        Assert.All(run.Plan.Steps, step =>
+            Assert.True(verdicts[step.Number] is "match" or "observed", $"{step.Number}: {verdicts[step.Number]}")
+        );
+        Assert.Equal(6, run.Transport.Requests.Count(r => r.Step == "4.d"));
+
+        var cleanups = run.Transport.Requests.Where(r => r.IsCleanup).Select(r => r.Path).ToList();
+        Assert.Contains($"/users/@me/guilds/{Ids.G2}", cleanups);
+        Assert.Contains($"/applications/{Ids.App}/commands/{BothId}", cleanups);
+        Assert.Contains($"/applications/{Ids.App}/commands/{UserOnlyId}", cleanups);
+        Assert.Contains($"/applications/{Ids.App}/guilds/{Ids.G2}/commands/{GuildCommandId}", cleanups);
+        Assert.Contains($"/applications/{Ids.App}/guilds/{Ids.G1}/commands/{LocalId}", cleanups);
+    }
+
+    [Fact]
+    public async Task Ur135_WhenTheApplicationIsNotAuthorizedInG2_StopsBeforeAnyWriteAndAnyGesture()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), (request, shard, replica) =>
+            request.Step == "0.g2" ? Replies.Json(403, """{"message":"Missing Access","code":50001}""") : Ur135Rest(request, shard, replica)
+        );
+
+        Assert.Equal(0, run.Outcome.Gestures);
+        Assert.Equal(["0.app", "0.g2"], run.Transport.Requests.Where(r => r.Step != "setup" && !r.IsCleanup).Select(r => r.Step));
+        Assert.Empty(run.Fixture.Journal.Of("gateway.frame"));
+    }
+
+    [Fact]
+    public async Task Ur135_ClickWithTheResponseBitsOfTheAuthorizer_IsAMismatch()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(clickPermissions: "442368"), Ur135Rest);
+
+        Assert.Equal("mismatch", run.Fixture.Verdicts()["8.click"]);
     }
 }

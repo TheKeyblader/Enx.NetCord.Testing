@@ -43,6 +43,7 @@ internal sealed class ScenarioCatalog
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
             new Ur125UserInstall(),
+            new Ur135InstalledWithoutBot(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
