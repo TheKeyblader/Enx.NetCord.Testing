@@ -95,7 +95,7 @@ public sealed class GuildCreateTests
             discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             member.GetProperty("user").GetProperty("id").GetString()
         );
-        // emojis: this guild has none (Identify_GuildWithEmojis_… has some); stickers: empty until the state models them (M4-REST-04).
+        // This guild has no emoji and no sticker; Identify_GuildWithEmojis_… and EmojiGuildObjectTests have some.
         foreach (
             var empty in new[]
             {
