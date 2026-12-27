@@ -383,7 +383,7 @@ public sealed class ModifyMessageTests
     [Theory]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     [Parity("50035")]
-    [InlineData("""{"content":5}""", "content", "BASE_TYPE_BAD_TYPE")]
+    [InlineData("""{"content":false}""", "content", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"embeds":{}}""", "embeds", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"allowed_mentions":[]}""", "allowed_mentions", "MODEL_TYPE_CONVERT")]
@@ -403,6 +403,46 @@ public sealed class ModifyMessageTests
         var exception = await SendRawFailingAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", body);
 
         Assert.Equal(code, FieldErrors(exception, path.Split('.')).First().Code);
+        Assert.Equal("text", (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Content);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    public async Task SendRequest_PatchWithANumericContent_StoresItsText()
+    {
+        // Observed on Discord (UR-011, step 10).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(general.Id, "text", cancellationToken: Ct);
+
+        using var edited = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"content":123}""");
+
+        Assert.Equal("123", edited.RootElement.GetProperty("content").GetString());
+        Assert.Equal("123", (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Content);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithAnArrayContent_Returns50035StringTypeConvert()
+    {
+        // Observed on Discord (UR-011, step 10).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(general.Id, "text", cancellationToken: Ct);
+
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"content":[]}"""
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, "content"));
+        Assert.Equal(("STRING_TYPE_CONVERT", "Could not interpret \"[]\" as string."), (error.Code, error.Message));
         Assert.Equal("text", (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Content);
     }
 

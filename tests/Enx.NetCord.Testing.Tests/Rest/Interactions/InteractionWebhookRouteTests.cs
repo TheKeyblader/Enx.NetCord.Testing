@@ -318,6 +318,29 @@ public sealed class InteractionWebhookRouteTests
         Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(exception, "allowed_mentions")).Code);
     }
 
+    [Fact]
+    [Parity(ExecuteRoute)]
+    public async Task SendRequest_FollowupWithANumericContent_StoresItsText()
+    {
+        // Extrapolated from the edit of a channel message, observed on Discord (UR-011, step 10).
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        using var body = Json("""{"content":123}""");
+
+        await using (
+            var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}",
+                cancellationToken: Ct
+            )
+        ) { }
+
+        Assert.Equal("123", Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Content);
+    }
+
     [Theory]
     [Parity(ExecuteRoute)]
     [Parity("50035")]

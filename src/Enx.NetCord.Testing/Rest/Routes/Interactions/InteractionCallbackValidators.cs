@@ -173,7 +173,7 @@ internal static class InteractionCallbackValidators
             );
         }
 
-        var content = FormValidation.ReadNullableString(root, "content", scope, out var changeContent);
+        var content = MessageFormReaders.ReadContent(root, scope, out var changeContent);
         if (content is not null)
         {
             FormValidation.CheckMaxLength(content, "content", MaxContentLength, scope);

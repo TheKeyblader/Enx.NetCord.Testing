@@ -1504,7 +1504,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
   d'un salon privé (`NotChannelRecipient`) ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
   le même nonce depuis moins de 5 minutes est rendu sans rien écrire (le nonce est par auteur, le doublon peut
-  vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce, hypothèse) ;
+  vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce ; la valeur
+  rendue porte le nonce **de la seconde requête**, dans son type, sans changer l'entité : observé, UR-129) ;
   le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
   (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
   `UnknownMessageReference` si la réponse doit échouer ; un message cité qui est un message système, c'est-à-dire d'un

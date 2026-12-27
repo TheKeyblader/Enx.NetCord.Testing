@@ -85,6 +85,7 @@ phase 2 n'a qu'une feuille.
 | `ReadEnumeration` | champ `$ref` d'une énumération (`type`, `video_quality_mode`) : un entier `int32` de l'énumération, ou une chaîne qui se lit comme tel (voir « `type` d'un salon de guilde ») ; absent et `null` = inchangé | pas un `int32` : `NUMBER_TYPE_COERCE` « Value "x" is not int32. » ; un `int32` hors énumération : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » |
 | `ReadQueryBoolean` | `true`, `false` sans casse, `1`, `0` | `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » |
 | `ReadOptionalString`, `ReadNullableString` | une chaîne (et `null` pour la seconde, qui distingue absent de `null`) | `BASE_TYPE_BAD_TYPE` « Value must be of type string. » |
+| `MessageFormReaders.ReadContent` | le `content` d'un message : comme `ReadNullableString`, plus un nombre, converti en texte | `STRING_TYPE_CONVERT` pour un tableau (« Messages : règles observées sur Discord », « `content` ») |
 | `CheckLength` | longueur en points de code dans les bornes | `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. » |
 | `CheckMaxLength`, `CheckMaxCount` | longueur ou nombre d'éléments sous la borne | `BASE_TYPE_MAX_LENGTH` « Must be 2000 or fewer in length. » |
 | `TryReadArray` | un tableau ; absent et `null` = rien | `BASE_TYPE_BAD_TYPE` « Value must be of type array. » |
@@ -119,7 +120,7 @@ les validateurs : un validateur ajoute **toutes** les erreurs qu'il trouve, `For
 `errors` du `50035`) en omet certaines.
 
 - `FormErrors.IsConversion(code)` classe chaque erreur par son code. Conversions : les codes en
-  `*_TYPE_COERCE` (`NUMBER`, `BIGINT`, `ENUM`) et `*_TYPE_CONVERT` (`BOOLEAN`, `MODEL`), `BASE_TYPE_BAD_TYPE`
+  `*_TYPE_COERCE` (`NUMBER`, `BIGINT`, `ENUM`) et `*_TYPE_CONVERT` (`BOOLEAN`, `MODEL`, `STRING`), `BASE_TYPE_BAD_TYPE`
   et `DATE_TIME_TYPE_PARSE`. Tout le reste est une contrainte : `NUMBER_TYPE_MIN`/`MAX`, `BASE_TYPE_BAD_LENGTH`,
   `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_REQUIRED`, `BASE_TYPE_CHOICES`, `BASE_TYPE_ARRAY_UNIQUE`,
   `IMAGE_INVALID`, `CHANNEL_NAME_INVALID`, les codes de commandes…
@@ -1001,12 +1002,25 @@ Champs : `url`, `footer.icon_url`, `author.url`, `author.icon_url`, `image.url`,
 
 | Cas | Erreurs au champ, dans l'ordre |
 | --- | --- |
-| schéma non admis et pas de `scheme://` bien formé (`x`, `/a/b`, `mailto:a`, `data:x`) | `URL_TYPE_INVALID_SCHEME` « Scheme "x" is not supported. Scheme must be one of ('http', 'https'). », puis `URL_TYPE_INVALID_URL` « Not a well formed URL. » |
-| URL `scheme://…` bien formée d'un autre schéma (`ftp://…`) | `URL_TYPE_INVALID_SCHEME` seul |
-| schéma admis, URL mal formée (`https://`) | `URL_TYPE_INVALID_URL` seul |
+| lien (`url`, `author.url`), schéma non admis, URL bien formée ou non (`x`, `ftp://…`, `attachment://…`) | `URL_TYPE_INVALID_SCHEME` « Scheme "x" is not supported. Scheme must be one of ('http', 'https'). », puis `URL_TYPE_INVALID_URL` « Not a well formed URL. » |
+| image (les quatre autres champs), pas de `scheme://` bien formé (`x`, `/a/b`, `data:x`) | `URL_TYPE_INVALID_URL` seul |
+| image, URL `scheme://…` bien formée d'un autre schéma (`ftp://…`) | `URL_TYPE_INVALID_SCHEME` seul (**hypothèse**) |
+| schéma admis, URL mal formée (`https://`), lien ou image | `URL_TYPE_INVALID_URL` seul |
 
 La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des composants gardent leurs propres règles
 (« Composants des messages »).
+
+### `content` (`MessageFormReaders.ReadContent`)
+
+Lecteur unique du `content` : envoi, édition, callback d'interaction, routes à jeton. La longueur (2000) est
+contrôlée ensuite, sur le texte.
+
+| Valeur | Résultat |
+| --- | --- |
+| chaîne, `null`, absent | comme `ReadNullableString` |
+| nombre | converti : le texte tel qu'envoyé (`123` ⇒ `"123"`, `1.50` ⇒ `"1.50"`) |
+| tableau | `50035` `content` : `STRING_TYPE_CONVERT` « Could not interpret "[]" as string. » (le JSON tel qu'envoyé) ; conversion, elle coupe les contraintes |
+| booléen, objet | `BASE_TYPE_BAD_TYPE` « Value must be of type string. » (non observé) |
 
 ### Autres règles
 
@@ -1016,6 +1030,7 @@ La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des co
 | édition qui conserve un `attachments[].id` que le message n'a pas | état (phase 2), `DiscordError.AttachmentNotFound` | à `attachments.N` (`data.attachments.N` au callback 7) : `ATTACHMENT_NOT_FOUND` « Attachment data not found » ([`state.md`](state.md), « Pièces conservées par une édition ») |
 | `GET …/messages` avec plusieurs curseurs | `MessageValidators.ReadWindow` | pas d'erreur : `around`, sinon `after`, sinon `before` |
 | `nonce` | `MessageValidators.ReadNonce` | rendu dans le type JSON reçu (nombre ou chaîne), en REST et dans `MESSAGE_CREATE` ; NetCord lit les deux comme une chaîne |
+| doublon `enforce_nonce` | état (`CreateMessage`) | le premier message, avec le `nonce` **tel qu'envoyé la seconde fois** (`456` puis `"456"` ⇒ `"456"`) ; rien n'est écrit ni dispatché, le message stocké garde le sien |
 | `crosspost` hors d'un salon d'annonces (salon de guilde) | état (`CrosspostMessage`, après `10003`/`50001`/`10008`) | 403 `50001` « Missing Access » (`MissingAccess`) ; la cause est le type de salon |
 | `crosspost` dans un DM | état | 403 `50003` |
 | `bulk-delete` dans un DM | état (le type du salon avant les messages) | 403 `50003` « Cannot execute action on a DM channel » |
@@ -1041,11 +1056,12 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | --- | --- | --- |
 | mentions exclusives | `users`, à la création (1.c) | `roles` ; callback, routes à jeton, édition |
 | `parse.N` | valeur inconnue (1.d) | valeur non chaîne |
-| URL d'embed | `embeds.0.url` = `"x"` (1.e) | les autres champs, les autres schémas, le cas `scheme://` |
+| URL d'embed | `embeds.0.url` = `"x"` (1.e) et en `ftp://` (UR-129) : deux erreurs ; `embeds.0.image.url` = `"x"` : `URL_TYPE_INVALID_URL` seul (UR-129) | `author.url` comme `url` ; miniature et icônes comme `image.url` ; image en `ftp://` ; les autres schémas |
+| `content` | à l'édition d'un message de salon : `123` converti, `[]` ⇒ `STRING_TYPE_CONVERT` (10) | envoi, callback, routes à jeton ; autres nombres, tableaux non vides ; booléen et objet (10.c ouvert, MP-UR011D) |
 | doublon de `bulk-delete` | un doublon (2.a) | plusieurs répétitions |
 | `ATTACHMENT_NOT_FOUND` | édition d'un message de salon (4.d) | callback 7, routes à jeton ; place après `50005` et avant composants et `50006` ; premier ID fautif seul |
 | `before` + `after` | 200, `after` l'emporte (7.i, **sonde non discriminante** : à refaire avec la variante de MP-UR011B) | `around` avant les deux |
-| `nonce` | nombre rendu en nombre (8, seul `123` envoyé) | chaîne rendue en chaîne ; `enforce_nonce` compare le texte : `123` et `"123"` sont le même nonce |
+| `nonce` | nombre rendu en nombre (8) ; chaîne rendue en chaîne, et `enforce_nonce` comparant le texte, `456` puis `"456"` rendant le premier message avec `"456"` (UR-129) | l'ordre inverse (`"456"` puis `456`) ; aucun dispatch au doublon |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
 | `crosspost` hors d'annonces | 403 `50001` sur un salon texte (3), le même bot crossposte dans un salon d'annonces (9.l) | les autres types à messages (voix, stage) ; ordre `10008` puis type ; `50003` en DM, non observé |

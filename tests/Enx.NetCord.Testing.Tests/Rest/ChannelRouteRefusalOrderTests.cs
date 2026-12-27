@@ -123,7 +123,7 @@ public sealed class ChannelRouteRefusalOrderTests
     [Parity(RemoveUser)]
     [Parity("50035")]
     [InlineData("GET", "/messages/abc", null)]
-    [InlineData("PATCH", "/messages/abc", """{"content":5}""")]
+    [InlineData("PATCH", "/messages/abc", """{"content":true}""")]
     [InlineData("DELETE", "/messages/abc", null)]
     [InlineData("POST", "/messages/abc/crosspost", null)]
     [InlineData("PUT", "/messages/pins/abc", null)]

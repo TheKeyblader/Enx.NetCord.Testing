@@ -97,11 +97,16 @@ internal sealed partial class FakeDiscordState
                 && _messages.TryGetValue(prior.MessageId, out var duplicate)
             )
             {
-                // The nonce is per author, not per channel: the duplicate may live in another channel (or a DM).
+                // The nonce is per author, not per channel: the duplicate may live in another channel (or a DM). Discord gives it back
+                // with the nonce as sent this time, so 456 then "456" answers "456" (observed, UR-129); the stored one does not change.
                 return Snapshot(
                     duplicate,
                     _channels.TryGetValue(duplicate.ChannelId, out var duplicateChannel) ? duplicateChannel.GuildId : null
-                );
+                ) with
+                {
+                    Nonce = input.Nonce,
+                    NumericNonce = input.NumericNonce,
+                };
             }
 
             MessageEntity? referenced = null;

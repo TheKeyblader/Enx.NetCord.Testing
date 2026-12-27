@@ -160,7 +160,7 @@ internal static class WebhookValidators
         FormErrors errors
     )
     {
-        var content = FormValidation.ReadNullableString(root, "content", errors, out var changeContent);
+        var content = MessageFormReaders.ReadContent(root, errors, out var changeContent);
         if (content is not null)
         {
             FormValidation.CheckMaxLength(content, "content", MaxContentLength, errors);
