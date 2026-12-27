@@ -1172,9 +1172,10 @@ fonctionnalités de la guilde ».
   l'ensemble) et `CanCreate(caller, guild, kind)`, vraie pour `Fixture` ; pour `Bot`, fausse pour
   `GuildAnnouncement` sans `NEWS`, `GuildStageVoice` sans `COMMUNITY`, et toujours pour `GuildMedia`.
 - **`CreateGuildChannel`** : `CanCreate` se juge au rang du type, après les refus des types 6, 21 et 14, avant le
-  parent. Type 5 : un refus qui porte dans `Choices` les dix valeurs de `ChannelValidators.GuildChannelTypes`
-  **sans 5** (un `StateFailureKind` propre, ou `InvalidChannelType` avec de quoi choisir le format : la liste
-  s'écrit ici entre accolades, pas en tuple) ; types 13 et 16 : `CannotExecuteOnChannelType`.
+  parent. Type 5 : un `StateFailureKind` **propre** (nom indicatif : `AnnouncementChannelRequiresNews`), **sans
+  `Choices`** ; types 13 et 16 : `CannotExecuteOnChannelType`. C'est `DiscordError` qui compose la liste du type
+  5, depuis `ChannelValidators.GuildChannelTypes` moins 5, entre accolades : `State/` ne dépend pas de `Rest/` et
+  ne connaît pas cette liste, qui est un fait du fil.
 - **Projections** : `GuildWire` (guilde et preview, donc `GUILD_CREATE` et `GUILD_UPDATE` par
   `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`), `InviteWire` et `InteractionWire` (guilde d'une
   interaction) écrivent aujourd'hui `Features = []` : chacun rend la liste du snapshot. `GuildProjection` la
@@ -1190,9 +1191,22 @@ fonctionnalités de la guilde ».
   et de `StageChannel` sont à récrire : ni l'un ni l'autre ne demande ni n'ajoute de fonctionnalité.
 - **Tests à adapter** : créations par REST des types 5, 13 et 16 (`Rest/Guilds/GuildChannelsTests`,
   `Conformance/Rest/GuildsConformanceTests`) ; conversion dans les deux sens avec `NEWS`
-  (`Rest/Channels/ModifyChannelTypeTests`, les cas « (0,) » ne changent pas) ; `Slowmode` d'un salon d'annonces
-  seedé (`Facade/SeedChannelTests`) ; les tests qui obtiennent un salon media par
+  (`Rest/Channels/ModifyChannelTypeTests`, les cas « (0,) » ne changent pas) ;
+  `AnnouncementChannel_Slowmode_ThrowsArgumentException` (`Facade/SeedChannelTests`) à **inverser** : le slowmode
+  est accepté et relu ; les tests qui obtiennent un salon media par
   `State.CreateGuildChannel(StateCaller.Fixture, …)` peuvent passer par `guild.MediaChannel`.
+- **Tests à écrire** : `features` rendues par **chaque** projection (`GET` et `PATCH /guilds/{guild_id}`, preview,
+  `GET /users/@me/guilds`, guilde d'une invitation, `GUILD_CREATE`, `GUILD_UPDATE`, champ `guild` d'une
+  interaction **et** `Interaction.Guild` relu du cache en transport `Gateway`) ; `SetFeatures` : **un seul**
+  `GUILD_UPDATE` par changement, aucun pour le même ensemble dans un autre ordre, aucun pour une guilde sans le
+  bot ; `MediaChannel` (guilde, catégorie, options) ; refus des noms mal formés.
+- **Textes à récrire dans la même tâche** (ils décrivent l'état d'avant) : ici, la ligne `GuildMedia` du tableau
+  de « Salons : types, familles, traits » (« créé par REST seulement, pas par le seed »), « Conversion de type »,
+  le pas 3 de « Seed des salons », la phrase sur `features` de « Réglages de la guilde », le tableau de « Seed »
+  et « Écarts entre le code et l'ADR 0013 » ; dans [`rest-validation.md`](rest-validation.md), la ligne
+  « création, type 5 » du tableau de `type`, E19, le lot C et le paragraphe qui suit « Hypothèses de l'ADR 0013 »
+  (« ne se voient par REST que pour 5 → 0 »), la ligne M4-REST-10 d'« À implémenter » ; dans la skill
+  `fake-rest-endpoint`, « un salon media n'est pas seedable » et la consigne de conversion 0 → 5 en `Fixture`.
 
 ### Adhésion et retrait d'un membre
 
@@ -2685,7 +2699,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde *discoverable*) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
+| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
 | sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |

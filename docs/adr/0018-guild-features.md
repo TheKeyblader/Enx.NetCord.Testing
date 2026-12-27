@@ -4,7 +4,8 @@
 - **Date** : 2026-12-27
 - **Auteur** : agent `architect`
 - **Tâches liées** : M4-ADR-10, M4-REST-10 ; M1-ADR-05G, PAR-ERR-03G, PAR-REST-02C, M4-REST-04, M4-REST-05
-- **Points utilisateur** (`docs/user-review.md`) : UR-010 (observé), UR-004, UR-007, UR-065, UR-066, UR-067
+- **Points utilisateur** (`docs/user-review.md`) : UR-010 (observé), UR-004, UR-065, UR-067 ; révisés : UR-006
+  (seed des salons), UR-007 (décision 3), UR-066
 
 > Cette ADR porte la décision. Modèle interne, ordre des refus, messages exacts et statut de chaque hypothèse :
 > [`docs/technical/state.md`](../technical/state.md), « Fonctionnalités de la guilde », et
@@ -66,7 +67,8 @@ bot lit déjà, ne ferme pas la liste, et rien n'arrive que le test n'ait écrit
 - Une guilde porte un **ensemble de fonctionnalités** : des chaînes de `A-Z`, `0-9` et `_`, sans doublon, gardées
   dans l'ordre où elles sont données. **Aucune par défaut** : une guilde neuve, comme celle d'UR-065.
 - **Ensemble ouvert.** Tout nom bien formé est gardé et rendu. Une fonctionnalité ne change le comportement du
-  fake que si une règle la lit (§ 3 aujourd'hui) ; sinon c'est une étiquette, que le bot peut lire.
+  fake que si une règle la lit (§ 3 aujourd'hui) ; sinon c'est une étiquette, que le bot peut lire
+  (`DISCOVERABLE`, `VERIFIED`, `PARTNERED`… : § 6).
 - **Une seule source pour toutes les projections** : `GET` et `PATCH /guilds/{guild_id}`, sa preview, `GET
   /users/@me/guilds`, la guilde d'une invitation, `GUILD_CREATE`, `GUILD_UPDATE` et la guilde d'une interaction
   rendent les fonctionnalités de l'état, plus jamais une liste vide en dur.
@@ -80,8 +82,8 @@ bot lit déjà, ne ferme pas la liste, et rien n'arrive que le test n'ait écrit
   `GUILD_CREATE` les porte).
 - **Ensuite** : `guild.SetFeatures([…])` **remplace** l'ensemble, comme `SetMemberRoles` ; une liste vide les
   retire toutes. C'est le geste d'un administrateur ou de Discord (activer la communauté, un partenariat) : il
-  publie un `GuildUpdated`, donc un `GUILD_UPDATE`, seulement si l'ensemble change, n'entre pas dans le journal
-  REST et vaut aussi pour une guilde sans le bot.
+  publie un `GuildUpdated`, donc un `GUILD_UPDATE`, seulement si l'ensemble change, et n'entre pas dans le journal
+  REST. Il vaut aussi pour une guilde sans le bot, où rien n'est dispatché, comme pour tout fait d'une telle guilde.
 - **`GuildFeatures`** : une classe statique de constantes `string`, **une par fonctionnalité que le fake
   interprète** (`Community`, `News` aujourd'hui). L'auto-complétion montre ainsi ce qui a un effet ; chaque tâche
   qui donne un effet à une fonctionnalité ajoute sa constante.
@@ -111,9 +113,10 @@ visibilité des guildes (amendement 04B de l'ADR 0004) et les limites d'emojis (
   n'est ni documenté ni observé ; le fake ne l'invente pas.
 - **Salon d'annonces dans une guilde sans `NEWS`** (une forme que seul le seed produit) : la règle d'UR-067 reste,
   liste « (0, 5) », retour en texte accepté et à sens unique. Avec `NEWS`, elle n'a plus cours : les deux sens.
-- Cette règle **révise** le dernier point du § 5 de l'ADR 0013 et la décision d'UR-066 (création permise sans la
-  fonctionnalité), et précise le § 5 de l'amendement 05C de l'ADR 0005 : « aucune guilde du fake n'a `NEWS` »
-  devient « une guilde a `NEWS` si le test la lui donne ».
+- Cette règle **révise** le dernier point du § 5 de l'ADR 0013, la décision 3 d'UR-007 (« aucune guilde n'exige
+  `NEWS` ou Community pour un salon d'annonces ou stage ») et celle d'UR-066 (création permise sans la
+  fonctionnalité), toutes deux validées avant l'observation. Elle précise le § 5 de l'amendement 05C de l'ADR
+  0005 : « aucune guilde du fake n'a `NEWS` » devient « une guilde a `NEWS` si le test la lui donne ».
 
 ### 4. Seed des salons
 
@@ -122,11 +125,20 @@ visibilité des guildes (amendement 04B de l'ADR 0004) et les limites d'emojis (
   *Rejeté* : refuser (casserait tout test qui sème un de ces salons, pour une forme que le fake sait porter) ;
   ajouter la fonctionnalité en silence (option C). Un test dont le **bot** crée ensuite un tel salon donne la
   fonctionnalité à la guilde.
-- **`Slowmode` vaut pour un salon d'annonces**, puisque Discord l'applique (UR-010) : la colonne « Annonces » de
-  la table du § 6 de l'ADR 0013 passe à « oui ». Seule une catégorie n'a pas de slowmode.
+- **`Slowmode` vaut pour un salon d'annonces**, puisque Discord l'applique (UR-010). Seule une catégorie n'a pas
+  de slowmode.
 - **`MediaChannel`** entre dans le seed, sur la guilde et sur une catégorie, avec la poignée et les options d'un
-  forum : le REST refusant le type 16 partout, le seed devient la seule porte d'un type que le bot peut
-  rencontrer (comme un sticker Lottie, ADR 0017). L'annuaire (14) reste hors du seed.
+  forum. L'annuaire (14) reste hors du seed.
+- **Ces deux points révisent le § 6 de l'ADR 0013 et UR-006**, validé le 2026-11-28 : la ligne `Slowmode` de la
+  table des options (« Annonces » passe à « oui ») et « Hors du seed : media et annuaire », qui devient
+  « annuaire ». Le reste d'UR-006 tient (poignées, parent lu dans l'appel, une classe d'options). La raison du
+  second : l'ADR 0013 écartait le salon media du seed parce qu'il se créait par `CreateGuildChannelAsync` ; le
+  REST refusant désormais le type 16 dans toute guilde (§ 3), le seed est la seule porte d'un type que le bot
+  rencontre dans de vraies guildes, comme un sticker Lottie (ADR 0017, § 2). *Rejeté* : garder la création
+  permise par REST, contre l'observation ; laisser le type inatteignable hors des tests d'état.
+- **Nom** : `MediaChannel`, d'après le terme de Discord (`GUILD_MEDIA`, « media channel »), comme
+  `AnnouncementChannel` et `StageChannel` ; `MediaForumGuildChannel` est le nom de la classe de NetCord, que la
+  doc XML cite.
 
 ### 5. Migration
 
@@ -137,14 +149,18 @@ paramètre facultatif en dernière position : compatible à la source, à recomp
 
 ### 6. Hors périmètre
 
-Aucun de ces points ne demande de nouvelle ADR : chacun est un contrôle de l'appelant `Bot` qui lit les
+Aucun de ces points ne demande de nouvelle ADR : chacun est une règle de l'appelant `Bot` qui lit les
 fonctionnalités, plus une constante.
 
 - **`50074`** (supprimer le salon des règles ou des mises à jour d'une guilde `COMMUNITY`) et `50086` : M4-REST-10B.
-- **`ROLE_ICONS`, `ENHANCED_ROLE_COLORS`**, et le Lottie d'une guilde `VERIFIED` ou `PARTNERED` : M4-REST-10C,
-  après une sonde, la réponse de Discord n'étant pas documentée. D'ici là le fake reste permissif (UR-007).
+- **`ROLE_ICONS`, `ENHANCED_ROLE_COLORS`** : M4-REST-10C, après une sonde, la réponse de Discord n'étant pas
+  documentée. D'ici là le fake reste **permissif** (UR-007) : icône et couleurs de rôle acceptées partout.
+- **Sticker Lottie** d'une guilde `VERIFIED` ou `PARTNERED` : à l'inverse, **refusé** par REST dans toute guilde
+  (ADR 0017, § 2) ; ces deux noms restent des étiquettes jusqu'à M4-REST-10C, qui les fera lire.
 - **`features` dans `PATCH /guilds/{guild_id}`** (les quatre modifiables) : toujours validé puis ignoré ;
   M4-REST-10D, après une sonde (liste complète ou différence, sort d'une fonctionnalité non modifiable).
+- **`DISCOVERABLE`** : une étiquette sans effet. La preview d'une guilde dont le bot n'est pas membre reste
+  refusée (404 `10004`), qu'elle la porte ou non ; M4-REST-10D, avec les autres fonctionnalités modifiables.
 - **Paliers de boost** et ce qu'ils ouvrent (plafond de bitrate, emplacements, `MORE_STICKERS`, bannière
   animée) : aucun `premium_tier` n'est modélisé ; pas de tâche.
 - Écran d'accueil, onboarding, découverte, vérification des membres : avec leurs routes.
@@ -164,7 +180,7 @@ namespace Enx.NetCord.Testing;
 /// <remarks>A guild can be given any other feature name: it is stored and returned, and changes nothing.</remarks>
 public static class GuildFeatures
 {
-    /// <summary>COMMUNITY: the bot can create stage channels. Discord enables NEWS along with it: give both.</summary>
+    /// <summary>COMMUNITY: the bot can create stage channels. Give both it and NEWS to describe a typical Community guild.</summary>
     public const string Community = "COMMUNITY";
 
     /// <summary>NEWS: the bot can create announcement channels and convert a text channel into one.</summary>
@@ -181,7 +197,8 @@ public SeededGuild Guild(
 /// <remarks>Existing channels stay. The Gateway sends GUILD_UPDATE only if the set changes; no REST request is recorded.</remarks>
 public void SetFeatures(IEnumerable<string> features);
 
-/// <summary>Creates a media channel outside any category and returns its handle. The bot cannot create one through REST.</summary>
+/// <summary>Creates a media channel (NetCord's MediaForumGuildChannel) outside any category and returns its handle.</summary>
+/// <remarks>The seed is the only way to get one: the bot cannot create a media channel through REST, in any guild.</remarks>
 public SeededForumChannel MediaChannel(string name, ulong? id = null, SeededChannelOptions? options = null);
 
 // SeededCategory: MediaChannel, same signature.
