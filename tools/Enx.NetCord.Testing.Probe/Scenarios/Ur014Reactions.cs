@@ -58,6 +58,7 @@ internal sealed class Ur014Reactions : IProbeScenario
     public void Describe(ScenarioBuilder scenario)
     {
         var g1 = scenario.Guild("G1");
+        var g5 = scenario.OptionalGuild("G5");
         var operatorUser = scenario.User("Operator");
         var unknown = scenario.Unknown;
 
@@ -79,6 +80,9 @@ internal sealed class Ur014Reactions : IProbeScenario
             "6: the e acute goes on $M; the heart and the heart with its variation selector go on the third message, which the final GET reads alone"
         );
         scenario.Deviation("9.j and 10.e: the emoji or the user written 1 is the snowflake 1 the tool calls unknown (the same bytes)");
+        scenario.Deviation(
+            "9.l: the emoji is the first one $G5 lists (optional key: a second guild of the bot, not $G2), and the bot is a member of that guild: it says nothing of a guild without the bot. A mismatch with 400 10014 or 403 50013 means reading \"first emoji of $G5\" first (available false, roles restricted) and the Use External Emojis permission of the bot in $CH1"
+        );
 
         // Step 0: the messages of the bot.
         scenario
@@ -310,10 +314,22 @@ internal sealed class Ur014Reactions : IProbeScenario
             .Rest(HttpMethod.Put, Reaction(channel, message, "a", "/@me"))
             .Expect(Expect.Status(400).Code(10014).Or("accepted", Expect.Status(204)));
 
+        // 9.l: the emoji is read in $G5, the optional second guild of the bot; without the key, both steps are inconclusive.
+        scenario
+            .Step("9.l0", "read the custom emojis of $G5, to take the first one")
+            .Rest(HttpMethod.Get, $"/guilds/{g5}/emojis")
+            .Capture("[0].id", out var foreignEmoji)
+            .Expect(Expect.Status(200).WithBody("[0].id", Json.Present))
+            .Observe("first emoji of $G5", "[0]");
+
         scenario
             .Step("9.l", "react with an existing custom emoji of another guild")
-            .NotAutomated(
-                "needs a custom emoji of a guild other than $G1 that the tool can name: no configured key holds one ($G2 is the guild without the bot, whose emojis it cannot read)"
+            .Rest(HttpMethod.Put, ProbeRoute.From("/channels/", channel, "/messages/", message, "/reactions/x:", foreignEmoji, "/@me"))
+            .Expect(
+                Expect
+                    .Status(204)
+                    .Or("unknown emoji", Expect.Status(400).Code(10014))
+                    .Or("missing permission to use an external emoji", Expect.Status(403).Code(50013))
             );
 
         scenario

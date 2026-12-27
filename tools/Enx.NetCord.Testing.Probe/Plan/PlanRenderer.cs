@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Plan;
 
@@ -119,6 +120,11 @@ internal static partial class PlanRenderer
                     lines.Add($"{Indent}via NetCord {call.Describe()}");
                 }
 
+                if (step.Request!.Exemption is { } exemption)
+                {
+                    lines.Add($"{Indent}exception: {ExemptionText(exemption)}");
+                }
+
                 break;
             case StepTrigger.Wait:
                 var length = step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
@@ -197,6 +203,11 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
         }
     }
+
+    private static string ExemptionText(GuardExemption exemption) =>
+        exemption.Kind == GuardExceptionKind.SelfDirectMessage
+            ? "self-dm"
+            : $"real-mentions ({string.Join(", ", exemption.Accounts.Select(account => account.Label))})";
 
     private static string HumanText(HumanSpec human) =>
         "ends on "
@@ -366,31 +377,39 @@ internal static partial class PlanRenderer
 }
 
 /// <summary>Defaults added to every request the tool sends.</summary>
-internal static partial class RequestDefaults
+internal static class RequestDefaults
 {
     /// <summary>
-    /// Adds <c>allowed_mentions: {"parse": []}</c> to the body of a request that creates or edits a message, unless the
-    /// step opts out (ADR 0015 section 2). Returns the body unchanged for any other request.
+    /// Adds <c>allowed_mentions: {"parse": []}</c> to the message of a request that creates or edits one, unless the step opts out
+    /// (ADR 0015 section 2): in <c>message</c> for the post of a forum, in <c>data</c> for a callback. The edit of a channel message is
+    /// left as written. Returns the body unchanged for any other request.
     /// </summary>
     public static JsonNode? WithAllowedMentions(HttpMethod method, string template, JsonNode? body, bool keep)
     {
-        if (keep || body is not JsonObject root || !CreatesMessage(method, template))
+        if (keep || body is not JsonObject root || MessageRoutes.Classify(method, template) is not { TakesDefault: true } route)
+        {
+            return body;
+        }
+
+        // Only the callbacks that create or edit a message (4, 7): in a defer, a modal or autocomplete choices, the field would be
+        // added to something the step is about.
+        if (
+            route.Kind == MessageRouteKind.InteractionCallback
+            && !(root["type"] is JsonValue kind && kind.TryGetValue<int>(out var type) && type is 4 or 7)
+        )
         {
             return body;
         }
 
         var target = root;
-        if (template.EndsWith("/callback", StringComparison.Ordinal))
+        if (route.ObjectKey is { } key)
         {
-            // Only the callbacks that create or edit a message (4, 7): in a defer, a modal or autocomplete choices, the field would be
-            // added to something the step is about.
-            var message = root["type"] is JsonValue kind && kind.TryGetValue<int>(out var type) && type is 4 or 7;
-            if (!message || root["data"] is not JsonObject data)
+            if (root[key] is not JsonObject message)
             {
                 return body;
             }
 
-            target = data;
+            target = message;
         }
 
         if (!target.ContainsKey("allowed_mentions"))
@@ -400,32 +419,4 @@ internal static partial class RequestDefaults
 
         return root;
     }
-
-    private static bool CreatesMessage(HttpMethod method, string template)
-    {
-        if (method == HttpMethod.Post && MessageCreate().IsMatch(template))
-        {
-            return true;
-        }
-
-        if (method == HttpMethod.Post && template.StartsWith("/webhooks/", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (method == HttpMethod.Post && InteractionCallback().IsMatch(template))
-        {
-            return true;
-        }
-
-        return method == HttpMethod.Patch
-            && template.StartsWith("/webhooks/", StringComparison.Ordinal)
-            && template.Contains("/messages/", StringComparison.Ordinal);
-    }
-
-    [GeneratedRegex(@"^/channels/\{\}/messages$")]
-    private static partial Regex MessageCreate();
-
-    [GeneratedRegex(@"^/interactions/\{\}/\{\}/callback$")]
-    private static partial Regex InteractionCallback();
 }

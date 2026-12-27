@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
 using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Probe.Model;
@@ -336,6 +338,7 @@ internal sealed partial class ScenarioBuilder
         }
 
         requires.ExceptWith(_optional);
+        CheckGuards(id, steps);
         return new ProbePlan(
             id,
             title,
@@ -350,6 +353,83 @@ internal sealed partial class ScenarioBuilder
             [.. _guildsWithoutBot]
         );
     }
+
+    // The guards that do not depend on a run (ADR 0015, amendment 15F): an exception outside the closed list, and a message the guard
+    // would surely refuse, are plan errors, seen by `plan`.
+    private void CheckGuards(string id, IReadOnlyList<ProbeStep> steps)
+    {
+        foreach (var setup in _setup)
+        {
+            CheckMentions($"The setup of {setup.Reference.Label}", setup.Create);
+        }
+
+        foreach (var step in steps)
+        {
+            var where = $"Step {step.Number}";
+            if (step.Request?.Exemption is { } exemption && !GuardExceptions.Allows(id, step.Number, exemption.Kind))
+            {
+                throw new ScenarioException(
+                    $"{where}: {id} is not in the closed list of exceptions for {exemption.Kind} (ADR 0015, amendment 15F)."
+                );
+            }
+
+            ProbeRequestSpec?[] requests = [step.Request, step.Cleanup, .. step.Series?.PerItem ?? []];
+            foreach (var request in requests)
+            {
+                if (request is not null)
+                {
+                    CheckMentions(where, request);
+                }
+            }
+        }
+    }
+
+    private static void CheckMentions(string where, ProbeRequestSpec spec)
+    {
+        // The mention of an account, even inert, only goes where the exception of that step names it.
+        var named = spec.Exemption?.Kind == GuardExceptionKind.RealMentions ? spec.Exemption.Accounts : [];
+        if (spec.Body?.Mentions.FirstOrDefault(account => named.All(n => n.ConfigurationKey != account.ConfigurationKey)) is { } stranger)
+        {
+            throw new ScenarioException($"{where}: the mention of {stranger.Label} needs RealMentions for that account on this request.");
+        }
+
+        if (MessageRoutes.Classify(spec.Method, spec.Route.Template) is not { } route)
+        {
+            return;
+        }
+
+        var text = spec.RawBody;
+        if (spec.Body is { } body)
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(body.Render(PlanSnowflake));
+            text = RequestDefaults
+                .WithAllowedMentions(spec.Method, spec.Route.Template, node, spec.KeepAllowedMentions)
+                ?.ToJsonString(Unescaped);
+        }
+
+        IReadOnlySet<string>? mentionable =
+            spec.Exemption?.Kind == GuardExceptionKind.RealMentions
+                ? spec.Exemption.Accounts.Select(PlanSnowflake).ToHashSet(StringComparer.Ordinal)
+                : null;
+        if (MessageGuard.Refusal(route, GuardPayload.Of(text), mentionable, null) is { } refusal)
+        {
+            throw new ScenarioException($"{where}: the guard would refuse this request: {refusal}.");
+        }
+    }
+
+    // Stand-ins for the IDs a plan does not know, one per account a mention may name.
+    private static string PlanSnowflake(Ref reference) =>
+        reference.ConfigurationKey switch
+        {
+            "Users:Operator" => "900000000000000001",
+            "Users:Second" => "900000000000000002",
+            _ => "900000000000000000",
+        };
+
+    private static readonly System.Text.Json.JsonSerializerOptions Unescaped = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     internal string NextLabel(string kind)
     {
@@ -424,6 +504,11 @@ internal sealed partial class ScenarioBuilder
                 {
                     yield return reference;
                 }
+
+                foreach (var reference in request.Exemption?.Accounts ?? [])
+                {
+                    yield return reference;
+                }
             }
         }
     }
@@ -476,6 +561,7 @@ internal sealed partial class StepBuilder
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
+    private GuardExemption? _exemption;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -835,6 +921,80 @@ internal sealed partial class StepBuilder
     }
 
     /// <summary>
+    /// Declares the named exception that lets the message of this step mention these accounts (ADR 0015, amendment 15F): only
+    /// <c>Users:Operator</c> and <c>Users:Second</c>, only on a step of the closed list (<see cref="GuardExceptions"/>).
+    /// </summary>
+    public StepBuilder RealMentions(params Ref[] accounts)
+    {
+        if (accounts.Length == 0 || accounts.Any(a => a.ConfigurationKey is not ("Users:Operator" or "Users:Second")))
+        {
+            throw new ScenarioException($"Step {Number}: real mentions only name Users:Operator and Users:Second.");
+        }
+
+        return Exempt(new GuardExemption(GuardExceptionKind.RealMentions, [.. accounts]));
+    }
+
+    /// <summary>
+    /// Declares the named exception that opens the direct message of the bot with itself (ADR 0015, amendment 15F): the
+    /// <c>recipient_id</c> of the body is <see cref="ScenarioBuilder.Bot"/>, on a step of the closed list.
+    /// </summary>
+    public StepBuilder SelfDirectMessage() => Exempt(new GuardExemption(GuardExceptionKind.SelfDirectMessage, []));
+
+    private StepBuilder Exempt(GuardExemption exemption)
+    {
+        if (_exemption is not null)
+        {
+            throw new ScenarioException($"Step {Number} declares two exceptions.");
+        }
+
+        _exemption = exemption;
+        return this;
+    }
+
+    private void CheckExemption()
+    {
+        if (_trigger != StepTrigger.Rest || _netCord is not null || _times != 0 || _rawBody is not null)
+        {
+            throw new ScenarioException(
+                $"Step {Number}: a named exception belongs to a single Rest request with a JSON body, not a series."
+            );
+        }
+
+        var fits =
+            _exemption!.Kind == GuardExceptionKind.RealMentions
+                ? MessageRoutes.Classify(_method!, _route!.Template)?.Kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit
+                : _method == HttpMethod.Post && _route!.Template == "/users/@me/channels" && NamesTheBot();
+        if (!fits)
+        {
+            throw new ScenarioException(
+                _exemption.Kind == GuardExceptionKind.RealMentions
+                    ? $"Step {Number}: real mentions go on POST /channels/{{c}}/messages or PATCH /channels/{{c}}/messages/{{m}} only."
+                    : $"Step {Number}: self-dm goes on POST /users/@me/channels with the bot as its recipient_id."
+            );
+        }
+    }
+
+    private bool NamesTheBot()
+    {
+        if (_body is null)
+        {
+            return false;
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(
+            _body.Render(reference => ReferenceEquals(reference, _scenario.Bot) ? "bot" : "other")
+        );
+        var root = document.RootElement;
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var recipients = root.EnumerateObject().Where(p => p.NameEquals("recipient_id")).Select(p => p.Value.ToString()).ToList();
+        return recipients.Count > 0 && recipients.All(r => r == "bot");
+    }
+
+    /// <summary>
     /// Registers a request for the cleanup, run (in reverse order, in a <c>finally</c>) once this step has succeeded and its
     /// captures are known. The route (and the body, when there is one) may use a reference this very step captures. The body is
     /// for a cleanup that restores a value instead of deleting a resource (a guild setting, a timeout).
@@ -967,6 +1127,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: files go with a single Rest request and its JSON body.");
         }
 
+        if (_exemption is not null)
+        {
+            CheckExemption();
+        }
+
         ProbeRequestSpec? request = null;
         SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
@@ -984,6 +1149,7 @@ internal sealed partial class StepBuilder
             )
             {
                 Files = [.. _files],
+                Exemption = _exemption,
             };
             if (_times > 0)
             {

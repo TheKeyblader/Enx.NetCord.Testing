@@ -77,7 +77,9 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             info.Files.Count > 0 ? info.Body
             : bodyBytes is null ? null
             : Encoding.UTF8.GetString(bodyBytes);
-        runtime.Policy.Check(request.Method, path, bodyText);
+        // The guards read what actually leaves, the parts of a multipart body included.
+        var payload = await GuardPayload.ReadAsync(request.Content, cancellationToken).ConfigureAwait(false);
+        runtime.Policy.Check(request.Method, path, payload, info.Exemption);
         var authorization = runtime.Credentials.HeaderFor(info.Auth);
         if (runtime.Budget.Exhausted && !info.IsCleanup)
         {
@@ -87,7 +89,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await SendWithRetriesAsync(request, info, outcome, bodyBytes, bodyText, authorization, cancellationToken)
+            var guarded = (path, payload);
+            return await SendWithRetriesAsync(request, info, outcome, bodyBytes, bodyText, guarded, authorization, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -121,6 +124,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         ProbeRequestOutcome outcome,
         byte[]? bodyBytes,
         string? bodyText,
+        (string Path, GuardPayload Payload) guarded,
         string? authorization,
         CancellationToken cancellationToken
     )
@@ -182,6 +186,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             info.Trace?.Answered(status);
             if (status is >= 200 and < 300)
             {
+                runtime.Policy.Record(original.Method, guarded.Path, guarded.Payload, info.Exemption, text);
                 info.OnSuccess?.Invoke(
                     new ProbeRestResponse(status, headers, text, ProbeRestResponse.ParseBody(text), outcome.ElapsedMs, attempt)
                 );

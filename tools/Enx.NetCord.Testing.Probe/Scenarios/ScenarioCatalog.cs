@@ -35,6 +35,11 @@ internal sealed class ScenarioCatalog
             new Ur049CommandScope(),
             new Ur051CommandLimits(),
             new Ur052FollowupTypeAndTokenScope(),
+            new Ur077CustomReactions(),
+            new Ur078GuildEmojis(),
+            new Ur079ApplicationEmojis(),
+            new Ur080GuildStickers(),
+            new Ur081ExpressionEvents(),
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
             new Ur042InteractionMessageRules(),
@@ -45,6 +50,7 @@ internal sealed class ScenarioCatalog
             new Ur145VoiceByMemberPatch(),
             new Ur150Presences(),
             new Ur153Replies(),
+            new Ur163ComponentsMentions(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
