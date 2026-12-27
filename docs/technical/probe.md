@@ -350,18 +350,29 @@ une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même p
 d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus.
 
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
-soit inscrit ajoute un `leftover` : création temporaire (« run `sweep` »), étape à `Cleanup` ou
-itération à `CleanupEach` (« may have taken effect », avec la requête qui défait), jamais un
-`GET`. Deux voies :
+soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
+`CleanupEach`, jamais un `GET`. Deux voies :
 
-- réponse `RestFailure.Network` (délai dépassé, erreur réseau : pas d'exception) ; `Refused` et
-  `RateLimited` n'en laissent pas ;
+- réponse lue sans exception et douteuse (`ScenarioRunner.Doubt`) : `RestFailure.Network` (délai
+  dépassé, erreur réseau) ou statut 5xx (« server error 502 »). `Refused` et `RateLimited` n'en
+  laissent pas. Un 5xx que l'attendu de l'étape ou une de ses alternatives nomme n'en laisse pas
+  non plus : l'auteur du scénario connaît cette réponse et ce qu'elle fait. Aucun scénario n'en
+  nomme aujourd'hui ; le 500 observé par UR-009 6.a tombe sur une étape sans `Cleanup` propre
+  (les salons qu'elle vise sont ceux que les étapes 1 suppriment), donc sans reste ;
 - exception à l'envoi, sauf quand `SendTrace.MayHaveTakenEffect` l'exclut : `ProbeAbortException`
   (401 inattendu, budget épuisé), requête pas encore partie, ou statut 3xx/4xx reçu. Partie sans
   réponse, répondue 2xx ou 5xx, ou transport qui ne dit rien : signalée.
 
-Un 5xx lu sans exception n'ajoute pas de reste (`setup` en échec ou étape `inconclusive`) ;
-`sweep` retrouve une ressource `probe-…` qu'il aurait créée.
+Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il retrouve
+(`SweepCanFind`) : un salon, un rôle ou une commande de guilde créés par un `POST` sous un nom
+`probe-…` (`probe` pour une commande). Sinon (DM, timeout, mute, ajout d'un membre, message,
+réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
+la création temporaire) et la requête qui défait.
+
+Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
+tout si le nettoyage inscrit par une autre étape envoie cette même requête (le timeout retiré
+après chaque étape 6 d'UR-019, par exemple) ; si ce nettoyage échoue, c'est son geste qui est
+listé.
 
 Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
