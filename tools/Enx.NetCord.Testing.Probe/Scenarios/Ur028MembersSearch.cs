@@ -25,12 +25,16 @@ internal sealed class Ur028MembersSearch : IProbeScenario
         var second = scenario.User("Second");
         var bot = scenario.Bot;
         var unknown = scenario.Unknown;
+        var channel = scenario.TempTextChannel(g1, "ur028");
 
         scenario.Costs(
             Cost.Destructive(
                 "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: a nickname $Second had before is not put back"
             ),
-            Cost.Destructive("3.h creates a role probe-ur028-… and gives it to $Second; the cleanup deletes the role")
+            Cost.Destructive("3.h creates a role probe-ur028-… and gives it to $Second; the cleanup deletes the role"),
+            Cost.Destructive(
+                "4.timeout puts $Second in timeout for five minutes; the cleanup lifts it (a timeout $Second already had is lifted too, and not put back)"
+            )
         );
         scenario.Deviation(
             "the member the run searches for is Users:Second, a member of $G1; $G1 must hold three members at least (the bot, the operator, $Second)"
@@ -43,7 +47,7 @@ internal sealed class Ur028MembersSearch : IProbeScenario
             "3: the exact username and display name are read from $Second (0.a, 0.b); the prefix and the case are tested on a nickname the run sets, since a prefix of a name read at run time cannot be written"
         );
         scenario.Deviation(
-            "4: the tool cannot write a date within 28 days of the run, so it puts nobody in timeout: put $Second in timeout by hand before the run for 4.a to show a match"
+            "4: $Second is put in timeout by the run, until the expires_at of a five-minute invite on a temporary channel (a plan cannot write a date relative to the run); 4.f is added"
         );
 
         scenario
@@ -250,13 +254,35 @@ internal sealed class Ur028MembersSearch : IProbeScenario
             .Json($$"""{"and_query": {"guild_joined_at": {"range": {"gte": 4102444800000} } } }""")
             .Expect(nobody.Or("the range is ignored", Expect.Status(200)));
 
-        // Step 4: the safety signals.
+        // Step 4: the safety signals. A plan cannot write a date relative to the run: the expiry of a short invite is one.
         scenario
-            .Step("4.a", "members whose timeout ends after 1970 (a member in timeout by hand, if any)")
+            .Step("4.invite", "create an invite of five minutes: its expiry is the end of the timeout")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/invites")
+            .Json($$"""{"max_age": 300, "unique": true}""")
+            .CaptureSecret("code", "invite", out var code)
+            .Capture("expires_at", out var until)
+            .Cleanup(HttpMethod.Delete, $"/invites/{code}")
+            .Expect(Expect.Status(200));
+
+        scenario
+            .Step("4.timeout", "put $Second in timeout for five minutes")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+            .Json($$"""{"communication_disabled_until": {{until}} }""")
+            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
+            .Expect(Expect.Status(200));
+
+        scenario
+            .Step("4.a", "members whose timeout ends after 1970")
             .Rest(HttpMethod.Post, $"/guilds/{g1}/members-search")
             .Json($$"""{"and_query": {"safety_signals": {"communication_disabled_until": {"range": {"gte": 0} } } } }""")
-            .Expect(Expect.Status(200).WithBody("total_result_count", Json.Present))
+            .Expect(secondFound.Or("the signal matches nobody", nobody))
             .Observe("members in timeout", "$");
+
+        scenario
+            .Step("4.f", "members whose timeout ends after 2100: nobody")
+            .Rest(HttpMethod.Post, $"/guilds/{g1}/members-search")
+            .Json($$"""{"and_query": {"safety_signals": {"communication_disabled_until": {"range": {"gte": 4102444800000} } } } }""")
+            .Expect(nobody.Or("the bound is ignored", secondFound));
 
         scenario
             .Step("4.b", "unusual DM activity: nobody")

@@ -37,7 +37,7 @@ public sealed partial class Mp02BScenarioTests
             }
 
             // The replica does not give a captured secret (the invite code): the test answers the creation of the invite.
-            if (id == "UR-030" && request.Step == "0.b" && !request.IsCleanup)
+            if (((id == "UR-030" && request.Step == "0.b") || (id == "UR-028" && request.Step == "4.invite")) && !request.IsCleanup)
             {
                 return Replies.Json(200, """{"code":"probeInvite","expires_at":"2030-01-01T00:05:00+00:00"}""");
             }
@@ -230,6 +230,7 @@ public sealed partial class Mp02BScenarioTests
         Assert.Equal(4102444800000, JsonNode.Parse(harness.Request("1.c").Body!)!["after"]!["guild_joined_at"]!.GetValue<long>());
         var restored = harness.Transport.Requests.Where(r => r.IsCleanup).ToList();
         Assert.Contains(restored, r => r.Method == HttpMethod.Patch && r.Body == """{"nick":null}""");
+        Assert.Contains(restored, r => r.Method == HttpMethod.Patch && r.Body == """{"communication_disabled_until":null}""");
         Assert.Contains(restored, r =>
             r.Method == HttpMethod.Delete && r.Path.StartsWith($"/guilds/{Ids.G1}/roles/", StringComparison.Ordinal)
         );
