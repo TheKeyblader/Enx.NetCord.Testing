@@ -32,6 +32,7 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
 
         scenario.Deviation("the point's /ping and /tag list are temporary commands probe-ur033-… and probe-ur033sub-… list");
         scenario.Deviation("the text channel without category, topic or message is the temporary one of the run");
+        scenario.Deviation("1 is one gesture for the point's /ping and its CHANNEL option: the command requires the option");
         scenario.Deviation(
             "3 and 4 are one gesture of one temporary global command probe-ur033dm-… with an optional channel option, run in the DM with the bot"
         );
@@ -86,7 +87,7 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
             .Where("data.options[0].type", Json.Is(1));
         scenario
             .Step("2", "a subcommand without options")
-            .Human($"In {room}, run {parent} list.", HumanCompletion.Command(parent).In(room))
+            .Human($"In {room}, run {parent} list. It will fail on screen: that is expected.", HumanCompletion.Command(parent).In(room))
             .Observe("data.options", "data.options")
             .ExpectDispatches(bot, window =>
                 window
@@ -100,7 +101,9 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
             .Rest(HttpMethod.Post, $"/users/@me/channels")
             .Json($$"""{"recipient_id": {{operatorUser}} }""")
             .Expect(Expect.Status(200))
-            .Capture("id", out var dm);
+            .Capture("id", out var dm)
+            // Every step after it is about that DM: without it, the gesture would be waited for until it expires.
+            .Precondition();
 
         scenario
             .Step("3.global", "create a global command with a channel option")
@@ -117,7 +120,7 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
         scenario
             .Step("3.run", "the global command in the DM with the bot: app_permissions and the channel chosen")
             .Human(
-                $"Open your DM with the bot and run /probe-ur033dm there. Note which channels the list of 'where' offers, pick the DM itself and send (if it offers none, send without it).",
+                $"Open your DM with the bot and run /probe-ur033dm there. Note which channels the list of 'where' offers, pick the DM itself and send (if it offers none, send without it). It will fail on screen: that is expected.",
                 HumanCompletion.Command(global).In(dm)
             )
             .Observe("app_permissions", "app_permissions")
@@ -130,6 +133,9 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
                     .Or("app_permissions is another value", other => other.InOrder(inDm))
                     .Or("the DM was not chosen", other =>
                         other.InOrder(Dispatch.Named("INTERACTION_CREATE").Where("app_permissions", Json.Is("442368")))
+                    )
+                    .Or("the DM was not chosen and app_permissions is another value", other =>
+                        other.InOrder(Dispatch.Named("INTERACTION_CREATE"))
                     )
             );
 

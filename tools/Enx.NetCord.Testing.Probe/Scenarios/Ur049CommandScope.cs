@@ -49,7 +49,7 @@ internal sealed class Ur049CommandScope : IProbeScenario
             scenario,
             "1",
             "the operator chooses the global entry",
-            $"In {room}, type /probe-ur049 : two entries have the same name. Send the one described 'probe: the GLOBAL entry'. If only one entry shows, send that one.",
+            $"In {room}, type /probe-ur049 : two entries have the same name. Send the one described 'probe: the GLOBAL entry'. If only one entry shows, send that one. It will fail on screen: that is expected.",
             bot,
             room,
             window =>
@@ -63,7 +63,7 @@ internal sealed class Ur049CommandScope : IProbeScenario
             scenario,
             "2",
             "the operator chooses the guild entry",
-            $"In {room}, type /probe-ur049 again and send the other one, described 'Temporary command of the probe'. If only one entry shows, send that one.",
+            $"In {room}, type /probe-ur049 again and send the other one, described 'Temporary command of the probe'. If only one entry shows, send that one. It will fail on screen: that is expected.",
             bot,
             room,
             window =>

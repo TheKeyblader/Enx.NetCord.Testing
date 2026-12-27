@@ -30,13 +30,20 @@ internal sealed class Ur044EphemeralDispatches : IProbeScenario
         );
         scenario.Costs(
             Cost.Note(
-                "needs a guild of the whitelist on shard 1 of 2, where the bot is: without one the steps are inconclusive; a partial rerun (--steps) takes 0.connect,1 (pass 1), 0.connect,1.run,1.a,1.d,2 (pass 2) or 0.connect,1.run,1.a,1.d,3 (pass 3), within the 15 minutes of the token"
+                "needs a guild of the whitelist on shard 1 of 2, where the bot is: without one 0.guild is inconclusive, nothing is sent and no IDENTIFY is used; a partial rerun (--steps) takes 0,1 (pass 1), 0,1.run,1.a,1.d,2,3 (passes 2 and 3: 3 is the control of 2) or 0,1.run,1.a,1.d,3 (pass 3), within the 15 minutes of the token"
             )
         );
 
         var direct = scenario.Gateway("direct", GatewayIntents.DirectMessages, shards: 2);
         var guildOnly = scenario.Gateway("guild", GatewayIntents.GuildMessages, shards: 2);
         var both = scenario.Gateway("both", GatewayIntents.GuildMessages | GatewayIntents.DirectMessages, shards: 2);
+
+        // Without a guild of shard 1 the run stops here: no IDENTIFY, and no instruction that names a resource it could not create.
+        scenario
+            .Step("0.guild", "a guild of the whitelist is on shard 1 of 2")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}")
+            .Expect(Expect.Status(200))
+            .Precondition();
 
         scenario.Step("0.connect", "connect two shards with DIRECT_MESSAGES only").Connect(direct);
 

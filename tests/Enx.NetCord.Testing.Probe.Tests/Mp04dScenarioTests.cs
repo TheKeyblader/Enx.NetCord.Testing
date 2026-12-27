@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
 using NetCord.Gateway;
@@ -47,32 +50,25 @@ public sealed class Mp04dScenarioTests
             }.ToJsonString()
         );
 
-    private static ProbeRestResponse Answer(ProbeRestRequest request) =>
+    // Setup and cleanup: the resources get the IDs the gestures name. A step of the plan is answered by the caller.
+    private static ProbeRestResponse Resources(ProbeRestRequest request) =>
         request switch
         {
-            { Method.Method: "POST" } when request.Path.StartsWith("/webhooks/", StringComparison.Ordinal) => Replies.Json(
-                200,
-                $$"""{"id":"15000000000000006{{request.Step[0]}}0","type":20}"""
-            ),
-            { Method.Method: "POST" } when request.Path.EndsWith("/messages", StringComparison.Ordinal) => Replies.Json(
-                201,
-                """{"id":"1500000000000000555"}"""
-            ),
-            { Method.Method: "POST", RouteTemplate: var route } when route.EndsWith("/channels", StringComparison.Ordinal) => Replies.Json(
+            { Method.Method: "DELETE" } => Replies.Json(200, "{}"),
+            { RouteTemplate: var route } when route.EndsWith("/channels", StringComparison.Ordinal) => Replies.Json(
                 201,
                 $$"""{"id":"{{Ids.TempChannel}}"}"""
             ),
-            { Method.Method: "POST", RouteTemplate: var route } when route.EndsWith("/commands", StringComparison.Ordinal) => Replies.Json(
+            { RouteTemplate: var route } when route.EndsWith("/commands", StringComparison.Ordinal) => Replies.Json(
                 201,
                 $$"""{"id":"{{CommandId}}"}"""
             ),
-            { Method.Method: "DELETE" or "GET" } => Replies.Json(200, "{}"),
-            _ => Replies.Empty(204),
+            _ => Replies.Json(201, """{"id":"1500000000000000555"}"""),
         };
 
     /// <summary>
-    /// Runs a whole scenario and checks that no token is written. Each gesture is the command of the run, unless the instruction asks for a
-    /// message.
+    /// Runs a whole scenario against a Discord that answers each step with its main expectation, so that every REST step must match, and
+    /// checks that no token is written. Each gesture is the command of the run, unless the instruction asks for a message.
     /// </summary>
     private static async Task<(ScriptedTransport Transport, GatewayFixture Fixture)> PlayAsync(string id, int gestures)
     {
@@ -91,7 +87,10 @@ public sealed class Mp04dScenarioTests
             }
         };
         var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
-        var transport = new ScriptedTransport(Answer);
+        var replica = new PlanReplica(plan, fixture.Configuration);
+        var transport = new ScriptedTransport(request =>
+            request.Step == "setup" || request.IsCleanup ? Resources(request) : replica.Answer(request)
+        );
 
         var outcome = await fixture.RunAsync(plan, transport: transport);
 
@@ -99,7 +98,9 @@ public sealed class Mp04dScenarioTests
         Assert.Empty(outcome.CleanupFailures);
         Assert.Equal(gestures, played);
         Assert.Equal(gestures, fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
-        Assert.DoesNotContain("inconclusive", fixture.Verdicts().Values);
+        var verdicts = fixture.Verdicts();
+        Assert.DoesNotContain("inconclusive", verdicts.Values);
+        Assert.All(plan.Steps.Where(s => s.Trigger == StepTrigger.Rest), step => Assert.Equal("match", verdicts[step.Number]));
         var summary = SummaryWriter.Build(fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
         for (var gesture = 1; gesture <= gestures; gesture++)
         {
@@ -174,6 +175,121 @@ public sealed class Mp04dScenarioTests
     }
 
     [Fact]
+    public async Task Ur044_WithoutAGuildOnShard1_StopsBeforeAnyIdentifyAndAnyGesture()
+    {
+        // Both guilds of the offline configuration are on shard 0.
+        var fixture = new GatewayFixture();
+        fixture.Transports.Client = fixture.ScriptedClient();
+        var said = new List<string>();
+        fixture.Say = said.Add;
+        var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-044")!.Describe);
+        var transport = new ScriptedTransport(Resources);
+
+        var outcome = await fixture.RunAsync(plan, transport: transport);
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Empty(transport.Requests);
+        Assert.Empty(fixture.Journal.Of("gateway.frame"));
+        Assert.DoesNotContain(said, line => line.StartsWith("ACTION", StringComparison.Ordinal));
+        Assert.All(fixture.Verdicts().Values, verdict => Assert.Equal("inconclusive", verdict));
+        var end = fixture.Journal.Of("step.end").First(e => e["step"]!.GetValue<string>() == "0.guild");
+        Assert.Contains("maps to shard 1 of 2", end["reason"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Ur044_WithAGuildOnShard1_JudgesTheThreePassesAndAnEphemeralLeakedUnderGuildMessages()
+    {
+        // Adding 2^22 to a snowflake moves it to the next shard of two.
+        var shard1 = (ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) + (1UL << 22)).ToString(CultureInfo.InvariantCulture);
+        var fixture = new GatewayFixture(
+            configuration: ProbeConfiguration.FromPairs([
+                .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+                new("Guilds:G3", shard1),
+            ])
+        );
+
+        // The handles connect one at a time: the last connection of a shard is the one of the current pass.
+        var shards = new ScriptedWebSocketConnection[2];
+        fixture.Transports.Client = fixture.ScriptedClient((connection, shard) => shards[shard] = connection);
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                shards[1].Push(Interaction(1, new JsonObject { ["guild_id"] = shard1 }));
+            }
+        };
+
+        // An ephemeral message reaches the bot on shard 0, without guild.
+        var sequence = 20;
+        void Ephemeral(string name, string id, string? content)
+        {
+            var data = new JsonObject { ["id"] = id, ["channel_id"] = Ids.TempChannel };
+            if (content is not null)
+            {
+                data["content"] = content;
+                data["flags"] = 64;
+                data["author"] = new JsonObject { ["id"] = Ids.Bot, ["username"] = "bot" };
+            }
+
+            shards[0].Push(Wire.Dispatch(name, sequence++, data.ToJsonString()));
+        }
+
+        const string Original = "1500000000000000601";
+        const string Leaked = "1500000000000000602";
+        const string Followup = "1500000000000000603";
+        var transport = new ScriptedTransport(request =>
+        {
+            if (request.Step == "setup" || request.IsCleanup)
+            {
+                return Resources(request);
+            }
+
+            switch (request.Step)
+            {
+                case "0.guild":
+                    return Replies.Json(200, "{}");
+                case "1.a":
+                    Ephemeral("MESSAGE_CREATE", Original, "ur044 direct");
+                    return Replies.Empty(204);
+                case "1.b":
+                    Ephemeral("MESSAGE_UPDATE", Original, "ur044 direct edited");
+                    return Replies.Json(200, $$"""{"id":"{{Original}}"}""");
+                case "1.c":
+                    Ephemeral("MESSAGE_DELETE", Original, null);
+                    return Replies.Empty(204);
+                case "2.a":
+                    // The leak: GUILD_MESSAGES alone receives the creation.
+                    Ephemeral("MESSAGE_CREATE", Leaked, "ur044 pass 2");
+                    return Replies.Json(200, $$"""{"id":"{{Leaked}}"}""");
+                case "2.b":
+                    return Replies.Json(200, $$"""{"id":"{{Leaked}}"}""");
+                case "3.a":
+                    Ephemeral("MESSAGE_CREATE", Followup, "ur044 pass 3");
+                    return Replies.Json(200, $$"""{"id":"{{Followup}}"}""");
+                case "3.b":
+                    Ephemeral("MESSAGE_UPDATE", Followup, "ur044 pass 3 edited");
+                    return Replies.Json(200, $$"""{"id":"{{Followup}}"}""");
+                case "3.c":
+                    Ephemeral("MESSAGE_DELETE", Followup, null);
+                    return Replies.Empty(204);
+                default:
+                    return Replies.Empty(204);
+            }
+        });
+
+        var outcome = await fixture.RunAsync(GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-044")!.Describe), transport: transport);
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Equal($"/guilds/{shard1}", transport.Requests.Single(r => r.Step == "0.guild").Path);
+        var verdicts = fixture.Verdicts();
+        Assert.All(new[] { "0.guild", "1.a", "1.b", "1.c", "2.b", "2.c", "3.a", "3.b", "3.c" }, step =>
+            Assert.Equal("match", verdicts[step])
+        );
+        Assert.Equal("mismatch", verdicts["2.a"]);
+    }
+
+    [Fact]
     public async Task Ur033_JudgesTheThreePayloadsAndDeletesTheGlobalCommand()
     {
         const string GlobalId = "1500000000000000444";
@@ -231,7 +347,7 @@ public sealed class Mp04dScenarioTests
             {
                 "3.dm" => Replies.Json(200, $$"""{"id":"{{Ids.Dm}}"}"""),
                 "3.global" when request.Method == HttpMethod.Post => Replies.Json(201, $$"""{"id":"{{GlobalId}}"}"""),
-                _ => Answer(request),
+                _ => Resources(request),
             }
         );
 
@@ -266,7 +382,7 @@ public sealed class Mp04dScenarioTests
             }
         };
         var transport = new ScriptedTransport(request =>
-            request is { Method.Method: "POST", Step: "0.global" } ? Replies.Json(201, $$"""{"id":"{{GlobalId}}"}""") : Answer(request)
+            request is { Method.Method: "POST", Step: "0.global" } ? Replies.Json(201, $$"""{"id":"{{GlobalId}}"}""") : Resources(request)
         );
 
         var outcome = await fixture.RunAsync(GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-049")!.Describe), transport: transport);

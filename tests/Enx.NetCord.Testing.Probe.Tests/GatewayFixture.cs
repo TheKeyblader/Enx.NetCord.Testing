@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -15,9 +16,11 @@ internal sealed class GatewayFixture
         TimeSpan? spacing = null,
         int slack = 10,
         IdentifyPacer? pacer = null,
-        ObservedTimeProvider? time = null
+        ObservedTimeProvider? time = null,
+        ProbeConfiguration? configuration = null
     )
     {
+        Configuration = configuration ?? Ids.Configuration();
         Time = time ?? new ObservedTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
         Journal = new MemoryJournal(time: Time);
         Credentials = new ProbeCredentials(Journal.Redactor, FakeTokens.Bot());
@@ -25,7 +28,7 @@ internal sealed class GatewayFixture
         Runtime = new GatewayRuntime(
             Transports,
             Journal.Writer,
-            Ids.Configuration(),
+            Configuration,
             Credentials,
             Time,
             new GatewaySettings(plannedIdentify, 1, spacing ?? TimeSpan.FromSeconds(5.5), slack),
@@ -34,6 +37,9 @@ internal sealed class GatewayFixture
         Runtime.Privacy.BotId = Ids.Bot;
         Session = new GatewaySession(Runtime, Journal.Writer, Journal.Redactor);
     }
+
+    /// <summary>The configuration of the runtime and of the runner.</summary>
+    public ProbeConfiguration Configuration { get; }
 
     public ObservedTimeProvider Time { get; }
 
@@ -66,8 +72,8 @@ internal sealed class GatewayFixture
         return new ScenarioRunner(
             scripted,
             Journal.Writer,
-            Ids.Configuration(),
-            TargetPolicy.From(Ids.Configuration()),
+            Configuration,
+            TargetPolicy.From(Configuration),
             Journal.Redactor,
             new InvalidResponseBudget(),
             Time,
