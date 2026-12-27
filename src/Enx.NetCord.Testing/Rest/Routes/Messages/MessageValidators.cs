@@ -176,7 +176,7 @@ internal static class MessageValidators
     /// A <c>null</c> content or embed list clears it. When <c>attachments</c> is sent it lists what to keep: an ID that is not the index of an
     /// uploaded file is an existing attachment to retain (the state refuses one the message does not have), and uploaded files are appended.
     /// An empty or <c>null</c> <c>sticker_ids</c> removes the stickers (<c>message.mdx</c>, Edit Message: reset to <c>[]</c>); the parameters of
-    /// the endpoint have no <c>sticker_ids</c> to add or replace any, so a non-empty list changes nothing.
+    /// the endpoint have no <c>sticker_ids</c> to add or replace any, so the state refuses a non-empty list that is not the message's (50080).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>An <see cref="EditMessageInput"/> payload, <c>50035</c> or <c>50109</c>.</returns>

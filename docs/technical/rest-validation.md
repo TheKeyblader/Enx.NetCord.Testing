@@ -206,7 +206,7 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
 | absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds` ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds`, des stickers ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
 
 La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
 connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
@@ -290,11 +290,16 @@ IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ 
 | `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` du message |
 | `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (une édition n'en ajoute aucun) quand le corps pose le drapeau |
 
+Rang à l'édition d'un message de salon : le `50035` de phase 1 passe avant tout refus d'état. Un corps qui pose le drapeau avec un
+`sticker_ids` non vide est donc refusé à `sticker_ids`, que la liste soit celle du message ou non, avant `50005` et `50080`. Puis l'état
+juge `50005`, `50080` (« Messages : stickers »), les pièces à conserver et enfin ces champs hérités sur le message après l'édition. Un
+`sticker_ids` non vide sans drapeau sur un message déjà V2 (qui n'a jamais de sticker) rend donc `50080`.
+
 Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` (ou `null`, à
 l'édition) sont vides : l'édition qui pose le drapeau et les remet à zéro est acceptée. Le callback 7 et les éditions par jeton n'ont pas de
 `sticker_ids` : un message à stickers n'y devient jamais V2. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une
-édition). Les pièces
-jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la doc, à confirmer.
+édition). Les pièces jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la
+doc, à confirmer.
 Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
 
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
@@ -326,7 +331,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
 | `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable |
 | `content`, `embeds`, `sticker_ids` ou `poll` à côté de `IS_COMPONENTS_V2` | `400` `50035` (documenté), au **champ** : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2`, « The field "content" cannot be used in a message with the IS_COMPONENTS_V2 flag. ». **Le code, le chemin et le message sont des hypothèses** (le code a été vu cité par des tiers, jamais observé ; UR-098 pour les codes des refus de structure, point utilisateur de M2-06) |
-| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds` ou `poll` | refusé par l'état, mêmes erreurs, un champ par erreur ; le message n'est pas modifié (`edited_timestamp` inchangé) ; le même contrôle vaut pour une édition qui ne pose pas le drapeau d'un message déjà V2 qui envoie un `content` |
+| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds`, des stickers ou `poll` | refusé par l'état, mêmes erreurs, un champ par erreur ; le message n'est pas modifié (`edited_timestamp` inchangé) ; le même contrôle vaut pour une édition qui ne pose pas le drapeau d'un message déjà V2 qui envoie un `content` |
 | `PATCH {"flags":32768}` seul par le bot sur le message **d'un autre auteur** | **refusé `50005`** (`CannotEditOtherAuthor`) : poser le drapeau est une édition de l'auteur (la règle de contenu non vidé s'y applique de toute façon) ; `SUPPRESS_EMBEDS` reste le seul drapeau qu'un autre change ; hypothèse (`MANAGE_MESSAGES` n'est pas calculé), point utilisateur de M2-06 |
 | composant fichier : `attachment://nom` qui ne désigne aucune pièce du message | accepté ; l'URL reste telle qu'envoyée, `name` et `size` du composant restent `null` (hypothèse, comme les embeds, UR-107) ; une URL qui n'est pas `attachment://` : `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` (hypothèse, UR-098) |
 | `id` de composant dupliqué | `COMPONENT_ID_DUPLICATED` à `id` du second (hypothèse, UR-098) |
@@ -1054,17 +1059,28 @@ Rang du refus : `10003`/`50001` (portée), `50035`/`50006` du corps, `50008` (sa
 
 **À l'édition** (`PATCH …/messages/{id}`). Le schéma `MessageEditRequestPartial` porte `sticker_ids` (1521 au plus),
 mais les paramètres d'Edit Message (`message.mdx`) n'en ont pas ; la seule mention est la remise à `[]` avant
-`IS_COMPONENTS_V2`. Donc : `[]` ou `null` retire les stickers (une édition du contenu : auteur seulement, `50005`, et
-`50006` si le message n'a plus rien) ; une liste non vide est lue puis **ignorée** ; absent, les stickers restent.
+`IS_COMPONENTS_V2`. Donc une édition n'ajoute ni ne remplace aucun sticker :
+
+| `sticker_ids` envoyé | Réponse |
+| --- | --- |
+| absent | les stickers restent |
+| `[]` ou `null` | ils sont retirés (`50006` si le message n'a plus rien) |
+| la liste du message (mêmes IDs, même ordre ; comparée à la copie du message, un sticker supprimé depuis compte) | acceptée, sans effet sur les stickers |
+| toute autre liste non vide (autres IDs, autre ordre, ID en plus ou en moins, message sans sticker) | **400 `50080`** « Cannot edit stickers within a message » (`DiscordError.CannotEditStickers`), rien n'est écrit |
+
+Envoyer le champ est une édition de l'auteur, même avec sa propre liste : un autre reçoit `50005`, jugé avant `50080`. Rang avec les champs
+hérités d'un message V2 : « Champs hérités d'un message V2 », plus haut.
 
 | Règle | Source | Statut |
 | --- | --- | --- |
 | utilisable = sticker de la guilde du salon | « stickers in the server » (`message.mdx`, Create Message) | documenté |
 | code et texte de `50081` | `opcodes-and-status-codes.mdx` | documenté ; son emploi et le statut 400 : hypothèses |
-| ID inconnu, autre guilde, non `available`, DM et group DM ⇒ `50081` | docs muettes (`10060`, `50600` non retenus) | hypothèse (UR à attribuer) |
-| un ID répété reste répété | spec sans `uniqueItems` | hypothèse (UR à attribuer) |
-| rang après la référence | docs muettes | hypothèse (UR à attribuer) |
-| édition : `[]`/`null` retire, liste non vide ignorée (`50080` « Cannot edit stickers within a message » non produit) | `message.mdx`, Edit Message | hypothèse (UR à attribuer) |
+| ID inconnu, autre guilde, non `available`, DM et group DM ⇒ `50081` | docs muettes (`10060`, `50600` non retenus) | hypothèse (UR-179) |
+| un ID répété reste répété | spec sans `uniqueItems` | hypothèse (UR-179) |
+| rang après la référence | docs muettes | hypothèse (UR-179) |
+| code et texte de `50080` | `opcodes-and-status-codes.mdx` | documenté ; son emploi et le statut 400 : hypothèses (UR-180) |
+| édition : `[]`/`null` retire | `message.mdx`, Edit Message et Components V2 | hypothèse (UR-180) |
+| même liste acceptée ; `50080` après `50005` | docs muettes | hypothèse (UR-180) |
 
 ## Messages : règles observées sur Discord (UR-011)
 

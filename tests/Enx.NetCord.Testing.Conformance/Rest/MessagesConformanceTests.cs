@@ -101,6 +101,7 @@ public sealed class MessagesConformanceTests
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
     }
 
+    // The refusal of the sticker sent: UR-179.
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]

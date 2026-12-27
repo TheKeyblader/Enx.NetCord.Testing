@@ -1627,8 +1627,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
   de son salon (« Interactions dans l'état », plus bas).
-- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, **et pose
-  `IS_COMPONENTS_V2`**, et seul il retire des stickers (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; un autre ne change que
+- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, retire les stickers **et
+  pose `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; `sticker_ids`, quel qu'il soit,
+  est réservé à l'auteur, qui reçoit ensuite `CannotEditStickers` (`50080`) pour une autre liste que celle du message ;
+  un autre ne change que
   `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une pièce à conserver que le message n'a
   pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une édition ») ; des composants dont le premier niveau ne
   convient pas au drapeau du message, ou un message V2 qui garde un `content`, des `embeds`, des stickers ou un `poll`
@@ -1716,8 +1718,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   ignorés, sans erreur. Le bit est stocké dans `MessageEntity.Flags` avec les autres, à la création (réponse 4,
   followup, `POST …/messages`, qui l'acceptent) comme à l'édition. L'édition qui pose le drapeau est jugée sur ce
   que le message a **après** elle (voir ci-dessous) et réservée à l'auteur (`CannotEditOtherAuthor`) ; les
-  `sticker_ids` non vides qu'elle envoie, qu'aucune édition n'enregistre, sont jugés par la phase 1 (hypothèses de
-  `rest-validation.md`, « Hypothèses de la structure des composants »).
+  `sticker_ids` non vides qu'elle envoie avec le drapeau sont refusés par la phase 1 (`rest-validation.md`,
+  « Champs hérités d'un message V2 »).
 - **Premier niveau et champs hérités d'une édition** (M2-05D, M2-06) : la phase 1 ne sait pas, pour une édition
   sans `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés
   plus le bit que l'édition pose) par `MessageComponents.CheckEdited(flags, composants, contenu, nombre d'embeds,
@@ -1738,16 +1740,17 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   Le message **copie** ces trois champs à sa création (`MessageEntity.Stickers`, `MessageSnapshot.Stickers`) et ne
   relit jamais `_stickers` : un sticker renommé ou supprimé ensuite ne change ni ne casse aucune projection, et aucune
   projection n'a à le chercher (les payloads d'interaction et la Gateway travaillent sur des valeurs détachées). Que
-  Discord garde l'ancien nom est une **hypothèse** (UR à attribuer). `CreateMessage` résout
+  Discord garde l'ancien nom est une **hypothèse** (UR-180). `CreateMessage` résout
   `CreateMessageInput.StickerIds` sous le verrou par `ResolveMessageStickers` (sticker de la guilde du salon et
   `Available`, sinon `StateFailureKind.InvalidStickerSent`, avant toute allocation d'ID), pour tout appelant ; le seed
-  public n'a pas d'option de stickers. Une édition ne sait que les retirer (`EditMessageInput.StickerIds` vide) ; une
-  liste non vide ne change rien, et `null` veut dire « non envoyé ». Le callback 7 et les éditions par jeton ne les
-  touchent pas : un message qui en a n'y est jamais vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`). Un forward copie ceux
+  public n'a pas d'option de stickers. Une édition ne sait que les retirer (`EditMessageInput.StickerIds` vide) :
+  `null` veut dire « non envoyé », la liste du message (mêmes IDs, même ordre, lue sur sa copie) est acceptée sans
+  effet, et toute autre liste rend `StateFailureKind.CannotEditStickers` (`50080`), après `CannotEditOtherAuthor` et
+  avant toute écriture. Le callback 7 et les éditions par jeton ne les touchent pas : un message qui en a n'y est jamais vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`). Un forward copie ceux
   du message source dans `ForwardedMessageValue.Stickers`. Rendu : `sticker_items` (`MessageWire.ToStickerItems`),
   omis sans sticker, au premier niveau et dans le snapshot d'un forward ; `MessageContentAccess.Hide` les laisse (les
   champs vidés sans `MESSAGE_CONTENT` sont `content`, `embeds`, `attachments`, `components`, `poll`). Règles et
-  hypothèses du refus : [`rest-validation.md`](rest-validation.md), « Messages : stickers ».
+  hypothèses des refus : [`rest-validation.md`](rest-validation.md), « Messages : stickers ».
 - **Médias des composants V2** (M2-06, « Unfurled Media Item », `components/reference.mdx` : seul `url` est
   réglable, le reste est donné par l'API) : `MessageComponents.Normalize` ne garde de chaque média (miniature,
   élément de galerie, fichier) que son `url` et pose les défauts que les schémas de réponse exigent (séparateur :

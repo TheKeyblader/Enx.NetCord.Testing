@@ -90,6 +90,7 @@ public sealed class StickerMessageTests
         );
     }
 
+    // UR-179.
     [Fact]
     [Parity(CreateRoute)]
     public async Task SendMessageAsync_RepeatedStickerId_KeepsEachOccurrence()
@@ -133,6 +134,7 @@ public sealed class StickerMessageTests
         Assert.Equal(1, item.GetProperty("format_type").GetInt32());
     }
 
+    // UR-179.
     [Theory]
     [InlineData("unknown")]
     [InlineData("other-guild")]
@@ -177,6 +179,7 @@ public sealed class StickerMessageTests
         discord.Recorded.GatewayFrames.ShouldNotHaveDispatched("MESSAGE_CREATE");
     }
 
+    // UR-179: the rank of 50081.
     [Theory]
     [InlineData("unknown-channel", HttpStatusCode.NotFound, 10003)]
     [InlineData("channel-without-bot", HttpStatusCode.Forbidden, 50001)]
@@ -219,6 +222,7 @@ public sealed class StickerMessageTests
         AssertError(exception, status, code);
     }
 
+    // UR-180.
     [Fact]
     [Parity(CreateRoute)]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]
@@ -392,7 +396,7 @@ public sealed class StickerMessageTests
     }
 
     [Fact]
-    [Parity("MESSAGE_CONTENT")]
+    [Parity("message-content")]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]
     public async Task GetMessageAsync_WithoutTheMessageContentIntent_KeepsTheStickers()
     {
@@ -435,23 +439,170 @@ public sealed class StickerMessageTests
         Assert.Single(update.GetProperty("sticker_items").EnumerateArray());
     }
 
+    // UR-180: an edit adds or replaces no sticker.
     [Theory]
-    [InlineData("""{"sticker_ids":["424242"]}""")]
-    [InlineData("""{"content":"edited","sticker_ids":["424242"]}""")]
+    [InlineData("other")]
+    [InlineData("unknown")]
+    [InlineData("added")]
+    [InlineData("removed-one")]
+    [InlineData("reordered")]
+    [InlineData("repeated")]
     [Parity(EditRoute)]
-    public async Task SendRequest_PatchWithStickerIds_ChangesNoSticker(string body)
+    [Parity("50080")]
+    public async Task SendRequest_PatchWithAnotherStickerList_Is50080AndWritesNothing(string change)
     {
         await using var discord = FakeDiscord.Create();
-        var (channel, sticker) = SeedSticker(discord);
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var wave = guild.Sticker("wave");
+        var smile = guild.Sticker("smile");
+        var other = guild.Sticker("other");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(channel, Stickers(sticker), cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "hi", StickerIds = [wave, smile] },
+            cancellationToken: Ct
+        );
+        ulong[] ids = change switch
+        {
+            "other" => [other],
+            "unknown" => [424242],
+            "added" => [wave, smile, other],
+            "removed-one" => [wave],
+            "reordered" => [smile, wave],
+            _ => [wave, smile, smile],
+        };
+        var list = string.Join(",", ids.Select(id => $"\"{id}\""));
 
-        using var edited = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{channel}/messages/{sent.Id}", body);
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            $$"""{"content":"edited","sticker_ids":[{{list}}]}"""
+        );
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
+        AssertError(exception, HttpStatusCode.BadRequest, 50080);
+        Assert.Equal("Cannot edit stickers within a message", exception.Error!.Message);
+        Assert.Equal("hi", read.Content);
+        Assert.Null(read.EditedAt);
+        AssertStickers(read.Stickers, (wave, "wave", StickerFormat.Png), (smile, "smile", StickerFormat.Png));
+    }
+
+    // UR-180. The sticker is deleted before the edit: the list is compared with the one the message has, no sticker is looked up.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Parity(EditRoute)]
+    [Parity("50080")]
+    public async Task SendRequest_PatchWithTheSameStickerList_IsAcceptedAndKeepsIt(bool deleted)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var sticker = guild.Sticker("wave");
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(general.Id, Stickers(sticker), cancellationToken: Ct);
+        if (deleted)
+        {
+            await rest.DeleteGuildStickerAsync(guild.Id, sticker, cancellationToken: Ct);
+        }
+
+        using var edited = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            $$"""{"content":"edited","sticker_ids":["{{sticker}}"]}"""
+        );
+
+        Assert.Equal("edited", edited.RootElement.GetProperty("content").GetString());
         var item = Assert.Single(edited.RootElement.GetProperty("sticker_items").EnumerateArray());
         Assert.Equal(Id(sticker), item.GetProperty("id").GetString());
     }
 
+    // UR-180: a message without sticker has an empty list, so any non-empty one differs from it.
+    [Fact]
+    [Parity(EditRoute)]
+    [Parity("50080")]
+    public async Task SendRequest_PatchWithStickerIdsOnAMessageWithoutSticker_Is50080()
+    {
+        await using var discord = FakeDiscord.Create();
+        var (channel, sticker) = SeedSticker(discord);
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(channel, "hi", cancellationToken: Ct);
+
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{channel}/messages/{sent.Id}",
+            $$"""{"sticker_ids":["{{sticker}}"]}"""
+        );
+        var read = await rest.GetMessageAsync(channel, sent.Id, cancellationToken: Ct);
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50080);
+        Assert.Empty(read.Stickers);
+        Assert.Null(read.EditedAt);
+    }
+
+    // UR-180: the legacy field of the body (50035, phase 1) is judged before the list is compared with the message's.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [Parity(EditRoute)]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchThatSetsComponentsV2AndSendsStickerIds_Is50035BeforeTheListIsCompared(
+        bool messageHasSticker,
+        bool sameList
+    )
+    {
+        await using var discord = FakeDiscord.Create();
+        var (channel, sticker) = SeedSticker(discord);
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(
+            channel,
+            new MessageProperties { Content = "hi", StickerIds = messageHasSticker ? [sticker] : [] },
+            cancellationToken: Ct
+        );
+        var id = sameList ? sticker : 424242;
+
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{channel}/messages/{sent.Id}",
+            $$"""{"flags":32768,"content":null,"sticker_ids":["{{id}}"],"components":[{"type":10,"content":"v2"}]}"""
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        Assert.Equal(LegacyCode, Assert.Single(FieldErrors(exception, "sticker_ids")).Code);
+    }
+
+    [Fact]
+    [Parity(EditRoute)]
+    [Parity("50080")]
+    public async Task SendRequest_PatchWithStickerIdsOnAComponentsV2Message_Is50080()
+    {
+        await using var discord = FakeDiscord.Create();
+        var (channel, sticker) = SeedSticker(discord);
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(
+            channel,
+            new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("v2")] },
+            cancellationToken: Ct
+        );
+
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{channel}/messages/{sent.Id}",
+            $$"""{"sticker_ids":["{{sticker}}"]}"""
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50080);
+    }
+
+    // UR-180.
     [Theory]
     [InlineData("""{"sticker_ids":[]}""")]
     [InlineData("""{"sticker_ids":null}""")]
@@ -475,6 +626,7 @@ public sealed class StickerMessageTests
         Assert.Equal("hi", read.Content);
     }
 
+    // UR-180.
     [Fact]
     [Parity(EditRoute)]
     [Parity("50006")]
@@ -498,10 +650,15 @@ public sealed class StickerMessageTests
         Assert.Null(read.EditedAt);
     }
 
-    [Fact]
+    // UR-180: the author is judged first, whatever the list is.
+    [Theory]
+    [InlineData("""{"sticker_ids":[]}""")]
+    [InlineData("""{"sticker_ids":["424242"]}""")]
+    [InlineData("""{"sticker_ids":["SAME"]}""")]
     [Parity(EditRoute)]
     [Parity("50005")]
-    public async Task SendRequest_PatchThatRemovesTheStickersOfAnotherAuthor_Is50005()
+    [Parity("50080")]
+    public async Task SendRequest_PatchOfTheStickersOfAnotherAuthor_Is50005(string body)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -517,12 +674,13 @@ public sealed class StickerMessageTests
             rest,
             HttpMethod.Patch,
             $"/channels/{general.Id}/messages/{message.Id}",
-            """{"sticker_ids":[]}"""
+            body.Replace("SAME", Id(sticker), StringComparison.Ordinal)
         );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50005);
     }
 
+    // UR-180.
     [Fact]
     [Parity(EditRoute)]
     [Parity("component:validation")]

@@ -478,7 +478,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - **Nouveau champ de message** (modèle : `sticker_items`, M1-REST-03E). Il se pose à plusieurs endroits à la fois :
   `MessageEntity`, `MessageSnapshot`, `ForwardedMessageValue` si le snapshot d'un forward le montre, `MessageWire` (message
   **et** `message_snapshots`), les deux tests de message vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`) et
-  `MessageComponents.CheckEdited` si c'est un champ interdit en Components V2. Une référence à une autre ressource se **copie**
+  `MessageComponents.CheckEdited` si c'est un champ interdit en Components V2. Décider aussi si `MessageContentAccess.Hide`
+  le vide sans `MESSAGE_CONTENT`, au premier niveau **et** dans `Forwarded`. Une référence à une autre ressource se **copie**
   dans le message à sa création : aucune projection détachée (Gateway, commande de message) n'a à la rechercher. Tester le
   forward et la réponse par le `MESSAGE_CREATE` et par `resolved.messages`, pas seulement par le REST.
 - **Composants d'un message** (détail : `rest-validation.md`, « Composants des messages » ; `state.md`, « Médias des

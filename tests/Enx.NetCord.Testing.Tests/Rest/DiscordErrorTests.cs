@@ -93,6 +93,7 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.BadRequest, 30003)]
     [InlineData(HttpStatusCode.BadRequest, 30005)]
     [InlineData(HttpStatusCode.BadRequest, 50021)]
+    [InlineData(HttpStatusCode.BadRequest, 50080)]
     [InlineData(HttpStatusCode.BadRequest, 50081)]
     [InlineData(HttpStatusCode.Forbidden, 160014)]
     [InlineData(HttpStatusCode.NotFound, 10026)]
@@ -141,7 +142,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(59, names.Length);
+        Assert.Equal(60, names.Length);
     }
 
     [Fact]

@@ -446,7 +446,9 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment, component or
     /// sticker with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
-    /// An empty <see cref="EditMessageInput.StickerIds"/> removes the stickers; a non-empty one changes nothing.
+    /// An empty <see cref="EditMessageInput.StickerIds"/> removes the stickers; a non-empty one is accepted without effect when it is the list
+    /// the message has (same IDs, same order) and otherwise fails with <see cref="StateFailureKind.CannotEditStickers"/>, after the author check
+    /// (UR-180). Sending the field at all is an author-only edit.
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
     {
@@ -466,7 +468,7 @@ internal sealed partial class FakeDiscordState
                 || input.RetainedAttachments is not null
                 || input.NewAttachments is { Count: > 0 }
                 || input.Components is not null
-                || removesStickers;
+                || input.StickerIds is not null;
             // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
             // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES is not computed).
             var setsComponentsV2 =
@@ -476,6 +478,15 @@ internal sealed partial class FakeDiscordState
             if ((editsContent || setsComponentsV2) && caller == StateCaller.Bot && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
+            }
+
+            // An edit adds or replaces no sticker: it may only send none or the ones the message has.
+            if (
+                input.StickerIds is { Count: > 0 } sentStickers
+                && !sentStickers.SequenceEqual(message.Stickers.Select(sticker => sticker.Id))
+            )
+            {
+                return new StateFailure(StateFailureKind.CannotEditStickers, message.Id);
             }
 
             if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
