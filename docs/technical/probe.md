@@ -1423,8 +1423,14 @@ ne se lit qu'avec la mention de l'étape 1.
 simulé : pour tout refus, **aucune** requête ne sort. Il verrouille la liste (un littéral égal à
 `GuardExceptions.Table`, à relire avec elle), les erreurs de plan, les routes, une ligne de la table
 des mentions par test, la lecture d'un corps, ce qui est retenu et pour combien de temps, le stage,
-le DM, la modération et `doctor` ; et il passe **tout le catalogue** par `TargetPolicy` :
-aucune requête d'un scénario livré n'est refusée. `Ur163ScenarioTests`, `Ur019ScenarioTests` et
+le DM, la modération et `doctor` ; et il passe **tout le catalogue** par `TargetPolicy`, deux fois.
+`Catalog_EveryDeclaredRequest_PassesTheGuard` construit **chaque requête déclarée** (préparation,
+étapes, séries, nettoyages), un geste humain étant remplacé par la valeur de ses captures : aucune
+n'est sautée, une référence sans valeur fait échouer le test. `Catalog_ARunWithoutGatewayNorUser_…`
+fait le même tour par le `ScenarioRunner`, qui n'y atteint **pas** les étapes derrière une connexion
+ou un geste. `GatewayFixture.Guarded` met la garde (`GuardedTransport`) entre le runner et le réseau
+simulé d'un run complet : `Mp04dScenarioTests` s'en sert. Le corps que NetCord sérialise pour une
+étape `NetCord` n'est pas celui que ces tests jugent. `Ur163ScenarioTests`, `Ur019ScenarioTests` et
 `Mp02AScenarioTests` couvrent les scénarios.
 
 **Group DM désigné par la configuration — à implémenter (MP-UR022A, amendement 15F, § 6).** Rien

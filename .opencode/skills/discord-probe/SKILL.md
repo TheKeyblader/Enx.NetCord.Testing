@@ -542,6 +542,10 @@ jq 'select(.kind=="run.end") | .identify'
   du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
   le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.
   Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
+- **Garde** : le `ScriptedTransport` ne la joue pas. Le run complet d'un scénario pose
+  `new GatewayFixture { Guarded = true }` et vérifie `fixture.Refusals` vide. Le catalogue est jugé sans rien à
+  ajouter (`GuardExceptionTests.Catalog_EveryDeclaredRequest_PassesTheGuard`) ; s'il refuse une capture qu'il
+  invente, corriger la valeur qu'il donne, jamais la garde.
 - **Avancer à la main** : avant l'avance, **tout** ce qui doit avoir eu lieu à l'instant courant est fait. Le minuteur
   que l'avance doit déclencher est armé (`await fixture.Time.ArmedAsync(délai)` ; une entrée `gateway.wait` ne le prouve
   pas, elle s'écrit avant le `Task.Delay`) **et** aucun autre fil n'a de travail horodaté en cours. Le minuteur armé ne

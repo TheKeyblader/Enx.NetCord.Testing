@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -772,7 +773,7 @@ public sealed class GuardExceptionTests
     public Task Exception_OnARouteItDoesNotBelongTo_IsRefused(string method, string route, bool selfDm) =>
         new Rig().RefusedAsync(
             HttpMethod.Parse(method),
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, route, Temp),
+            string.Format(CultureInfo.InvariantCulture, route, Temp),
             """{"flags":4096}""",
             selfDm ? SelfDm : RealMentions
         );
@@ -781,61 +782,151 @@ public sealed class GuardExceptionTests
 
     public static TheoryData<string> Catalog => [.. ScenarioCatalog.Default.All.Select(s => s.Id)];
 
-    // The transport of a run, as the handler does it: the guard before the request leaves, what it keeps after a 2xx. Discord answers
-    // what each step expects; a series, which the replica does not answer, gets a new ID.
-    private sealed class BehindTheGuard(PlanReplica replica, TargetPolicy policy) : IProbeRestTransport
+    // Every delivered scenario needs one of these keys at most; G3 is on shard 1 of two, which UR-044 asks for.
+    private static ProbeConfiguration CatalogConfiguration() =>
+        ProbeConfiguration.FromPairs([
+            .. Ids.ConfigurationWithOtherBot().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Guilds:G3", (ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) + (1UL << 22)).ToString(CultureInfo.InvariantCulture)),
+            new("Channels:Media", "500000000000000009"),
+        ]);
+
+    // Every request a scenario declares (setup, steps, series, cleanups), whether or not a run without a user would reach it: a gesture
+    // is played by giving its captures a value. What the runner allows is allowed here in the same order. A reference without a value
+    // fails the test, so no request is skipped.
+    [Theory]
+    [MemberData(nameof(Catalog))]
+    public void Catalog_EveryDeclaredRequest_PassesTheGuard(string id)
     {
-        private long _next = 800000000000000000L;
+        var configuration = CatalogConfiguration();
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+        var policy = TargetPolicy.From(configuration);
+        policy.KnowBot(Ids.Bot);
+        var state = new RunState(configuration, "101500") { BotId = Ids.Bot };
+        var redactor = new MemoryJournal().Redactor;
+        var cleanups = new List<ProbeRequestSpec>();
+        var refusals = new List<string>();
+        var next = 800000000000000000L;
+        string NewId() => (next++).ToString(CultureInfo.InvariantCulture);
 
-        public List<string> Refusals { get; } = [];
-
-        public Task<ProbeRestResponse> SendAsync(ProbeRestRequest request, CancellationToken cancellationToken)
+        ProbeRestRequest Send(ProbeRequestSpec spec, string step, string responseId)
         {
+            var request = RequestFactory.Build(spec, step, state, redactor, expectation: null);
             var payload = GuardPayload.Of(request.Body);
             try
             {
                 policy.Check(request.Method, request.Path, payload, request.Exemption);
+                policy.Record(request.Method, request.Path, payload, request.Exemption, $$"""{"id":"{{responseId}}"}""");
             }
             catch (ProbeGuardException refusal)
             {
-                Refusals.Add($"{request.Step} {request.Method} {request.RouteTemplate}: {refusal.Message}");
-                return Task.FromResult(ProbeRestResponse.Failed(RestFailure.Refused, refusal.Message));
+                refusals.Add($"{step} {request.Method} {request.RouteTemplate}: {refusal.Message}");
             }
 
-            ProbeRestResponse reply;
-            try
-            {
-                reply = replica.Answer(request);
-            }
-            catch (NotSupportedException)
-            {
-                reply = Replies.Json(200, $$"""{"id":"{{_next++}}"}""");
-            }
-
-            if (reply.Status is >= 200 and < 300)
-            {
-                policy.Record(request.Method, request.Path, payload, request.Exemption, reply.BodyText);
-            }
-
-            return Task.FromResult(reply);
+            return request;
         }
+
+        // What Discord would answer: the reference the step expects at this path (the guild it read), the user the request added
+        // (user.id of PUT …/members/{user}), the ID of what it created (which the guard records), else an ID nothing else names.
+        string Captured(ProbeStep step, CaptureSpec capture, ProbeRestRequest? request, string responseId) =>
+            step.Expectation?.Body.FirstOrDefault(b => b.Path == capture.Path)?.Value is JsonExpectation.IsReference expected
+                ? state.Resolve(expected.Reference)
+            : capture.Path == "user.id" && request?.Path.Split('/')[^1] is { } user && user.All(char.IsAsciiDigit) ? user
+            : capture.Path == "id" ? responseId
+            : NewId();
+
+        foreach (var resource in plan.Setup)
+        {
+            var created = NewId();
+            Send(resource.Create, "setup", created);
+            state.Define(resource.Reference, created);
+            policy.AllowCreated(created);
+            if (resource.Kind == "channel")
+            {
+                policy.TrustTemporaryChannel(created);
+            }
+
+            cleanups.Add(resource.Cleanup);
+        }
+
+        foreach (var step in plan.Steps)
+        {
+            var response = NewId();
+            ProbeRestRequest? request = null;
+            if (step.Series is { } series)
+            {
+                for (var i = 0; i < series.Count; i++)
+                {
+                    var item = NewId();
+                    Send(series.PerItem is { } perItem ? perItem[i] : step.Request!, step.Number, item);
+                    if (series.Captured is { } list)
+                    {
+                        state.Define(list.Items[i], item);
+                        policy.AllowCaptured(item);
+                    }
+                }
+
+                cleanups.AddRange(series.CleanupEach);
+            }
+            else if (step.Request is { } spec)
+            {
+                request = Send(spec, step.Number, response);
+            }
+
+            foreach (var capture in step.Captures)
+            {
+                if (capture.Reference is { } reference)
+                {
+                    var value = Captured(step, capture, request, response);
+                    state.Define(reference, value);
+                    policy.AllowCaptured(value);
+                }
+                else if (capture.Secret is { } secret)
+                {
+                    state.Define(secret, FakeTokens.Interaction($"SyntheticCatalogToken{NewId()}"));
+                }
+            }
+
+            if (step.Cleanup is { } cleanup)
+            {
+                cleanups.Add(cleanup);
+            }
+        }
+
+        foreach (var cleanup in Enumerable.Reverse(cleanups))
+        {
+            Send(cleanup, "cleanup", NewId());
+        }
+
+        Assert.Empty(refusals);
     }
 
+    // The same through the runner itself, which covers what a run reaches without a Gateway nor a user: its order, and what it allows.
     [Theory]
     [MemberData(nameof(Catalog))]
-    public async Task Catalog_NoRequestOfADeliveredScenario_IsRefusedByTheGuard(string id)
+    public async Task Catalog_ARunWithoutGatewayNorUser_IsNotStoppedByTheGuard(string id)
     {
-        var configuration = ProbeConfiguration.FromPairs([
-            .. Ids.ConfigurationWithOtherBot().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
-            new("Guilds:G3", "100000000000000003"),
-            new("Channels:Media", "500000000000000009"),
-        ]);
+        var configuration = CatalogConfiguration();
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
         var time = new DelayClock(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
         var journal = new MemoryJournal(time: time);
         var policy = TargetPolicy.From(configuration);
         policy.KnowBot(Ids.Bot);
-        var transport = new BehindTheGuard(new PlanReplica(plan, configuration), policy);
+        var replica = new PlanReplica(plan, configuration);
+        var next = 800000000000000000L;
+        var refusals = new List<string>();
+        var scripted = new ScriptedTransport(request =>
+        {
+            try
+            {
+                return replica.Answer(request);
+            }
+            catch (NotSupportedException)
+            {
+                // A series, which the replica does not answer.
+                return Replies.Json(200, $$"""{"id":"{{next++}}"}""");
+            }
+        });
+        var transport = new GuardedTransport(scripted, policy, refusals);
         var runner = new ScenarioRunner(
             transport,
             journal.Writer,
@@ -850,7 +941,7 @@ public sealed class GuardExceptionTests
         var outcome = await time.CompleteAsync(runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken));
 
         Assert.True(outcome.Completed, outcome.AbortReason);
-        Assert.Empty(transport.Refusals);
+        Assert.Empty(refusals);
     }
 
     // --- doctor ------------------------------------------------------------------------------------------------------

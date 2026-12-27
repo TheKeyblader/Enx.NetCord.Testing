@@ -65,15 +65,29 @@ internal sealed class GatewayFixture
     /// <summary>The NetCord REST client of the <c>NetCord</c> steps; <see langword="null"/>: the session has none.</summary>
     public IProbeNetCordRest? NetCordRest { get; set; }
 
+    /// <summary>Puts the guard of a real run between the runner and the scripted transport, with the bot known.</summary>
+    public bool Guarded { get; set; }
+
+    /// <summary>What the guard stopped, when <see cref="Guarded"/>.</summary>
+    public List<string> Refusals { get; } = [];
+
     /// <summary>A scenario runner over this runtime and a scripted REST transport.</summary>
     public ScenarioRunner Runner(Func<ProbeRestRequest, ProbeRestResponse>? rest = null, ScriptedTransport? transport = null)
     {
         var scripted = transport ?? new ScriptedTransport(rest ?? (_ => Replies.Json(200, "{}")));
+        var policy = TargetPolicy.From(Configuration);
+        IProbeRestTransport sent = scripted;
+        if (Guarded)
+        {
+            policy.KnowBot(Ids.Bot);
+            sent = new GuardedTransport(scripted, policy, Refusals);
+        }
+
         return new ScenarioRunner(
-            scripted,
+            sent,
             Journal.Writer,
             Configuration,
-            TargetPolicy.From(Configuration),
+            policy,
             Journal.Redactor,
             new InvalidResponseBudget(),
             Time,
