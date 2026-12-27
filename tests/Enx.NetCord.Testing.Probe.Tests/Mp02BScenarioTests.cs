@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024", "UR-025"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -23,12 +23,12 @@ public sealed partial class Mp02BScenarioTests
         Replies.Json(status, new JsonObject { ["code"] = code, ["message"] = message }.ToJsonString());
 
     // The replica does not answer a series (a request repeated): the tests answer the ones of MP-02B themselves.
-    private static Func<ProbeRestRequest, ProbeRestResponse> Script(PlanReplica replica)
+    private static Func<ProbeRestRequest, ProbeRestResponse> Script(string id, PlanReplica replica)
     {
         var created = 0;
         return request =>
         {
-            if (request.Step == "3.a" && !request.IsCleanup)
+            if (id == "UR-024" && request.Step == "3.a" && !request.IsCleanup)
             {
                 created++;
                 return created < 250
@@ -49,7 +49,7 @@ public sealed partial class Mp02BScenarioTests
         var configuration = Ids.ConfigurationWithOtherBot();
         var replica = new PlanReplica(PlanOf(id), configuration);
         configure?.Invoke(replica);
-        var harness = ScenarioHarness.Create(Script(replica), configuration);
+        var harness = ScenarioHarness.Create(Script(id, replica), configuration);
         var outcome = await harness.Runner.RunAsync(PlanOf(id), ScenarioHarness.Settings(steps), TestContext.Current.CancellationToken);
         return (harness, outcome);
     }
@@ -170,6 +170,48 @@ public sealed partial class Mp02BScenarioTests
         var (harness, _) = await RunAsync("UR-025", replica => replica.Overrides["4.a"] = Replies.Empty(204));
 
         Assert.Equal("the bot was in the guild and left it", harness.AlternativeOf("4.a"));
+    }
+
+    // --- UR-027 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur027_EveryBanAndBulkBanNamesAConfiguredTestAccount_AndEveryBanIsLifted()
+    {
+        var (harness, outcome) = await RunAsync("UR-027");
+
+        var accounts = new[] { Ids.Second, Ids.OtherBot };
+        var bans = harness.Transport.Requests.Where(r => r.Method == HttpMethod.Put && r.Path.Contains("/bans/")).ToList();
+        Assert.All(bans, r => Assert.Contains(r.Path.Split('/')[^1], accounts));
+        var bulk = harness.Transport.Requests.Where(r => r.Path.EndsWith("/bulk-ban", StringComparison.Ordinal)).ToList();
+        var named = bulk.SelectMany(r => JsonNode.Parse(r.Body!)!["user_ids"]!.AsArray().Select(n => n!.GetValue<string>())).ToList();
+        Assert.All(named, id => Assert.Contains(id, new[] { Ids.OtherBot, "1" }));
+        var lifted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Delete).Select(r => r.Path).ToList();
+        Assert.Contains($"/guilds/{Ids.G1}/bans/{Ids.Second}", lifted);
+        Assert.Contains($"/guilds/{Ids.G1}/bans/{Ids.OtherBot}", lifted);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur027_WithoutSteps1And6_NoMemberIsBanned()
+    {
+        var steps = PlanOf("UR-027")
+            .Steps.Select(s => s.Number)
+            .Where(n => !n.StartsWith("1.", StringComparison.Ordinal) && !n.StartsWith("6.", StringComparison.Ordinal))
+            .ToList();
+
+        var (harness, _) = await RunAsync("UR-027", steps: steps);
+
+        Assert.DoesNotContain(harness.Transport.Requests, r =>
+            r.Method == HttpMethod.Put && r.Path == $"/guilds/{Ids.G1}/bans/{Ids.Second}"
+        );
+    }
+
+    [Fact]
+    public async Task Ur027_ABulkBanOfNobodyThatSucceeds_IsANamedAlternative()
+    {
+        var (harness, _) = await RunAsync("UR-027", replica => replica.Overrides["5.a"] = Replies.Json(200, """{"banned_users":[]}"""));
+
+        Assert.Equal("an empty success", harness.AlternativeOf("5.a"));
     }
 
     [GeneratedRegex(@"\d{15,}")]
