@@ -187,6 +187,12 @@ internal sealed record ProbePlan(
     public IEnumerable<string> GuildsWithBot =>
         Requires.Where(key => key.StartsWith("Guilds:", StringComparison.Ordinal) && !GuildsWithoutBot.Contains(key));
 
+    /// <summary>The guilds the plan uses that a run does not require (<c>Guilds:G5</c>).</summary>
+    public IReadOnlyList<string> OptionalGuilds { get; init; } = [];
+
+    /// <summary>The guilds chosen at run time by the shard they are on.</summary>
+    public IReadOnlyList<Ref> ShardGuilds { get; init; } = [];
+
     /// <summary>The NetCord Gateway clients the scenario declares.</summary>
     public IReadOnlyList<GatewayHandle> Gateways => DeclaredGateways ?? [];
 

@@ -140,6 +140,9 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   `ScenarioBuilder.GuildWithoutBot` (UR-001, UR-002, UR-019, UR-025 et UR-048, `$G2` ; UR-002 aussi, parce que sa
   procédure commence par y inviter le bot). La sélection `--steps` ne change pas ce contrôle. Les
   guildes de `GuildOnShard` sont choisies à l'exécution parmi celles du bot.
+- Avant la confirmation, `run` nomme chaque guilde visée (`RunCommand.GuildNamesAsync`) : les requises,
+  les facultatives dont la clé est posée (`ProbePlan.OptionalGuilds`, `$G5`) et celle que
+  `GuildOnShard` choisit (`ProbePlan.ShardGuilds`), sous la forme `$G[shard 1 of 2] = $G3`.
 - `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
   `GUILD_PRESENCES`, `MESSAGE_CONTENT` : drapeau de l'intent ou sa variante limitée dans
   `flags`), puis `GET /gateway/bot` ; refus si `session_start_limit.remaining` est inférieur à
@@ -642,8 +645,10 @@ après chaque étape 6 d'UR-019, par exemple), ou la même méthode et la même 
 écrit tous les champs du sien (la description rendue par 0.a d'UR-092 couvre sa remise à `null`). Si ce
 nettoyage échoue, c'est son geste qui est listé.
 
-Étape `Human` (`HumanStepRunner.RunAsync`) : la marque de la capture du handle est prise avant la
-consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch
+Étape `Human` (`HumanStepRunner.RunAsync`) : une référence de la consigne ou de la fin attendue sans
+valeur (capture manquée, clé facultative absente, aucune guilde sur le shard) rend l'étape
+`inconclusive` tout de suite (« not asked: … »), sans consigne ni attente. Sinon la marque de la
+capture du handle est prise avant la consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch
 gardé (jamais une frame `dropped`) qui correspond, du bon compte et, avec `In`, du bon salon ; un
 autre compte ou un autre salon est journalisé `ignored` (et, pour le salon, redit à
 l'utilisateur) sans arrêter l'attente. Un dispatch qui ne nomme aucun compte compte, sauf pour une

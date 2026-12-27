@@ -18,6 +18,7 @@ internal sealed partial class ScenarioBuilder
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
     private readonly List<ManualUndo> _undos = new();
+    private readonly List<Ref> _shardGuilds = new();
     private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
     private readonly HashSet<string> _optional = new(StringComparer.Ordinal);
     private readonly HashSet<string> _mandatory = new(StringComparer.Ordinal);
@@ -127,7 +128,9 @@ internal sealed partial class ScenarioBuilder
             throw new ScenarioException($"Shard {shard} of {of} does not exist.");
         }
 
-        return new Ref(RefKind.ShardGuild, $"$G[shard {shard} of {of}]", shard: shard, shardCount: of);
+        var reference = new Ref(RefKind.ShardGuild, $"$G[shard {shard} of {of}]", shard: shard, shardCount: of);
+        _shardGuilds.Add(reference);
+        return reference;
     }
 
     /// <summary>
@@ -381,7 +384,11 @@ internal sealed partial class ScenarioBuilder
             [.. _rawGateways],
             [.. _guildsWithoutBot],
             [.. _undos]
-        );
+        )
+        {
+            OptionalGuilds = [.. _optional.Where(key => key.StartsWith("Guilds:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)],
+            ShardGuilds = [.. _shardGuilds],
+        };
     }
 
     // An entry that no step leaves would never be listed: the scenario believes it is, and it is not.

@@ -185,6 +185,24 @@ public sealed class HumanStepTests
         Assert.DoesNotContain("Users:Operator", plan.Requires);
     }
 
+    // MP-01N: an instruction that names what has no value is not asked, and nothing waits for it.
+    [Fact]
+    public async Task Human_ReferenceWithoutAValue_IsNotAskedAndIsInconclusive()
+    {
+        var (fixture, said) = Fixture();
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var channel = s.OptionalChannel("Media");
+            s.Step("1", "look").Human($"Look at {channel}", HumanCompletion.Enter());
+        });
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal("inconclusive", fixture.Verdicts()["1"]);
+        Assert.DoesNotContain(said, line => line.StartsWith("ACTION", StringComparison.Ordinal));
+        Assert.Empty(Human(fixture));
+    }
+
     [Fact]
     public async Task Human_Interrupted_StopsTheRunAndTheCleanupStillRuns()
     {

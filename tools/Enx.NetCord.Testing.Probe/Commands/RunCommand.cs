@@ -289,22 +289,38 @@ internal static class RunCommand
         CancellationToken cancellationToken
     )
     {
-        var result = new List<(string, string)>();
+        // What the plans require, what they may use, and what they choose by shard: every guild a run may write in is named.
+        var targets = new List<(string Alias, string Id)>();
         foreach (
             var key in plans
-                .SelectMany(p => p.Requires)
+                .SelectMany(p => p.Requires.Concat(p.OptionalGuilds))
                 .Where(k => k.StartsWith("Guilds:", StringComparison.Ordinal))
                 .Distinct(StringComparer.Ordinal)
         )
         {
-            var id = session.Configuration.Get(key);
-            if (id is null || !bot.GuildIds.Contains(id))
+            if (session.Configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
+            {
+                targets.Add(("$" + key["Guilds:".Length..], id));
+            }
+        }
+
+        var state = new RunState(session.Configuration, string.Empty) { MemberGuilds = bot.GuildIds };
+        foreach (var shard in plans.SelectMany(p => p.ShardGuilds).DistinctBy(reference => reference.Label))
+        {
+            if (state.TryResolve(shard) is not { } id)
             {
                 continue;
             }
 
+            var alias = session.Configuration.Pairs.First(p => p.Value == id && p.Key.StartsWith("Guilds:", StringComparison.Ordinal)).Key;
+            targets.Add(($"{shard.Label} = ${alias["Guilds:".Length..]}", id));
+        }
+
+        var result = new List<(string, string)>();
+        foreach (var (alias, id) in targets)
+        {
             var guild = await Preflight.GetAsync(session, $"/guilds/{id}", cancellationToken).ConfigureAwait(false);
-            result.Add(("$" + key["Guilds:".Length..], guild?["name"]?.ToString() ?? "?"));
+            result.Add((alias, guild?["name"]?.ToString() ?? "?"));
         }
 
         return result;

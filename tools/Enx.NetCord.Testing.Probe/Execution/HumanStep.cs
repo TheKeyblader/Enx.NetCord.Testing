@@ -53,6 +53,12 @@ internal sealed class HumanStepRunner(
             return new HumanResult(false, why, null);
         }
 
+        // A gesture that names something without a value cannot be told apart from another one, nor be shown: it is not asked.
+        if (human.Instruction.References.Concat(completion.References()).FirstOrDefault(r => state.TryResolve(r) is null) is { } missing)
+        {
+            return new HumanResult(false, $"not asked: {missing.Label} has no value (its step, setup or key is missing)", null);
+        }
+
         var instruction = human.Instruction.Render(state.Name);
         // A line typed before the instruction shows answers nothing that was asked.
         input?.DiscardTypedLines();
