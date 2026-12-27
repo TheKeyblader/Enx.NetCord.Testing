@@ -100,9 +100,10 @@ internal sealed class MessageReactionAddPayload
     [JsonPropertyName("burst")]
     public required bool Burst { get; init; }
 
-    /// <summary>Gets the colors of a super reaction; the fake models none, so it is empty.</summary>
+    /// <summary>Gets the colors of a super reaction (the fake models none, so it is empty), omitted for a normal reaction (observed, UR-089).</summary>
     [JsonPropertyName("burst_colors")]
-    public required List<string> BurstColors { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required List<string>? BurstColors { get; init; }
 
     /// <summary>Gets the reaction type: 0 normal, 1 burst.</summary>
     [JsonPropertyName("type")]

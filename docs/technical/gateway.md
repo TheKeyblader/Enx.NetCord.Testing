@@ -600,9 +600,9 @@ autres dispatchs).
 - `CHANNEL_*` d'un salon de guilde : le DTO de la famille du salon (`GuildWire.ToChannelUnion`, celui de
   `GET /channels/{channel_id}` et des `channels` de `GUILD_CREATE`), avec `guild_id`. `CHANNEL_DELETE` porte le
   salon tel qu'il était. La suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (sans
-  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits. Sans message épinglé, l'objet salon
-  (`GUILD_CREATE` et group DM compris) **omet** `last_pin_timestamp`, au contraire de `CHANNEL_PINS_UPDATE`
-  (hypothèse, UR-142).
+  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits. Sans date de pin, l'objet salon (group DM
+  compris) **omet** `last_pin_timestamp`, même si le salon a déjà eu des pins, au contraire de `CHANNEL_PINS_UPDATE`
+  et de `GUILD_CREATE` (UR-142 ; « `GUILD_CREATE` »).
 - `CHANNEL_*` d'un group DM : `PrivateGroupChannelResponse` (`UserWire.ToGroupDmChannel`, l'objet de
   `GET /channels/{channel_id}`) avec `recipients` (le bot n'y figure pas), sans `guild_id`. NetCord le lit comme
   un `UnknownGuildChannel` de guilde 0, sans cache.
@@ -610,7 +610,8 @@ autres dispatchs).
   `null` quand aucun pin ne reste, au format `yyyy-MM-ddTHH:mm:ss.ffffff+00:00` (six décimales, observé le
   2026-12-06, UR-017). Les autres horodatages des dispatchs gardent le format `O` des réponses REST.
 - `TYPING_START` : `channel_id`, `guild_id` (absent en DM), `user_id`, `timestamp` en secondes Unix (entier),
-  `member` complet (avec `user`) en guilde quand l'utilisateur est membre.
+  `member` complet (avec `user`) en guilde quand l'utilisateur est membre. Une saisie dans une catégorie n'en produit
+  aucun : l'état ne publie pas de `TypingStarted` (UR-141, [`state.md`](state.md)) ; un forum ou un media, si.
 
 ### Messages (`MessageDispatches`)
 
@@ -629,10 +630,13 @@ autres dispatchs).
   `ids` (ordre de la requête, ceux réellement supprimés), `channel_id`, `guild_id`. La purge d'un ban suit le même
   chemin (un `MessageDeleted` ou un `MessagesBulkDeleted` par salon).
 - Pin et dépin publient `MessageEdited` (⇒ `MESSAGE_UPDATE` avec `pinned`) et `ChannelPinsUpdated` ; un pin publie
-  aussi le message système (type 6, `MESSAGE_CREATE`), en dernier. Les dispatchs suivent l'ordre des faits, celui
-  observé sur Discord (UR-017) : `MESSAGE_UPDATE` d'abord, sauf au dépin d'un message épinglé, où
-  `CHANNEL_PINS_UPDATE` passe avant (observé une seule fois, MP-RUN-04). Le dépin d'un message non épinglé publie
-  aussi les deux. `Rest/Pins/PinDispatchTests.cs` fige ces ordres sur une connexion brute.
+  aussi le message système (type 6, `MESSAGE_CREATE`), en dernier. Les dispatchs suivent l'ordre des faits :
+  `MESSAGE_UPDATE` d'abord, sauf au dépin d'un message épinglé, où `CHANNEL_PINS_UPDATE` passe avant. **Discord n'a pas
+  d'ordre stable** entre les deux (UR-017) ; celui du fake, observé dans chaque cas, est gardé pour rester
+  déterministe, sans qu'un bot doive en dépendre. Seul le `MESSAGE_CREATE` vient toujours après. Le dépin d'un message
+  non épinglé publie aussi les deux, avec la date recalculée sur les pins restants. La suppression d'un message
+  épinglé ne donne que `MESSAGE_DELETE`, et le salon garde la date du pin (UR-143).
+  `Rest/Pins/PinDispatchTests.cs` fige ces suites sur une connexion brute.
 
 #### `MESSAGE_CONTENT`
 
@@ -665,7 +669,9 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 
 - `MESSAGE_REACTION_ADD` : `user_id`, `channel_id`, `message_id`, `guild_id` (absent en DM), `member` complet
   (en guilde, si l'utilisateur est membre), `emoji` partiel (ci-dessous), `message_author_id`, `burst`,
-  `burst_colors` vide, `type` (0 normal, 1 super).
+  `burst_colors` d'une super réaction seulement (vide : couleurs non modélisées ; absent d'une réaction normale, donc
+  `BurstColors` nul dans NetCord, UR-089), `type` (0 normal, 1 super). L'objet réaction d'un message, lui, garde
+  `burst_colors: []` (`message.mdx`).
 - `MESSAGE_REACTION_REMOVE` : `user_id`, `channel_id`, `message_id`, `guild_id`, `emoji`, `burst`, `type`.
   `_REMOVE_ALL` : `channel_id`, `message_id`, `guild_id`. `_REMOVE_EMOJI` : `channel_id`, `guild_id`, `message_id`,
   `emoji`.
@@ -688,7 +694,7 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   recopié par `DispatchJson.CopyProperties`), avec les rôles que l'état joint à `GuildUpdated.Roles` (ordre de
   `DetailsOf`) et les emojis de `GuildUpdated.Guild` (mêmes règles que dans `GUILD_CREATE`), **puis `guild_id`**. Les docs ne listent pas `guild_id` (« The inner payload is a guild
   object ») ; NetCord le lit pourtant (`GatewayClient`, `GetGuildId`) et, sans lui, l'event échoue dans son
-  traitement et n'atteint ni le cache ni `GuildUpdate` : le fake suppose que Discord l'envoie (à confirmer, UR-092).
+  traitement et n'atteint ni le cache ni `GuildUpdate`. Discord l'envoie, égal à `id` (observé, UR-092).
   NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
 - Suppression d'un salon désigné par un réglage : l'état efface le réglage dans le même commit et publie
   `ChannelDeleted` puis `GuildUpdated` ; Discord envoie `GUILD_UPDATE` **avant** `CHANNEL_DELETE` (observé le
@@ -822,7 +828,10 @@ Forme :
    UR-002) et les membres en vocal ; avec, tous les membres si `member_count ≤
    LargeThreshold`, sinon le bot, les membres en ligne (`GuildProjection.Presences`), en vocal, et ceux qui ont un rôle
    ou un pseudo (à confirmer, UR-084) ; ordre d'adhésion ;
-4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084) ;
+4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084). Un salon sans date
+   de pin qui en a déjà eu une (`ChannelSnapshot.WasEverPinned`) y porte `last_pin_timestamp: null`, ajouté par
+   `WriteChannel` après les champs du DTO ; un salon jamais épinglé n'a pas la clé (UR-142). La règle ne dépend ni du
+   type du salon ni de la cause du `GUILD_CREATE` (extrapolé). NetCord lit `LastPin` nul dans les deux cas ;
 5. `presences` : celle de chaque membre **listé dans `members`** qui n'est pas hors ligne
    (`PresenceDispatches.PartialOf`), par ID d'utilisateur croissant, jamais celle du bot :
    - grande guilde, avec `GUILD_PRESENCES` : les membres en ligne. Docs : « will only include non-offline members if the size is
@@ -1141,7 +1150,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
 | départ du bot : `GUILD_DELETE` `{id}` sans `unavailable`, **puis** son `GUILD_MEMBER_REMOVE` (docs, `user.mdx`) ; expulsion par un tiers = mêmes dispatchs ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | implémenté selon les docs et les hypothèses ; à confirmer (étapes 1 et 2 d'UR-002 non jouées, UR-025 points 5 et 7 sans réponse) | UR-002, UR-025 |
-| `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | hypothèse : à confirmer (UR-092) | UR-092 |
+| `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | observé le 2026-12-27, conforme | UR-092 |
 | suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 ; l'état publie l'inverse, corrigé par PAR-REST-04A ; tests sans ordre figé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
@@ -1166,16 +1175,22 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `large` = `member_count > large_threshold` ; 300 compte pour 250, 1 pour 50 (« ramené » et « ignoré, donc 50 » ne se distinguent pas pour 1) | extrapolé, sans étape de sonde | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
-| ordre du dépin : `CHANNEL_PINS_UPDATE` puis `MESSAGE_UPDATE` d'un message épinglé ; l'inverse d'un message non épinglé | observé le 2026-12-06 (une fois chacun), à confirmer | UR-017, MP-RUN-04 |
-| `last_pin_timestamp` omis, et non `null`, sans pin dans les objets salon de `GUILD_CREATE` et `CHANNEL_CREATE`/`_UPDATE`/`_DELETE` | hypothèse, extrapolée de `GET /channels/{channel_id}` (observé, UR-017) ; `channel.mdx` dit qu'il « may be `null` in events such as `GUILD_CREATE` » : à confirmer | UR-142 |
-| `TYPING_START` pour une saisie dans une catégorie, un forum ou un media | hypothèse, seul le 204 de la route est observé (catégorie et forum, UR-017) : à confirmer | UR-141 |
+| ordre de `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au pin et au dépin | observé le 2026-12-27 : non stable chez Discord ; le fake garde un ordre fixe, vu dans chaque cas | UR-017 |
+| `MESSAGE_CREATE` du message système d'un pin après les deux autres | observé, 9 fois sur 9 | UR-017 |
+| suppression d'un message épinglé : `MESSAGE_DELETE` seul, date du salon gardée ; dépin d'un message non épinglé : `CHANNEL_PINS_UPDATE` avec la date recalculée | observé le 2026-12-27 (`null` sans pin restant) ; suppression en masse et purge d'un ban : extrapolé | UR-143 |
+| `GUILD_CREATE` : `last_pin_timestamp` absent d'un salon jamais épinglé, `null` d'un salon épinglé puis entièrement dépinglé | observé le 2026-12-27 sur un salon texte (`null` : une fois) ; voix, stage, annonces, et `GUILD_CREATE` d'une arrivée du bot : extrapolé | UR-142 |
+| `CHANNEL_UPDATE` : `last_pin_timestamp` absent sans date de pin, même d'un salon entièrement dépinglé | observé le 2026-12-27 ; `CHANNEL_DELETE` et group DM : extrapolé ; `CHANNEL_CREATE` : sans objet, un salon neuf n'a jamais eu de pin | UR-142 |
+| dépin dans un salon qui n'a jamais eu de pin : `GUILD_CREATE` garde la clé absente | extrapolé | UR-142 |
+| aucun `TYPING_START` pour une saisie dans une catégorie ; un pour un forum, avec `member` | observé le 2026-12-27 (catégorie : une fois) ; media comme un forum : extrapolé | UR-141 |
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
 | guilde où l'application est installée sans utilisateur bot : `INTERACTION_CREATE` livré, éphémères du bot dispatchés sans guilde ; absente de `READY.guilds`, ni `GUILD_CREATE` ni autre dispatch de guilde, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` compris (l'installation n'est pas une adhésion) | hypothèse (amendement 04L de l'ADR 0004) : à confirmer | UR-135 |
 | salon privé sans le bot (DM entre deux utilisateurs, group DM) : `INTERACTION_CREATE` livré (shard 0) et éphémères du bot dispatchés ; aucun autre dispatch (`CHANNEL_CREATE`, message, réaction, pin, réponse publique du bot) | hypothèse (amendement 14B de l'ADR 0014, § 2) : à confirmer | UR-139 |
 | `INTERACTION_CREATE` sans `MESSAGE_CONTENT` : `referenced_message` d'un tiers, porté par le message de l'interaction, écrit en entier | hypothèse : à confirmer | UR-128 (j) |
-| `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
+| `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | observé le 2026-12-27 en guilde, conforme ; DM : extrapolé | UR-089 |
+| `burst_colors` absent du `MESSAGE_REACTION_ADD` d'une réaction normale | observé le 2026-12-27 | UR-089 |
+| `burst_colors` présent (vide dans le fake) pour une super réaction | documenté (`gateway-events.mdx`, « Message Reaction Add »), couleurs non modélisées | — |
 | `emoji.animated` de `MESSAGE_REACTION_ADD`, `_REMOVE` et `_REMOVE_EMOJI` : écrit pour un emoji animé | documenté (`emoji.mdx`, « Custom Emoji Examples ») | — |
 | `emoji.animated` omis pour un emoji non animé ou unicode ; `name` et `animated` d'un retrait = ceux gardés par la réaction | hypothèse : à confirmer | UR-077 |
 | `emojis` de `GUILD_CREATE` et `GUILD_UPDATE` : tous ceux de la guilde, par ordre de création, sans `user` | hypothèse : à confirmer | UR-081 |
@@ -1223,7 +1238,7 @@ file, rejeu, handler `Close`, autre event, `Dispatch`, sans journal, fake fermé
 `CreateGatewayClientTests`, `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
-observée, emojis de la guilde, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),
+observée, emojis de la guilde, `last_pin_timestamp` par salon, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),
 `RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, `presences` par morceau, par ID et par préfixe, shards, deux
 sessions, rejeu, fait committé juste avant, forme brute, `d` mal formé), `PresenceDispatchTests` (`PRESENCE_UPDATE` d'un
 tiers : forme brute par statut, activités et plateformes, cache, intent absent ou désactivé, trois shards, guilde sans le bot,
@@ -1233,14 +1248,14 @@ vocal par le seed : retrait, ban, salon supprimé, `members` de `GUILD_CREATE` ;
 pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
-retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
+retrait d'un destinataire sans dispatch, pins bruts et intents, saisie, dont catégorie muette et forum), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
 édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction, message cité, forward, rejeu,
 privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : `State/InteractionResponseReplyStateTests`, fait
 gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lectures REST et `160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests` (dont
-`animated` d'un emoji animé ou non, brut et lu par NetCord), `UserDispatchTests`, `GuildDispatchTests`
+`animated` d'un emoji animé ou non, brut et lu par NetCord, et `BurstColors` nul d'une réaction normale), `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, emoji créé après `READY`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
 `APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent, permissions posées par `guild.SetCommandPermissions`),

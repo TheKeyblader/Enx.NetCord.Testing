@@ -77,7 +77,18 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal ulong? LastMessageId { get; set; }
 
     // The time of the most recent pin of the channel; never earlier than a message that is still pinned (FakeDiscordState.NextPinTime).
-    internal DateTimeOffset? LastPinTimestamp { get; set; }
+    internal DateTimeOffset? LastPinTimestamp
+    {
+        get;
+        set
+        {
+            field = value;
+            WasEverPinned |= value is not null;
+        }
+    }
+
+    // True from the first pin on, even once nothing is pinned any more: GUILD_CREATE tells the two apart (observed, UR-142).
+    internal bool WasEverPinned { get; private set; }
     internal List<ulong> RecipientIds { get; } = [];
 
     // True for a private channel created without the bot, and for it alone (ADR 0014, amendment 14B): the bot's presence is fixed at creation.
@@ -123,6 +134,7 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
         )
         {
             LastPinTimestamp = LastPinTimestamp,
+            WasEverPinned = WasEverPinned,
             Group = Group,
             BotAbsent = BotAbsent,
         };

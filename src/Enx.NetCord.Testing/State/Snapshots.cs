@@ -229,8 +229,14 @@ internal sealed record ChannelSnapshot(
     long Ordinal
 )
 {
-    /// <summary>Gets when the most recent message was pinned in the channel, or <see langword="null"/> when none was.</summary>
+    /// <summary>Gets when the most recent message was pinned in the channel, or <see langword="null"/> when it has no pin date (never pinned, or unpinned since).</summary>
     internal DateTimeOffset? LastPinTimestamp { get; init; }
+
+    /// <summary>
+    /// Gets whether a message was ever pinned in the channel, even if none is any more: only <c>GUILD_CREATE</c> shows it, with a
+    /// <see langword="null"/> <c>last_pin_timestamp</c> instead of an absent one (observed, UR-142).
+    /// </summary>
+    internal bool WasEverPinned { get; init; }
 
     /// <summary>Gets the group DM block, present exactly for a <see cref="ChannelKind.GroupDm"/> (ADR 0014, § 1).</summary>
     internal GroupDmSettings? Group { get; init; }

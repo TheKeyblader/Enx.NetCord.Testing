@@ -50,9 +50,48 @@ public sealed class ReactionDispatchTests
     }
 
     [Fact, Parity("MESSAGE_REACTION_ADD")]
+    public async Task Reactions_NormalThenSuper_BurstColorsIsNullForTheNormalOne()
+    {
+        // UR-089 (observed 2026-12-27): burst_colors is absent from a normal reaction, the bot's own included, so NetCord reads null. The colors
+        // of a super reaction are not modeled: the list is there, empty.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("vote", alice);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions });
+        var added = new ConcurrentQueue<MessageReactionAddEventArgs>();
+        client.MessageReactionAdd += args =>
+        {
+            added.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.AddMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct);
+        general.Reaction(message, "👍", alice, burst: true);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Collection(
+            added,
+            own =>
+            {
+                Assert.Equal((discord.ApplicationId, false, ReactionType.Normal), (own.UserId, own.Burst, own.Type));
+                Assert.Null(own.BurstColors);
+            },
+            super =>
+            {
+                Assert.Equal((alice, true, ReactionType.Burst), (super.UserId, super.Burst, super.Type));
+                Assert.Empty(super.BurstColors!);
+            }
+        );
+    }
+
+    [Fact, Parity("MESSAGE_REACTION_ADD")]
     public async Task AddReaction_CustomEmoji_RawShapeHasThePartialEmoji()
     {
-        // The bot receives its own reaction: hypothesis, to be confirmed (UR-089).
+        // The bot receives its own reaction, with member and message_author_id, without burst_colors (observed on 2026-12-27, UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         guild.Emoji("wave", id: CustomEmojiId);
@@ -66,7 +105,7 @@ public sealed class ReactionDispatchTests
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_REACTION_ADD");
 
         Assert.Equal(
-            ["user_id", "channel_id", "message_id", "guild_id", "member", "emoji", "message_author_id", "burst", "burst_colors", "type"],
+            ["user_id", "channel_id", "message_id", "guild_id", "member", "emoji", "message_author_id", "burst", "type"],
             Names(d)
         );
         Assert.Equal(["id", "name"], Names(d.GetProperty("emoji")));
@@ -170,7 +209,7 @@ public sealed class ReactionDispatchTests
     [Fact, Parity("MESSAGE_REACTION_REMOVE"), Parity("MESSAGE_REACTION_REMOVE_ALL"), Parity("MESSAGE_REACTION_REMOVE_EMOJI")]
     public async Task RemoveReactions_GuildChannel_RemoveRemoveEmojiAndRemoveAllAreReceived()
     {
-        // The removal of the bot's own reaction reaches its session: hypothesis, to be confirmed (UR-089).
+        // The removal of the bot's own reaction reaches its session (observed on 2026-12-27, UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

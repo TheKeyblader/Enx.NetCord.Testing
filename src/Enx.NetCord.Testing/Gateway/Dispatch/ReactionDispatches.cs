@@ -20,7 +20,10 @@ internal static class ReactionDispatches
     /// <summary>The event of every reaction of one emoji removed from a message.</summary>
     public const string MessageReactionRemoveEmoji = "MESSAGE_REACTION_REMOVE_EMOJI";
 
-    /// <summary>Translates an added reaction: <c>member</c> (with its user) in a guild, <c>message_author_id</c>, <c>burst_colors</c> empty.</summary>
+    /// <summary>
+    /// Translates an added reaction: <c>member</c> (with its user) in a guild, <c>message_author_id</c>, and <c>burst_colors</c> for a super
+    /// reaction only (absent from a normal one: observed on 2026-12-27, UR-089), empty because the fake models no color.
+    /// </summary>
     /// <param name="added">The fact.</param>
     /// <returns>The dispatch.</returns>
     public static GatewayDispatch AddOf(ReactionAdded added)
@@ -35,7 +38,7 @@ internal static class ReactionDispatches
             Emoji = Emoji(added.Emoji),
             MessageAuthorId = DispatchJson.Id(added.MessageAuthorId),
             Burst = added.Burst,
-            BurstColors = [],
+            BurstColors = added.Burst ? [] : null,
             Type = added.Burst ? 1 : 0,
         };
         return new(
