@@ -32,6 +32,12 @@ permissions:
     resource: "dotnet format *"
     effect: allow
   - action: shell
+    resource: "dotnet tool restore"
+    effect: allow
+  - action: shell
+    resource: "dotnet tool run csharpier *"
+    effect: allow
+  - action: shell
     resource: "pwd"
     effect: allow
   - action: shell
@@ -100,7 +106,7 @@ sûreté de la sonde (ADR 0015 § 7 et § 9, `discord-prober.md`, skill `discord
 ## Shell
 
 Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test/format`,
-`pwd`, `rg`/`grep`, `head`/`tail`/`wc`, `ls`). Pour ne pas être refusé :
+`dotnet tool restore`, `dotnet tool run csharpier`, `pwd`, `rg`/`grep`, `head`/`tail`/`wc`, `ls`). Pour ne pas être refusé :
 
 - **une commande par appel**, sans `;`, `&&`, sous-shell ni redirection vers un fichier ;
   un pipe n'est accepté que si chaque maillon est dans la liste (`dotnet test | tail -20`) ;
@@ -108,15 +114,15 @@ Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test
   conclure que la commande est impossible ;
 - les vérifications de build/tests/format ne se remplacent pas par une lecture du code : si
   elles n'ont pas pu être exécutées, ton verdict est `BLOCKED`, jamais `APPROVE` (sauf lot de
-  documentation seule, voir plus haut, et sauf CSharpier, voir le point 1 de la checklist).
+  documentation seule, voir plus haut).
 
 ## Checklist
 
 1. **Build/tests** : `dotnet build -c Release` sans warning, `dotnet test` vert,
+   `dotnet tool run csharpier check .` (après `dotnet tool restore`, une fois par worktree),
    `dotnet format style --verify-no-changes`, `dotnet format analyzers --verify-no-changes`. Colle la
-   sortie en cas d'échec. Ta liste blanche refuse `dotnet tool` : ne lance pas CSharpier, note
-   « mise en page non vérifiée » dans ton verdict. Ce seul contrôle manquant ne vaut pas `BLOCKED` :
-   l'orchestrateur lance `dotnet tool run csharpier check .` avant la fusion.
+   sortie en cas d'échec. Tu ne modifies rien : jamais `csharpier format`, ni `dotnet format` sans
+   `--verify-no-changes`.
 2. **Seams** : aucune réflexion sur l'interne NetCord, uniquement des API publiques
    (vérifie dans la référence `netcord`).
 3. **Fidélité Discord** : forme JSON, codes HTTP, codes d'erreur JSON, sémantique
