@@ -8,8 +8,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// point): an access token that is not valid and a recipient that does not exist are 400 <c>50033</c>, a DM toward another bot is
 /// 400 <c>50007</c> and creates no channel, a WebP avatar is accepted. The named alternative "(current fake, before PAR-REST-01A)" is
 /// what the fake answers until it is aligned. The fields of <c>GET /users/@me</c> that belong to the account (<c>avatar</c>,
-/// <c>discriminator</c>, <c>mfa_enabled</c>) are not compared. The tool opens a DM with the accounts of <c>Users:*</c> only (ADR 0015,
-/// § 7), so the DM with the bot itself (2.b, never observed) is left to a human.
+/// <c>discriminator</c>, <c>mfa_enabled</c>) are not compared. The DM with the bot itself (2.b, never observed) goes under the
+/// named exception of amendment 15F of ADR 0015; its expectation is the one of the point, which the fake follows.
 /// </summary>
 internal sealed class Ur003Users : IProbeScenario
 {
@@ -36,7 +36,7 @@ internal sealed class Ur003Users : IProbeScenario
             "3 is run after 4: the point asks to change the avatar last (a rate limit), so the copy of GET /users/@me of 4 is taken before the change"
         );
         scenario.Deviation(
-            "2.b: the tool only opens a DM with an account of Users:* (ADR 0015, 7): the bot itself is not one, so the request would be refused by the guard before it left; the step is left to a human gesture (a curl by the operator)"
+            "2.b: the DM with the bot itself goes under a named exception of ADR 0015 (amendment 15F, 3): the recipient is the ID read from GET /users/@me; if Discord creates the channel, nothing is written in it and the run closes it at the end"
         );
         scenario.Deviation(
             "2.c: the other bot is Users:OtherBot, which the run needs (a key that is optional for the other scenarios); if Discord creates the DM channel, the run closes it at the end"
@@ -76,11 +76,23 @@ internal sealed class Ur003Users : IProbeScenario
             )
             .Observe("error message", "message");
 
+        // Never observed: the expectation is the one of the point, which the fake follows; the form of 2.c is the first alternative.
         scenario
             .Step("2.b", "open a DM with the bot itself")
-            .NotAutomated(
-                "the guard of ADR 0015 (7) lets the tool open a DM with an account of Users:* only, and the bot is not one: a human sends POST /users/@me/channels {\"recipient_id\": $APP}; never observed: 400 50007 is expected by analogy with 2.c (the fake refuses it with 403 50007 until PAR-REST-01A)"
-            );
+            .Rest(HttpMethod.Post, $"/users/@me/channels")
+            .Json($$"""{"recipient_id": {{scenario.Bot}} }""")
+            .SelfDirectMessage()
+            .CaptureIfCreated("id", out var selfDm)
+            .Cleanup(HttpMethod.Delete, $"/channels/{selfDm}")
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(50007)
+                    .Or("refused like another bot, the form observed in 2.c", Expect.Status(400).Code(50007))
+                    .Or("an invalid recipient, like 2.a", Expect.Status(400).Code(50033))
+                    .Or("a DM channel with the bot itself is created", Expect.Status(200).WithBody("type", Json.Is(1)))
+            )
+            .Observe("error message", "message");
 
         scenario
             .Step("2.c", "open a DM with another bot")

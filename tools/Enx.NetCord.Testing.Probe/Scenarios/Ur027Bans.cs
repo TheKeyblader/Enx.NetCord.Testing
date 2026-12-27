@@ -51,7 +51,7 @@ internal sealed class Ur027Bans : IProbeScenario
             "1: the messages of $Second that the ban purges cannot be posted by the tool (1.b); 1.a expects the two events of the ban and tolerates the deletions a message posted by hand before the run would cause"
         );
         scenario.Deviation(
-            "4: the guard of ADR 0015 (7) refuses a ban of the bot and of the operator, and the body of a bulk ban is not checked by it: the tool names no account but the configured test ones"
+            "4: a ban of the bot or of the owner is refused by amendment 15F, 4 of ADR 0015; the guard reads the user_ids of a bulk ban too, and only lets them name the configured test accounts other than the operator, and the sentinel 1"
         );
         scenario.Deviation(
             "6: the tool can only make two bans (the point asks for five), so the ascending order of a page before a cursor shows only if $G1 already holds older bans; 6.d is added"
@@ -127,7 +127,7 @@ internal sealed class Ur027Bans : IProbeScenario
         scenario
             .Step("4", "ban the bot and the owner, alone and in a bulk ban")
             .NotAutomated(
-                "the guard of ADR 0015 (7) only lets a ban name Users:* and never the operator, and a bulk ban of the owner is too risky to send: a human sends PUT /guilds/$G1/bans/$APP, then the owner's with another administrator's token, then both in a bulk-ban; the intended result is 403 50013 twice, then both in failed_users"
+                "refused by amendment 15F, 4 of ADR 0015: if Discord accepted a ban of the bot, only a human could lift it and the bot would have to be invited again, and the owner is not a target either; a human sends PUT /guilds/$G1/bans/$APP, then the owner's with another administrator's token, then both in a bulk-ban, with no run in progress; the intended result is 403 50013 twice, then both in failed_users"
             );
 
         // Step 5: a bulk ban that bans nobody.

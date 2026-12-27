@@ -113,10 +113,46 @@ public sealed class Ur019ScenarioTests
     {
         var (harness, _) = await RunAsync();
 
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "4" or "15" or "19.b" or "19.c");
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "4" or "15");
         Assert.DoesNotContain(harness.Transport.Requests, r =>
             r.Method == HttpMethod.Delete && r.Path == $"/guilds/{Ids.G1}/members/{Ids.OtherBot}"
         );
+    }
+
+    [Fact]
+    public async Task Run_Steps19bAnd19c_OnlyNameTheSentinelInTheGuildWithoutTheBot()
+    {
+        var (harness, _) = await RunAsync();
+
+        Assert.Equal((HttpMethod.Delete, $"/guilds/{Ids.G2}/members/1"), (harness.Request("19.b").Method, harness.Request("19.b").Path));
+        Assert.Equal((HttpMethod.Put, $"/guilds/{Ids.G2}/bans/1"), (harness.Request("19.c").Method, harness.Request("19.c").Path));
+        Assert.Equal("{}", harness.Request("19.c").Body);
+        Assert.DoesNotContain(Cleanups(harness), r => r.Path.StartsWith($"/guilds/{Ids.G2}/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Run_DiscordAcceptsTheBanOfTheSentinel_ItIsLifted()
+    {
+        var (harness, outcome) = await RunAsync(replica => replica.Overrides["19.c"] = Replies.Empty(204));
+
+        var lift = Assert.Single(Cleanups(harness), r => r.Path == $"/guilds/{Ids.G2}/bans/1");
+        Assert.Equal(HttpMethod.Delete, lift.Method);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Theory]
+    [InlineData("19.b", 403, 50001, "missing access")]
+    [InlineData("19.b", 404, 10013, "the user is looked up first")]
+    [InlineData("19.c", 403, 50001, "missing access")]
+    [InlineData("19.c", 404, 10013, "the user is looked up first")]
+    public async Task Run_TheOtherRefusalsOfTheSteps19_AreNamed(string step, int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides[step] = Replies.Json(status, $$"""{"code":{{code}},"message":"replica"}""")
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
     }
 
     [Fact]
@@ -136,7 +172,10 @@ public sealed class Ur019ScenarioTests
             replica.Overrides["14.a"] = Replies.Json(200, $$"""{"user":{"id":"{{Ids.OtherBot}}"} }""")
         );
 
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            harness.Transport.Requests,
+            r => r.Path.StartsWith($"/guilds/{Ids.G1}/bans/", StringComparison.Ordinal)
+        );
         Assert.Equal("inconclusive", harness.Verdicts()["14.c"]);
     }
 
