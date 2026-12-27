@@ -147,9 +147,8 @@ internal sealed class Ur009Positions : IProbeScenario
                     .Scope(t1, t2, voice, category, category2)
                     .InOrder(Updated(t1).Where("parent_id", Json.Is(category)), Updated(category))
                     .Never(Updated(t2), Updated(voice), Updated(category2))
-                    .Or(
-                        CurrentFakeUntil("only the moved channel is published", "M3-03C"),
-                        other => other.InOrder(Updated(t1).Where("parent_id", Json.Is(category))).Never(Updated(category))
+                    .Or(CurrentFakeUntil("only the moved channel is published", "M3-03C"), other =>
+                        other.InOrder(Updated(t1).Where("parent_id", Json.Is(category))).Never(Updated(category))
                     )
             )
             .Observe("position of the first text channel after the move", "position");
@@ -163,18 +162,14 @@ internal sealed class Ur009Positions : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(40009)
-                    .Or(
-                        CurrentFakeUntil("accepted: the entry that keeps its parent does not count", "PAR-REST-02B"),
-                        Expect.Status(204)
-                    )
+                    .Or(CurrentFakeUntil("accepted: the entry that keeps its parent does not count", "PAR-REST-02B"), Expect.Status(204))
             )
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(t1, t2, voice, category, category2)
                     .Never("CHANNEL_UPDATE")
-                    .Or(
-                        CurrentFakeUntil("the second channel is moved", "PAR-REST-02B"),
-                        other => other.InOrder(Updated(t2).Where("parent_id", Json.Is(category))).Never(Updated(t1), Updated(voice))
+                    .Or(CurrentFakeUntil("the second channel is moved", "PAR-REST-02B"), other =>
+                        other.InOrder(Updated(t2).Where("parent_id", Json.Is(category))).Never(Updated(t1), Updated(voice))
                     )
             )
             .Observe("error message", "message");
@@ -235,9 +230,8 @@ internal sealed class Ur009Positions : IProbeScenario
                 window
                     .Scope(t1, t2, voice, category, category2)
                     .Never("CHANNEL_UPDATE")
-                    .Or(
-                        CurrentFakeUntil("the last parent is applied", "PAR-REST-02B"),
-                        other => other.InOrder(Updated(t1)).Never(Updated(t2), Updated(voice))
+                    .Or(CurrentFakeUntil("the last parent is applied", "PAR-REST-02B"), other =>
+                        other.InOrder(Updated(t1)).Never(Updated(t2), Updated(voice))
                     )
             );
 

@@ -30,9 +30,16 @@ public sealed partial class Mp02AScenarioTests
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
+    private const string MediaChannel = "500000000000000009";
+
+    // Every optional key is set, so that no step is left out: the runs without one say it.
     private static ScenarioHarness Harness(string id, Action<PlanReplica>? configure = null)
     {
-        var configuration = Ids.ConfigurationWithOtherBot();
+        var configuration = ProbeConfiguration.FromPairs(
+            Ids.ConfigurationWithOtherBot()
+                .Pairs.Select(p => new KeyValuePair<string, string?>(p.Key, p.Value))
+                .Append(new KeyValuePair<string, string?>("Channels:Media", MediaChannel))
+        );
         var replica = new PlanReplica(PlanOf(id), configuration);
         configure?.Invoke(replica);
         return ScenarioHarness.Create(replica.Answer, configuration);
@@ -453,7 +460,7 @@ public sealed partial class Mp02AScenarioTests
         var verdicts = harness.Verdicts();
         Assert.Equal("mismatch", verdicts["0.d"]);
         Assert.Equal("guild without the Community feature", harness.AlternativeOf("0.d"));
-        Assert.All(new[] { "2.b", "4", "7.f", "7.g", "7.h", "7.i", "7.j", "7.m" }, step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.All(new[] { "2.b", "7.f", "7.g", "7.h", "7.i", "7.j", "7.m" }, step => Assert.Equal("inconclusive", verdicts[step]));
         Assert.Equal("match", verdicts["2.a"]);
         Assert.Equal("match", verdicts["7.a"]);
         Assert.Empty(outcome.CleanupFailures);
@@ -494,15 +501,59 @@ public sealed partial class Mp02AScenarioTests
         Assert.Contains(plan.Deviations, d => d.Contains("UR-004 12.a", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Ur010_AConversionToAnnouncementInAGuildWithNews_IsANamedAlternative_NotAMatch()
+    [Theory]
+    [InlineData("1.b", """{"type":5,"rate_limit_per_user":0}""", "converted, the slowmode dropped")]
+    [InlineData("6.a", """{"rate_limit_per_user":0}""", "the field is ignored")]
+    [InlineData("6.b", "{}", "the topic is ignored")]
+    [InlineData("7.l", """{"default_thread_rate_limit_per_user":0}""", "the field is present")]
+    public async Task Ur010_WhatTheFakeAnswersToday_IsANamedAlternative_NotAMatch(string step, string body, string label)
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides[step] = Replies.Json(200, body));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal($"{label} (current fake, before PAR-REST-02C)", harness.AlternativeOf(step));
+    }
+
+    [Theory]
+    [InlineData("1.b")]
+    [InlineData("9.e")]
+    public async Task Ur010_AGuildWithoutNewsRefusingTheConversion_IsANamedAlternative(string step)
     {
         var (harness, _) = await RunAsync("UR-010", replica =>
-            replica.Overrides["1.b"] = Replies.Json(200, """{"type":5,"rate_limit_per_user":0}""")
+            replica.Overrides[step] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"type":{"_errors":[{"code":"BASE_TYPE_CHOICES","message":"Value must be one of (0,)."}]}}}"""
+            )
         );
 
-        Assert.Equal("mismatch", harness.Verdicts()["1.b"]);
-        Assert.Equal("guild with NEWS (converted, slowmode dropped)", harness.AlternativeOf("1.b"));
+        Assert.Equal("guild without NEWS (the fake has no other)", harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur010_WithoutChannelsMedia_Step4IsInconclusive_AndTheRestRuns()
+    {
+        var configuration = Ids.Configuration();
+        var replica = new PlanReplica(PlanOf("UR-010"), configuration);
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        await harness.Runner.RunAsync(PlanOf("UR-010"), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("match", harness.Verdicts()["0.e"]);
+        Assert.Equal("inconclusive", harness.Verdicts()["4"]);
+        Assert.Equal("match", harness.Verdicts()["5.a"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "4");
+        Assert.DoesNotContain("Channels:Media", PlanOf("UR-010").Requires);
+    }
+
+    [Fact]
+    public async Task Ur010_AMessageAcceptedInTheMediaChannel_IsDeleted_AndTheChannelIsNot()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["4"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}"}"""));
+
+        Assert.Equal("accepted", harness.AlternativeOf("4"));
+        var deletes = harness.Transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path).ToList();
+        Assert.Contains($"/channels/{MediaChannel}/messages/{Ids.Dm}", deletes);
+        Assert.DoesNotContain($"/channels/{MediaChannel}", deletes);
     }
 
     // --- UR-016 -------------------------------------------------------------------------------------------------------
