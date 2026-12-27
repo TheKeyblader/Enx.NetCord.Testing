@@ -126,6 +126,21 @@ public sealed class Mp04dScenarioTests
     }
 
     [Fact]
+    public async Task Ur043_ReadsBeforeTheDeletionThenTriesEveryRouteOfBothPasses()
+    {
+        var (transport, _) = await PlayAsync("UR-043", 3);
+
+        var steps = transport.Requests.Select(r => r.Step).ToList();
+        var deletion = steps.IndexOf("4");
+        Assert.All(new[] { "1.c", "1.d", "2.c", "2.d", "3.a" }, step => Assert.InRange(steps.IndexOf(step), 0, deletion - 1));
+        Assert.Equal(
+            new[] { HttpMethod.Get, HttpMethod.Get, HttpMethod.Patch, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Delete, HttpMethod.Post },
+            transport.Requests.Where(r => r.Step.StartsWith("5.", StringComparison.Ordinal)).Select(r => r.Method)
+        );
+        Assert.Equal($"/webhooks/{Ids.App}/{Token(3)}", transport.Requests.Single(r => r.Step == "7.a").Path);
+    }
+
+    [Fact]
     public async Task Ur042_SendsBothCasesOnEveryRouteWithoutAddingOrDroppingAField()
     {
         var (transport, _) = await PlayAsync("UR-042", 2);

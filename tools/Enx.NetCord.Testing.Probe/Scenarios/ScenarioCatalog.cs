@@ -36,6 +36,7 @@ internal sealed class ScenarioCatalog
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
             new Ur042InteractionMessageRules(),
+            new Ur043DeletedChannelTokenRoutes(),
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
         ]);
