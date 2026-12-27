@@ -318,7 +318,7 @@ internal sealed class Ur900Example : IProbeScenario
 | Déclencheur | Méthode | Notes |
 | --- | --- | --- |
 | `Rest` | `Rest(method, route, auth)` | avec `Json`, `RawBody`, `Query`, `Header` (`X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`), `KeepAllowedMentions`, `Cleanup`, `Capture…`, `Observe`, `Expect` |
-| `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ; ni `Capture` ni `Cleanup` |
+| `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ou `UntilRefused(refus)` ; ni `Capture` ni `Cleanup` |
 | `Rest` écrit par NetCord | `NetCord(NetCordCall.InteractionResponse(interaction, token, callback, withResponse))` | `callback` : `NetCordCallback.Deferred(flags?)` ou `Message(content, flags?)` ; route `POST …/callback` (`?with_response=True`) en `ProbeAuth.None` ; `Expect`, `Capture`, `Observe`, `Cleanup` ; ni corps, ni en-tête, ni série |
 | `Human` | `Human(consigne, fin, délai?)` | 5 min par défaut ; `Capture`, `CaptureSecret`, `Observe` lisent le `d` du dispatch ; pas d'attendu propre (verdict `observed`), mais `ExpectDispatches` permis |
 | `Wait` | `Wait(duration, reason, since?)` | attente réelle, entrée `rest.wait` de cause `scenario` ; avec `since` (un jeton d'interaction capturé), jusqu'à `duration` **après la réception** de l'interaction |
@@ -599,6 +599,15 @@ une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même p
 d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus ; `CaptureIfMatched` ne garde rien (sans échec) si la
 réponse n'est pas l'attendu principal de l'étape (`match`), qui doit exister.
 
+**Positions de rôles** (`CaptureRolePositions(guilde, bot, out positions)`, UR-024 0.b). La capture
+d'un `GET …/roles` garde le tableau `[{id, position}]` qu'un `PATCH` de positions reprend : les rôles
+sous celui du bot (`tags.bot_id`), `@everyone` exclu (`ScenarioRunner.Positions`). Le trou
+`CapturedArray(ref)` de `ProbeJson` le rend tel quel (`plan` montre son étiquette) ; il ne prend
+qu'une `Ref`, jamais un `SecretRef`. UR-024 l'inscrit en `Cleanup` de 1.b et de 7.b : le corps du
+rétablissement, à la console comme au journal, porte les ID bruts des rôles. Un run tué les laisse
+renumérotés, `sweep` ne le rétablit pas. L'attendu `Json.BotRoleAtLeast(bot, n)` juge que le rôle
+propre du bot est à la position `n` ou au-dessus.
+
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
 `CleanupEach`, jamais un `GET`. Deux voies :
@@ -664,7 +673,10 @@ Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
 itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
 `inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
-série). `Observe` écrit `nom[i]`.
+série). `Observe` écrit `nom[i]`. Avec `UntilRefused(refus)`, le premier 4xx est jugé par `refus` et
+**arrête la série** (une limite dont les refus comptent dans le quota) ; l'observation « requests
+accepted before the first refusal » en donne le rang, et une série finie sans refus est un
+`mismatch`.
 
 ## Capture Gateway
 
@@ -1137,7 +1149,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
-| UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
+| UR-024 | 1.b, 4.b, 4.c, 7.b, 7.c si le rôle du bot est sous la position 3 (0.b) ; 3.a et 3.b sans `--steps 3` ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle propre est en haut de la liste | aucun connu ; 3.a s'arrête au premier refus (rôles que `$G1` avait = 250 − créations acceptées), 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : amendement 15F, § 4), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
 | UR-028 | 0.b (verdict) et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
@@ -1488,7 +1500,7 @@ n'inscrit rien.
 
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
-| UR-024 | les rôles du run sont supprimés ; 3.a consomme 250 créations de rôles (Discord peut plafonner les créations par jour, non documenté) : `--steps` sans `3.a` et `3.b` les évite | `sweep` retire les rôles `probe-…` d'un run interrompu |
+| UR-024 | les rôles du run sont supprimés, les positions lues en 0.b rendues ; 3.a, sur demande seulement, consomme jusqu'à 250 créations de rôles (environ 48 h de quota) | `sweep` retire les rôles `probe-…` d'un run interrompu, pas les positions renumérotées par 1.b |
 | UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles), et **les messages qu'il a écrits dans la dernière heure, dans tous les salons de `$G1`, sont purgés** : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés | observation « roles before the run » de 0.c |
 | UR-028 | aucun : le surnom posé est retiré, le rôle créé supprimé, le timeout de cinq minutes levé, et 0.a arrête le run si `$Second` avait un surnom ou un timeout | observations « … before the run » de 0.a |
 | UR-030 | aucun si le timeout est refusé (celui de `$Second`, 3.b, est levé). S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`), et 3.b est refusé | — |
@@ -1521,9 +1533,12 @@ ce qui peut brouiller le résumé quand un nom est court ou courant. Le journal 
 UR-024 1.b porte sa propre fenêtre : un déplacement d'`@everyone` accepté dispatcherait un
 `GUILD_ROLE_UPDATE` qui, sans elle, tomberait dans le `Never` de la fenêtre de 2.a.
 
-UR-024 se termine par ses étapes 3.a et 3.b (la limite de 250 rôles) : elles viennent après les
-autres pour que `--steps` puisse les laisser. Un 429 de plus de cinq minutes n'est pas attendu par
-le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a `inconclusive`.
+UR-024 : 3.a et 3.b (la limite de 250 rôles) sont `OnRequest`, hors d'un run sans `--steps` : Discord
+accorde environ 250 créations de rôles par 48 h et par guilde, refus compris. Un 429 de plus de cinq
+minutes n'est pas attendu par le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a
+`inconclusive`. 0.b contrôle que le rôle du bot est à la position 3 ou au-dessus ; sinon 1.b, 4.b, 4.c,
+7.b et 7.c ne sont pas envoyées (`Needs`). `--steps 0,2,4` n'envoie ni 1.b ni 7.b, donc aucun
+rétablissement de positions.
 
 ### Effets qui restent après un run (MP-UR077)
 

@@ -32,12 +32,16 @@ internal abstract record JsonExpectation
     /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
     internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
 
+    /// <summary>The value is a list of roles, and the own role of the bot is in it at this position or higher.</summary>
+    internal sealed record BotRoleAtLeast(Ref Bot, long Position) : JsonExpectation;
+
     /// <summary>The reference the expectation reads, or <see langword="null"/>: the plan checks that something defines it.</summary>
     public Ref? Referenced =>
         this switch
         {
             IsReference reference => reference.Reference,
             RoleWithout role => role.Role,
+            BotRoleAtLeast role => role.Bot,
             _ => null,
         };
 
@@ -54,6 +58,7 @@ internal abstract record JsonExpectation
             AbsentOrNullValue => "absent or null",
             IsReference reference => reference.Reference.Label,
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
+            BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             _ => "?",
         };
 }
@@ -75,6 +80,9 @@ internal static class Json
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
+
+    /// <summary>In a list of roles, the role of the bot <paramref name="bot"/> (<c>tags.bot_id</c>) is at <paramref name="position"/> or higher.</summary>
+    public static JsonExpectation BotRoleAtLeast(Ref bot, long position) => new JsonExpectation.BotRoleAtLeast(bot, position);
 
     /// <summary>The value is JSON <c>null</c>.</summary>
     public static JsonExpectation Null { get; } = new JsonExpectation.Null();

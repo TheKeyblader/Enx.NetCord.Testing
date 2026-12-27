@@ -380,7 +380,7 @@ public sealed class PlanTests
             .Select(m => m.GetParameters().Single().ParameterType);
 
         // A reference, or the mention of one: both are snowflakes of the run.
-        Assert.Equal([typeof(Ref), typeof(FromNow), typeof(UserMention)], overloads);
+        Assert.Equal([typeof(Ref), typeof(FromNow), typeof(CapturedArray), typeof(UserMention)], overloads);
         Assert.Contains(
             typeof(SecretRef),
             typeof(ProbeRoute).GetMethods().Where(m => m.Name == "AppendFormatted").Select(m => m.GetParameters().Single().ParameterType)

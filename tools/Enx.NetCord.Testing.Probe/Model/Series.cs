@@ -32,4 +32,11 @@ internal sealed record SeriesSpec(
     RefList? Captured,
     string? CapturePath,
     IReadOnlyList<ProbeRequestSpec> CleanupEach
-);
+)
+{
+    /// <summary>
+    /// When set, the series stops at the first request Discord refuses (no further one is sent), which is judged by this
+    /// expectation; a series that ends without a refusal is a <c>mismatch</c>.
+    /// </summary>
+    public RestExpectation? Refusal { get; init; }
+}

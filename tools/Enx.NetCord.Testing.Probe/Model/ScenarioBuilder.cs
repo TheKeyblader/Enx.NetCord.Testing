@@ -597,6 +597,7 @@ internal sealed partial class StepBuilder
     private int _times;
     private List<ProbeRequestSpec>? _perItem;
     private RestExpectation? _last;
+    private RestExpectation? _refusal;
     private RefList? _captureList;
     private string? _captureEachPath;
     private List<ProbeRequestSpec>? _cleanupEach;
@@ -800,6 +801,16 @@ internal sealed partial class StepBuilder
             _cleanupEach.Add(new ProbeRequestSpec(method, itemRoute, null, ProbeAuth.Bot, [], [], false));
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Stops the series at the first request Discord refuses, judged by <paramref name="refusal"/>: for a limit whose refusals
+    /// count against a quota. A series that ends without a refusal is a <c>mismatch</c>.
+    /// </summary>
+    public StepBuilder UntilRefused(RestExpectation refusal)
+    {
+        _refusal = refusal;
         return this;
     }
 
@@ -1095,6 +1106,23 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the positions of the roles the response lists (<c>GET /guilds/{guild}/roles</c>) as the JSON array a
+    /// <c>PATCH</c> of positions takes, to put them back (<see cref="CapturedArray"/>): every role below the bot's own, without
+    /// <c>@everyone</c>.
+    /// </summary>
+    public StepBuilder CaptureRolePositions(
+        Ref guild,
+        Ref bot,
+        out Ref positions,
+        [CallerArgumentExpression(nameof(positions))] string? name = null
+    )
+    {
+        positions = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec("$", positions, null) { RolePositions = (guild, bot) });
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(
         string path,
@@ -1313,9 +1341,17 @@ internal sealed partial class StepBuilder
                         }
                     )
                     .ToList();
-                series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []]);
+                if (_refusal is not null && (_last is not null || _expectation is null))
+                {
+                    throw new ScenarioException($"Step {Number}: UntilRefused takes Expect for the others and no ExpectLast.");
+                }
+
+                series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []])
+                {
+                    Refusal = _refusal,
+                };
             }
-            else if (_last is not null || _captureList is not null)
+            else if (_last is not null || _captureList is not null || _refusal is not null)
             {
                 throw new ScenarioException($"Step {Number}: ExpectLast and CaptureEach belong to a series (Times or ForEach).");
             }

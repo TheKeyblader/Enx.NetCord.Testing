@@ -824,8 +824,9 @@ internal sealed class ScenarioRunner(
         EvaluationResult? firstDifference = null;
         var unresolved = new List<string>();
         string? failure = null;
+        var refused = false;
 
-        for (var i = 0; i < series.Count; i++)
+        for (var i = 0; i < series.Count && !refused; i++)
         {
             var spec = series.PerItem is { } perItem ? perItem[i] : step.Request!;
             var expectation = i == series.Count - 1 && series.LastExpectation is { } last ? last : step.Expectation;
@@ -928,6 +929,23 @@ internal sealed class ScenarioRunner(
                 journal.Write("resource", step.Number, resource);
             }
 
+            // The first refusal ends a series that watches for one: the next ones would only spend the quota.
+            if (series.Refusal is { } refusal && response.Status is >= 400 and < 500)
+            {
+                refused = true;
+                expectation = refusal;
+                journal.Write(
+                    "observation",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["name"] = "requests accepted before the first refusal",
+                        ["path"] = "$",
+                        ["value"] = i,
+                    }
+                );
+            }
+
             if (expectation is not null)
             {
                 if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
@@ -979,6 +997,25 @@ internal sealed class ScenarioRunner(
             reason ??= $"{unresolved.Count} iteration(s) did not run or could not be judged (first: {unresolved[0]})";
             WriteInconclusive(step, reason);
             verdicts.Add(Verdict.Inconclusive);
+        }
+
+        if (series.Refusal is { } expectedRefusal && !refused && failure is null && unresolved.Count == 0 && firstDifference is null)
+        {
+            var none = $"no refusal in {sent} requests";
+            journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "rest",
+                    ["expected_text"] = ExpectationEvaluator.Text(expectedRefusal),
+                    ["observed_text"] = none,
+                    ["verdict"] = "mismatch",
+                    ["reason"] = none,
+                    ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
+                }
+            );
+            return (Verdict.Mismatch, none, sent > 0);
         }
 
         if (firstDifference is { } difference)
@@ -1039,6 +1076,19 @@ internal sealed class ScenarioRunner(
             return null;
         }
 
+        if (capture.RolePositions is { } roles)
+        {
+            if (response.Status is >= 200 and < 300 && response.Json is JsonArray listed && capture.Reference is { } target)
+            {
+                state.Define(target, Positions(listed, state.TryResolve(roles.Guild), state.TryResolve(roles.Bot)));
+                return null;
+            }
+
+            var unread = $"the positions of the roles were not read (status {response.Status}): nothing changes them";
+            pending.Add(("observation", new JsonObject { ["name"] = "capture failed", ["value"] = unread }));
+            return unread;
+        }
+
         string? captured = null;
         if (
             response.Status is >= 200 and < 300
@@ -1081,6 +1131,19 @@ internal sealed class ScenarioRunner(
         }
 
         return null;
+    }
+
+    // The batch that puts positions back: what the bot can move, which is every role below its own, @everyone left out.
+    private static string Positions(JsonArray roles, string? everyone, string? bot)
+    {
+        var listed = roles.OfType<JsonObject>().ToList();
+        var own = listed.FirstOrDefault(role => role["tags"]?["bot_id"]?.ToString() == bot);
+        var ceiling = own?["position"]?.GetValue<int>() ?? int.MaxValue;
+        return new JsonArray([
+            .. listed
+                .Where(role => role["id"]?.ToString() != everyone && role["position"]?.GetValue<int>() < ceiling)
+                .Select(role => new JsonObject { ["id"] = role["id"]!.DeepClone(), ["position"] = role["position"]!.DeepClone() }),
+        ]).ToJsonString();
     }
 
     private void WriteInconclusive(ProbeStep step, string reason, long evidence = 0)

@@ -117,6 +117,15 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.IsReference reference:
                     Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
                     break;
+                case JsonExpectation.BotRoleAtLeast role:
+                    var own = new JsonObject
+                    {
+                        ["id"] = NewId(),
+                        ["position"] = role.Position,
+                        ["tags"] = new JsonObject { ["bot_id"] = Resolve(role.Bot) },
+                    };
+                    Set(ref root, "[1]", own);
+                    break;
             }
         }
 
@@ -128,7 +137,8 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 continue;
             }
 
-            if (capture.Reference is { } reference && !expectation.Body.Any(b => b.Path == capture.Path))
+            // The positions of roles are the whole list of the response, not a value to write in it.
+            if (capture.RolePositions is null && capture.Reference is { } reference && !expectation.Body.Any(b => b.Path == capture.Path))
             {
                 Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
             }

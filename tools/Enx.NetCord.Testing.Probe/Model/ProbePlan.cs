@@ -79,7 +79,14 @@ internal sealed record ProbeRequestSpec(
 /// When <see langword="true"/>, nothing is kept (and nothing failed) unless the response is what the step expects: the reference
 /// stands for a state the response proves.
 /// </param>
-internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false, bool OnlyIfMatched = false);
+internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false, bool OnlyIfMatched = false)
+{
+    /// <summary>
+    /// The bot, when the capture is the positions of the roles of a guild (<c>[{id, position}]</c>, a JSON array) the bot can move:
+    /// every role below its own, <c>@everyone</c> (the ID of the guild) left out.
+    /// </summary>
+    public (Ref Guild, Ref Bot)? RolePositions { get; init; }
+}
 
 /// <summary>A value recorded without any expectation.</summary>
 /// <param name="Name">Name shown in the journal.</param>

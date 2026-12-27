@@ -51,8 +51,10 @@ internal static partial class PlanRenderer
         lines.Add("costs     " + CostAnalyzer.Analyze(plan, selected?.Steps ?? plan.Select(null)).Describe());
         if (selected is null && plan.Steps.Where(s => s.OnRequest).Select(s => s.Number).ToList() is { Count: > 0 } onRequest)
         {
-            var asked = CostAnalyzer.Analyze(plan, plan.Select(onRequest)).Describe();
-            lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked}");
+            // What these steps add to the line above: their own declarations only, what the scenario declares being there already.
+            var added = plan.Select(onRequest);
+            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = [.. added.SelectMany(s => s.Costs)], Undos = [] };
+            lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked.Describe()}");
         }
 
         foreach (var gateway in plan.Gateways)
@@ -208,8 +210,9 @@ internal static partial class PlanRenderer
 
         foreach (var capture in step.Captures)
         {
+            var positions = capture.RolePositions is null ? string.Empty : " (id and position of the roles below the bot's)";
             lines.Add(
-                $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}"
+                $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}{positions}"
             );
         }
 
@@ -222,6 +225,16 @@ internal static partial class PlanRenderer
         {
             RenderExpectation(lines, step.Series is null ? "expect" : "expect each", expectation);
             foreach (var alternative in expectation.Alternatives)
+            {
+                RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
+            }
+        }
+
+        if (step.Series?.Refusal is { } refusal)
+        {
+            lines.Add($"{Indent}stops at the first refusal; a series without one is a mismatch");
+            RenderExpectation(lines, "expect the refusal", refusal);
+            foreach (var alternative in refusal.Alternatives)
             {
                 RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
             }
