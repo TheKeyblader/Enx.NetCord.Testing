@@ -505,7 +505,11 @@ une ligne arrivée en même temps. Passée, expirée ou sans handle connecté : 
 Étape `NetCord` (`NetCordStep.SendAsync`) : la réponse jugée est celle du transport, pas celle que
 NetCord a lue. Ce que la méthode rend ou lève est un relevé `NetCord` (« returned null », « returned
 an InteractionCallbackResponse (resource message: present) », « threw RestException » : le type
-seul) ; une 2xx que NetCord ne sait pas lire écrit en plus `netcord.log`.
+seul) ; une 2xx que NetCord ne sait pas lire écrit en plus `netcord.log`. Ce que lève le
+**transport** (fusible, journal, abandon) n'est pas un résultat de l'étape :
+`NetCordRequestHandler.TransportFailure` le garde, que NetCord l'avale ou l'enveloppe, et
+`NetCordStep` le relance tel quel, donc la run s'arrête comme pour une étape `Rest`. Les relevés
+sont écrits après l'appel : un journal qui échoue là arrête aussi la run.
 
 `Wait` avec `since` sans interaction reçue (geste passé) : rien n'est attendu, `inconclusive`.
 

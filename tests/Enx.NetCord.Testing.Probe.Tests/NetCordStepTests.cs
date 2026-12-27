@@ -1,7 +1,11 @@
+using System.Net;
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
+using Microsoft.Extensions.Time.Testing;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -154,6 +158,107 @@ public sealed class NetCordStepTests
 
         Assert.Empty(transport.Requests);
         Assert.Equal("inconclusive", fixture.Verdicts()["2"]);
+    }
+
+    // The real handler chain over a stub: a REST step gives the interaction, so that no gesture is needed.
+    private static async Task<(RunOutcome Outcome, StubHandler Stub, MemoryJournal Journal)> RunThroughTheRealHandlerAsync(
+        string callbackBody,
+        Func<string, string?, bool>? journalFails = null
+    )
+    {
+        var time = new FakeTimeProvider();
+        var journal = new MemoryJournal(time: time);
+        IJournal writer = journalFails is null ? journal.Writer : new FlakyJournal(journal.Writer, journalFails);
+        var configuration = Ids.Configuration();
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, FakeTokens.Bot()),
+            TargetPolicy.From(configuration),
+            "DiscordBot (https://example.com, 1.0.0)"
+        )
+        {
+            Journal = writer,
+        };
+        var stub = new StubHandler(message =>
+            message.RequestUri!.AbsolutePath switch
+            {
+                var path when path.EndsWith("/callback", StringComparison.Ordinal) => StubHandler.Reply(HttpStatusCode.OK, callbackBody),
+                var path when path.EndsWith("/users/@me", StringComparison.Ordinal) => StubHandler.Reply(
+                    HttpStatusCode.OK,
+                    $$"""{"id":"{{InteractionId}}","token":"{{Token}}"}"""
+                ),
+                _ => StubHandler.Reply(HttpStatusCode.Created, $$"""{"id":"{{Ids.TempChannel}}"}"""),
+            }
+        );
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
+        var runner = new ScenarioRunner(
+            transport,
+            writer,
+            configuration,
+            runtime.Policy,
+            journal.Redactor,
+            runtime.Budget,
+            time,
+            _ => { },
+            netCord: new ScriptedNetCordRest()
+        );
+        var plan = GatewayFixture.Plan(s =>
+        {
+            s.TempTextChannel(s.Guild("G1"), "netcord");
+            s.Step("1", "an interaction")
+                .Rest(HttpMethod.Get, $"/users/@me")
+                .Capture("id", out var interaction)
+                .CaptureSecret("token", "interaction-token", out var token);
+            s.Step("2", "defer through NetCord")
+                .NetCord(NetCordCall.InteractionResponse(interaction, token, NetCordCallback.Deferred(), withResponse: true))
+                .Expect(Expect.Status(200));
+            s.Step("3", "after").Rest(HttpMethod.Get, $"/users/@me");
+        });
+
+        var outcome = await time.CompleteAsync(runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken));
+        return (outcome, stub, journal);
+    }
+
+    private static void AssertStoppedAfterTheCallbackAndCleanedUp(RunOutcome outcome, StubHandler stub)
+    {
+        Assert.False(outcome.Completed);
+        var sent = stub.Seen.Select(r => $"{r.Method} {r.RequestUri!.AbsolutePath["/api/v10".Length..]}").ToArray();
+        Assert.Equal(
+            [
+                $"POST /guilds/{Ids.G1}/channels",
+                "GET /users/@me",
+                $"POST /interactions/{InteractionId}/{Token}/callback",
+                $"DELETE /channels/{Ids.TempChannel}",
+            ],
+            sent
+        );
+    }
+
+    [Fact]
+    public async Task NetCord_FuseDuringTheStep_StopsTheRunAndStillCleansUp()
+    {
+        var leak = FakeTokens.Interaction("AnotherSyntheticTokenNobodyRegistered012345");
+
+        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync($$"""{"note":"{{leak}}"}""");
+
+        AssertStoppedAfterTheCallbackAndCleanedUp(outcome, stub);
+        Assert.Contains("token shape", outcome.AbortReason, StringComparison.Ordinal);
+        Assert.Single(journal.Of("redaction.failure"));
+    }
+
+    [Theory]
+    [InlineData("rest")]
+    [InlineData("observation")]
+    public async Task NetCord_JournalThatFailsDuringTheStep_StopsTheRunAndStillCleansUp(string kind)
+    {
+        // Once: a second write that succeeds must not hide the first one that did not.
+        var failures = 0;
+
+        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync("{}", (k, step) => k == kind && step == "2" && failures++ == 0);
+
+        AssertStoppedAfterTheCallbackAndCleanedUp(outcome, stub);
+        Assert.Contains("unexpected IOException: disk full", outcome.AbortReason, StringComparison.Ordinal);
+        Assert.DoesNotContain(journal.Of("step.end"), e => e["step"]!.GetValue<string>() == "2");
     }
 
     [Fact]

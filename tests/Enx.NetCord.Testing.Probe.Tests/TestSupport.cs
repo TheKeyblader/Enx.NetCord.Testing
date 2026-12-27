@@ -220,6 +220,13 @@ internal static class VirtualTime
     }
 }
 
+/// <summary>A journal that fails for some entries, like a full disk would.</summary>
+internal sealed class FlakyJournal(IJournal inner, Func<string, string?, bool> fails) : IJournal
+{
+    public long Write(string kind, string? step, System.Text.Json.Nodes.JsonObject? fields = null) =>
+        fails(kind, step) ? throw new IOException("disk full") : inner.Write(kind, step, fields);
+}
+
 /// <summary>A scripted console: answers are given in order, every line is kept.</summary>
 internal sealed class ScriptedConsole(params string[] answers) : IProbeConsole
 {

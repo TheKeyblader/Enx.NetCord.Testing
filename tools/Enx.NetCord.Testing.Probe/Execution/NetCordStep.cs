@@ -35,16 +35,20 @@ internal static class NetCordStep
         var token = state.Resolve(response.Token, redactor);
         var handler = new NetCordRequestHandler(transport, declared);
         using var calls = netCord.Create(handler);
+        string? returned = null;
+        Exception? unreadable = null;
         try
         {
             var value = await calls
                 .SendInteractionResponseAsync(interaction, token, Properties(response.Callback), response.WithResponse, cancellationToken)
                 .ConfigureAwait(false);
-            outcome(
-                value is null
-                    ? "returned null"
-                    : $"returned an InteractionCallbackResponse (resource message: {(value.Resource.Message is null ? "absent" : "present")})"
-            );
+            returned = value is null
+                ? "returned null"
+                : $"returned an InteractionCallbackResponse (resource message: {(value.Resource.Message is null ? "absent" : "present")})";
+        }
+        catch (Exception) when (handler.TransportFailure is not null)
+        {
+            // Rethrown below as the transport threw it: a failure of the tool is never a result of the step.
         }
         catch (ProbeGuardException refusal)
         {
@@ -58,13 +62,26 @@ internal static class NetCordStep
             }
 
             // Only the type: a message could quote the route, which carries the token.
-            outcome($"threw {exception.GetType().Name}");
+            returned = $"threw {exception.GetType().Name}";
 
             // NetCord throws on a refusal of Discord, which is a result of the step; on a success it could not read, it is not.
             if (handler.Response is { Failure: RestFailure.None, Status: >= 200 and < 300 })
             {
-                unread(exception);
+                unreadable = exception;
             }
+        }
+
+        handler.TransportFailure?.Throw();
+
+        // Written outside the try: a journal that fails here is not something NetCord threw.
+        if (returned is not null)
+        {
+            outcome(returned);
+        }
+
+        if (unreadable is not null)
+        {
+            unread(unreadable);
         }
 
         return handler.Response ?? ProbeRestResponse.Failed(RestFailure.Refused, "NetCord sent no request");

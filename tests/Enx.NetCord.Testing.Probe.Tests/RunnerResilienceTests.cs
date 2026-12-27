@@ -11,13 +11,6 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// <summary>The cleanup runs whatever goes wrong; a creation whose ID is lost is reported with the gesture to make.</summary>
 public sealed class RunnerResilienceTests
 {
-    /// <summary>A journal that fails for some entries, like a full disk would.</summary>
-    private sealed class FlakyJournal(IJournal inner, Func<string, string?, bool> fails) : IJournal
-    {
-        public long Write(string kind, string? step, JsonObject? fields = null) =>
-            fails(kind, step) ? throw new IOException("disk full") : inner.Write(kind, step, fields);
-    }
-
     private static RunSettings Settings(IReadOnlyList<string>? steps = null) =>
         new("101500", steps, "1.0.0+test", "none", new JsonObject { ["id"] = Ids.Bot }, Ids.Bot);
 

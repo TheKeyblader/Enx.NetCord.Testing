@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using NetCord.Rest;
 
@@ -42,6 +43,12 @@ internal sealed class NetCordRequestHandler(IProbeRestTransport transport, Probe
     /// <summary>What the transport answered to the one request, or <see langword="null"/> when NetCord sent nothing.</summary>
     public ProbeRestResponse? Response { get; private set; }
 
+    /// <summary>
+    /// What the transport threw (the redaction fuse, the journal, an abort), kept as it was: NetCord's method may swallow or wrap
+    /// it, and the caller rethrows it so that the run stops as it does for any other step.
+    /// </summary>
+    public ExceptionDispatchInfo? TransportFailure { get; private set; }
+
     private int _sent;
 
     /// <inheritdoc />
@@ -75,9 +82,18 @@ internal sealed class NetCordRequestHandler(IProbeRestTransport transport, Probe
             body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        Response = await transport
-            .SendAsync(declared with { Query = Parse(uri.Query), Body = body, Via = "netcord" }, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            Response = await transport
+                .SendAsync(declared with { Query = Parse(uri.Query), Body = body, Via = "netcord" }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            TransportFailure = ExceptionDispatchInfo.Capture(exception);
+            throw;
+        }
+
         if (Response.Failure != RestFailure.None)
         {
             throw new NetCordStoppedException();
