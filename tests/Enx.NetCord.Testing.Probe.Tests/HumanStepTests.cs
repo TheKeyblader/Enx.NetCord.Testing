@@ -103,8 +103,7 @@ public sealed class HumanStepTests
             var channel = s.Channel("CH1");
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
             s.Step("0.connect", "connect").Connect(bot);
-            s.Step("1", "a message")
-                .Human($"Write in {channel}", HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE")).In(channel));
+            s.Step("1", "a message").Human($"Write in {channel}", HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE")).In(channel));
         });
 
     [Fact]
