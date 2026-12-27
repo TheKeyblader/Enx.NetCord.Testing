@@ -239,6 +239,18 @@ internal enum StateFailureKind
 
     /// <summary>The bot uploads a Lottie sticker in a guild that may not: 400 <c>50046</c> (hypothesis).</summary>
     StickerFormatNotAllowed,
+
+    /// <summary>
+    /// A message is sent with a sticker it cannot take (unknown, of another guild, unavailable, or any sticker in a private channel):
+    /// 400 <c>50081</c> (the case and the status are hypotheses).
+    /// </summary>
+    InvalidStickerSent,
+
+    /// <summary>
+    /// An edit sends a non-empty <c>sticker_ids</c> that is not the list the message has: 400 <c>50080</c> (the status and the cases are
+    /// hypotheses, UR-180).
+    /// </summary>
+    CannotEditStickers,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

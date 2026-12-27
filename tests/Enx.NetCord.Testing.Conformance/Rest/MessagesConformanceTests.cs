@@ -101,6 +101,36 @@ public sealed class MessagesConformanceTests
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
     }
 
+    // The refusal of the sticker sent: UR-179.
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50081")]
+    public async Task SendMessageAsync_Sticker_ShowsItsItemAndConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var sticker = guild.Sticker("wave");
+        using var rest = discord.CreateRestClient();
+
+        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { StickerIds = [sticker] }, cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+        await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = "hi", cancellationToken: Ct);
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { StickerIds = [424242] }, cancellationToken: Ct)
+        );
+
+        Assert.Equal("wave", Assert.Single(sent.Stickers).Name);
+        Assert.Equal(sticker, Assert.Single(read.Stickers).Id);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(50081, refused.Error!.Code);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}/messages/{message_id}");
+    }
+
     [Fact]
     [Parity("message-content")]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]

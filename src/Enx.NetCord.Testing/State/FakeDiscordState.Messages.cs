@@ -50,7 +50,8 @@ internal sealed partial class FakeDiscordState
     /// Creates a message. The mentions are built from its text (<see cref="MentionTextsOf"/>) and <see cref="CreateMessageInput.AllowedMentions"/>; a
     /// <see cref="CreateMessageInput.Reference"/> makes it a reply (type <c>19</c>) when the target is in the same channel, and fails with
     /// <see cref="StateFailureKind.UnknownMessageReference"/> when it is not and the reply must fail; a system message cannot be replied to
-    /// (<see cref="StateFailureKind.CannotReplyToSystemMessage"/>). With
+    /// (<see cref="StateFailureKind.CannotReplyToSystemMessage"/>). <see cref="CreateMessageInput.StickerIds"/> are judged after the reference
+    /// (<see cref="StateFailureKind.InvalidStickerSent"/>, see <c>ResolveMessageStickers</c>). With
     /// <see cref="CreateMessageInput.EnforceNonce"/>, a message the same author created with the same nonce in the last five minutes
     /// is returned and nothing is committed. A message created with <see cref="CreateMessageInput.Pinned"/> gets a pin time (the rule of
     /// <c>NextPinTime</c>), sets the channel's <c>last_pin_timestamp</c> and commits a <see cref="MessageCreated"/> then a
@@ -145,6 +146,12 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            var stickerResult = ResolveMessageStickers(channel, input.StickerIds);
+            if (!stickerResult.TryGetValue(out var stickers))
+            {
+                return stickerResult.Failure;
+            }
+
             if (input.Pinned && CountPins(channel.Id) >= MaxPinsPerChannel)
             {
                 // A seeded message cannot exceed the limit either, whoever asks.
@@ -171,6 +178,7 @@ internal sealed partial class FakeDiscordState
                 // Only an interaction of the bot creates a message with an Interaction value. A forward leaves `referenced` null.
                 RepliesToInteractionResponse = referenced?.Interaction is not null,
                 Forwarded = forwarded,
+                Stickers = stickers,
                 Nonce = input.Nonce,
                 NumericNonce = input.NumericNonce,
                 Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
@@ -285,9 +293,31 @@ internal sealed partial class FakeDiscordState
                 [.. original.MentionUserIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())],
                 [.. original.MentionRoleIds],
                 original.Components,
+                original.Stickers,
                 source.Id
             )
         );
+    }
+
+    /// <summary>
+    /// Resolves the <c>sticker_ids</c> of a message being created, under the lock, to the values the message keeps, in the order sent and as
+    /// sent (a repeated ID stays repeated). A message takes the stickers of the guild of its channel that are available; any other ID (unknown,
+    /// of another guild, unavailable, or any sticker in a private channel, which has no guild) is <see cref="StateFailureKind.InvalidStickerSent"/>.
+    /// </summary>
+    private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(ChannelEntity channel, IReadOnlyList<ulong>? stickerIds)
+    {
+        var stickers = ImmutableArray.CreateBuilder<MessageStickerValue>(stickerIds?.Count ?? 0);
+        foreach (var id in stickerIds ?? [])
+        {
+            if (!_stickers.TryGetValue(id, out var sticker) || sticker.GuildId != channel.GuildId || !sticker.Available)
+            {
+                return new StateFailure(StateFailureKind.InvalidStickerSent, id);
+            }
+
+            stickers.Add(new MessageStickerValue(sticker.Id, sticker.Name, sticker.Format));
+        }
+
+        return stickers.ToImmutable();
     }
 
     // The poll a message is created with: the answer IDs start at 1 and go up (poll.mdx), the expiry is the creation instant plus the duration.
@@ -411,11 +441,14 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
     /// nothing differs. An edit of the text rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
-    /// content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags (the
-    /// <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
-    /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment or component
-    /// with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// content, embeds, stickers and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags
+    /// (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
+    /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment, component or
+    /// sticker with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
+    /// An empty <see cref="EditMessageInput.StickerIds"/> removes the stickers; a non-empty one is accepted without effect when it is the list
+    /// the message has (same IDs, same order) and otherwise fails with <see cref="StateFailureKind.CannotEditStickers"/>, after the author check
+    /// (UR-180). Sending the field at all is an author-only edit.
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
     {
@@ -428,12 +461,14 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            var removesStickers = input.StickerIds is { Count: 0 };
             var editsContent =
                 input.ChangeContent
                 || input.Embeds is not null
                 || input.RetainedAttachments is not null
                 || input.NewAttachments is { Count: > 0 }
-                || input.Components is not null;
+                || input.Components is not null
+                || input.StickerIds is not null;
             // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
             // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES is not computed).
             var setsComponentsV2 =
@@ -445,6 +480,15 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
             }
 
+            // An edit adds or replaces no sticker: it may only send none or the ones the message has.
+            if (
+                input.StickerIds is { Count: > 0 } sentStickers
+                && !sentStickers.SequenceEqual(message.Stickers.Select(sticker => sticker.Id))
+            )
+            {
+                return new StateFailure(StateFailureKind.CannotEditStickers, message.Id);
+            }
+
             if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
             {
                 return new StateFailure(StateFailureKind.UnknownAttachment, message.Id, Index: unknown);
@@ -453,12 +497,14 @@ internal sealed partial class FakeDiscordState
             // The message after the edit: the top level of the components it sends, and, for a Components V2 message, no legacy field left.
             var contentAfterEdit = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
             var embedsAfterEdit = input.Embeds?.Count ?? message.Embeds.Count;
+            var stickersAfterEdit = removesStickers ? 0 : message.Stickers.Length;
             if (
                 MessageComponents.CheckEdited(
                     EditedFlags(message, input.Flags),
                     input.Components,
                     contentAfterEdit,
                     embedsAfterEdit,
+                    stickersAfterEdit > 0,
                     message.Poll is not null
                 ) is
                 { } refusal
@@ -480,6 +526,7 @@ internal sealed partial class FakeDiscordState
                     && embedCount == 0
                     && keptCount + (input.NewAttachments?.Count ?? 0) == 0
                     && !MessageComponents.HasAny(components)
+                    && stickersAfterEdit == 0
                     && message.Poll is null
                     && message.Forwarded is null
                 )
@@ -495,6 +542,10 @@ internal sealed partial class FakeDiscordState
             }
 
             RetainAttachments(message, input.RetainedAttachments);
+            if (removesStickers)
+            {
+                message.Stickers = [];
+            }
 
             if (input.NewAttachments is { Count: > 0 } added)
             {

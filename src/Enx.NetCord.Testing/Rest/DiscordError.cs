@@ -282,6 +282,20 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError EmptyMessage() => new(HttpStatusCode.BadRequest, 50006, "Cannot send an empty message");
 
+    /// <summary>
+    /// 400 with code 50080: an edit sends a <c>sticker_ids</c> that adds or replaces stickers. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status and the cases are hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotEditStickers() => new(HttpStatusCode.BadRequest, 50080, "Cannot edit stickers within a message");
+
+    /// <summary>
+    /// 400 with code 50081: a message is sent with a sticker it cannot take (<c>message.mdx</c>: stickers "in the server"). The code and message
+    /// are documented (<c>opcodes-and-status-codes.mdx</c>); the HTTP status and the cases are hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidStickerSent() => new(HttpStatusCode.BadRequest, 50081, "Invalid sticker sent");
+
     /// <summary>400 with code 50024: the action does not apply to this type of channel.</summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotExecuteOnChannelType() =>
@@ -751,6 +765,8 @@ internal sealed class DiscordError
             StateFailureKind.UnknownSticker => UnknownSticker(),
             StateFailureKind.MaxGuildStickers => MaxStickersReached(),
             StateFailureKind.StickerFormatNotAllowed => InvalidFileUploaded(),
+            StateFailureKind.InvalidStickerSent => InvalidStickerSent(),
+            StateFailureKind.CannotEditStickers => CannotEditStickers(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
@@ -845,6 +861,8 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10061) => UnknownStickerPack(),
             (HttpStatusCode.BadRequest, 30039) => MaxStickersReached(),
             (HttpStatusCode.BadRequest, 50046) => InvalidFileUploaded(),
+            (HttpStatusCode.BadRequest, 50080) => CannotEditStickers(),
+            (HttpStatusCode.BadRequest, 50081) => InvalidStickerSent(),
             (HttpStatusCode.Forbidden, 20012) => UnauthorizedForApplication(),
             (HttpStatusCode.BadRequest, 30008) => MaxEmojisReached(),
             (HttpStatusCode.BadRequest, 30018) => MaxAnimatedEmojisReached(),

@@ -87,6 +87,7 @@ internal sealed partial class FakeDiscordState
                     input.Components,
                     input.ChangeContent ? input.Content ?? string.Empty : message.Content,
                     input.Embeds?.Count ?? message.Embeds.Count,
+                    message.Stickers.Length > 0,
                     message.Poll is not null
                 ) is
                 { } componentsRefusal
@@ -318,13 +319,19 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or a poll, or
-    /// that changes none of the three, or a message that keeps its components, is never refused.
+    /// that changes none of the three, or a message that keeps its components or has stickers (which an edit through a token cannot remove), is
+    /// never refused.
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {
         var editsContent =
             input.ChangeContent || input.Embeds is not null || input.RetainedAttachments is not null || input.Attachments.Count > 0;
-        if (!editsContent || input.HasOtherParts || (input.Components is null && MessageComponents.HasAny(message.Components)))
+        if (
+            !editsContent
+            || input.HasOtherParts
+            || message.Stickers.Length > 0
+            || (input.Components is null && MessageComponents.HasAny(message.Components))
+        )
         {
             return false;
         }

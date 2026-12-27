@@ -135,9 +135,9 @@ internal static class MessageValidators
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            // Stickers and shared themes are accepted but not modeled; they only keep a message from being empty. The components and the poll
-            // are kept (the components normalized: a message the route creates always knows its own, none when absent). A forward is never
-            // empty: its snapshot is its content ("When forwarding a message, only message_reference is required").
+            // Shared themes are accepted but not modeled. The stickers (judged by the state), the components and the poll are kept (the
+            // components normalized: a message the route creates always knows its own, none when absent). A forward is never empty: its
+            // snapshot is its content ("When forwarding a message, only message_reference is required").
             var isEmpty =
                 string.IsNullOrEmpty(content)
                 && embeds.Count == 0
@@ -164,7 +164,8 @@ internal static class MessageValidators
                     EnforceNonce: enforceNonce,
                     Components: components ?? MessageComponents.Empty,
                     Poll: poll,
-                    NumericNonce: numericNonce
+                    NumericNonce: numericNonce,
+                    StickerIds: stickerIds
                 )
             );
         }
@@ -174,6 +175,8 @@ internal static class MessageValidators
     /// Validates <c>PATCH /channels/{channel_id}/messages/{message_id}</c> (<c>MessageEditRequestPartial</c>: every field is optional and nullable).
     /// A <c>null</c> content or embed list clears it. When <c>attachments</c> is sent it lists what to keep: an ID that is not the index of an
     /// uploaded file is an existing attachment to retain (the state refuses one the message does not have), and uploaded files are appended.
+    /// An empty or <c>null</c> <c>sticker_ids</c> removes the stickers (<c>message.mdx</c>, Edit Message: reset to <c>[]</c>); the parameters of
+    /// the endpoint have no <c>sticker_ids</c> to add or replace any, so the state refuses a non-empty list that is not the message's (50080).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>An <see cref="EditMessageInput"/> payload, <c>50035</c> or <c>50109</c>.</returns>
@@ -205,8 +208,9 @@ internal static class MessageValidators
             var mode = ComponentValidation.ModeOf(flags, creating: false);
             var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
 
-            // Content, embeds and the poll the message already has are judged by the state with the stored message (MessageComponents.CheckEdited);
-            // the stickers are not stored, so a request that sets the flag and sends some is refused here.
+            // Content, embeds, stickers and the poll the message already has are judged by the state with the stored message
+            // (MessageComponents.CheckEdited). The stickers a request sends are never stored, so one that sets the flag and sends some is
+            // refused here.
             ComponentValidation.CheckLegacyFields(
                 errors,
                 mode,
@@ -218,6 +222,15 @@ internal static class MessageValidators
             if (components is null && root.TryGetProperty("components", out var sent) && sent.ValueKind == JsonValueKind.Null)
             {
                 components = MessageComponents.Empty;
+            }
+
+            if (
+                stickerIds is null
+                && root.TryGetProperty("sticker_ids", out var sentStickers)
+                && sentStickers.ValueKind == JsonValueKind.Null
+            )
+            {
+                stickerIds = [];
             }
 
             if (!errors.IsEmpty)
@@ -237,7 +250,8 @@ internal static class MessageValidators
                     AllowedMentions: allowedMentions,
                     RetainedAttachments: retained,
                     NewAttachments: newAttachments,
-                    Components: components
+                    Components: components,
+                    StickerIds: stickerIds
                 )
             );
         }

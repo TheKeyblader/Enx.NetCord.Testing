@@ -144,7 +144,8 @@ internal sealed record CreateMessageInput(
     bool EnforceNonce = false,
     JsonElement? Components = null,
     PollInput? Poll = null,
-    bool NumericNonce = false
+    bool NumericNonce = false,
+    IReadOnlyList<ulong>? StickerIds = null
 );
 
 // An existing attachment an edit asks to keep, with its position in the attachments array of the request: the path of its refusal.
@@ -156,7 +157,8 @@ internal readonly record struct RetainedAttachment(ulong Id, int Index);
 // Flags is the requested bitfield: only the bits a user may change are applied. AllowedMentions drives the rebuild of the
 // mentions when the content changes; null means the default of the edited message (AllowedMentionsValue). Components is the
 // complete new component array, normalized (MessageComponents), when set (an empty array clears them); null leaves them
-// unchanged.
+// unchanged. StickerIds is the sticker_ids sent (null here: not sent): an empty list (or null on the wire) removes the
+// stickers of the message; an edit adds or replaces none, so a non-empty list must be the one the message has (UR-180).
 internal sealed record EditMessageInput(
     ulong ChannelId,
     ulong MessageId,
@@ -167,5 +169,6 @@ internal sealed record EditMessageInput(
     AllowedMentionsValue? AllowedMentions = null,
     IReadOnlyList<RetainedAttachment>? RetainedAttachments = null,
     IReadOnlyList<NewAttachment>? NewAttachments = null,
-    JsonElement? Components = null
+    JsonElement? Components = null,
+    IReadOnlyList<ulong>? StickerIds = null
 );

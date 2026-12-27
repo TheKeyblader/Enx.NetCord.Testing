@@ -18,7 +18,7 @@ namespace Enx.NetCord.Testing.State;
 /// </param>
 /// <param name="IsV2">Whether the message is Components V2: it chooses the list of types the error names.</param>
 /// <param name="LegacyFields">
-/// The names (<c>content</c>, <c>embeds</c>, <c>poll</c>) of the legacy fields a Components V2 message still has after the edit
+/// The names (<c>content</c>, <c>embeds</c>, <c>sticker_ids</c>, <c>poll</c>) of the legacy fields a Components V2 message still has after the edit
 /// (<c>message.mdx</c>, Edit Message: "must have their values reset to empty"), in that order; empty when none (M2-06).
 /// </param>
 /// <param name="TextLength">
@@ -211,12 +211,14 @@ internal static class MessageComponents
     /// <summary>
     /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
     /// (<see cref="CheckTopLevel"/>), and, for a message that is Components V2 once edited, the legacy fields it still has: Discord answers
-    /// <c>400</c> unless <c>content</c>, <c>embeds</c> and <c>poll</c> are reset to empty (<c>message.mdx</c>, Edit Message, <c>flags</c>).
+    /// <c>400</c> unless <c>content</c>, <c>embeds</c>, <c>sticker_ids</c> and <c>poll</c> are reset to empty (<c>message.mdx</c>, Edit Message,
+    /// <c>flags</c>).
     /// </summary>
     /// <param name="flagsAfter">The flags of the message after the edit (<c>EditedFlags</c>).</param>
     /// <param name="sentComponents">The normalized components the edit sends, or <see langword="null"/> when it sends none.</param>
     /// <param name="contentAfter">The content of the message after the edit.</param>
     /// <param name="embedCountAfter">The number of embeds of the message after the edit.</param>
+    /// <param name="hasStickers">Whether the message has a sticker after the edit.</param>
     /// <param name="hasPoll">Whether the message has a poll (an edit cannot remove it).</param>
     /// <returns>The refusal, or <see langword="null"/> when the edit is allowed.</returns>
     internal static ComponentsRefusal? CheckEdited(
@@ -224,12 +226,13 @@ internal static class MessageComponents
         JsonElement? sentComponents,
         string contentAfter,
         int embedCountAfter,
+        bool hasStickers,
         bool hasPoll
     )
     {
         var topLevel = sentComponents is { } components ? CheckTopLevel(flagsAfter, components) : null;
         var isV2 = (flagsAfter & ComponentsV2Flag) != 0;
-        var legacy = new List<string>(3);
+        var legacy = new List<string>(4);
         if (isV2)
         {
             if (contentAfter.Length > 0)
@@ -240,6 +243,11 @@ internal static class MessageComponents
             if (embedCountAfter > 0)
             {
                 legacy.Add("embeds");
+            }
+
+            if (hasStickers)
+            {
+                legacy.Add("sticker_ids");
             }
 
             if (hasPoll)
