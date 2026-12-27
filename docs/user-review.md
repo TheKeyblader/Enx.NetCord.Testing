@@ -633,6 +633,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
   Reste 4 : `run UR-024 --steps 0,2,4`, rôle du bot en haut de la liste. Suites : PAR-REST-15,
   MP-01U, MP-UR024B.
+  Choix de PAR-REST-15, à revoir si tu le souhaites : `guild.Role` du seed continue d'empiler les
+  rôles (le dernier déclaré est le plus haut), pour qu'un test puisse décrire une hiérarchie ; seul
+  un rôle créé par l'API arrive en position 1.
 
 ### UR-025 — Guildes de l'utilisateur courant : pagination, départ, propriétaire (`test-manuel`)
 
