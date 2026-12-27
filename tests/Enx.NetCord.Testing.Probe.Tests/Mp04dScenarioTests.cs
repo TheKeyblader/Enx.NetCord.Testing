@@ -173,6 +173,43 @@ public sealed class Mp04dScenarioTests
         );
     }
 
+    [Theory]
+    [InlineData(false, "match")]
+    [InlineData(true, "mismatch")]
+    public async Task Ur049_JudgesTheIdOfTheChosenEntryAndDeletesTheGlobalCommand(bool guildIdForGlobal, string expected)
+    {
+        const string GlobalId = "1500000000000000444";
+        var fixture = new GatewayFixture();
+        ScriptedWebSocketConnection? server = null;
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
+        var played = 0;
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                // Gesture 1 chooses the global entry: the wrong case answers the guild command's ID instead.
+                var data = ++played == 1 && !guildIdForGlobal
+                    ? new JsonObject { ["id"] = GlobalId }
+                    : new JsonObject { ["id"] = CommandId, ["guild_id"] = Ids.G1 };
+                server!.Push(Interaction(played, new JsonObject { ["data"] = data }));
+            }
+        };
+        var transport = new ScriptedTransport(request =>
+            request is { Method.Method: "POST", Step: "0.global" } ? Replies.Json(201, $$"""{"id":"{{GlobalId}}"}""") : Answer(request)
+        );
+
+        var outcome = await fixture.RunAsync(
+            GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-049")!.Describe),
+            transport: transport
+        );
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Equal(expected, fixture.Verdicts()["1"]);
+        Assert.Equal("match", fixture.Verdicts()["2"]);
+        Assert.Contains(transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/applications/{Ids.App}/commands/{GlobalId}");
+    }
+
     [Fact]
     public async Task Ur042_SendsBothCasesOnEveryRouteWithoutAddingOrDroppingAField()
     {

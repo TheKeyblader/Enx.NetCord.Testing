@@ -31,6 +31,7 @@ internal sealed class ScenarioCatalog
             new Ur028MembersSearch(),
             new Ur030SelfTimeout(),
             new Ur048ApplicationCommands(),
+            new Ur049CommandScope(),
             new Ur051CommandLimits(),
             new Ur052FollowupTypeAndTokenScope(),
             new Ur039GatewaySession(),
