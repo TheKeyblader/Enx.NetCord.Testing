@@ -342,6 +342,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `CHANNEL_PINS_UPDATE` », un envoi avant un « jamais de `MESSAGE_CREATE` »). Un `Never` vise aussi le
   dispatch précis (`MESSAGE_CREATE` où `type = 6`), pas tout l'event. La fenêtre d'une étape ne peut pas citer
   l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`).
+- **Geste dont le point juge la valeur attendue** (`data.id` de la commande choisie) : ne pas finir le
+  geste sur cette valeur (`HumanCompletion.Command`), sinon une mauvaise valeur devient une expiration.
+  Finir sur le fait le plus large (`HumanCompletion.Event(Dispatch.Named("INTERACTION_CREATE")…).In(salon)`)
+  et juger la valeur par l'`ExpectDispatches` de la même étape.
 - **Étapes `0.x`** : ce que la procédure suppose (« un DM où l'opérateur a écrit », « un message `$M` du
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
