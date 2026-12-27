@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-004: <c>PATCH /channels/{channel_id}</c>, the messages and the order of the validation errors. Steps 1 to 5 are the
 /// procedure of the point; steps 6 to 13 are the questions its first run left open. The expectation of a step is what the fake
 /// answers today (after PAR-ERR-03H): what three runs observed, and a hypothesis elsewhere. What the fake answered before stays
-/// a named alternative. Steps 14 to 23 close the limits of the third run (MP-UR004E): two conversions in one body, the cut of
+/// a named alternative. The exception is step 24.g, which expects the observed refusal of a media channel that the fake creates. Steps 14 to 23 close the limits of the third run (MP-UR004E): two conversions in one body, the cut of
 /// the constraints, the boolean strings, the list of ten values, the bounds of the enumeration, the values that are no
 /// <c>int32</c>, the other <c>$ref</c> enumerations and the creations. Step 24 asks for <c>CHANNEL_TYPE_CHANGE_INVALID</c> on a
 /// category, a stage, a forum and a media channel (MP-UR004D), then sends two enumerations of step 21 to the forum. Steps 14
@@ -1335,10 +1335,11 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .CaptureIfCreated("id", out var media)
             .Cleanup(HttpMethod.Delete, $"/channels/{media}")
             .Expect(
+                // Observed (UR-010): a bot cannot create a media channel. The fake creates it.
                 Expect
-                    .Status(201)
-                    .WithBody("type", Json.Is(16))
-                    .Or("a bot cannot create a media channel (observed, UR-010)", Expect.Status(400).Code(50024))
+                    .Status(400)
+                    .Code(50024)
+                    .Or("the media channel is created (the fake creates it in any guild)", Expect.Status(201).WithBody("type", Json.Is(16)))
                     .Or("another refusal", Expect.Status(400))
             )
             .Observe("error message", "message");

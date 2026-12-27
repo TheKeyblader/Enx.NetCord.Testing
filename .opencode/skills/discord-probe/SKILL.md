@@ -289,7 +289,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Users:OtherBot`, `Users:Second`, UR-003 et UR-019) : elle est alors requise par ce scénario seul et
   se déclare dans les prérequis du rapport. L'étape qui la lit est une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
   dépendent sont `inconclusive` d'elles-mêmes. Pour une création refusée dans une guilde non Community,
-  l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression).
+  l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression) ;
+  pour un salon d'annonces, `guild without the NEWS feature`. Un **salon media** n'est pas créable par un
+  bot (400 `50024`, même en Community avec `NEWS`) : les étapes qui en ont besoin sont `inconclusive`.
   Une précondition vérifiable (`0.b` : le message du haut du DM est de `$Operator`) est une attente : si
   elle est fausse, c'est `0.b` qui est en `mismatch`.
 - Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015
@@ -305,7 +307,10 @@ scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne 
 `ScenarioLabels.FormerFake(libellé, tâche)`. Quand l'attendu est une observation ou la cible d'une
 correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
 (`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
-[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Quand le **point** et le
+[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Une observation que le
+fake ne suit pas est donc **toujours** l'attendu principal, même sans tâche de correction : l'alternative dit
+alors en clair ce que fait le fake (salon media, UR-004 24.g et UR-011 9.d : 400 `50024`, alternative
+`the media channel is created (the fake creates it in any guild)`). Quand le **point** et le
 **fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
 signale la contradiction à l'orchestrateur (UR-009 6.b). Quand le fake ne fait pas encore ce que le point

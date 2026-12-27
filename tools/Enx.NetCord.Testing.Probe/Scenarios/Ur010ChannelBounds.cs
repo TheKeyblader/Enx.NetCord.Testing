@@ -11,8 +11,9 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// has a user limit of 99 at most and a bitrate bound (30052); a message in a media channel is 50008; a field that the type has no use
 /// for is ignored without a <c>CHANNEL_UPDATE</c>. What UR-004 already settles on <c>PATCH /channels/{channel_id}</c> (the type of a
 /// text channel, the empty name, the creation of a type 14) is not asked again: steps 8.b and 8.c of the point are UR-004 12.a and
-/// 12.b, and 9.f is UR-004 2.a. The channels that need the Community feature (forum, media) are created with
-/// <c>CaptureIfCreated</c>: a guild without it refuses them and the steps that use them are inconclusive.
+/// 12.b, and 9.f is UR-004 2.a. The forum, which needs the Community feature, and the media channel, which was refused to the bot
+/// even in a Community guild with <c>NEWS</c> (50024), are created with <c>CaptureIfCreated</c>: when the creation is refused, the
+/// steps that use the channel are inconclusive.
 /// </summary>
 internal sealed class Ur010ChannelBounds : IProbeScenario
 {
@@ -48,7 +49,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
         );
         scenario.Deviation("0.c is the creation of the voice channel of 3, without a bitrate: its answer is the point's 3.c (64000)");
         scenario.Deviation(
-            "0.d and 0.e create the forum and the media channel that 2, 4 and 7 use: they need a Community guild, otherwise the steps that use them are inconclusive"
+            "0.d creates the forum that 2 and 7 use: it needs a Community guild, otherwise the steps that use it are inconclusive. 0.e creates the media channel of 4: it was refused to the bot (50024) even in a Community guild with NEWS, so 4 is then inconclusive"
         );
         scenario.Deviation(
             "1: $G1 is one guild, not two: the Community case or the case without Community is the one $G1 is; the NEWS case is the alternative \"guild with NEWS\", and the second guild is the second run of the user"
@@ -113,12 +114,19 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
 
         scenario
-            .Step("0.e", "create a media channel (type 16, Community guild)")
+            .Step("0.e", "create a media channel (type 16; refused to the bot even in a Community guild with NEWS)")
             .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
             .Json($$"""{"name": "probe-ur010-media-<run>", "type": 16}""")
             .CaptureIfCreated("id", out var media)
             .Cleanup(HttpMethod.Delete, $"/channels/{media}")
-            .Expect(Expect.Status(201).WithBody("type", Json.Is(16)).Or("guild without the Community feature", Expect.Status(400)));
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("type", Json.Is(16))
+                    .Or("a bot cannot create a media channel (observed, UR-010)", Expect.Status(400).Code(50024))
+                    .Or("another refusal", Expect.Status(400))
+            )
+            .Observe("error message", "message");
 
         scenario
             .Step("0.f", "create a category")
@@ -233,9 +241,9 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Observe("error message", "message")
             .Observe("errors tree", "errors");
 
-        // Step 4: a message in a media channel.
+        // Step 4: a message in a media channel. Inconclusive when 0.e is refused, as it was for the bot.
         scenario
-            .Step("4", "send a message in a media channel")
+            .Step("4", "send a message in the media channel of 0.e (inconclusive when its creation is refused)")
             .Rest(HttpMethod.Post, $"/channels/{media}/messages")
             .Json($$"""{"content": "probe message"}""")
             .Expect(Expect.Status(400).Code(50008).Or("another code for a channel that takes no message", Expect.Status(400).Code(50024)));

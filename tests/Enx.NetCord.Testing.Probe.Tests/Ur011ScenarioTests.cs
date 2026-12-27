@@ -202,6 +202,19 @@ public sealed class Ur011ScenarioTests
     }
 
     [Fact]
+    public async Task RunAsync_Ur011Step10_SendsTheContentOfEachVariantInItsOwnType()
+    {
+        var harness = await RunAsync(Conforming, "0", "10");
+
+        Assert.Equal("""{"content":{}}""", harness.Request("10.c").Body);
+        Assert.Equal("""{"content":123}""", harness.Request("10.d").Body);
+        Assert.Equal("""{"content":[]}""", harness.Request("10.e").Body);
+        Assert.EndsWith("/messages/1", harness.Request("10.c").Path, StringComparison.Ordinal);
+        Assert.EndsWith($"/messages/{Message}", harness.Request("10.d").Path, StringComparison.Ordinal);
+        Assert.EndsWith($"/messages/{Message}", harness.Request("10.e").Path, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RunAsync_Ur011_SendsTheOversizedEmbedWithEveryPieceWithinItsOwnLimit()
     {
         var harness = await RunAsync(Conforming, "0", "1.b");
@@ -263,7 +276,7 @@ public sealed class Ur011ScenarioTests
         Assert.All(["2.c", "4.a", "6"], step =>
         {
             Assert.Equal("inconclusive", verdicts[step]);
-            Assert.Contains("empty-DM:write-to-the-bot-from-the-operator-account", ReasonOf(harness, step));
+            Assert.Contains("if-none:write-to-the-bot-from-the-operator-account", ReasonOf(harness, step));
         });
         Assert.All(verdicts.Where(v => v.Key is not ("0.b" or "2.c" or "4.a" or "6") && !NotAutomated.Contains(v.Key)), v =>
             Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}")
@@ -274,18 +287,16 @@ public sealed class Ur011ScenarioTests
     }
 
     [Fact]
-    public async Task RunAsync_Ur011InAGuildWithoutCommunity_TheChannelsItRefusesLeaveTheirStepsInconclusiveAndNothingToDelete()
+    public async Task RunAsync_Ur011InAGuildWithoutCommunityNorNews_TheChannelsItRefusesLeaveTheirStepsInconclusiveAndNothingToDelete()
     {
         var harness = await RunAsync(request =>
             request.Step is "9.b" or "9.c" ? Error(400, 50035, "Invalid Form Body") : Conforming(request)
         );
 
         var verdicts = harness.Verdicts();
-        Assert.All(["9.b", "9.c"], step =>
-        {
-            Assert.Equal("mismatch", verdicts[step]);
-            Assert.Equal("guild without the Community feature", harness.AlternativeOf(step));
-        });
+        Assert.All(["9.b", "9.c"], step => Assert.Equal("mismatch", verdicts[step]));
+        Assert.Equal("guild without the Community feature", harness.AlternativeOf("9.b"));
+        Assert.Equal("guild without the NEWS feature", harness.AlternativeOf("9.c"));
         Assert.All(["9.f", "9.g", "9.i", "9.k", "9.l", "9.m"], step => Assert.Equal("inconclusive", verdicts[step]));
         Assert.All(["9.a", "9.d", "9.e", "9.h", "9.j", "9.n"], step => Assert.Equal("match", verdicts[step]));
         Assert.Equal(

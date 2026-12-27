@@ -16,7 +16,7 @@ internal sealed class Ur011Messages : IProbeScenario
 {
     // The label of the message of the operator: it is the only text of the scenario that the reason of the steps which depend on
     // it carries when there is none ("{…} has no value: …").
-    private const string OperatorMessageLabel = "operator-message(empty-DM:write-to-the-bot-from-the-operator-account)";
+    private const string OperatorMessageLabel = "operator-message(if-none:write-to-the-bot-from-the-operator-account)";
 
     // One byte over the 25 MiB of a request, with the JSON around it (UR-106, UR-159).
     private const int OversizedContentLength = 25 * 1024 * 1024;
@@ -63,16 +63,19 @@ internal sealed class Ur011Messages : IProbeScenario
             "7.j and 7.k are added: 7.i cannot tell which window `after` gives (only five messages follow its cursor); they ask for three messages far from the newest"
         );
         scenario.Deviation(
-            "9: the category, forum, announcement and media channels are created by the run; forum and announcement need a Community guild with NEWS, otherwise their creation is refused and the steps that use them are inconclusive"
+            "9: the category, forum, announcement and media channels are created by the run; the forum needs a Community guild and the announcement channel needs NEWS, otherwise their creation is refused and the steps that use them are inconclusive"
         );
         scenario.Deviation(
-            "9.d is expected refused (50024, observed even in a Community guild with NEWS), so 9.g, the message in a media channel, is not automated (UR-108); 9.c also needs NEWS"
+            "9.d is expected refused (50024, observed even in a Community guild with NEWS), so 9.g, the message in a media channel, is not automated (UR-108)"
         );
         scenario.Deviation(
             "10.c to 10.e replace the edit with a number of the point, which Discord may convert: an object on a message that does not exist (10.c), then a number and an array on $M (10.d, 10.e)"
         );
         scenario.Deviation(
-            "12.a sends a JSON body of 25 MiB instead of the multipart file of UR-159 (the tool sends JSON only): the channel does not exist, so nothing can be created; a slow upload over 30 s is inconclusive"
+            "12.a sends a JSON body of 25 MiB instead of the multipart file of UR-159 (the tool sends JSON only): the channel does not exist, so nothing can be created"
+        );
+        scenario.Deviation(
+            "12.a: a 404 on a JSON body does not prove the order for a multipart upload, so UR-159 stays open until 12.b (MP-04C). A refusal upstream may cut the connection during the upload: the step is then inconclusive with \"network error\", a hint of that refusal; an upload over 30 s is inconclusive with \"timeout\""
         );
 
         // Step 0: what the procedure assumes.
@@ -266,7 +269,7 @@ internal sealed class Ur011Messages : IProbeScenario
         scenario
             .Step("4.c", "edit with attachments that keeps an existing attachment")
             .NotAutomated(
-                "a message with an attachment needs a multipart upload, which the tool cannot send yet (UR-042, MP-04); the fake keeps the attachment whose id is listed and drops the others"
+                "a message with an attachment needs a multipart upload, which the tool cannot send yet (UR-042, MP-04C); the fake keeps the attachment whose id is listed and drops the others"
             );
 
         scenario
@@ -415,12 +418,12 @@ internal sealed class Ur011Messages : IProbeScenario
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
 
         scenario
-            .Step("9.c", "create an announcement channel (Community guild with NEWS)")
+            .Step("9.c", "create an announcement channel (guild with NEWS)")
             .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
             .Json($$"""{"name": "probe-ur011-news-<run>", "type": 5}""")
             .CaptureIfCreated("id", out var news)
             .Cleanup(HttpMethod.Delete, $"/channels/{news}")
-            .Expect(Expect.Status(201).WithBody("type", Json.Is(5)).Or("guild without the Community feature", Expect.Status(400)));
+            .Expect(Expect.Status(201).WithBody("type", Json.Is(5)).Or("guild without the NEWS feature", Expect.Status(400)));
 
         scenario
             .Step("9.d", "create a media channel (refused even in a Community guild with NEWS)")
