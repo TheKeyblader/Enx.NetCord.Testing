@@ -114,7 +114,7 @@ internal sealed class InviteGuildResponse
     [JsonPropertyName("icon")]
     public string? Icon { get; init; }
 
-    /// <summary>Gets the guild features; the fake models none.</summary>
+    /// <summary>Gets the features of the guild.</summary>
     [JsonPropertyName("features")]
     public required List<string> Features { get; init; }
 

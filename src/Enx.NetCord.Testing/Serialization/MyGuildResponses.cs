@@ -29,7 +29,7 @@ internal sealed class MyGuildResponse
     [JsonPropertyName("permissions")]
     public required string Permissions { get; init; }
 
-    /// <summary>Gets the guild features; always empty.</summary>
+    /// <summary>Gets the features of the guild.</summary>
     [JsonPropertyName("features")]
     public required List<string> Features { get; init; }
 

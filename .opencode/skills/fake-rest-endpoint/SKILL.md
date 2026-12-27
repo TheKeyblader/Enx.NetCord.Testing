@@ -90,11 +90,15 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
     branche de plus ;
   - conversion de type : une ligne de `ChannelTraits.ConvertibleTo`, plus son cas dans `CanBecome` si une
     fonctionnalité de guilde la conditionne (deux lectures : `state.md`, « Conversion de type ») ; pour tester
-    une conversion 0 → 5 d'état, passer `StateCaller.Fixture` ;
+    la conversion 0 → 5 par REST, semer la guilde avec `features: [GuildFeatures.News]` ;
+  - **fonctionnalités de guilde** (ADR 0018) : ce qu'une fonctionnalité ouvre au bot est un contrôle de
+    l'appelant dans l'état (`HasFeature`, lu par `CanCreate`/`CanBecome`), jamais un `switch` dans un handler,
+    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures`. Un test dont le
+    **bot** crée un salon d'annonces ou un stage sème `features: [GuildFeatures.News]` ou
+    `[GuildFeatures.Community]` ;
   - tests : `ChannelsTestSupport.HasFieldError(exception, "type")` affirme qu'une branche de l'arbre `errors`
-    n'existe **pas** ; un salon media n'est pas seedable (`discord.State.CreateGuildChannel(StateCaller.Fixture,
-    new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))`) ; compter les salons par
-    `FakeDiscordState.MaxChannelsPerGuild`/`MaxChannelsPerCategory`.
+    n'existe **pas** ; un salon media se sème (`guild.MediaChannel("gallery")`), le bot ne peut pas en créer ;
+    compter les salons par `FakeDiscordState.MaxChannelsPerGuild`/`MaxChannelsPerCategory`.
 - **Champ à trois états** (absent / `null` / valeur) : le validateur lit la clé avec `root.TryGetProperty` et
   rend un drapeau `ChangeX` à côté de la valeur ; l'état n'applique la valeur nulle que si le drapeau est levé.
   Dans une entrée d'état : `Change<T>` (`default` = non envoyé, `Change<T>.To(null)` = effacer ; pour un

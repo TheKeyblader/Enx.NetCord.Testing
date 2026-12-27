@@ -415,7 +415,7 @@ internal static class GuildValidators
         return locale;
     }
 
-    // `features`: an array of at most 1521 unique strings, validated and ignored (features are not modeled).
+    // `features`: an array of at most 1521 unique strings, validated and ignored (the bot does not change them yet: M4-REST-10D).
     private static void ValidateFeatures(JsonElement root, FormErrors errors)
     {
         if (!FormValidation.TryReadArray(root, "features", errors, out var features))

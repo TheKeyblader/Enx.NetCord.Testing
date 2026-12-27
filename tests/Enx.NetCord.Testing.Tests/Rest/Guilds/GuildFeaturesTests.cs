@@ -52,6 +52,7 @@ public sealed class GuildFeaturesTests
 
     [Fact]
     [Parity("GET /invites/{code}")]
+    [Parity("POST /channels/{channel_id}/invites")]
     public async Task GetInviteAsync_GuildWithFeatures_TheInviteGuildCarriesThem()
     {
         await using var discord = FakeDiscord.Create();
