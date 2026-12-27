@@ -179,11 +179,13 @@ s'assouplit pour les besoins d'un scénario.
     - **À l'analyse** : un `Never` ou une absence ne dit **rien** d'un dispatch écarté. Lire les
       `gateway.frame` qui portent `dropped` (`t`, `s`, `conn`) : s'il y en a dans la fenêtre
       d'une étape, la preuve de cette étape est incomplète et le rapport le dit.
-    - Un scénario qui lit un DM (MP-04) : un dispatch de l'opérateur lui-même est gardé ; ceux
-      qui ne nomment que le salon ne le sont qu'après un dispatch gardé dont l'opérateur est
-      l'acteur, ou après `TrustChannel` (pas encore branché sur `POST /users/@me/channels`).
-      Sinon l'attente est `mismatch`/`inconclusive` sans valeur : c'est le sens sûr, à dire dans
-      le scénario.
+    - Un scénario qui lit un DM : un dispatch de l'opérateur lui-même est gardé ; ceux qui ne
+      nomment que le salon ne le sont qu'après un dispatch **reçu** et gardé dont l'opérateur est
+      l'acteur, ou après `TrustChannel`, posé sur la réponse d'une étape
+      `POST /users/@me/channels` vers un `Users:*`. Jamais d'après une frame envoyée. Un DM que la
+      run n'a pas ouvert ⇒ attente `mismatch`/`inconclusive` sans valeur : c'est le sens sûr, à
+      dire dans le scénario.
+    - Le `d.token` d'un dispatch est inscrit au registre à la réception, avant toute écriture.
 15. **Interdits à l'agent** : ne lance jamais l'outil autrement que par `list`, `plan`, `report` ;
     ne lis jamais le fichier user-secrets
     (`~/.microsoft/usersecrets/enx-netcord-testing-probe/secrets.json`, `UserSecretsId` fixe) ;
@@ -206,17 +208,46 @@ s'assouplit pour les besoins d'un scénario.
 5. Attendu **en données** : statut, `code`, chemins `errors.…`, valeurs par chemin ; dispatchs
    attendus et interdits dans une fenêtre ; alternatives nommées (`.Or("…", …)`) pour chaque
    « alternative » ou « fauxcord : … » du point ; `Observe(...)` pour les « noter / copier ».
-6. Étape infaisable (jeton utilisateur, OAuth2, action hors Discord, geste humain) :
+6. Étape infaisable (jeton utilisateur, OAuth2, action hors Discord, geste que rien ne peut suivre) :
    `NotAutomated("raison")`, jamais omise. Elle peut porter l'`ExpectDispatches` du point : le
    plan l'affiche `(intended: …)` et ne l'évalue pas.
 7. Coûts : déclare quotas (`Cost.Quota`) et actions destructrices (`Cost.Destructive`) ; le
    reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
    (confirmation typée).
-8. Gestes humains : consigne en anglais, fait observable sur un handle désigné (`.On(handle)`)
-   ou le seul connecté (à venir, MP-04 : `probe.md`, « À implémenter »).
+8. Gestes humains : recette « Écrire une étape humaine » ci-dessous.
 9. `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` : relis la sortie
    (pas d'erreur de plan, coûts justes, nettoyage complet), joins-la au rapport.
 10. Liste dans « Points utilisateur » les prérequis nouveaux (compte, guilde, intent à activer).
+
+### Écrire une étape humaine
+
+Types : [`probe.md`](../../../docs/technical/probe.md), « Gestes humains ». Exemple à copier :
+`Scenarios/Ur005InteractionRules.cs` et `Ur041InteractionCallback.cs`.
+
+1. **Déclare un handle et connecte-le avant le premier geste** (`0.connect`). `GatewayIntents.Guilds`
+   suffit pour une interaction, et avec lui le `Connect` attend les guildes.
+2. **Le moins de gestes possible.** Regroupe tout ce qu'une même interaction prouve : d'abord ce qui
+   doit partir dans les 3 s, puis le reste avec le même jeton (15 min). Dis le nombre de gestes dans
+   le résumé du scénario et le rapport. Une attente longue va en **dernier**, sans geste :
+   `Wait(durée, raison, since: jeton)`.
+3. **Une consigne courte, en anglais, qui dit ce que l'utilisateur verra** (« It will fail on screen:
+   that is expected. »). Les ressources sont des trous `Ref` : la console montre leur nom
+   (`#probe-…`, `/probe-…`). `Command(command).In(salon)` quand le salon compte : indispensable avant
+   de supprimer ou de modifier « le salon du geste ».
+4. **La fin est un fait observable** ; `Enter()` seulement si Discord ne montre rien. Capture
+   `id` et `CaptureSecret("token", "interaction-token", …)` sur l'étape humaine.
+5. **Les requêtes qui suivent un geste** sont des étapes `Rest` à `ProbeAuth.None` sur les routes à
+   jeton, sans rien qui attende entre le geste et la première (250 ms d'espacement chacune : trois
+   requêtes au plus avant les 3 s restent sûres).
+6. **Numérotation** : suis la procédure, mais garde un `N.run` par geste ; si un cas se prouve sur
+   l'interaction d'un autre geste, dis-le par `Deviation`, avec la relance partielle à faire.
+7. **Ressource du geste** : la commande vient de `TempGuildCommand` (jamais une commande de
+   l'utilisateur) ; on ne supprime que ce que la run a créé.
+8. **Teste hors ligne** : le geste se joue en poussant le dispatch depuis `fixture.Say` sur la ligne
+   `ACTION`, passer en répondant `skip` par `fixture.Replies` (`HumanStepTests`,
+   `InteractionScenarioTests`, qui vérifie aussi qu'aucun jeton n'est écrit).
+9. **Prérequis à annoncer** : pas d'*Interactions Endpoint URL* sur l'application, scope
+   `applications.commands`, `Users:Operator` autorisé à utiliser les commandes, intents du handle.
 
 ### Vocabulaire à utiliser
 
@@ -268,6 +299,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   suppression par élément ; `ForEach(HttpMethod.Put, lot, item => ProbeRoute.From(…, item))` envoie une
   requête par élément d'une liste capturée. `.Expect(…)` vaut pour chaque itération, `.ExpectLast(…)`
   pour la dernière ; pas de `Capture`/`Cleanup` d'une étape de série.
+- **Interactions, NetCord, fichiers** : `TempGuildCommand(guild, purpose?, options?)` ;
+  `NetCord(NetCordCall.InteractionResponse(id, token, NetCordCallback.Deferred(flags), withResponse: true))`
+  quand le point teste **ce que NetCord écrit ou lit** (sinon `Rest`) : relevé `NetCord` et, sur une 2xx
+  illisible, `netcord.log` ; `.Files(ProbeFile.Text(nom, texte), ProbeFile.Generated(nom, taille))` avec
+  `Json(…)` comme `payload_json`.
 - **Ressources** : `TempMessage(channel, "texte")` (message du bot, supprimé avant le salon) ;
   `GuildOnShard(shard, of)` (première guilde de la liste blanche dont le bot est membre sur ce shard,
   `inconclusive` si aucune).
@@ -404,6 +440,9 @@ champ.
 - L'ordre des dispatchs se lit **par `s` d'une même connexion**, jamais entre REST et Gateway. Les dispatchs sautés sont dans `skipped` et `observed_text` (`(skipped: GUILD_CREATE ×2)`),
   surtout pour `Frame.Quiet`, qui ne regarde ni eux ni les `op 11` automatiques (`auto: true`). Les frames écartées (`dropped`) : règle 14 de sûreté.
 - Un `netcord.log` de niveau `Warning` ou plus signale un écart de seam. `run.end` porte `identify` et `identify_refused`.
+- Gestes : entrées `human` (`outcome`, `waited_ms`) ; un `ignored` dit qu'un autre compte ou un autre salon a
+  été vu. Un `10062` se lit avec `since_interaction_ms` : au-delà de 3 000, l'étape n'a pas mesuré ce qu'elle
+  visait, à relancer. Une étape `NetCord` a en plus un relevé `NetCord`.
 - E13 (`X-RateLimit-Remaining` aux étapes 404/403) n'a pas d'étape : les `rest` du JSONL portent `response_headers`, l'analyse les relit.
 
 ```bash
@@ -534,4 +573,4 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
 | Capture Gateway : voies, fenêtres, `IDENTIFY`, gardes, payloads de tiers | « Capture Gateway » |
 | Entrées du journal, masquage, résumé | « Journal » |
 | Résultat attendu d'un run complet, par scénario | « Résultat attendu d'un run complet » |
-| Écarts avec l'ADR, MP-04 à MP-06 | « Écarts avec l'ADR 0015 », « À implémenter » |
+| Écarts avec l'ADR, MP-04B à MP-06 | « Écarts avec l'ADR 0015 », « À implémenter » |
