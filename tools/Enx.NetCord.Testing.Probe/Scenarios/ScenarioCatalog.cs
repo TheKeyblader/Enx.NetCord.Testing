@@ -25,6 +25,7 @@ internal sealed class ScenarioCatalog
             new Ur019Members(),
             new Ur023SystemMessageDelete(),
             new Ur039GatewaySession(),
+            new Ur092GuildUpdate(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
