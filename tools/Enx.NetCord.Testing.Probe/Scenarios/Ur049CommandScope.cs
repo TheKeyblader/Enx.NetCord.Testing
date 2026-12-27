@@ -26,7 +26,7 @@ internal sealed class Ur049CommandScope : IProbeScenario
         scenario.Deviation("the point's /ping is a temporary command probe-ur049-…, registered globally (0.global) and in $G1");
         scenario.Costs(
             Cost.Destructive(
-                "0.global creates a global command probe-ur049-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand"
+                "0.global creates a global command probe-ur049-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it"
             ),
             Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note("a partial rerun (--steps) takes 0,1 (global entry) or 0,2 (guild entry)")

@@ -22,7 +22,8 @@ internal static partial class SweepCommand
 
     /// <summary>
     /// Lists the channels and roles <c>probe-…</c>, the commands <c>probe…</c> and the emojis and stickers named after a point
-    /// (<c>probe_urNNN…</c>) of the whitelisted guilds, and the application emojis of that name, then deletes them after confirmation.
+    /// (<c>probe_urNNN…</c>) of the whitelisted guilds, and the global commands and application emojis of those names, then deletes
+    /// them after confirmation.
     /// </summary>
     public static async Task<int> RunAsync(ProbeServices services, CancellationToken cancellationToken)
     {
@@ -54,6 +55,21 @@ internal static partial class SweepCommand
         if (session.Configuration.ApplicationId is { } application)
         {
             // Not of a guild: read once.
+            var commands =
+                await Preflight.GetAsync(session, $"/applications/{application}/commands", cancellationToken, "sweep").ConfigureAwait(false)
+                as JsonArray;
+            foreach (var item in commands?.OfType<JsonObject>() ?? [])
+            {
+                Add(
+                    session,
+                    leftovers,
+                    "global command",
+                    item,
+                    id => $"/applications/{application}/commands/{id}",
+                    "/applications/{app}/commands/{id}"
+                );
+            }
+
             var emojis = await Preflight
                 .GetAsync(session, $"/applications/{application}/emojis", cancellationToken, "sweep")
                 .ConfigureAwait(false);
@@ -182,7 +198,7 @@ internal static partial class SweepCommand
         // name takes no hyphen, and the case of UR-079 1.c (probe_UR079_) is kept.
         var ours = kind switch
         {
-            "command" => name.StartsWith("probe", StringComparison.Ordinal),
+            "command" or "global command" => name.StartsWith("probe", StringComparison.Ordinal),
             "emoji" or "application emoji" => EmojiOfARun().IsMatch(name),
             "sticker" => StickerOfARun().IsMatch(name),
             _ => name.StartsWith("probe-", StringComparison.Ordinal),

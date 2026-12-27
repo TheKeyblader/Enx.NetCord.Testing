@@ -156,8 +156,8 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   scénarios lançables (clés présentes et guildes conformes à `Preflight.GuildProblem`, sinon
   `warn` avec la raison).
 - `sweep` liste salons, rôles, commandes de guilde, emojis et stickers des guildes du bot, puis les
-  emojis de l'application, puis les supprime après un `y` ; il écrit aussi son journal
-  (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
+  commandes globales et les emojis de l'application, puis les supprime après un `y` ; il écrit aussi son
+  journal (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
   (emoji, dont le nom n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans
   égard à la casse : un « probe_x » de l'utilisateur n'est pas touché.
 
@@ -623,7 +623,7 @@ soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou
   réponse, répondue 2xx ou 5xx, ou transport qui ne dit rien : signalée.
 
 Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il retrouve
-(`SweepCanFind`) : un salon, un rôle ou une commande de guilde créés par un `POST` sous un nom
+(`SweepCanFind`) : un salon, un rôle ou une commande (de guilde ou globale) créés par un `POST` sous un nom
 `probe-…` (`probe` pour une commande). Sinon (DM, timeout, mute, ajout d'un membre, message,
 réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
 la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît pas les emojis ni les
@@ -1326,8 +1326,8 @@ Les prérequis sont ceux d'UR-005 (pas d'*Interactions Endpoint URL*, scope `app
 guilde sur le shard 1 de 2 (UR-044).
 
 **Commandes globales (UR-033 `3.global`, UR-049 `0.global`).** Chacune est créée par une étape, avec
-son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` : `sweep` ne liste que les commandes de
-guilde, donc après un processus tué il faut la supprimer à la main.
+son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` ; après un processus tué, `sweep` la
+retrouve à son nom `probe…`.
 
 **Gestes terminés par tout `INTERACTION_CREATE` (UR-049).** Les deux gestes finissent sur n'importe
 quelle commande de l'opérateur dans le salon (`HumanCompletion.Event`), et la fenêtre de l'étape juge
@@ -1396,7 +1396,7 @@ pendant `6.run`. UR-125 (7), le clic après l'expulsion du bot, se joue dans UR-
 
 **Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes, le group DM et le
 DM avec le bot. La commande globale est créée par `POST` sous un nom propre à la run et supprimée au
-nettoyage ; `sweep` ne la liste pas, la supprimer à la main après un processus tué.
+nettoyage ; après un processus tué, `sweep` la retrouve.
 
 **UR-135, préparation en plus** (les lignes 1, 2 et 4 ci-dessus restent) :
 
@@ -1474,8 +1474,8 @@ ses rôles et son pseudo à lui rendre (en tête, `151.3`, que rien ne retire : 
 pas), le statut personnalisé (`1.b`), et en préparation les statuts à remettre et le lien d'invitation ;
 **UR-081** liste le sticker déposé (`7.a`), retiré par `7.e` seul (`GET` du sticker en 404 `10060`).
 
-**Effets qui restent** : les messages envoyés dans `$CH2`, et après un processus tué les commandes
-globales (`sweep` ne les liste pas).
+**Effets qui restent** : les messages envoyés dans `$CH2` ; après un processus tué, `sweep` retrouve
+les commandes globales.
 
 ### Effets qui restent après un run (MP-02A)
 

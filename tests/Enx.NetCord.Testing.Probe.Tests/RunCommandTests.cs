@@ -467,6 +467,10 @@ public sealed class RunCommandTests
                 var p when p == $"/guilds/{Ids.G1}/stickers" => Replies.Json(200, "[]"),
                 var p when p == $"/applications/{Ids.App}/emojis" => Replies.Json(200, """{"items":[]}"""),
                 var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
+                var p when p == $"/applications/{Ids.App}/commands" => Replies.Json(
+                    200,
+                    """[{"id":"600000000000000050","name":"probe-ur033dm-1"},{"id":"600000000000000051","name":"mine"}]"""
+                ),
                 var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
                 var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
                 var p when p == $"/guilds/{Ids.G1}/members/{Ids.Operator}" => Replies.Json(200, "{}"),
@@ -483,6 +487,13 @@ public sealed class RunCommandTests
         Assert.Contains("found channel probe-ur004-1", sweepConsole.Text);
         Assert.DoesNotContain("general", sweepConsole.Text);
         Assert.Contains(sweepTransport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.TempChannel}");
+        Assert.Contains("found global command probe-ur033dm-1", sweepConsole.Text);
+        Assert.Equal(
+            [$"/applications/{Ids.App}/commands/600000000000000050"],
+            sweepTransport
+                .Requests.Where(r => r.Method == HttpMethod.Delete && r.Path.StartsWith("/applications/", StringComparison.Ordinal))
+                .Select(r => r.Path)
+        );
         Assert.Equal(ExitCodes.Completed, doctorCode);
         Assert.Contains("ok    $CH1 belongs to $G1", doctorConsole.Text);
         Assert.Contains("ok    the operator is a member of $G1", doctorConsole.Text);

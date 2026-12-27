@@ -1263,7 +1263,7 @@ internal sealed class ScenarioRunner(
             ? $"server error {response.Status}"
         : null;
 
-    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a guild command with a probe name.</summary>
+    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a command with a probe name.</summary>
     private static bool SweepCanFind(ProbeRequestSpec sent)
     {
         var prefix =
@@ -1272,7 +1272,7 @@ internal sealed class ScenarioRunner(
                 : sent.Route.Template switch
                 {
                     "/guilds/{}/channels" or "/guilds/{}/roles" => "probe-",
-                    "/applications/{}/guilds/{}/commands" => "probe",
+                    "/applications/{}/commands" or "/applications/{}/guilds/{}/commands" => "probe",
                     _ => null,
                 };
         return prefix is not null
@@ -1297,7 +1297,7 @@ internal sealed class ScenarioRunner(
     private static LostEffect CutShort(ProbeStep step, ProbeRequestSpec sent, ProbeRequestSpec undo, string cause, RunState state)
     {
         var gesture = SweepCanFind(sent)
-            ? "run `sweep` to remove what it created (a channel, role or guild command named probe-…)"
+            ? "run `sweep` to remove what it created (a channel, role or command named probe-…)"
             : $"`sweep` cannot find it: check by hand what \"{step.Title}\" did, and undo it "
                 + $"({undo.Method.Method} {undo.Route.Render()}{CleanupBody(undo, state)})";
         return new(undo, $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");

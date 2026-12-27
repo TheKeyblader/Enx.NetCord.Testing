@@ -55,7 +55,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "EVERY MEMBER OF $G2 IS ADMINISTRATOR from 6.run until you do 6.restore: $G2 must hold your test accounts only. The bot joins and leaves $G2 (7, 8), the authorization of $G2 changes, and two global commands probe-ur135… exist until the cleanup (`sweep` does not list global commands: after a killed run, delete them by hand). The messages sent in $CH2 stay there"
+                "EVERY MEMBER OF $G2 IS ADMINISTRATOR from 6.run until you do 6.restore: $G2 must hold your test accounts only. The bot joins and leaves $G2 (7, 8), the authorization of $G2 changes, and two global commands probe-ur135… exist until the cleanup (after a killed run, `sweep` removes them). The messages sent in $CH2 stay there"
             ),
             Cost.Quota("global application-command creates", 2, "200 per day"),
             Cost.Note(
