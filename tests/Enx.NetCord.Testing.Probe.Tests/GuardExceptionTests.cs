@@ -831,7 +831,7 @@ public sealed class GuardExceptionTests
             new("Channels:Media", "500000000000000009"),
         ]);
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+        var time = new DelayClock(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
         var journal = new MemoryJournal(time: time);
         var policy = TargetPolicy.From(configuration);
         policy.KnowBot(Ids.Bot);
