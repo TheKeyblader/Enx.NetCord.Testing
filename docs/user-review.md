@@ -874,7 +874,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   L'étape 4.j (jeton faux sur une connexion liée) n'est pas probante : 4.i avait déjà déplacé la
   session. Restent : ce cas, `seq` absent, l'ordre 4013/4014/4011, la forme du refus 4012, le sort de
   la session abandonnée par un `RESUME`, op 4, 8, 31 et 43 sur une connexion dépossédée
-  (MP-UR039C). Suites : PAR-GW-08.
+  (MP-UR039C). Suites : PAR-GW-08, livrée. Extrapolations qu'elle retient, à revoir si tu le
+  souhaites : la session abandonnée reste reprenable ; un `RESUME` refusé sur une connexion liée ⇒
+  op 9 `d: false`, sans close ; op 4, 8, 31 et 43 acceptés sans effet sur une connexion dépossédée
+  (liste complète : `docs/technical/gateway.md`).
 
 ### UR-041 — Réponse initiale d'une interaction : codes, limites, `with_response` (`test-manuel`, complète UR-005)
 
