@@ -34,10 +34,9 @@ var guild = discord.Seed.Guild("Test");
 var alice = guild.Member("alice");
 var general = guild.TextChannel("general");
 
-using var client = discord.CreateGatewayClient(new()
-{
-    Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-});
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+);
 var received = new List<string>();
 client.MessageCreate += message =>
 {
@@ -91,10 +90,9 @@ mentionne).
 var bob = guild.Member("bob");
 var question = general.Message("Anyone there?", alice);
 
-using var client = discord.CreateGatewayClient(new()
-{
-    Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-});
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+);
 Message? reply = null;
 client.MessageCreate += message =>
 {
@@ -191,11 +189,7 @@ Sans `MessageContent` dans cette option, les réponses REST rendues au bot cache
 await using var discord = FakeDiscord.Create();
 var guild = discord.Seed.Guild("Test");
 
-using var sharded = discord.CreateShardedGatewayClient(new()
-{
-    TotalShardCount = 2,
-    IntentsFactory = _ => GatewayIntents.Guilds,
-});
+using var sharded = discord.CreateShardedGatewayClient(new() { TotalShardCount = 2, IntentsFactory = _ => GatewayIntents.Guilds });
 await sharded.StartAsync(cancellationToken: Ct);
 await discord.Gateway.WaitForReadyAsync(sharded, Ct);
 
@@ -310,8 +304,9 @@ client.InteractionCreate += async interaction =>
 await client.StartAsync(cancellationToken: Ct);
 await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-var error = await Assert.ThrowsAsync<InvalidOperationException>(
-    () => discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct));
+var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+    discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct)
+);
 
 Assert.Equal("broken handler", error.Message);
 discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m => m.Content == "pong");
@@ -352,10 +347,7 @@ client.WebhooksUpdate += args =>
 await client.StartAsync(cancellationToken: Ct);
 await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-discord.Gateway.Dispatch(
-    "WEBHOOKS_UPDATE",
-    $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""",
-    guild.Id);
+discord.Gateway.Dispatch("WEBHOOKS_UPDATE", $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""", guild.Id);
 await discord.Gateway.FlushAsync(Ct);
 
 Assert.Equal([general.Id], updated);

@@ -51,8 +51,7 @@ public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandC
     public string Ping() => "Pong!";
 
     [SlashCommand("greet", "Greets a user")]
-    public string Greet([SlashCommandParameter(Description = "Who to greet")] User user)
-        => $"Hello {user}! — {Context.User.Username}";
+    public string Greet([SlashCommandParameter(Description = "Who to greet")] User user) => $"Hello {user}! — {Context.User.Username}";
 }
 ```
 
@@ -80,8 +79,8 @@ using Xunit;
 ```csharp
 await using var discord = FakeDiscord.Create();
 var guild = discord.Seed.Guild("Test");
-var alice = guild.Member("alice");              // ulong: the ID of the user
-var general = guild.TextChannel("general").Id;  // ulong: the ID of the channel
+var alice = guild.Member("alice"); // ulong: the ID of the user
+var general = guild.TextChannel("general").Id; // ulong: the ID of the channel
 ```
 
 - `FakeDiscord.Create(FakeDiscordOptions? options = null)` crée un fake isolé ; `await using` le ferme.
@@ -104,7 +103,8 @@ buttons.AddModule<ButtonModule>();
 var modals = new ComponentInteractionService<ModalInteractionContext>();
 modals.AddModule<ModalModule>();
 
-await using var bot = await discord.Services()
+await using var bot = await discord
+    .Services()
     .AddApplicationCommands(commands)
     .AddComponentInteractions(buttons)
     .AddComponentInteractions(modals)
@@ -132,8 +132,7 @@ rend un `ServiceExecutionResult`
 ([`CommandTests.cs`](../../samples/SampleBot.Tests/CommandTests.cs)) :
 
 ```csharp
-var result = await bot.ExecuteAsync(
-    discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
+var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
 
 result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");
 ```
@@ -141,8 +140,7 @@ result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "P
 Avec une option (`WithUser`, `WithString`, … sur la requête) :
 
 ```csharp
-var request = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General)
-    .WithUser("user", harness.Bob);
+var request = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithUser("user", harness.Bob);
 var result = await bot.ExecuteAsync(request, Ct);
 
 result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == $"Hello <@{harness.Bob}>! — alice");
@@ -182,9 +180,9 @@ discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_to
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
 
 ```csharp
-discord.Recorded.ShouldHaveRequestedOnce(
-    "PUT /applications/{application_id}/commands",
-    request => request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true);
+discord.Recorded.ShouldHaveRequestedOnce("PUT /applications/{application_id}/commands", request =>
+    request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true
+);
 ```
 
 ## Un bouton
@@ -219,8 +217,12 @@ var messageId = general.Message(
     discord.ApplicationId,
     options: new SeededMessageOptions
     {
-        Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
-    });
+        Components =
+        [
+            new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)]),
+        ],
+    }
+);
 var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
 
 clicked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by alice.");
@@ -237,7 +239,8 @@ clicked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "
 var opened = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", harness.Alice, harness.General), Ct);
 opened.ShouldHaveSucceeded().ShouldHaveShownModal(CommandModule.FeedbackModalId);
 
-var submission = discord.Interactions.ModalSubmit(opened.ShouldHaveSucceeded())
+var submission = discord
+    .Interactions.ModalSubmit(opened.ShouldHaveSucceeded())
     .WithText(CommandModule.FeedbackInputId, "great bot");
 var result = await bot.ExecuteAsync(submission, Ct);
 
@@ -277,8 +280,9 @@ une `InvalidOperationException` au lieu d'atteindre le bot
 
 ```csharp
 // "pign" is a typo for "ping": the exception lists the registered commands.
-var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-    () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct));
+var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+    bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct)
+);
 Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
 
 // A required option missing, or filled with the wrong type, is refused too.
