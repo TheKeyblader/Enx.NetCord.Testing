@@ -404,10 +404,19 @@ vraie socket).
 
 - `RawExchangeBuilder` : `Open(query?)`, `Send(frame)`, `Expect(…)` (`ExpectOp`,
   `ExpectDispatch`, `ExpectClose`), `Collect(nom, durée)`, `Capture(path, out …)`, `Abort()`,
-  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)` ;
-  `intents: null` omet le champ), `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
-  `SeqSpec.LastOf(connexion, +1000)`), `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`,
-  `Close`, `Quiet`.
+  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`
+  remplace ou ajoute un champ de `d`, `.Without(champ)` l'omet ; `intents: null` omet le champ),
+  `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
+  `SeqSpec.LastOf(connexion, +1000)` ; `.With(champ, json)`), `Heartbeat`, `Op`, `Text`,
+  `Binary(frame)`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
+- **Message binaire** : `Frames.Binary` (`BinaryFrame`) envoie le texte d'une autre frame dans un
+  message binaire (`IRawSocket.SendBinaryAsync`). Le journal écrit **le texte**, jamais un
+  encodage des octets, avec `binary: true` : le masquage le lit comme une frame texte. Un
+  `IDENTIFY` binaire est compté et espacé comme un autre. `Binary` refuse un `RESUME` et un
+  `HEARTBEAT` à `SeqSpec.LastOf` : le plan ne contrôle pas leurs références dans l'enveloppe.
+- Un `IDENTIFY` ne lit le jeton que s'il l'envoie (ni `.With("token", …)` ni
+  `.Without("token")`) ; un `RESUME` le lit toujours, même avec `.With("token", …)`.
+- Le plan compte comme `IDENTIFY` un `Frames.Op(2, …)`, comme la run.
 - `Abort()` coupe sans closing : la session reste reprenable. `CloseClient(code)` ferme du côté
   client ; 1000 comme 1001 terminent la session. Un `Capture` suivi du `Resume` qui l'utilise,
   dans le même échange, est permis (`StepBuilder.Raw` le vérifie au plan).
@@ -436,7 +445,11 @@ vraie socket).
   `Dropped`, même pour `Frame.Op(0)`, qui n'en saute aucune autre. Un autre opcode ou un close
   n'est jamais sauté. Les frames sautées sont dans `skipped` et `observed_text`
   (`(skipped: GUILD_CREATE ×2)`).
-- `Frame.Quiet(d)` : `match` si rien d'autre que des dispatchs sautés n'arrive pendant `d`.
+- `Frame.Quiet(d)` : `match` si rien d'autre que des dispatchs sautés n'arrive pendant `d` ; sinon
+  `mismatch`, qui nomme l'alternative du silence (`.Or("…", Frame.Op(9))`) si ce qui est arrivé la
+  remplit. Pour observer plus longtemps qu'un intervalle de heartbeat, une étape `Wait` puis un
+  `Quiet` court : l'outil ne bat pas pendant un échange, et la file garde ce qui est arrivé
+  pendant l'attente (UR-039 4.d et 4.e).
 - `Collect` relève opcode et nom d'event, jamais un payload.
 - `Capture` lit la dernière frame comparée, jamais une frame `Dropped`
   (`RawAction.CaptureFromLast`) ; `FrameEvaluator.Check` ne lit pas non plus le payload d'une
@@ -615,7 +628,7 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -657,7 +670,26 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
-| UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
+| UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
+
+UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
+avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
+12.j, 14 et 15 ajoutent des cas au point ; une relance les vise avec
+`--steps 1.d,1.e,4,7.a,7.c,7.d,12,14,15` (4 en entier, les sessions viennent de 4.a et 4.f ; 7.a
+avant 7.c et 7.d).
+
+**Lire l'op 9 de 4.e.** L'outil bat pour A (connexion E) pendant 4.d, à 90 % de l'intervalle de
+`HELLO` (environ 37 s) : l'op 9 pourrait répondre à ce heartbeat. L'analyse compare son `seq` de
+journal et son heure (`at`) à ceux de l'op 1 `auto: true` de E avant de le dire non sollicité.
+4.f ne répond à UR-136 (1) que si 4.e a vu l'op 9 ; sans lui, elle dit seulement qu'une
+connexion dépossédée accepte un `IDENTIFY`.
+
+**Dépendances.** 4.g à 4.i dépendent de la session que 4.f ouvre : si A ne l'obtient pas, elles
+sont `inconclusive`. 4.j dépend de 4.i : si 4.i transfère la session de B (F) vers W, F est
+dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session de 7.c : si Discord la
+termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
+premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
+ou le refus.
 
 UR-004 : les créations de 12.a, 12.b et 12.d à 12.g, le salon vocal de 11.a et le DM de 4.a
 (fermé, pas supprimé : ses messages restent) sont nettoyés à l'envers avant le salon
