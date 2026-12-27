@@ -1014,7 +1014,7 @@ de l'ADR les interdisent : mentions réelles (UR-163), DM du bot vers lui-même 
 ban du bot ou du propriétaire (UR-019 4), kick ou ban de l'ID `1` (UR-019 19.b et 19.c, UR-132
 cas 9). MP-05 demandait aussi si UR-022 peut se passer d'un jeton d'utilisateur. Principe : rien
 d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape nommée. Docs lues :
-`discord-api-docs` @ `391bea7`, `resources/message.mdx` (« Allowed Mentions Object », drapeaux).
+`discord-api-docs` @ `391bea7`, `resources/message.mdx` et `resources/channel.mdx`.
 
 ### Décision
 
@@ -1022,9 +1022,10 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
    à **une étape d'un scénario**, pour une nature donnée. La liste entière est le tableau
    ci-dessous : l'étendre demande un nouvel amendement. L'étape déclare son exception, `plan`
    l'affiche (elle compte dans `plan_hash`), et une déclaration hors liste est une erreur de plan. À
-   l'envoi, la garde contrôle en plus les **valeurs réelles** de la requête. Le fichier de la liste
-   et son test sont relus ligne à ligne, comme la fabrique (§ 9 de l'ADR). Écarté : un drapeau
-   libre sur l'étape, à la façon de `KeepAllowedMentions`, que rien n'empêche de se répandre.
+   l'envoi, la garde contrôle en plus les **valeurs réelles** de la requête. Le fichier de la
+   liste, celui de la garde des cibles (`TargetPolicy`) et leurs tests sont relus ligne à ligne,
+   comme la fabrique (§ 9 de l'ADR). Écarté : un drapeau libre sur l'étape, à la façon de
+   `KeepAllowedMentions`, que rien n'empêche de se répandre.
 
    | Nature | Étapes | Ce qui est permis |
    | --- | --- | --- |
@@ -1035,28 +1036,30 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
    - Seules mentions : `<@id>` de `Users:Operator` et de `Users:Second`, deux comptes de
      l'utilisateur. `@everyone`, `@here` et une mention de rôle sont refusés, même sous exception.
    - Le message vit dans un salon temporaire créé par la run, jamais dans `$CH1` ni dans un DM.
-   - La création porte `SUPPRESS_NOTIFICATIONS` (4096). Les docs disent que la mention ne laisse
-     alors qu'un badge, sans notification poussée ; elles ne disent pas que `mentions` en dépend.
-     C'est un écart déclaré (`Deviation`), que la run contrôle elle-même : l'étape 1 attend `[$A]`
-     avec le drapeau. Si elle ne le rend pas, la run ne tranche rien, et retirer le drapeau serait
-     une nouvelle décision : aucun repli automatique.
+   - La création porte `SUPPRESS_NOTIFICATIONS` (4096) : d'après les docs, la mention ne laisse
+     alors qu'un badge, sans notification poussée. Elles ne disent pas que `mentions` en dépend :
+     c'est un écart déclaré (`Deviation`), que l'étape 1 contrôle en attendant `[$A]` avec le
+     drapeau. Si elle ne le rend pas, la run ne tranche rien ; aucun repli automatique.
    - `allowed_mentions` est absent ou vaut `{"parse": []}`. Une modification exemptée ne vise qu'un
      message créé par une étape exemptée de la même run.
    - Les comptes mentionnés sont annoncés parmi les coûts, avant la confirmation.
 
-   **La règle du § 2 de l'ADR devient une garde**, pour toutes les étapes : un message créé ou
-   modifié dont le texte porte une mention et dont l'`allowed_mentions` n'est pas `{"parse": []}`
-   n'est pas envoyé sans exception. L'étape d'UR-042 reste régie par le § 2 de l'ADR.
+   **La règle du § 2 de l'ADR devient une garde**, pour toutes les étapes et toute route qui crée
+   ou modifie un message (un fil de forum compris). Sans exception, n'est pas envoyé : un message
+   dont le texte porte une mention sans `allowed_mentions: {"parse": []}` ; une modification, sans
+   cette même valeur, d'un message de la run dont le texte **déjà envoyé** en porte une ; une
+   réponse à un message sans cette valeur. L'étape d'UR-042 reste régie par le § 2 de l'ADR.
 3. **DM du bot vers lui-même (UR-003 2.b) : accepté.** Le destinataire est l'ID du bot, lu de
    `GET /users/@me` par les contrôles, jamais de la configuration. Aucun tiers n'est touché ; si
-   Discord crée le salon, le nettoyage le ferme. L'exception n'ouvre que le salon : aucun message
-   n'y est écrit.
+   Discord crée le salon, le nettoyage le ferme. Aucun message n'y est écrit : sur ce salon, la
+   garde ne laisse passer que sa fermeture.
 4. **Kick ou ban du bot ou du propriétaire (UR-019 4, UR-027 4) : refusé.** Ces étapes restent
    `NotAutomated`, à faire à la main. Si Discord acceptait, contre l'attendu, le bot sortirait de
    `$G1` ou en serait banni au milieu d'une run : plus aucun nettoyage ne passerait, seul un humain
    lèverait le ban, et le bot serait à réinviter. Le propriétaire, lui, n'est pas un `Users:*`, ou
    il est l'opérateur, que la garde 9 exclut. Deux codes d'erreur ne valent pas ce pari ; le geste
-   humain envoie la même requête, mais seule, sans run en cours ni nettoyage en attente.
+   humain envoie la même requête, seule, sans run en cours. La garde 9 refuse désormais l'ID du
+   bot, même inscrit par erreur sous `Users:*`.
 5. **ID `1` (UR-019 19.b et 19.c, UR-132 cas 9) : accepté, en règle générale.** La sentinelle n'est
    pas un compte (UR-019 1.a, UR-003 2.a). La garde 9 la laisse passer, comme la garde 3 et celle
    des DM le font déjà, dans le chemin comme dans `user_ids` d'un `bulk-ban`. Pas d'exception
@@ -1067,9 +1070,10 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
    est opaque : le fusible (§ 5 de l'ADR) ne le reconnaîtrait pas, et il partirait dans un corps,
    ce que `SecretRef` interdit (§ 4 de l'ADR). Épargner quelques `curl` de création ne le justifie
    pas. En revanche, un group DM **créé à la main** et désigné par la configuration
-   (`Channels:GDM…`) est une cible admise, à une condition : l'outil a d'abord lu que c'est un
-   salon de type 3 dont tous les destinataires sont des `Users:*`. Tant que cette lecture n'a pas
-   réussi, aucune autre requête ne l'atteint.
+   (`Channels:GDM…`) est une cible admise, une fois que l'outil a lu que c'est un salon de type 3
+   dont tous les destinataires sont des `Users:*` ou le bot. Avant cette lecture, et si elle
+   échoue, aucune autre requête ne l'atteint, et ni un payload de ce salon ni le profil d'un
+   destinataire ne sont journalisés.
 
 ### Conséquences
 
@@ -1077,6 +1081,5 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
   MP-01I) ; UR-022 en partie, sur un groupe configuré (MP-UR022A).
 - Restent des gestes humains : UR-019 4 et UR-027 4 ; la création d'un group DM (UR-022 1, 5 et
   7) ; le cas « jeton valide » d'UR-027 7 et d'UR-019 5.
-- Un scénario livré qui enverrait une mention sans `{"parse": []}` est désormais refusé à l'envoi.
 - Consignes « à implémenter (MP-01J, MP-UR022A) » : [`probe.md`](../technical/probe.md),
   « Exceptions nommées et garde des mentions ». Parité : aucune ligne ne change.
