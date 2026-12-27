@@ -375,6 +375,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   elle est fausse, c'est `0.b` qui est en `mismatch`.
 - Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015
   qui ne nomme aucun message) et le dit dans un `Deviation`.
+- **Présences et états vocaux** : la capture garde tout ce qui vient d'une guilde de la liste blanche, les
+  autres membres compris. Un scénario dont la connexion les reçoit (`GUILD_PRESENCES`,
+  `GUILD_VOICE_STATES`, membres) appelle `UrKnownMembers.Require` **dans la section de chaque `Connect`**
+  (`0.g*`, `2.g*`), pour que `--steps` ne la saute pas, et ne relève jamais `activities` ni `presences`
+  (`Observe`, `Observing`) : ils seraient recopiés dans le résumé.
 
 ### Convention des attendus
 
