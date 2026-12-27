@@ -115,7 +115,7 @@ internal sealed class Ur005InteractionRules : IProbeScenario
         // Gesture B: the 3 seconds.
         scenario
             .Step("2.run", "gesture B: the operator runs the command again")
-            .Human($"Run {command} again. It will fail on screen: that is expected.", HumanCompletion.Command(command))
+            .Human($"In {room}, run {command} again. It will fail on screen: that is expected.", HumanCompletion.Command(command).In(room))
             .Capture("id", out var b)
             .CaptureSecret("token", "interaction-token", out var tokenB);
 
@@ -130,7 +130,10 @@ internal sealed class Ur005InteractionRules : IProbeScenario
         // Gesture C: a response that is not a message.
         scenario
             .Step("3.run", "gesture C: the operator runs the command a third time")
-            .Human($"Run {command} a third time. A small window opens: close it without sending it.", HumanCompletion.Command(command))
+            .Human(
+                $"In {room}, run {command} a third time. A small window opens: close it without sending it.",
+                HumanCompletion.Command(command).In(room)
+            )
             .Capture("id", out var c)
             .CaptureSecret("token", "interaction-token", out var tokenC);
 

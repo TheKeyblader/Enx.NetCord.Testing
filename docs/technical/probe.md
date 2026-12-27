@@ -1036,9 +1036,16 @@ une interaction neuve et restent justes, ceux du geste manqué restent `inconclu
 cette consigne, il est ignoré. Le nettoyage ne dépend d'aucun geste : la commande et le salon
 temporaires sont supprimés dans le `finally`, Ctrl+C compris (`ScenarioRunner.RunAsync`) ; après un
 processus tué, `sweep` les retrouve. Dans UR-041, 5.a supprime le salon temporaire même si le geste
-E a été manqué (seule 5.b est alors `inconclusive`), et les groupes de relance sont
-`0.connect,1.run,1.a,1.b,1.c,1.d` (A), `0.connect,2,6.a` (B), `0.connect,3,1.e,4` (C),
-`0.connect,6.run,6.b` (D) et `0.connect,5` (E), à passer à `--steps`.
+E a été manqué (seule 5.b est alors `inconclusive`), un geste A manqué rend aussi 1.f
+`inconclusive`, et les groupes de relance sont `0.connect,1.run,1.a,1.b,1.c,1.d` (A),
+`0.connect,1.run,1.f,2,6.a` (B), `0.connect,3,1.e,4` (C), `0.connect,6.run,6.b` (D) et
+`0.connect,5` (E), à passer à `--steps`.
+
+**Lire UR-041 1.f.** 1.a et 1.b envoient un jeton altéré ; le jeton d'une autre interaction est
+celui du geste A envoyé sur l'interaction du geste B (1.f), d'où `1.run` dans la relance du groupe B.
+Son `10062` ne prouve le refus du jeton que si B est vivante, ce que dit 2.a, envoyée ensuite : un
+`10062` en 2.a aussi l'écarte. Quatre requêtes suivent le geste B (1.f, 2.a, 2.b, 6.a) : lire le
+`since_interaction_ms` de 6.a.
 
 **Lire UR-005 3.b.** Sans réponse, `@original` n'existe pas non plus : un `match` de 3.b ne prouve
 le cas « après un modal » que si 3.a est `match`.
