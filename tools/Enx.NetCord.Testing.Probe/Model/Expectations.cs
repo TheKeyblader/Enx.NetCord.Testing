@@ -44,6 +44,12 @@ internal abstract record JsonExpectation
     /// </summary>
     internal sealed record Entry(Ref Key, string Path, JsonExpectation Value) : JsonExpectation;
 
+    /// <summary>
+    /// The value is a list (<c>channels</c> of <c>GUILD_CREATE</c>) whose element with this reference as its <c>id</c> holds, at this
+    /// path, what <paramref name="Value"/> says.
+    /// </summary>
+    internal sealed record Item(Ref Id, string Path, JsonExpectation Value) : JsonExpectation;
+
     /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
     public IEnumerable<Ref> References =>
         this switch
@@ -52,6 +58,7 @@ internal abstract record JsonExpectation
             RoleWithout role => [role.Role],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
+            Item item => [item.Id, .. item.Value.References],
             _ => [],
         };
 
@@ -71,6 +78,7 @@ internal abstract record JsonExpectation
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
+            Item item => $"a list whose element of id {item.Id.Label} holds {item.Path} = {item.Value.Describe()}",
             _ => "?",
         };
 }
@@ -104,6 +112,12 @@ internal static class Json
     /// <paramref name="path"/> (<c>$</c> for the entry itself): a path one key of which is a reference.
     /// </summary>
     public static JsonExpectation Entry(Ref key, string path, JsonExpectation value) => new JsonExpectation.Entry(key, path, value);
+
+    /// <summary>
+    /// The value is a list whose element with <paramref name="id"/> as its <c>id</c> holds <paramref name="value"/> at
+    /// <paramref name="path"/>; false without such an element, even for <see cref="Absent"/>.
+    /// </summary>
+    public static JsonExpectation Item(Ref id, string path, JsonExpectation value) => new JsonExpectation.Item(id, path, value);
 
     /// <summary>The value is JSON <c>null</c>.</summary>
     public static JsonExpectation Null { get; } = new JsonExpectation.Null();

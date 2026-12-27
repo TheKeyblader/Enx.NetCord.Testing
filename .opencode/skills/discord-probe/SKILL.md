@@ -456,7 +456,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis
   un corps de `Cleanup` `$$"""{{new CapturedArray(p)}}"""` rétablit l'ordre des rôles sous celui du bot ;
   `UntilRefused(refus)` arrête une série au premier 4xx. `Json.Entry(ref, chemin, valeur)` juge l'entrée
-  d'un objet indexé par ID ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
+  d'un objet indexé par ID, `Json.Item(ref, chemin, valeur)` l'élément d'une **liste** dont l'`id` est celui de
+  `ref` (`channels` de `GUILD_CREATE`) ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de

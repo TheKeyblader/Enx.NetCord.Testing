@@ -660,6 +660,10 @@ chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge
 (`$` pour l'entrée elle-même). Il vaut pour un attendu REST comme pour un dispatch. Aucun scénario ne
 s'en sert aujourd'hui (UR-033 et UR-125 observent `data.resolved`).
 
+**Élément d'une liste par son ID** (`channels` de `GUILD_CREATE`). `Json.Item(ref, chemin, valeur)` lit
+l'élément dont `id` vaut l'ID de `ref`, puis y juge `valeur` au `chemin` ; sans cet élément l'attendu est
+faux, même `Json.Absent`. Un écart ne cite que l'élément, pas la liste. UR-010 10.f.
+
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
 `CleanupEach`, jamais un `GET`. Deux voies :
@@ -1203,9 +1207,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-003 | 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; 2.b n'a jamais été observée (attendu du point, 403 `50007`, exception `self-dm`) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-005 | aucun, hors geste passé ou expiré (3 gestes) | aucun connu ; lire le nom d'auteur et le salon de 1.e, et les `since_interaction_ms` de 1.a à 1.c (< 3 000) |
-| UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
-| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
-| UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
+| UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
+| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : les attendus sont l'observé du 2026-12-10 ; le fake ne le suit pas sur 4 (M3-03C, « current fake ») et sur 6.a (volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
+| UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m, 10.a, 10.d (forum et stage absents) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus de 0 à 9 sont l'observé du 2026-12-10 ; 4, 6.d et le groupe 10 n'ont jamais été observés (10 attend l'extrapolation du fake). Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
 | UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
@@ -1325,8 +1329,14 @@ restauration. Si la guilde changeait quand même (alternative « the guild was c
 le niveau à remettre sont dans la réponse de 22.a au journal ; seul le niveau est observé.
 24.i et 24.j renvoient 21.b et 21.c au forum créé en 24.e.
 Sauf mention contraire ci-dessus, les attendus des étapes 14 à 24 sont des hypothèses du fake, pas des observations.
-UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé) et nomme « CHANNEL_PARENT_INVALID
-(current fake, before PAR-REST-02A) ».
+UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé, et le fake depuis PAR-REST-02A) et
+nomme « CHANNEL_PARENT_INVALID (the fake before PAR-REST-02A) ».
+UR-010 : les étapes 0 à 9 attendent l'observé, que le fake suit depuis PAR-REST-02C et 02D (anciennes
+réponses nommées `FormerFake`), sauf ce que seule une guilde avec `NEWS` rend (« guild without NEWS
+(the fake has no other) »). Le groupe 10 attend ce que le fake **extrapole** : `topic` ignoré sur un
+stage (10.a) et à la création d'un salon vocal (10.b), slowmode appliqué à la création d'une annonce
+(10.c), 64000 au plus pour le bitrate d'un stage (10.d), pas de `nsfw` sur une catégorie au `GET`
+(10.e) ni dans le `GUILD_CREATE` d'une seconde connexion (10.f, 2ᵉ `IDENTIFY`).
 
 UR-014 : un emoji mal formé vaut 400 `10014` au `PUT` comme au `GET` et aux `DELETE` (observé,
 2026-12-27), ce qu'attendent 9.a à 9.d et 10.c ; 9.e à 9.h attendent que le message inconnu passe
@@ -1718,18 +1728,9 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-003 1 | 400 `50033` (observé) | 403 `50025` | PAR-REST-01A |
 | UR-003 2.a | 400 `50033` (observé) | 404 `10013` | PAR-REST-01A |
 | UR-003 2.c | 400 `50007`, aucun salon (observé) | 200, DM créé (refermé à la fin) | PAR-REST-01A |
-| UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
 | UR-009 4 | deux `CHANNEL_UPDATE`, le salon puis sa nouvelle catégorie (observé) | un seul, le salon | M3-03C |
-| UR-009 5.a, 6.b | 400 `40009` (observé) | 204 | PAR-REST-02B |
-| UR-009 5.c | 204, ID inconnu ignoré (observé) | 404 `10003` | PAR-REST-02B |
 | UR-009 6.a | 500 code 0 (observé) | 400 `50035` `BASE_TYPE_REQUIRED` | aucune : divergence volontaire |
 | UR-010 1.b, 1.c, 7.k, 9.e | guilde avec `NEWS` : conversion acceptée, slowmode gardé, « (0, 5) » (observé) | refus « (0,) » : le fake n'a pas de guilde avec `NEWS` (« guild without NEWS ») | aucune : voulu (UR-065, UR-067) |
-| UR-010 2.a, 8.a | `topic` trop long : `BASE_TYPE_MAX_LENGTH`, réuni avec les erreurs de forme (observé) | `BASE_TYPE_BAD_LENGTH`, jugé après la forme | PAR-REST-02C |
-| UR-010 3.b | 400 `50035` `NUMBER_TYPE_MAX` sur `bitrate` (observé) | 400 `30052` | PAR-REST-02C |
-| UR-010 5.a, 7.l | `default_thread_rate_limit_per_user` absent (observé) | présent | PAR-REST-02C |
-| UR-010 6.a, 6.c | slowmode appliqué aux annonces ; un `CHANNEL_UPDATE` par `PATCH` accepté (observé) | champ ignoré, aucun dispatch | PAR-REST-02C |
-| UR-010 6.b, 6.d | 400 `CHANNEL_TOPIC_INVALID` (une valeur observée ; 6.d : hypothèse) | 200, `topic` ignoré | PAR-REST-02C |
-| UR-010 7.h | `ENUM_TYPE_COERCE` (observé) | `BASE_TYPE_CHOICES` | PAR-REST-02C |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 | UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
 | UR-004 24.g, UR-010 0.e, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | UR-010 : M4-ADR-10 |
