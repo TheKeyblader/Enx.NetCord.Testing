@@ -43,6 +43,7 @@ public sealed class Ur089ScenarioTests
     [Theory]
     [InlineData(""","member":{"user":{"id":"99"}}""", "Match", null)]
     [InlineData("", "Mismatch", "received without member")]
+    [InlineData(""","member":{"user":{"id":"99"}},"burst_colors":[]""", "Mismatch", "burst_colors is sent (the fake before PAR-GW-09)")]
     public void Evaluate_OwnReaction_TellsWhetherMemberIsThere(string member, string verdict, string? alternative)
     {
         var evaluation = Evaluate("2", "MESSAGE_REACTION_ADD", Reaction(member));

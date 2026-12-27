@@ -454,7 +454,9 @@ répondu d'autre et qui reste plausible est une alternative nommée (`guild with
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
 alternative nommée est une information, pas une régression. Quand une tâche change le fake, **le
 scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne une alternative
-`ScenarioLabels.FormerFake(libellé, tâche)`. Quand l'attendu est une observation ou la cible d'une
+`ScenarioLabels.FormerFake(libellé, tâche)`. Sur une route que le fake **ne fait pas**, l'observation
+qui dément le point devient de même l'attendu principal, et ce que le point supposait une
+alternative `ScenarioLabels.FormerHypothesis(libellé, date du run)`. Quand l'attendu est une observation ou la cible d'une
 correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
 (`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
 [`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Une observation que le

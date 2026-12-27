@@ -74,7 +74,13 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         scenario
             .Step("1.a", "list the commands of another application")
             .Rest(HttpMethod.Get, $"/applications/{otherBot}/guilds/{g1}/commands")
-            .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)))
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(50001)
+                    .Or("another bot's application, as on its emojis (UR-079)", Expect.Status(403).Code(20012))
+                    .Or("unknown application", Expect.Status(404).Code(10002))
+            )
             .Observe("error message", "message");
 
         scenario

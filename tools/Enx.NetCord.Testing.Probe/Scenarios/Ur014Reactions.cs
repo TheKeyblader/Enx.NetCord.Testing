@@ -6,9 +6,9 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-014: reactions, the codes and the rules of the emoji, completed by what its first run left open (step 9), by UR-140
 /// (step 10) and by UR-160 (step 11). The expectation of a step is what the fake does, which follows the observations of
-/// 2026-12-06 (the channel, then the message, then the form of the emoji; the form of an ID of the path before them); the answer
-/// the fake gave before is a named alternative, as is what a point says Discord might answer. Steps 9 to 11 hold hypotheses that
-/// nobody has observed yet.
+/// 2026-12-06 and 2026-12-27 (the channel, then the message, then the form of the emoji; the form of an ID of the path before
+/// them); the answer the fake gave before is a named alternative, as is what a point says Discord might answer. Only 9.l (the
+/// emoji of another guild) has never been observed.
 /// </summary>
 internal sealed class Ur014Reactions : IProbeScenario
 {
@@ -340,8 +340,12 @@ internal sealed class Ur014Reactions : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 1).")
-                    .FieldError("type", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.")
+                    .FieldError("type", "ENUM_TYPE_COERCE", "Value \"-1\" is not a valid enum value.")
+                    .WithBody("errors.type._errors[1]", Json.Absent)
+                    .Or(
+                        FormerFake("the choices and the bound", "PAR-ERR-05B"),
+                        Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES").FieldError("type", "NUMBER_TYPE_MIN")
+                    )
                     .Or("the choices alone", Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES"))
                     .Or("accepted", Expect.Status(200))
             )
@@ -361,7 +365,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         scenario
             .Step("10.c", "UR-140 (2): react with the euro sign, a symbol that is no emoji")
             .Rest(HttpMethod.Put, Reaction(channel, message, Euro, "/@me"))
-            .Expect(Expect.Status(204).Or("refused like any text (the point expects it of Discord)", Expect.Status(400).Code(10014)));
+            .Expect(Expect.Status(400).Code(10014).Or(FormerFake("accepted", "PAR-ERR-05B"), Expect.Status(204)));
 
         scenario
             .Step("10.d", "UR-140 (3): react with the thumbs up")
@@ -390,8 +394,15 @@ internal sealed class Ur014Reactions : IProbeScenario
                     .Status(400)
                     .Code(50035)
                     .FieldError("message_id", "NUMBER_TYPE_COERCE")
-                    .FieldError("limit", "NUMBER_TYPE_COERCE")
-                    .Or("the path alone", Expect.Status(400).Code(50035).FieldError("message_id", "NUMBER_TYPE_COERCE"))
+                    .WithBody("errors.limit", Json.Absent)
+                    .Or(
+                        FormerFake("the path and the query are both reported", "PAR-ERR-03J"),
+                        Expect
+                            .Status(400)
+                            .Code(50035)
+                            .FieldError("message_id", "NUMBER_TYPE_COERCE")
+                            .FieldError("limit", "NUMBER_TYPE_COERCE")
+                    )
                     .Or("the query alone", Expect.Status(400).Code(50035).FieldError("limit", "NUMBER_TYPE_COERCE"))
             )
             .Observe("errors tree", "errors");
@@ -407,7 +418,7 @@ internal sealed class Ur014Reactions : IProbeScenario
                     .FieldError("message_id", "NUMBER_TYPE_COERCE")
                     .WithBody("errors.limit", Json.Absent)
                     .Or(
-                        "the conversion and the bound are both reported",
+                        FormerFake("the conversion and the bound are both reported", "PAR-ERR-03J"),
                         Expect.Status(400).Code(50035).FieldError("message_id", "NUMBER_TYPE_COERCE").FieldErrorPresent("limit")
                     )
                     .Or("the query alone", Expect.Status(400).Code(50035).FieldErrorPresent("limit"))
@@ -415,9 +426,13 @@ internal sealed class Ur014Reactions : IProbeScenario
             .Observe("errors tree", "errors");
     }
 
-    // A malformed emoji on the GET and the DELETEs: the fake keeps 404 until it is observed (UR-072), unlike the PUT (400).
+    // A malformed emoji on the GET and the DELETEs: 400, as on the PUT (observed on 2026-12-27, UR-072).
     private static RestExpectation Malformed(RestExpectation success, string successLabel) =>
-        Expect.Status(404).Code(10014).Or("status 400, as on the PUT", Expect.Status(400).Code(10014)).Or(successLabel, success);
+        Expect
+            .Status(400)
+            .Code(10014)
+            .Or(FormerFake("status 404", "PAR-ERR-05B"), Expect.Status(404).Code(10014))
+            .Or(successLabel, success);
 
     // The message is looked up before the form of the emoji (observed on the PUT, extrapolated to the GET and the DELETEs).
     private static RestExpectation UnknownMessageFirst() =>
