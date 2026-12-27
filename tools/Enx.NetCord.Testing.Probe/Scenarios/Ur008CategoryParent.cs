@@ -1,5 +1,6 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -105,7 +106,7 @@ internal sealed class Ur008CategoryParent : IProbeScenario
                     .Code(50035)
                     .FieldError("parent_id", "CHANNEL_PARENT_INVALID_PARENT")
                     .Or(
-                        "CHANNEL_PARENT_INVALID (current fake, before PAR-REST-02A)",
+                        CurrentFakeUntil("CHANNEL_PARENT_INVALID", "PAR-REST-02A"),
                         Expect.Status(400).Code(50035).FieldError("parent_id", "CHANNEL_PARENT_INVALID")
                     )
                     .Or("a category with a parent is accepted", Expect.Status(200))
