@@ -54,7 +54,8 @@ public sealed class SweepNameTests
                 // A bulk overwrite of commands sends an array.
                 foreach (var item in (body as JsonArray)?.ToArray() ?? [body])
                 {
-                    // Without a name, or with an empty one, nothing can be created.
+                    // A body without a name, or with an empty one, is not judged: a command or a channel is then refused, but a role
+                    // is created as "new role", which sweep leaves.
                     if (item is JsonObject created && created["name"]?.ToString() is { Length: > 0 } name)
                     {
                         checkedNames++;

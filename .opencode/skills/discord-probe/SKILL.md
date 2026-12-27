@@ -323,7 +323,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Noms des ressources créées** : salon, rôle et commande s'appellent `probe-urNNN…` (le numéro du point,
   d'où `TempTextChannel(guild, "ur004")` et `TempGuildCommand(guild, "ur005")`), emoji et sticker
   `probe_urNNN…`. `sweep` ne supprime que ces noms (`SweepCommand.IsOfARun`) : un « probe » de
-  l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie sur tout le catalogue.
+  l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie, pour les salons, rôles et commandes, sur tout le
+  catalogue.
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de
   `SecretRef`) ; `ProbeJson.FromLiteral(unJsonObject.ToJsonString())` pour un corps construit ou trop
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans

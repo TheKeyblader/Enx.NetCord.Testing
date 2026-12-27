@@ -5,8 +5,11 @@ namespace Enx.NetCord.Testing.Probe.Rest;
 
 /// <summary>A request the tool wants to send; the transport adds the credentials and the host.</summary>
 /// <param name="Method">The HTTP method.</param>
-/// <param name="Path">The path after <c>/api/v10</c>, IDs and tokens resolved, no query.</param>
-/// <param name="RouteTemplate">The path with aliases (<c>/channels/{channel}</c>), for the journal and the quota buckets.</param>
+/// <param name="Path">
+/// The path after <c>/api/v10</c>, IDs and tokens resolved, no query. With the method it makes the key of the quota bucket: the channel,
+/// guild and webhook IDs are kept, the other IDs erased.
+/// </param>
+/// <param name="RouteTemplate">The path with aliases (<c>/channels/{channel}</c>), for the journal and the messages.</param>
 /// <param name="Query">Query parameters.</param>
 /// <param name="Headers">Extra headers from the inclusion list.</param>
 /// <param name="Body">The JSON body text, or <see langword="null"/>.</param>

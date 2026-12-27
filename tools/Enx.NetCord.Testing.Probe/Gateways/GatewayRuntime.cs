@@ -432,7 +432,6 @@ internal sealed class GatewayRuntime
         }
     }
 
-    /// <summary>Waits <paramref name="wait"/> on the clock of the run; returns <see langword="false"/> when a failure of the run ended the wait.</summary>
     private void Announce(string line)
     {
         try
@@ -445,6 +444,7 @@ internal sealed class GatewayRuntime
         }
     }
 
+    /// <summary>Waits <paramref name="wait"/> on the clock of the run; returns <see langword="false"/> when a failure of the run ended the wait.</summary>
     private async Task<bool> DelayUnlessFailedAsync(TimeSpan wait, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
