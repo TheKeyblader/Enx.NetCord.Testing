@@ -153,10 +153,7 @@ public sealed class MessageStateTests
         var dmMessage = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, user.Id, "y")).Value;
         using var subscription = state.SubscribeGateway();
 
-        Assert.Equal(
-            StateFailureKind.CannotExecuteOnChannelType,
-            state.CrosspostMessage(StateCaller.Fixture, channel.Id, message.Id).Failure.Kind
-        );
+        Assert.Equal(StateFailureKind.MissingAccess, state.CrosspostMessage(StateCaller.Fixture, channel.Id, message.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.CannotExecuteInDm, state.CrosspostMessage(StateCaller.Fixture, dm.Id, dmMessage.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.UnknownMessage, state.CrosspostMessage(StateCaller.Fixture, channel.Id, 999).Failure.Kind);
         Assert.Empty(Drain(subscription));

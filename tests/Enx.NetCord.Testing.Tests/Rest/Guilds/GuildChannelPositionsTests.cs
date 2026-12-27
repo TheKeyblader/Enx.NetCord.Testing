@@ -372,7 +372,7 @@ public sealed class GuildChannelPositionsTests
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(constraints, "0", "position")).Code);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(constraints, "1", "id")).Code);
 
-        // ...and the conversion errors of the other entries cut them (UR-074, extrapolated to this route: MP-UR004E).
+        // ...and the conversion errors of the other entries cut them (UR-074, extrapolated to this route).
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(entries, "0"));
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(entries, "1"));
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(entries, "2", "id")).Code);

@@ -13,6 +13,7 @@ public sealed class CrosspostMessageTests
     [Parity("POST /channels/{channel_id}/messages/{message_id}/crosspost")]
     public async Task CrosspostMessageAsync_MessageOfASeededAnnouncementChannel_SetsCrosspostedAndIsReadBack()
     {
+        // Observed on Discord (UR-011, steps 9.k and 9.l): 200 with flags 1.
         await using var discord = FakeDiscord.Create();
         var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
         var alice = discord.Seed.User("alice");

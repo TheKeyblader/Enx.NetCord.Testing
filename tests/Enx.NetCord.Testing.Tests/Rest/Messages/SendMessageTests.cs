@@ -579,7 +579,8 @@ public sealed class SendMessageTests
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("50035")]
-    [InlineData("""{"content":5}""", "content", "BASE_TYPE_BAD_TYPE")]
+    [InlineData("""{"content":true}""", "content", "BASE_TYPE_BAD_TYPE")]
+    [InlineData("""{"content":[]}""", "content", "STRING_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","tts":"yes"}""", "tts", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","embeds":"x"}""", "embeds", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"content":"hi","embeds":[5]}""", "embeds.0", "MODEL_TYPE_CONVERT")]
@@ -710,7 +711,7 @@ public sealed class SendMessageTests
     [InlineData("""{"embeds":[{"fields":[{"name":"","value":"v"}]}]}""", "embeds.0.fields.0.name", "BASE_TYPE_BAD_LENGTH")]
     [InlineData("""{"embeds":[{"footer":{"text":5}}]}""", "embeds.0.footer.text", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"embeds":[{"author":"x"}]}""", "embeds.0.author", "MODEL_TYPE_CONVERT")]
-    [InlineData("""{"embeds":[{"image":{"url":"ftp://x/y.png"}}]}""", "embeds.0.image.url", "URL_TYPE_INVALID_SCHEME")]
+    [InlineData("""{"embeds":[{"image":{"url":"https://"}}]}""", "embeds.0.image.url", "URL_TYPE_INVALID_URL")]
     public async Task SendRequest_InvalidEmbed_Returns50035AtTheNestedPath(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();
@@ -725,19 +726,17 @@ public sealed class SendMessageTests
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("50035")]
-    // Observed on Discord for embeds.0.url = "x" (UR-011, step 1.e); the other rows are extrapolated.
-    [InlineData("""{"url":"x"}""", "url", "x", true)]
-    [InlineData("""{"url":"ftp://example.com/a"}""", "url", "ftp", false)]
-    [InlineData("""{"url":"attachment://a.png"}""", "url", "attachment", false)]
-    [InlineData("""{"url":"/a/b"}""", "url", "/a/b", true)]
-    [InlineData("""{"footer":{"text":"t","icon_url":"x"}}""", "footer.icon_url", "x", true)]
-    [InlineData("""{"author":{"name":"n","url":"mailto:a"}}""", "author.url", "mailto", true)]
-    [InlineData("""{"thumbnail":{"url":"data:x"}}""", "thumbnail.url", "data", true)]
-    public async Task SendRequest_EmbedUrlWithoutASupportedScheme_ReturnsTheSchemeErrorThenTheUrlError(
+    // Observed on Discord for embeds.0.url = "x" (UR-011, step 1.e) and "ftp://…" (UR-129); the other rows are extrapolated.
+    [InlineData("""{"url":"x"}""", "url", "x")]
+    [InlineData("""{"url":"ftp://x.y/a"}""", "url", "ftp")]
+    [InlineData("""{"url":"attachment://a.png"}""", "url", "attachment")]
+    [InlineData("""{"url":"/a/b"}""", "url", "/a/b")]
+    [InlineData("""{"author":{"name":"n","url":"mailto:a"}}""", "author.url", "mailto")]
+    [InlineData("""{"author":{"name":"n","url":"ftp://x.y/a"}}""", "author.url", "ftp")]
+    public async Task SendRequest_EmbedLinkWithoutASupportedScheme_ReturnsTheSchemeErrorThenTheUrlError(
         string embed,
         string field,
-        string scheme,
-        bool malformed
+        string scheme
     )
     {
         await using var discord = FakeDiscord.Create();
@@ -755,9 +754,58 @@ public sealed class SendMessageTests
         (string, string)[] expected =
         [
             ("URL_TYPE_INVALID_SCHEME", $"Scheme \"{scheme}\" is not supported. Scheme must be one of ('http', 'https')."),
-            .. malformed ? [("URL_TYPE_INVALID_URL", "Not a well formed URL.")] : Array.Empty<(string, string)>(),
+            ("URL_TYPE_INVALID_URL", "Not a well formed URL."),
         ];
         Assert.Equal(expected, errors.Select(e => (e.Code, e.Message)));
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("50035")]
+    // Observed on Discord for embeds.0.image.url = "x" (UR-129); the other rows are extrapolated.
+    [InlineData("""{"image":{"url":"x"}}""", "image.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")]
+    [InlineData("""{"thumbnail":{"url":"data:x"}}""", "thumbnail.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")]
+    [InlineData("""{"footer":{"text":"t","icon_url":"x"}}""", "footer.icon_url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")]
+    [InlineData("""{"author":{"name":"n","icon_url":"/a/b"}}""", "author.icon_url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")]
+    [InlineData(
+        """{"image":{"url":"ftp://x.y/a.png"}}""",
+        "image.url",
+        "URL_TYPE_INVALID_SCHEME",
+        "Scheme \"ftp\" is not supported. Scheme must be one of ('http', 'https')."
+    )]
+    public async Task SendRequest_InvalidEmbedMediaUrl_ReturnsASingleError(string embed, string field, string code, string message)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"embeds":[{{embed}}]}"""
+        );
+
+        var error = Assert.Single(FieldErrors(exception, ["embeds", "0", .. field.Split('.')]));
+        Assert.Equal((code, message), (error.Code, error.Message));
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    // Conversion of a number observed on the edit of a message (UR-011, step 10); extrapolated to the creation and to other numbers.
+    [InlineData("123", "123")]
+    [InlineData("0", "0")]
+    [InlineData("-1.50", "-1.50")]
+    public async Task SendRequest_NumericContent_IsStoredAsItsText(string content, string expected)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var created = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":{{content}}}""");
+
+        Assert.Equal(expected, created.RootElement.GetProperty("content").GetString());
+        Assert.Equal(expected, Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Content);
     }
 
     [Fact]
@@ -796,7 +844,7 @@ public sealed class SendMessageTests
         );
     }
 
-    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8), extrapolated for a string.
+    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8) and for a string (UR-129).
     // NetCord reads both forms as a string.
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
@@ -836,11 +884,15 @@ public sealed class SendMessageTests
 
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
-    [InlineData("123", "\"123\"", JsonValueKind.Number)]
-    [InlineData("\"123\"", "123", JsonValueKind.String)]
-    public async Task SendRequest_EnforcedNonceAsNumberThenString_ReturnsTheFirstMessage(string first, string second, JsonValueKind kind)
+    [InlineData("456", "\"456\"", JsonValueKind.String)]
+    [InlineData("\"456\"", "456", JsonValueKind.Number)]
+    public async Task SendRequest_EnforcedNonceRepeatedInAnotherType_ReturnsTheFirstMessageWithTheNonceAsSent(
+        string first,
+        string second,
+        JsonValueKind kind
+    )
     {
-        // Hypothesis: enforce_nonce compares the text of the nonce, whatever its JSON type.
+        // Observed on Discord for 456 then "456" (UR-129); the other order is extrapolated.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -860,6 +912,8 @@ public sealed class SendMessageTests
 
         Assert.Equal(created.RootElement.GetProperty("id").GetString(), repeated.RootElement.GetProperty("id").GetString());
         Assert.Equal(kind, repeated.RootElement.GetProperty("nonce").ValueKind);
+        Assert.Equal("456", repeated.RootElement.GetProperty("nonce").ToString());
+        Assert.Equal("a", repeated.RootElement.GetProperty("content").GetString());
         Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct));
     }
 

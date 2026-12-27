@@ -148,11 +148,38 @@ public sealed class ReadAndCreateRoleTests
         Assert.Equal("new role", role.Name);
         Assert.Equal((Permissions)FakeDiscordState.DefaultEveryonePermissions, role.Permissions); // the permissions of @everyone, not none
         Assert.Equal((false, false, false, 0), (role.Hoist, role.Mentionable, role.Managed, role.Colors.PrimaryColor.RawValue));
-        Assert.Equal(2, role.RawPosition); // on top of the existing roles (stored value: nothing is renumbered)
+        // Position 1, nothing renumbered: the existing role keeps it too and no RoleUpdated is published (observed, UR-024, 2).
+        Assert.Equal(1, role.RawPosition);
+        Assert.Equal([0, 1, 1], (await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct)).Select(r => r.RawPosition));
         Assert.Equal("new role", (await rest.GetGuildRoleAsync(guild.Id, role.Id, cancellationToken: Ct)).Name);
-        var created = Assert.IsType<RoleCreated>(Assert.Single(Drain(subscription).OfType<RoleCreated>()));
+        var created = Assert.IsType<RoleCreated>(Assert.Single(Drain(subscription)));
         Assert.Equal((role.Id, guild.Id), (created.Role.Id, created.Role.GuildId));
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests[0].StatusCode);
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/roles")]
+    public async Task SeededRoles_AfterARoleCreatedByTheBot_StillStackOnTop()
+    {
+        // The seed is not a creation by Discord: each seeded role goes above the others, so declaration order is the hierarchy.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var first = guild.Role("First");
+        var second = guild.Role("Second");
+        using var rest = discord.CreateRestClient();
+
+        var created = await rest.CreateGuildRoleAsync(guild.Id, new RoleProperties(), cancellationToken: Ct);
+        var third = guild.Role("Third");
+
+        Assert.Equal(
+            (1, 2, 1, 3),
+            (
+                discord.State.FindRole(first)!.Position,
+                discord.State.FindRole(second)!.Position,
+                discord.State.FindRole(created.Id)!.Position,
+                discord.State.FindRole(third)!.Position
+            )
+        );
     }
 
     [Fact]
@@ -240,8 +267,8 @@ public sealed class ReadAndCreateRoleTests
     [Parity("50035")]
     [InlineData("""{"name":""}""", "name", "BASE_TYPE_BAD_LENGTH")]
     [InlineData("""{"name":"x"}""", null, null)]
-    [InlineData("""{"permissions":"abc"}""", "permissions", "BIGINT_TYPE_COERCE")]
-    [InlineData("""{"permissions":"-1"}""", "permissions", "BIGINT_TYPE_COERCE")]
+    [InlineData("""{"permissions":"abc"}""", "permissions", "NUMBER_TYPE_COERCE")] // Observed on Discord (UR-024, 6).
+    [InlineData("""{"permissions":"-1"}""", "permissions", "NUMBER_TYPE_COERCE")] // Extrapolated.
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"color":-1}""", "color", "NUMBER_TYPE_MIN")]
     [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]

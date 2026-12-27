@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Rest;
 /// the <c>NUMBER_TYPE_COERCE</c> of <c>rate_limit_per_user</c> alone). Every error is classified by its code (<see cref="IsConversion"/>): as soon as the
 /// collector holds one conversion error, the errors that are not conversions (lengths, bounds, choices, required fields, <c>CHANNEL_NAME_INVALID</c>…) are
 /// left out of <see cref="Root"/>, those already added and those added later. The conversion errors themselves are all kept, in the order they were added
-/// (two conversions gathered: extrapolation, to confirm with MP-UR004E). Validators do not know about the rule: they add every error they find.
+/// (observed with two of them, UR-004, fourth run). Validators do not know about the rule: they add every error they find.
 /// </para>
 /// </summary>
 internal sealed class FormErrors
@@ -39,9 +39,9 @@ internal sealed class FormErrors
 
     /// <summary>
     /// Gets whether a code is a conversion error: the value could not be read as the type of the field. These are the <c>*_TYPE_COERCE</c> codes
-    /// (<c>NUMBER</c>, <c>BIGINT</c>, <c>ENUM</c>), the <c>*_TYPE_CONVERT</c> codes (<c>BOOLEAN</c>, <c>MODEL</c>), <c>BASE_TYPE_BAD_TYPE</c> and
-    /// <c>DATE_TIME_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074); the others are extrapolated (UR-074), and whether
-    /// <c>BOOLEAN_TYPE_CONVERT</c> cuts is to confirm with MP-UR004E.
+    /// (<c>NUMBER</c>, <c>BIGINT</c>, <c>ENUM</c>), the <c>*_TYPE_CONVERT</c> codes (<c>BOOLEAN</c>, <c>STRING</c>, <c>MODEL</c>),
+    /// <c>BASE_TYPE_BAD_TYPE</c> and <c>DATE_TIME_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074),
+    /// <c>BOOLEAN_TYPE_CONVERT</c> and <c>ENUM_TYPE_COERCE</c> (UR-004, fourth run); that the others cut too is extrapolated (UR-074).
     /// </summary>
     /// <param name="code">The text code.</param>
     /// <returns><see langword="true"/> for a conversion error.</returns>

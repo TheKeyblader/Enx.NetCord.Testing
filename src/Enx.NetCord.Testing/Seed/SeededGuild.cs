@@ -117,6 +117,10 @@ public sealed class SeededGuild
         SeedChannels.Create(_fake, Id, null, kind, name, id, options);
 
     /// <summary>Creates a guild role and returns the role ID.</summary>
+    /// <remarks>
+    /// Seeded roles stack: each one takes the highest position of the guild plus one, so the last one seeded is the highest. A role created by the bot
+    /// through <c>POST /guilds/{guild_id}/roles</c> takes position 1 instead, as on Discord.
+    /// </remarks>
     /// <param name="name">The role name.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
     /// <returns>The role ID.</returns>

@@ -529,9 +529,10 @@ public sealed class MessagesConformanceTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages/{message_id}/crosspost")]
-    [Parity("50024")]
-    public async Task CrosspostMessageAsync_TextChannel_Returns50024WithTheDiscordErrorEnvelope()
+    [Parity("50001")]
+    public async Task CrosspostMessageAsync_TextChannel_Returns50001WithTheDiscordErrorEnvelope()
     {
+        // Observed on Discord (UR-011, step 3).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -541,8 +542,8 @@ public sealed class MessagesConformanceTests
             rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct)
         );
 
-        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
-        Assert.Equal(50024, exception.Error!.Code);
+        Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
+        Assert.Equal(50001, exception.Error!.Code);
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages/{message_id}/crosspost");
     }
 

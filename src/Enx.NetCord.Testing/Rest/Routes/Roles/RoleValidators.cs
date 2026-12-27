@@ -235,7 +235,8 @@ internal static class RoleValidators
     }
 
     // `permissions`: a stringified bitfield (NetCord, the docs) or an integer (the spec); anything that is not a non-negative 64-bit integer
-    // is BIGINT_TYPE_COERCE. Absent and null leave the field.
+    // is NUMBER_TYPE_COERCE "is not int." (observed for "abc", UR-024; a negative, too large or non-text value: same, extrapolated). Absent
+    // and null leave the field.
     private static ulong? ReadPermissions(JsonElement root, FormErrors errors)
     {
         if (!root.TryGetProperty("permissions", out var element) || element.ValueKind == JsonValueKind.Null)
@@ -254,7 +255,7 @@ internal static class RoleValidators
             return (ulong)value;
         }
 
-        errors.Add("permissions", "BIGINT_TYPE_COERCE", $"Value \"{raw ?? element.GetRawText()}\" is not int64.");
+        errors.Add("permissions", "NUMBER_TYPE_COERCE", $"Value \"{raw ?? element.GetRawText()}\" is not int.");
         return null;
     }
 

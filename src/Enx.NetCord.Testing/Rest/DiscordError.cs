@@ -287,12 +287,30 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 <c>50035</c> on <c>type</c>, <c>CHANNEL_TYPE_CHANGE_INVALID</c> "This channel's type cannot be changed" (no final period): the channel is of a
-    /// type that never converts (voice, observed; stage, category, forum and media, extrapolated) and the request asks for another type. Observed on
-    /// Discord for a voice channel (UR-004, second run, 11.b).
+    /// type that never converts and the request asks for another type. Observed on Discord for a voice channel (UR-004, second run, 11.b), then for a
+    /// stage channel, a category and a forum (fourth run); a media channel is extrapolated.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError ChannelTypeChangeInvalid() =>
         InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>sku_id</c>, <c>CHANNEL_STORE_SKU_INVALID</c>: a store channel (type 6) is created without an SKU. Observed on Discord
+    /// (UR-004, fourth run).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError StoreChannelRequiresSku() =>
+        InvalidFormBody(new FormErrors().Add("sku_id", "CHANNEL_STORE_SKU_INVALID", "Store (and only) channels need an associated SKU"));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>application_id</c>, <c>APP_CHANNEL_REQUIRES_APPLICATION</c>: an app channel (type 21) is created without an
+    /// application. Observed on Discord (UR-004, fourth run).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError AppChannelRequiresApplication() =>
+        InvalidFormBody(
+            new FormErrors().Add("application_id", "APP_CHANNEL_REQUIRES_APPLICATION", "App channels need an associated application")
+        );
 
     /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
@@ -463,18 +481,18 @@ internal sealed class DiscordError
     public static DiscordError UnknownRole() => new(HttpStatusCode.NotFound, 10011, "Unknown Role");
 
     /// <summary>
-    /// 400 with code 50028: the role cannot be deleted or moved (<c>@everyone</c>). The code and message are documented; the status is not
-    /// (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50028: the role cannot be deleted (<c>@everyone</c>). The code and message are documented; the status is observed
+    /// (UR-024).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidRole() => new(HttpStatusCode.BadRequest, 50028, "Invalid Role");
 
     /// <summary>
-    /// 400 with code 30005: the guild already has 250 roles. The code and message are documented (<c>opcodes-and-status-codes.mdx</c>); the
-    /// HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 30005: the guild already has 250 roles. The code is documented (<c>opcodes-and-status-codes.mdx</c>); the status and the
+    /// message, which says "server roles" where the docs say "guild roles", are observed (UR-024).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)");
+    public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of server roles reached (250)");
 
     /// <summary>404 with code 10026: the user is not banned from the guild. The code is documented; the use for a user who is not banned is the documented "404 not found if the ban cannot be found".</summary>
     /// <returns>The error.</returns>
@@ -580,6 +598,8 @@ internal sealed class DiscordError
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
             StateFailureKind.CannotMessageUser => CannotMessageUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
+            StateFailureKind.StoreChannelRequiresSku => StoreChannelRequiresSku(),
+            StateFailureKind.AppChannelRequiresApplication => AppChannelRequiresApplication(),
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),

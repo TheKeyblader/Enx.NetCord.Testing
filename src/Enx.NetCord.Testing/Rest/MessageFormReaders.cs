@@ -107,6 +107,36 @@ internal static class MessageFormReaders
         return FormValidation.TryReadJsonObject(new RestRequestBody(payload.Content, "application/json"), out document, out error);
     }
 
+    /// <summary>
+    /// Reads the <c>content</c> of a message (<c>?string</c>). Discord converts a number to its text and refuses an array with
+    /// <c>STRING_TYPE_CONVERT</c> "Could not interpret "[]" as string." (both observed on the edit of a channel message, UR-011).
+    /// Extrapolated: the same on every route that writes a message; a number keeps the text it was sent with (<c>1.50</c>, <c>1e3</c>);
+    /// a non-empty array is quoted as sent. A boolean or an object is not observed and stays <c>BASE_TYPE_BAD_TYPE</c>.
+    /// </summary>
+    /// <param name="root">The message object.</param>
+    /// <param name="errors">The collector.</param>
+    /// <param name="present">Whether the property was sent (including as <c>null</c>) with a value that can be read.</param>
+    /// <returns>The content, or <see langword="null"/> when absent, <c>null</c> or refused (an error was then added).</returns>
+    public static string? ReadContent(JsonElement root, FormErrors errors, out bool present)
+    {
+        if (root.TryGetProperty("content", out var element))
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Number:
+                    present = true;
+                    return element.GetRawText();
+
+                case JsonValueKind.Array:
+                    present = false;
+                    errors.Add("content", "STRING_TYPE_CONVERT", $"Could not interpret \"{element.GetRawText()}\" as string.");
+                    return null;
+            }
+        }
+
+        return FormValidation.ReadNullableString(root, "content", errors, out present);
+    }
+
     /// <summary>Reads <c>allowed_mentions</c>.</summary>
     /// <param name="root">The message object.</param>
     /// <param name="errors">The collector.</param>

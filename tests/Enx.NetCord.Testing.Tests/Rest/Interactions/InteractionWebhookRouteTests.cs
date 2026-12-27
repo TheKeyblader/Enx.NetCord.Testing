@@ -318,6 +318,72 @@ public sealed class InteractionWebhookRouteTests
         Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(exception, "allowed_mentions")).Code);
     }
 
+    [Fact]
+    [Parity(ExecuteRoute)]
+    public async Task SendRequest_FollowupWithANumericContent_StoresItsText()
+    {
+        // Extrapolated from the edit of a channel message, observed on Discord (UR-011, step 10).
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        using var body = Json("""{"content":123}""");
+
+        await using (
+            var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}",
+                cancellationToken: Ct
+            )
+        ) { }
+
+        Assert.Equal("123", Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Content);
+    }
+
+    [Fact]
+    [Parity("POST /interactions/{interaction_id}/{interaction_token}/callback")]
+    [Parity(EditOriginalRoute)]
+    public async Task SendRequest_CallbackThenEditWithANumericContent_StoresItsText()
+    {
+        // Extrapolated from the edit of a channel message, observed on Discord (UR-011, step 10).
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        string? answered = null;
+
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var callback = Json("""{"type":4,"data":{"content":123}}""");
+                    await using (
+                        var stream = await rest.SendRequestAsync(
+                            HttpMethod.Post,
+                            callback,
+                            $"/interactions/{i.Id}/{i.Token}/callback",
+                            cancellationToken: Ct
+                        )
+                    ) { }
+
+                    answered = (await i.GetResponseAsync(cancellationToken: Ct)).Content;
+
+                    using var edit = Json("""{"content":456}""");
+                    await using var edited = await rest.SendRequestAsync(
+                        HttpMethod.Patch,
+                        edit,
+                        $"/webhooks/{discord.ApplicationId}/{i.Token}/messages/@original",
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
+
+        Assert.Equal("123", answered);
+        Assert.Equal("456", discord.Interactions.GetResult(result.InteractionId).Response!.Content);
+    }
+
     [Theory]
     [Parity(ExecuteRoute)]
     [Parity("50035")]

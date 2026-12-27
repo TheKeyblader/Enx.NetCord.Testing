@@ -691,11 +691,13 @@ le même DTO, sans `guild_id`. `PrivateGroupChannelResponse` (`Serialization/Use
 
 `last_pin_timestamp` est **omis**, et non écrit `null`, tant qu'aucun message n'est épinglé, dans les quatre DTO qui
 le portent (`TextChannelResponse`, `VoiceChannelResponse`, `PrivateChannelResponse`, `PrivateGroupChannelResponse`)
-et donc dans tout ce qui les sérialise : réponses REST, `GUILD_CREATE`, `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`.
-Observé sur `GET /channels/{channel_id}` d'un salon texte (UR-017) ; le reste est une extrapolation, que le schéma
-permet (clé facultative), à confirmer (UR-142) : `channel.mdx` dit du champ qu'il « may be `null` in events such as
-`GUILD_CREATE` ». Le canal partiel d'une interaction l'omettait déjà. Seul le `d` de
-`CHANNEL_PINS_UPDATE` l'écrit toujours, `null` compris ([`gateway.md`](gateway.md)).
+et donc dans tout ce qui les sérialise : réponses REST, `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`, `GUILD_CREATE`.
+Exception : `GUILD_CREATE` écrit `null` pour un salon entièrement dépinglé (`GuildDispatches.WriteChannel`,
+[`gateway.md`](gateway.md), « `GUILD_CREATE` ») ; `channel.mdx` dit du champ qu'il « may be `null` in events such as
+`GUILD_CREATE` ». L'absence est observée sur `GET /channels/{channel_id}` d'un salon texte (UR-017) et dans
+`CHANNEL_UPDATE`, même pour un salon entièrement dépinglé (UR-142) ; les autres réponses sont une extrapolation,
+que le schéma permet (clé facultative). Le canal partiel d'une interaction l'omettait déjà. Le `d` de
+`CHANNEL_PINS_UPDATE` l'écrit toujours, `null` compris.
 
 ## Écarts entre le code et l'ADR 0005
 

@@ -152,9 +152,11 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   `ScriptedGenerator.Calls`).
 - **Un seul rendu de rôle** : `RoleWire.ToRole` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
   « Écrire »), jamais une reconstruction dans une autre famille. `PATCH …/roles` suit le patron du lot de
-  positions des salons ; positions stockées, **jamais** de renumérotation.
-- **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un seul fait
-  `RoleDeleted`, **pas** de `MemberUpdated`. Champs, ordre des refus et messages des rôles et des membres :
+  positions des salons ; positions stockées, **jamais** de renumérotation. Un rôle créé par le bot prend la
+  position **1** (plusieurs rôles la partagent) ; le seed empile (`max + 1`) : un test qui veut une
+  hiérarchie la sème avec `guild.Role`, dans l'ordre.
+- **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un
+  `MemberUpdated` par porteur **puis** `RoleDeleted` (observé). Champs, ordre des refus et messages des rôles et des membres :
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».
 - **Borne observée avant la portée mais aussi due au seed** (timeout de 28 jours) : un prédicat statique dans
   l'état (`FakeDiscordState.IsTimeoutTooFar`) et une aide d'erreur dans `DiscordError`
@@ -467,7 +469,7 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   (`ComponentValidation.CheckLegacyFields`). Une borne **globale** du message (40 composants, 4000 caractères de texte) a **un seul
   décompte** dans `MessageComponents` (`TextLengthOf`) lu par la phase 1 (mode `V2`) et par `CheckTopLevel` (édition sans `flags`,
   `ComponentsRefusal.TextLength`) ; une valeur d'énumération `$ref` qui est un **élément de tableau** (`channel_types.I`) se lit par
-  `FormValidation.ReadEnumerationValue`, l'énumération des types de salon (6 et 21 compris) est `FormValidation.ChannelTypeEnumeration` (le `type` d'un salon et `channel_types` d'un menu), les options de commande gardent `FormValidation.CommandChannelTypes`. Un test de route qui pose un
+  `FormValidation.ReadEnumerationValue`, l'énumération des types de salon (6, 17, 20 et 21 compris) est `FormValidation.ChannelTypeEnumeration` (le `type` d'un salon et `channel_types` d'un menu), les options de commande gardent `FormValidation.CommandChannelTypes`. Un test de route qui pose un
   champ à `null` pour NetCord passe par
   `SendRawAsync` (NetCord n'écrit jamais `null` : `Content = ""` réinitialise) ; `Channels.ChannelsTestSupport.HasFieldError`
   affirme qu'une branche de `errors` n'existe pas (`FieldErrors` lève sinon).
@@ -550,10 +552,11 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
   une seule règle, `ChannelValidators.CheckGuildChannelName` ; ne pas ré-appeler `CheckLength` à côté.
 - **`BASE_TYPE_CHOICES`** : un seul écrivain, `FormValidation.AddChoices(errors, path, choices)` ; ne jamais
-  composer le message à la main. **Champ `$ref` d'énumération** (`type`, `video_quality_mode`) :
-  `FormValidation.ReadEnumeration` (lu comme un `int32` : `NUMBER_TYPE_COERCE`, puis `ENUM_TYPE_COERCE`), jamais
-  `ReadOptionalInteger` ni `ReadChoice` (réservé aux énumérations restreintes non observées comme `$ref` :
-  `BASE_TYPE_CHOICES`). **`type` d'un salon** : `ChannelValidators.ReadChannelType`, lu en premier ; un `[Theory]
+  composer le message à la main. **Champ d'énumération entière** (`type`, `video_quality_mode`,
+  `verification_level`, `default_sort_order`…) : `FormValidation.ReadEnumeration` (chaîne non entière :
+  `NUMBER_TYPE_COERCE` ; tout le reste hors énumération : `ENUM_TYPE_COERCE` ; `true` lu `1`), jamais
+  `ReadOptionalInteger` suivi d'une liste de choix. `BASE_TYPE_CHOICES` reste aux listes **plus courtes** que
+  l'énumération (types de salon de guilde). **`type` d'un salon** : `ChannelValidators.ReadChannelType`, lu en premier ; un `[Theory]
   public` ne prend pas un type `internal` (`ChannelKind`) : passer des `int`/`string`. Détail : `rest-validation.md`,
   « `type` d'un salon de guilde ».
 - **Une erreur de conversion coupe les contraintes** (UR-074) : le validateur ajoute **toutes** les erreurs qu'il

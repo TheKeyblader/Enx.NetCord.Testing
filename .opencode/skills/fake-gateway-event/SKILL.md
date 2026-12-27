@@ -237,6 +237,8 @@ Pièges et conventions de test :
   `guild.Role`, `guild.Ban`, `guild.RemoveMember`) ; un test qui compte `SequenceNumber` en tient compte (cf.
   `GatewayPumpTests`). Les intents par défaut de NetCord (`AllNonPrivileged`) excluent `GuildUsers` : sans
   intent explicite, aucun `GUILD_MEMBER_*` d'un tiers n'arrive.
+- **Suppression d'un rôle porté** : un `GUILD_MEMBER_UPDATE` par porteur part avant le `GUILD_ROLE_DELETE` (celui du bot
+  même sans `GuildUsers`) ; un test qui compte les dispatchs en tient compte, sans figer l'ordre entre porteurs.
 - **Intents vides** : `GatewayIntents` n'a pas de `None` et `Intents = default` vaut `null`, donc les intents
   par défaut de NetCord ; une session sans aucun intent s'écrit `Intents = (GatewayIntents)0`.
 - **Vocal** : `client.UpdateVoiceStateAsync(new(guildId, channelId))`, jamais `JoinVoiceChannelAsync` sans `timeProvider`

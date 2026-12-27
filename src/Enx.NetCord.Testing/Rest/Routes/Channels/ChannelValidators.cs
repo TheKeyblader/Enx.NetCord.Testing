@@ -73,7 +73,7 @@ internal static class ChannelValidators
     /// <summary>
     /// The types a guild channel request restricts <c>type</c> to, in the order Discord prints them (UR-004, third run, 7.d, 7.e, 12.g):
     /// <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)." for a type of <see cref="FormValidation.ChannelTypeEnumeration"/> that is not in it
-    /// (1, 3, 10, 11, 12), at the update and at the creation, in phase 1. A type inside it that the fake cannot honour is refused in phase 2.
+    /// (1, 3, 10, 11, 12, 17, 20), at the update and at the creation, in phase 1. A type inside it that the fake cannot honour is refused in phase 2.
     /// </summary>
     internal static readonly int[] GuildChannelTypes = [0, 2, 4, 5, 6, 13, 14, 15, 16, 21];
 
@@ -118,10 +118,9 @@ internal static class ChannelValidators
 
     /// <summary>
     /// Reads the <c>type</c> of a guild channel request (phase 1; UR-004, second and third runs; ADR 0005, amendment 05C), the first field of both
-    /// validators. The value is read as an <c>int32</c> by <see cref="FormValidation.ReadEnumeration"/> against <see cref="FormValidation.ChannelTypeEnumeration"/>:
-    /// not an <c>int32</c> (<c>"x"</c>, a boolean, an array, <c>99.0</c>) is <c>NUMBER_TYPE_COERCE</c> "… is not int32.", an <c>int32</c> outside the
-    /// enumeration (<c>99</c>, <c>-1</c>, <c>7</c>) is <c>ENUM_TYPE_COERCE</c>, and the text of a string is read tolerantly (<c>"0"</c>,
-    /// <c>"00"</c>, <c>"+0"</c>, <c>" 0"</c> are <c>0</c>). A type of the enumeration that is not in <see cref="GuildChannelTypes"/> (1, 3, 10, 11, 12) is
+    /// validators. The value is read by <see cref="FormValidation.ReadEnumeration"/> against <see cref="FormValidation.ChannelTypeEnumeration"/>,
+    /// which says what is <c>NUMBER_TYPE_COERCE</c>, what is <c>ENUM_TYPE_COERCE</c> and how strings and booleans are read. A type of the
+    /// enumeration that is not in <see cref="GuildChannelTypes"/> (1, 3, 10, 11, 12; 17 and 20 by extrapolation) is
     /// <c>BASE_TYPE_CHOICES</c> with that list. These are errors of the collector like any other: the conversion ones cut the constraints of the
     /// body (<see cref="FormErrors"/>, UR-074), which is how <c>{"name":"","type":99}</c> reports <c>type</c> alone. Absent and <c>null</c> leave the
     /// type unchanged (<c>0</c> at creation). It does not reuse <see cref="FormValidation.ReadOptionalInteger"/>, whose messages Discord does
@@ -220,7 +219,7 @@ internal static class ChannelValidators
             var userLimit = FormValidation.ReadOptionalInteger(root, "user_limit", 0, int.MaxValue, errors);
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out var changeRtcRegion);
             var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", VideoQualityModes, errors);
-            var autoArchive = ReadChoice(root, "default_auto_archive_duration", AutoArchiveDurations, errors);
+            var autoArchive = FormValidation.ReadEnumeration(root, "default_auto_archive_duration", AutoArchiveDurations, errors);
             var threadRateLimit = FormValidation.ReadOptionalInteger(
                 root,
                 "default_thread_rate_limit_per_user",
@@ -228,11 +227,11 @@ internal static class ChannelValidators
                 MaxRateLimitPerUser,
                 errors
             );
-            var sortOrder = ReadChoice(root, "default_sort_order", SortOrders, errors);
+            var sortOrder = FormValidation.ReadEnumeration(root, "default_sort_order", SortOrders, errors);
             var changeSortOrder =
                 sortOrder is not null
                 || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
-            var forumLayout = ReadChoice(root, "default_forum_layout", ForumLayouts, errors);
+            var forumLayout = FormValidation.ReadEnumeration(root, "default_forum_layout", ForumLayouts, errors);
 
             // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
             _ = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
@@ -289,21 +288,6 @@ internal static class ChannelValidators
 
         var icon = GuildValidators.ReadImage(root, "icon", errors);
         return new ChannelPatch(channelId, name, ChangeIcon: icon.IsSet, IconHash: icon.Value);
-    }
-
-    // An integer enumeration of the spec that is not a `$ref` to a named enumeration (or not observed as one): a value outside it is
-    // BASE_TYPE_CHOICES; absent and null give null. The fields observed as `$ref` enumerations use FormValidation.ReadEnumeration
-    // (`type`, `video_quality_mode`); the others wait for MP-UR004E.
-    internal static int? ReadChoice(JsonElement root, string name, int[] choices, FormErrors errors)
-    {
-        var value = FormValidation.ReadOptionalInteger(root, name, int.MinValue, int.MaxValue, errors);
-        if (value is { } chosen && !choices.Contains(chosen))
-        {
-            FormValidation.AddChoices(errors, name, choices);
-            return null;
-        }
-
-        return value;
     }
 
     internal static void ValidateTagSetting(JsonElement root, FormErrors errors)

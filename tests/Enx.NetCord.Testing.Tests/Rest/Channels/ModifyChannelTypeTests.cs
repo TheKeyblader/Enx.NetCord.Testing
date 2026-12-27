@@ -274,8 +274,8 @@ public sealed class ModifyChannelTypeTests
 
         var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
 
-        // UR-004, second run, 11.b (observed 2026-12-03 for a voice channel; stage, category, forum and media: extrapolation, UR-010): whatever the type
-        // asked for, CHANNEL_TYPE_CHANGE_INVALID without a final period, alone.
+        // UR-004, second run, 11.b (observed 2026-12-03 for a voice channel) and fourth run (observed 2026-12-27 for a stage channel, a category and a
+        // forum; media: extrapolation): whatever the type asked for, CHANNEL_TYPE_CHANGE_INVALID without a final period, alone.
         var error = Assert.Single(FieldErrors(exception, "type"));
         Assert.Equal(("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"), (error.Code, error.Message));
         var stored = discord.State.FindChannel(channel.Id)!;
@@ -308,11 +308,20 @@ public sealed class ModifyChannelTypeTests
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
     [InlineData("99", "99")] // Observed on Discord, 2026-12-03 (UR-004, second run, 7.a and 7.b).
-    [InlineData("-1", "-1")] // The values below are extrapolated (MP-UR004E): an int32 outside the enumeration.
+    [InlineData("-1", "-1")] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as 7, 22 and the values that are no integer below.
     [InlineData("7", "7")]
     [InlineData("22", "22")]
-    [InlineData("\"99\"", "99")]
-    public async Task SendRequest_PatchWithAnInt32OutsideTheEnumeration_Returns50035EnumTypeCoerceAlone(string type, string shown)
+    [InlineData("\"99\"", "99")] // Extrapolated.
+    [InlineData("[]", "[]")]
+    [InlineData("{}", "{}")]
+    [InlineData("99.0", "99")]
+    [InlineData("1e3", "1000")]
+    [InlineData("4294967296", "4294967296")]
+    [InlineData("1.5", "1.5")] // Extrapolated, as the rows below.
+    [InlineData("0.0", "0")]
+    [InlineData("\"4294967296\"", "4294967296")]
+    [InlineData("[1]", "[1]")]
+    public async Task SendRequest_PatchWithAValueOutsideTheEnumeration_Returns50035EnumTypeCoerceAlone(string type, string shown)
     {
         // Phase 1, ENUM_TYPE_COERCE with the value quoted, alone in the tree: a conversion error cuts the constraints (UR-074), so the empty
         // name is not judged.
@@ -332,15 +341,10 @@ public sealed class ModifyChannelTypeTests
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
     [InlineData("\"x\"", "x")] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.c).
-    [InlineData("\"\"", "")] // The values below are extrapolated (MP-UR004E): they are not an int32 either.
-    [InlineData("4294967296", "4294967296")]
-    [InlineData("1e3", "1e3")]
-    [InlineData("99.0", "99.0")]
-    [InlineData("0.0", "0.0")]
-    [InlineData("true", "true")]
-    [InlineData("[1]", "[1]")]
-    [InlineData("{\"a\":1}", "{\"a\":1}")]
-    public async Task SendRequest_PatchWithATypeThatIsNotAnInt32_Returns50035NumberTypeCoerceAlone(string type, string shown)
+    [InlineData("\"\"", "")] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as "0.0".
+    [InlineData("\"0.0\"", "0.0")]
+    [InlineData("\"0__0\"", "0__0")] // Extrapolated: underscores only between two digits.
+    public async Task SendRequest_PatchWithAStringThatIsNotAnInt32_Returns50035NumberTypeCoerceAlone(string type, string shown)
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
@@ -357,15 +361,18 @@ public sealed class ModifyChannelTypeTests
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    [InlineData(1)] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.d and 7.e: 1 and 11).
-    [InlineData(11)]
-    [InlineData(3)] // Extrapolated: in the enumeration, not in the list (MP-UR004E).
-    [InlineData(10)]
-    [InlineData(12)]
-    public async Task SendRequest_PatchWithATypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(int type)
+    [InlineData("1")] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.d and 7.e: 1 and 11).
+    [InlineData("11")]
+    [InlineData("3")] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as 10 and 12.
+    [InlineData("10")]
+    [InlineData("12")]
+    [InlineData("17")] // Observed to be in the enumeration (fourth run); the list of ten is extrapolated.
+    [InlineData("20")]
+    [InlineData("true")] // Observed: read as 1.
+    public async Task SendRequest_PatchWithATypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(string type)
     {
         // The list is the one of the schema, checked in phase 1 whatever the channel, not the "what this channel may be" of phase 2.
-        // Observed on a text channel only (7.d, 7.e); the voice channel (`lounge`) and the other types than 1 and 11: extrapolated (MP-UR004E).
+        // On a voice channel (`lounge`), observed for 1 only (UR-004, fourth run).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -386,7 +393,7 @@ public sealed class ModifyChannelTypeTests
     [Parity("50035")]
     public async Task SendRequest_PatchWithAnEmptyNameAndATypeOutsideTheList_ReportsBothInOneForm()
     {
-        // The list of ten values is a constraint of the schema, gathered with the other constraints: hypothesis of order, to confirm (MP-UR004E).
+        // The list of ten values is a constraint of the schema, gathered with the other constraints (observed, UR-004, fourth run).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -432,7 +439,9 @@ public sealed class ModifyChannelTypeTests
     [InlineData("00")] // Observed on Discord, 2026-12-03 (UR-004, second run).
     [InlineData("+0")] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.j and 7.k): the string is read tolerantly.
     [InlineData(" 0")]
-    [InlineData(" 0 ")] // Extrapolated (MP-UR004E).
+    [InlineData(" 0 ")] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as "-0" and "0_0".
+    [InlineData("-0")]
+    [InlineData("0_0")]
     public async Task SendRequest_PatchWithAStringTypeOfTheEnumeration_IsAcceptedLikeTheNumber(string text)
     {
         // "0" is the type of a text channel: a change of nothing.
@@ -777,12 +786,12 @@ public sealed class ModifyChannelTypeTests
     [InlineData("""{"bitrate":"abc"}""", "bitrate", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")]
     [InlineData("""{"rtc_region":5}""", "rtc_region", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
     [InlineData("""{"video_quality_mode":99}""", "video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")] // Observed on Discord, 2026-12-06 (UR-004, third run, 11.f).
-    [InlineData("""{"video_quality_mode":"x"}""", "video_quality_mode", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // Extrapolated from `type` (MP-UR004E).
-    [InlineData(
-        """{"default_auto_archive_duration":61}""",
+    [InlineData("""{"video_quality_mode":"x"}""", "video_quality_mode", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // Observed on Discord, 2026-12-27.
+    [InlineData( // Observed on Discord for 99 on the three fields below, 2026-12-27 (UR-004, fourth run).
+        """{"default_auto_archive_duration":99}""",
         "default_auto_archive_duration",
-        "BASE_TYPE_CHOICES",
-        "Value must be one of (60, 1440, 4320, 10080)."
+        "ENUM_TYPE_COERCE",
+        "Value \"99\" is not a valid enum value."
     )]
     [InlineData(
         """{"default_thread_rate_limit_per_user":21601}""",
@@ -790,8 +799,8 @@ public sealed class ModifyChannelTypeTests
         "NUMBER_TYPE_MAX",
         "int value should be less than or equal to 21600."
     )]
-    [InlineData("""{"default_sort_order":2}""", "default_sort_order", "BASE_TYPE_CHOICES", "Value must be one of (0, 1).")]
-    [InlineData("""{"default_forum_layout":3}""", "default_forum_layout", "BASE_TYPE_CHOICES", "Value must be one of (0, 1, 2).")]
+    [InlineData("""{"default_sort_order":99}""", "default_sort_order", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
+    [InlineData("""{"default_forum_layout":99}""", "default_forum_layout", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
     public async Task SendRequest_PatchWithAnInvalidTypedField_Returns50035OnAnyChannelType(
         string body,
         string field,

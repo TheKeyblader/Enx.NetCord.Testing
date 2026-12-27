@@ -520,8 +520,9 @@ internal sealed partial class FakeDiscordState
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
 
-            // Default: on top of the existing roles. Routes may reposition later.
-            var position = input.Position ?? guild.RoleIds.Max(roleId => _roles[roleId].Position) + 1;
+            // Default: Discord puts a created role at position 1, just above @everyone, and renumbers nothing (observed, UR-024). The seed
+            // stacks each role on top instead, so that the order of declaration gives a test its hierarchy.
+            var position = input.Position ?? (caller == StateCaller.Fixture ? guild.RoleIds.Max(roleId => _roles[roleId].Position) + 1 : 1);
             var role = new RoleEntity(id, guild.Id, input.Name, NextOrdinal())
             {
                 // The REST route defaults to the permissions of @everyone (guild.mdx); the seed defaults to none.

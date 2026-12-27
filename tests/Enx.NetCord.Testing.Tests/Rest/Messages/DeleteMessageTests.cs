@@ -54,6 +54,7 @@ public sealed class DeleteMessageTests
     [Parity("50003")]
     public async Task DeleteMessageAsync_DirectMessageOfTheOtherParty_Returns403CannotExecuteOnDmAndKeepsIt()
     {
+        // Observed on Discord (UR-011, step 6).
         await using var discord = FakeDiscord.Create();
         var aliceId = discord.Seed.User("alice");
         using var rest = discord.CreateRestClient();
@@ -471,17 +472,23 @@ public sealed class DeleteMessageTests
     [Parity("50003")]
     public async Task DeleteMessagesAsync_DirectMessageChannel_Returns403CannotExecuteOnDm()
     {
+        // Observed on Discord (UR-011, step 2.c): the channel type is judged before the messages, so a message of another channel in
+        // the list changes nothing.
         await using var discord = FakeDiscord.Create();
         var aliceId = discord.Seed.User("alice");
+        var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
         var dm = await rest.GetDMChannelAsync(aliceId, cancellationToken: Ct);
         var a = await rest.SendMessageAsync(dm.Id, "a", cancellationToken: Ct);
-        var b = await rest.SendMessageAsync(dm.Id, "b", cancellationToken: Ct);
+        var elsewhere = await rest.SendMessageAsync(general.Id, "b", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessagesAsync(dm.Id, [a.Id, b.Id], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessagesAsync(dm.Id, [a.Id, elsewhere.Id], cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50003);
-        Assert.Equal(2, (await rest.GetMessagesAsync(dm.Id).ToListAsync(Ct)).Count);
+        Assert.Equal("Cannot execute action on a DM channel", exception.Error!.Message);
+        Assert.Single(await rest.GetMessagesAsync(dm.Id).ToListAsync(Ct));
     }
 
     [Fact]
@@ -507,9 +514,10 @@ public sealed class DeleteMessageTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages/{message_id}/crosspost")]
-    [Parity("50024")]
-    public async Task CrosspostMessageAsync_InATextChannel_Returns400CannotExecuteOnThisChannelType()
+    [Parity("50001")]
+    public async Task CrosspostMessageAsync_InATextChannel_Returns403MissingAccess()
     {
+        // Observed on Discord (UR-011, step 3): the cause is the channel type, not a permission.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -520,7 +528,8 @@ public sealed class DeleteMessageTests
             rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct)
         );
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50024);
+        AssertError(exception, HttpStatusCode.Forbidden, 50001);
+        Assert.Equal("Missing Access", exception.Error!.Message);
         Assert.Empty(Drain(subscription));
         Assert.Equal((MessageFlags)0, (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Flags);
     }

@@ -18,8 +18,9 @@ public sealed class PinDispatchTests
     [Parity("MESSAGE_UPDATE")]
     public async Task PinUnpinAndUnpinAgain_Dispatches_FollowTheObservedOrder()
     {
-        // UR-017 (observed 2026-12-06): pin = MESSAGE_UPDATE, CHANNEL_PINS_UPDATE, MESSAGE_CREATE; unpin of a pinned message =
-        // CHANNEL_PINS_UPDATE, MESSAGE_UPDATE (seen once); unpin of a message that is not pinned = MESSAGE_UPDATE, CHANNEL_PINS_UPDATE.
+        // UR-017 (observed 2026-12-06 and 2026-12-27): the order of MESSAGE_UPDATE and CHANNEL_PINS_UPDATE is not stable on Discord. The
+        // fake keeps one order per case, each of them observed: pin = MESSAGE_UPDATE, CHANNEL_PINS_UPDATE, then MESSAGE_CREATE; unpin of a
+        // pinned message = CHANNEL_PINS_UPDATE, MESSAGE_UPDATE; unpin of a message that is not pinned = MESSAGE_UPDATE, CHANNEL_PINS_UPDATE.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -79,7 +80,7 @@ public sealed class PinDispatchTests
     [Parity("CHANNEL_UPDATE")]
     public async Task ChannelWithoutPin_GuildCreateAndChannelUpdate_OmitLastPinTimestamp()
     {
-        // UR-017: observed on GET /channels/{channel_id} only; the channel objects of the Gateway follow the same rule (hypothesis).
+        // UR-142 (observed 2026-12-27): a channel never pinned has no key in GUILD_CREATE, and CHANNEL_UPDATE has none without a pin date.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.Guilds);

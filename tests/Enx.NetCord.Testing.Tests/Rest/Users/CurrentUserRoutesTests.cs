@@ -245,7 +245,7 @@ public sealed class CurrentUserRoutesTests
     [Parity("50035")]
     public async Task SendRequest_PatchWithInvalidImageAndWrongTypes_ReportsTheWrongTypesAndLeavesOutTheImage()
     {
-        // UR-074 (extrapolated outside channels, MP-UR004E): the wrong types are conversion errors and cut the image constraint.
+        // UR-074 (extrapolated outside guild channels and guilds): the wrong types are conversion errors and cut the image constraint.
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 

@@ -111,10 +111,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies the batch of <c>PATCH /guilds/{guild_id}/roles</c>: the whole batch is checked before the first write, then applied in the order
-    /// of the array in one commit. Checks, per entry in order: the role exists in this guild (<see cref="StateFailureKind.UnknownRole"/>), and
-    /// <c>@everyone</c> is not moved (<see cref="StateFailureKind.InvalidRole"/>; an entry that keeps its position 0 changes nothing). One
-    /// <see cref="RoleUpdated"/> is published per role whose position really differs after the batch, by order of first appearance in the
-    /// array; a role named twice gets one, with the last position.
+    /// of the array in one commit. Each role must exist in this guild (<see cref="StateFailureKind.UnknownRole"/>). An entry that moves
+    /// <c>@everyone</c> is accepted and ignored: it stays at 0 (observed, UR-024; Discord then renumbers the other roles, seen once and not
+    /// modeled). One <see cref="RoleUpdated"/> is published per role whose position really differs after the batch, by order of first
+    /// appearance in the array; a role named twice gets one, with the last position.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -143,11 +143,6 @@ internal sealed partial class FakeDiscordState
                 {
                     return new StateFailure(StateFailureKind.UnknownRole, entry.RoleId);
                 }
-
-                if (role.Id == guild.Id && entry.Position is { } position && position != role.Position)
-                {
-                    return new StateFailure(StateFailureKind.InvalidRole, role.Id);
-                }
             }
 
             var before = new Dictionary<ulong, int>();
@@ -160,7 +155,7 @@ internal sealed partial class FakeDiscordState
                     order.Add(role.Id);
                 }
 
-                if (entry.Position is { } position)
+                if (entry.Position is { } position && role.Id != guild.Id)
                 {
                     role.Position = position;
                 }
@@ -181,8 +176,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes a role (<c>DELETE /guilds/{guild_id}/roles/{role_id}</c>). The guild's <c>@everyone</c> role cannot be deleted
-    /// (<see cref="StateFailureKind.InvalidRole"/>). The members that had the role lose it in the same commit; a single
-    /// <see cref="RoleDeleted"/> is published, with no <see cref="MemberUpdated"/>.
+    /// (<see cref="StateFailureKind.InvalidRole"/>). The members that had the role lose it in the same commit; one
+    /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -209,7 +204,11 @@ internal sealed partial class FakeDiscordState
             _roles.Remove(role.Id);
             foreach (var userId in guild.MemberUserIds)
             {
-                _members[(guildId, userId)].RoleIds.Remove(role.Id);
+                var member = _members[(guildId, userId)];
+                if (member.RoleIds.Remove(role.Id))
+                {
+                    Publish(new MemberUpdated(NextChangeNumber(), member.ToSnapshot(), _users[userId].ToSnapshot()));
+                }
             }
 
             Publish(new RoleDeleted(NextChangeNumber(), snapshot));
