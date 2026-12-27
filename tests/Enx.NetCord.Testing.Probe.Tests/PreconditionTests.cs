@@ -50,6 +50,33 @@ public sealed class PreconditionTests
     }
 
     [Theory]
+    [InlineData("UR-001")]
+    [InlineData("UR-002")]
+    public async Task RunAsync_BotInTheGuildThePlanNeedsWithoutIt_IsRefused(string scenario)
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport) = Create(directory.Path, Ids.G1, Ids.G2);
+
+        var code = await ProbeApp.RunAsync(["run", scenario], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains($"the bot is a member of $G2, which {scenario} needs without the bot", console.Text);
+        Assert.Empty(console.Prompts);
+        Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+        Assert.Equal(3, transport.Requests.Count);
+    }
+
+    [Fact]
+    public void GuildsWithoutBot_AreDeclaredByUr001AndUr002Only()
+    {
+        var plans = ScenarioCatalog.Default.All.Select(ScenarioPlans.Build).ToList();
+
+        Assert.Equal(["UR-001", "UR-002"], plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order());
+        Assert.All(plans.Where(p => p.GuildsWithoutBot.Count > 0), p => Assert.Equal(["Guilds:G2"], p.GuildsWithoutBot));
+        Assert.All(plans, p => Assert.DoesNotContain("Guilds:G2", p.GuildsWithBot));
+    }
+
+    [Theory]
     [InlineData(404, """{"code":10007,"message":"Unknown Member"}""")]
     [InlineData(200, """{"user":{"id":"999"},"roles":[]}""")]
     public async Task RunAsync_PreconditionThatDoesNotHold_SendsNoneOfTheStepsAfterIt(int status, string body)

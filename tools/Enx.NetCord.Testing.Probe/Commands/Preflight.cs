@@ -73,7 +73,8 @@ internal static class Preflight
 
     /// <summary>
     /// Refuses the launch when the bot is not where a chosen plan needs it: a guild the plan requires that
-    /// <c>GET /users/@me/guilds</c> does not list would turn every step into a wasted request.
+    /// <c>GET /users/@me/guilds</c> does not list would turn every step into a wasted request, and a guild the plan needs
+    /// without the bot (<c>$G2</c>) that lists it would let the steps written to be refused act on it.
     /// </summary>
     public static void RequireGuilds(ProbeConfiguration configuration, IReadOnlyList<ProbePlan> plans, PreflightResult bot)
     {
@@ -85,6 +86,16 @@ internal static class Preflight
                 {
                     throw new ProbeRefusalException(
                         $"the bot is not a member of ${key["Guilds:".Length..]}, which {plan.Id} needs: invite it, then run again."
+                    );
+                }
+            }
+
+            foreach (var key in plan.GuildsWithoutBot)
+            {
+                if (configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
+                {
+                    throw new ProbeRefusalException(
+                        $"the bot is a member of ${key["Guilds:".Length..]}, which {plan.Id} needs without the bot: remove it from that guild, then run again."
                     );
                 }
             }
