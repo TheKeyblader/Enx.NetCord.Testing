@@ -62,6 +62,10 @@ s'assouplit pour les besoins d'un scénario.
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
    **Données personnelles des comptes** : le JSONL reste complet (il ne se copie pas), mais le résumé
    `.md` (`SummaryWriter`) et la console (`RunCommand.Say`) passent par `Journal/UserScrubber.cs`.
+   Une valeur scalaire de profil lue par un chemin (`avatar`, `username`, `global_name`,
+   `discriminator`, `email`, `nick`…) y devient `<profile …>` d'après le **dernier segment du
+   chemin** (`UserScrubber.ProfileMask`) : un attendu ou un `Observe` sur un champ de profil au nom
+   nouveau s'ajoute à cette liste.
    Un objet utilisateur, reconnu par sa forme (`id` et `username`, chaînes), où qu'il soit
    (`recipients[]`, `author`, `member.user`, `owner`, y compris cité dans le texte d'une raison ou
    d'un « observé »), y est remplacé par son **alias seul** (`$Operator`, `$Second`, `$BOT`) ou,
@@ -116,7 +120,13 @@ s'assouplit pour les besoins d'un scénario.
    **Un secret de route est inscrit avant la requête** : `RequestFactory` inscrit les jetons altérés,
    `ScenarioRunner` les secrets capturés, le handler les jetons `token`/`url` de webhook vus dans une
    réponse ; un jeton qui n'entre par aucune de ces trois portes arrête l'exécution par le fusible.
-8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
+   **La console passe par le même fusible** (`GuardedConsole`, posé par `ProbeServices.Console`) :
+   une commande écrit par `services.Console`, jamais par `System.Console`. Une ligne retenue arrête
+   la run (`StopOnConsoleLeak`).
+8. **Nettoyage** inscrit dès la réponse qui crée la ressource, **avant** son entrée au journal
+   (`ProbeRestRequest.OnSuccess`), et déroulé dans un `finally`. Un nouveau chemin qui envoie une
+   requête créatrice pose ce rappel et signale le doute (`SendTrace`, `RestFailure.Network`) :
+   `probe.md`, « Restes signalés ».
 9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
    quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
    du scénario. Aucune option ne la saute.
@@ -190,7 +200,9 @@ s'assouplit pour les besoins d'un scénario.
 3. Une étape par numéro de la procédure (`"1"`, `"1.a"`, `"1.b"`) ; `Connect`/`Disconnect`
    suffixés (`"2.connect"`, `"A.connect"`).
 4. `$CH1`/`$M` → salon et message temporaires de `$G1` (substitution générale, pas un écart).
-   `$G2`/`$CH2` ne se substituent pas. Tout autre écart à la procédure : `Deviation("…")`.
+   `$G2`/`$CH2` ne se substituent pas. Une guilde où le bot **ne doit pas** être se déclare par
+   `GuildWithoutBot("G2")`, jamais par `Guild` : `run` refuse sinon de démarrer sans le bot dans
+   chaque guilde requise. Tout autre écart à la procédure : `Deviation("…")`.
 5. Attendu **en données** : statut, `code`, chemins `errors.…`, valeurs par chemin ; dispatchs
    attendus et interdits dans une fenêtre ; alternatives nommées (`.Or("…", …)`) pour chaque
    « alternative » ou « fauxcord : … » du point ; `Observe(...)` pour les « noter / copier ».
@@ -211,6 +223,11 @@ s'assouplit pour les besoins d'un scénario.
 Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../../../docs/technical/probe.md),
 « Modèle de scénario ». Ce qui suit est la façon de s'en servir.
 
+- **Raison d'une étape dépendante** : `Capture(path, out var x, "libellé-sans-espace")` nomme la référence ; ce
+  libellé est ce que lit l'analyse dans « {…} has no value » quand la précondition manque (UR-011 0.b). Ajouter à
+  l'étape de précondition une alternative qui dit le geste (`empty DM: write to the bot from the operator account`).
+- **Corps énorme** (limite de taille) : `ProbeJson.FromLiteral` avec une suite d'un même caractère : `plan`
+  l'abrège, le journal le tronque à 1 024 caractères ; au-delà de 30 s d'envoi, l'étape est `inconclusive`.
 - **Références** : `Guild("G1")`, `Channel("CH2")`, `User("Operator")`, `Application`, `Bot`,
   `Unknown` (l'ID `1`) donnent des `Ref`. `TempTextChannel(guild, "ur004", replaces: "CH1")` crée le
   salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (le plan affiche `replaces
@@ -278,13 +295,19 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
   `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
+  Quand **toute la suite** n'a de sens que si une étape apparie (le membre sur lequel la run agit,
+  UR-019 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
+  une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
+  étapes dépendantes sont déjà `inconclusive`.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : pas de clé de configuration facultative (une clé de `requires` absente fait refuser tout le
   run), **sauf** quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
   `Users:OtherBot`, `Users:Second`, UR-003 et UR-019) : elle est alors requise par ce scénario seul et
   se déclare dans les prérequis du rapport. L'étape qui la lit est une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
   dépendent sont `inconclusive` d'elles-mêmes. Pour une création refusée dans une guilde non Community,
-  l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression).
+  l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression) ;
+  pour un salon d'annonces, `guild without the NEWS feature`. Un **salon media** n'est pas créable par un
+  bot (400 `50024`, même en Community avec `NEWS`) : les étapes qui en ont besoin sont `inconclusive`.
   Une précondition vérifiable (`0.b` : le message du haut du DM est de `$Operator`) est une attente : si
   elle est fausse, c'est `0.b` qui est en `mismatch`.
 - Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015
@@ -295,11 +318,15 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 L'attendu d'une étape est ce que **fait le fake** ; ce que Discord a
 répondu d'autre et qui reste plausible est une alternative nommée (`guild with NEWS`, `structure checked
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
-alternative nommée est une information, pas une régression. Quand l'attendu est la cible d'une
-correction du fake pas encore faite (PAR-ERR-03C/D), l'alternative est `<libellé> (current fake, before
-PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`, routes `/channels/{channel_id}…`) ou `… before PAR-ERR-03D)`
-(`ScenarioLabels.CurrentFakeGuild`, routes `/guilds/{guild_id}…`) : tableau et lecture dans
-[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Quand le **point** et le
+alternative nommée est une information, pas une régression. Quand une tâche change le fake, **le
+scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne une alternative
+`ScenarioLabels.FormerFake(libellé, tâche)`. Quand l'attendu est une observation ou la cible d'une
+correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
+(`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
+[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Une observation que le
+fake ne suit pas est donc **toujours** l'attendu principal, même sans tâche de correction : l'alternative dit
+alors en clair ce que fait le fake (salon media, UR-004 24.g et UR-011 9.d : 400 `50024`, alternative
+`the media channel is created (the fake creates it in any guild)`). Quand le **point** et le
 **fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
 signale la contradiction à l'orchestrateur (UR-009 6.b). Quand le fake ne fait pas encore ce que le point
@@ -497,7 +524,8 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un champ numérique légitime de 15
   chiffres ou plus (masque de permissions) devra être déclaré par un `Ref` ou une exception à créer.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
-  littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1`.
+  littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
+  écrit `1` se passe donc par `Unknown`).
 - **Nettoyage** : il passe toujours par le registre (`Cleanup`, `CleanupEach`, ressources temporaires), jamais par
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).

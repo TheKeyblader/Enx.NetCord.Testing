@@ -36,7 +36,7 @@ internal static partial class SummaryWriter
         // (the JSONL file keeps the full objects). The summary is made to be pasted in a conversation.
         var aliases = Aliases(entries);
         var scrubber = new UserScrubber(aliases);
-        entries = [.. entries.Select(e => scrubber.Scrub(e.DeepClone()) as JsonObject ?? new JsonObject())];
+        entries = [.. entries.Select(e => scrubber.Scrub(MaskObservation(e.DeepClone().AsObject())) as JsonObject ?? new JsonObject())];
 
         // The accounts the configuration does not name keep their {user#n} wherever their ID appears in plain text.
         foreach (var (id, alias) in scrubber.Anonymous)
@@ -46,6 +46,17 @@ internal static partial class SummaryWriter
 
         var text = Compose(entries);
         return Alias(text, aliases);
+    }
+
+    /// <summary>An observation carries its path beside a bare value, which the text scrubbing cannot connect: done here.</summary>
+    private static JsonObject MaskObservation(JsonObject entry)
+    {
+        if (Kind(entry) == "observation" && Str(entry, "path") is { } path && UserScrubber.ProfileMask(path, entry["value"]) is { } mask)
+        {
+            entry["value"] = mask;
+        }
+
+        return entry;
     }
 
     private static string Compose(List<JsonObject> entries)

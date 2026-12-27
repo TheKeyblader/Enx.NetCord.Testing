@@ -1,6 +1,4 @@
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Enx.NetCord.Testing.Probe.Rest;
 
@@ -49,21 +47,11 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
             return ProbeRestResponse.Failed(RestFailure.Network, $"timeout: {timeout.Message}", outcome.Attempts);
         }
 
-        JsonNode? json = null;
-        try
-        {
-            json = outcome.BodyText.Length == 0 ? null : JsonNode.Parse(outcome.BodyText);
-        }
-        catch (JsonException)
-        {
-            // Not JSON: the raw text stays available.
-        }
-
         return new ProbeRestResponse(
             outcome.Status,
             outcome.Headers,
             outcome.BodyText,
-            json,
+            ProbeRestResponse.ParseBody(outcome.BodyText),
             outcome.ElapsedMs,
             outcome.Attempts,
             outcome.RateLimitExhausted ? RestFailure.RateLimited : RestFailure.None,

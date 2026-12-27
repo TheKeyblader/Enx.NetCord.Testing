@@ -49,8 +49,17 @@ internal sealed record SessionRequest(bool NeedsSecondBot);
 /// <summary>Everything the commands depend on; <c>Program</c> wires the real ones, the tests wire fakes.</summary>
 internal sealed class ProbeServices
 {
-    /// <summary>Where the commands write.</summary>
-    public required IProbeConsole Console { get; init; }
+    private readonly GuardedConsole _console = null!;
+
+    /// <summary>
+    /// Where the commands write. Whatever console is given is wrapped in a <see cref="GuardedConsole"/>, so that no line or
+    /// prompt of any command can skip the sweep and the fuse.
+    /// </summary>
+    public required IProbeConsole Console
+    {
+        get => _console;
+        init => _console = new GuardedConsole(value, () => ActiveRedactor);
+    }
 
     /// <summary>The clock.</summary>
     public required TimeProvider Time { get; init; }
@@ -76,18 +85,68 @@ internal sealed class ProbeServices
     /// </summary>
     public Redactor? ActiveRedactor { get; set; }
 
-    /// <summary>Writes a line to the console through <see cref="ActiveRedactor"/> when a session is open.</summary>
-    public void Report(string text) => Console.WriteLine(ActiveRedactor is null ? text : ActiveRedactor.Sweep(text));
+    /// <summary>Writes the message of a failed launch; swept and fused like every other line.</summary>
+    public void Report(string text) => Console.WriteLine(text);
+
+    /// <summary>
+    /// The text as the console would show it (swept, then fused), for a caller that reworks it before writing it: the fuse
+    /// must see the token shape before another replacement can break it.
+    /// </summary>
+    public string Screen(string text) => _console.Screen(text);
+
+    /// <summary>Why the run must stop after a line was withheld by the fuse; <see langword="null"/> while none was.</summary>
+    public string? ConsoleLeak => _console.Leak;
+
+    /// <summary>Stops the run when the fuse withheld a console line (ADR 0015 section 5).</summary>
+    public void StopOnConsoleLeak()
+    {
+        if (ConsoleLeak is { } leak)
+        {
+            throw new RedactionFailureException(leak);
+        }
+    }
 }
 
 /// <summary>A guard refused the launch (exit code 2).</summary>
 internal sealed class ProbeRefusalException(string message) : Exception(message);
 
-/// <summary>Writes to a <see cref="TextWriter"/>, sweeping every line through the redactor when there is one.</summary>
-internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, Redactor? redactor = null) : IProbeConsole
+/// <summary>
+/// The console of every command: each line and prompt is swept by the redactor of the open session, when there is one, then
+/// tested by the fuse. A line that still holds a token shape is withheld and remembered; writing never throws, so that the
+/// lines that follow it (a cleanup to finish by hand) still show.
+/// </summary>
+internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redactor) : IProbeConsole
+{
+    /// <summary>The reason of the first withheld line, or <see langword="null"/>.</summary>
+    public string? Leak { get; private set; }
+
+    /// <inheritdoc />
+    public void WriteLine(string text) => inner.WriteLine(Screen(text));
+
+    /// <inheritdoc />
+    public string? ReadLine(string prompt) => inner.ReadLine(Screen(prompt));
+
+    /// <summary>Sweeps, then fuses: what is returned is safe to show.</summary>
+    public string Screen(string text)
+    {
+        var swept = redactor()?.Sweep(text) ?? text;
+        if (!Redactor.TryFindLeak(swept, out var family))
+        {
+            return swept;
+        }
+
+        var name = family.ToString().ToLowerInvariant();
+        Leak ??=
+            $"A '{name}' token shape was still present in a console line after masking: the run stops. Regenerate the token if it was real.";
+        return $"<line withheld: a '{name}' token shape was still present after masking; regenerate the token if it was real>";
+    }
+}
+
+/// <summary>Writes to a <see cref="TextWriter"/>; the commands reach it through <see cref="GuardedConsole"/>.</summary>
+internal sealed class WriterConsole(TextWriter output, Func<string?> readLine) : IProbeConsole
 {
     /// <inheritdoc />
-    public void WriteLine(string text) => output.WriteLine(redactor is null ? text : redactor.Sweep(text));
+    public void WriteLine(string text) => output.WriteLine(text);
 
     /// <inheritdoc />
     public string? ReadLine(string prompt)
