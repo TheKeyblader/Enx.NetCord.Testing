@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Scenarios;
@@ -91,6 +92,40 @@ public sealed class GestureDependencyTests
 
         AssertInconclusive(run, dependents);
         Assert.Contains("151.1", run.Asked);
+    }
+
+    // The captures the steps depend on take configured IDs: the summary keeps naming them by their configured alias.
+    [Theory]
+    [InlineData("UR-145", "{joinedIn},{muted},{leftIn}")]
+    [InlineData("UR-150", "{offlineIn},{onlineIn},{voiceIn},{dndIn},{leftIn},{rejoinedIn}")]
+    public async Task Run_ACaptureOfAConfiguredId_LeavesTheConfiguredAliasInTheSummary(string scenario, string captures)
+    {
+        var plan = scenario == Voice.Id ? Voice : Presences;
+        var run = await RunAsync(plan, replica =>
+        {
+            if (plan == Voice)
+            {
+                replica.Overrides["2.b"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}"},"mute":true}""");
+            }
+        });
+        var labels = captures.Split(',');
+        var configured = run.Fixture.Journal.Of("resource").Where(r => r["id"]!.GetValue<string>() is Ids.G1 or Ids.Second);
+        Assert.Equal(labels.Order(), configured.Select(r => r["alias"]!.GetValue<string>()).Order());
+        var observation = new JsonObject
+        {
+            ["kind"] = "observation",
+            ["step"] = "0.a",
+            ["name"] = "ids",
+            ["value"] = $"{Ids.G1} {Ids.Second}",
+        };
+
+        var summary = SummaryWriter.Build([
+            .. run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries),
+            observation.ToJsonString(),
+        ]);
+
+        Assert.Contains("$G1 $Second", summary, StringComparison.Ordinal);
+        Assert.All(labels, label => Assert.DoesNotContain(label, summary, StringComparison.Ordinal));
     }
 
     [Fact]
