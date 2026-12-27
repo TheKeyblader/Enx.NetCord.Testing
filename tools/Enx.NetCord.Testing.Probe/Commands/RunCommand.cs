@@ -55,7 +55,7 @@ internal static class RunCommand
         // What the console shows can be copied as the summary can: an account's profile in a mismatch reason is reduced to its alias.
         // Its own scrubber: the {user#n} of an unnamed account are numbered by the order of the console, not of the summary.
         var scrubber = new UserScrubber(session.Configuration.Aliases.Select(p => KeyValuePair.Create(p.Value, p.Key)));
-        void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(session.Runtime.Redactor.Sweep(text)));
+        void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(services.Screen(text)));
 
         var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
         if (missing.Count > 0)
@@ -97,7 +97,8 @@ internal static class RunCommand
         foreach (var plan in plans)
         {
             var summary = CostAnalyzer.Analyze(plan);
-            if (!Confirm(plan, summary, services, session))
+            services.StopOnConsoleLeak();
+            if (!Confirm(plan, summary, services))
             {
                 throw new ProbeRefusalException($"{plan.Id} was not confirmed");
             }
@@ -167,6 +168,13 @@ internal static class RunCommand
                     gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
                 }
 
+                // A line of progress that the fuse withholds stops the scenario; the runner then cleans up.
+                void Progress(string text)
+                {
+                    say(text);
+                    services.StopOnConsoleLeak();
+                }
+
                 var runner = new ScenarioRunner(
                     session.Rest,
                     journal,
@@ -175,7 +183,7 @@ internal static class RunCommand
                     session.Runtime.Redactor,
                     session.Runtime.Budget,
                     services.Time,
-                    say,
+                    Progress,
                     gateway
                 );
                 var settings = new RunSettings(
@@ -221,12 +229,12 @@ internal static class RunCommand
         return outcome;
     }
 
-    private static bool Confirm(ProbePlan plan, CostSummary summary, ProbeServices services, IProbeSession session)
+    private static bool Confirm(ProbePlan plan, CostSummary summary, ProbeServices services)
     {
         services.Console.WriteLine($"{plan.Id}: {summary.Describe()}");
         var typed = summary.RequiresTypedConfirmation;
         var prompt = typed ? $"Type \"{plan.Id}\" to confirm: " : $"Run {plan.Id}? [y/N] ";
-        var answer = services.Console.ReadLine(session.Runtime.Redactor.Sweep(prompt))?.Trim();
+        var answer = services.Console.ReadLine(prompt)?.Trim();
         return typed
             ? string.Equals(answer, plan.Id, StringComparison.Ordinal)
             : string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
