@@ -189,7 +189,6 @@ public sealed class GuardExceptionTests
     [InlineData("POST", "/channels/{1}/invites", """{"temporary":true}""", "temporary")]
     [InlineData("POST", "/channels/{1}/invites", """{"temporary":false,"temporary":true}""", "temporary")]
     [InlineData("POST", "/interactions/{2}/{3}/callback", """{"type":12}""", "activity")]
-    [InlineData("PATCH", "/guilds/{0}/members/{2}", """{"channel_id":null}""", "voice channel")]
     public async Task SideEffect_Route_IsNeverSent(string method, string route, string? body, string reason)
     {
         var path = string.Format(CultureInfo.InvariantCulture, route, Ids.G1, Temp, Message, Token);
@@ -214,6 +213,10 @@ public sealed class GuardExceptionTests
     [InlineData(Outsider, """{"mute":true}""")]
     [InlineData(Outsider, """{"deaf":true}""")]
     [InlineData(Outsider, """{"mute":false,"mute":true}""")]
+    [InlineData(Outsider, """{"channel_id":"1"}""")]
+    [InlineData(Outsider, """{"channel_id":null}""")]
+    [InlineData(Ids.Operator, """{"channel_id":"1"}""")]
+    [InlineData(Ids.Operator, """{"channel_id":null}""")]
     public async Task Sanction_OfAnAccountThatIsNotTheBotNorATestAccount_IsRefused(string member, string body)
     {
         var rig = new Rig();
@@ -229,6 +232,8 @@ public sealed class GuardExceptionTests
     [InlineData(Ids.Bot, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
     [InlineData(Ids.App, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
     [InlineData(Ids.Second, """{"mute":true}""")]
+    [InlineData(Ids.Second, """{"channel_id":"1"}""")]
+    [InlineData(Ids.Second, """{"channel_id":null}""")]
     [InlineData(Outsider, """{"communication_disabled_until":null,"mute":false}""")]
     [InlineData(Outsider, """{"nick":"x"}""")]
     public Task Sanction_OfTheBotOrATestAccount_AndALiftedOne_IsSent(string member, string body)

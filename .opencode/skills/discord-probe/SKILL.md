@@ -64,8 +64,8 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    **exceptions nommées** de `Rest/GuardExceptions.cs` (liste fermée : un amendement par entrée).
    **Jamais non plus** une route qui fait plus que son nom (`Rest/SideEffectRoutes.cs` : webhooks
    `slack`/`github`, intégrations, `prune`, événements, automodération, abonnement à une annonce…) ;
-   crosspost seulement dans un salon créé par la run ; sanction d'un membre seulement sur le bot ou
-   un compte de test. Un scénario qui écrit une route nouvelle vérifie dans la spec et les docs ce
+   crosspost seulement dans un salon créé par la run ; sanction ou déplacement vocal d'un membre
+   seulement sur le bot ou un compte de test. Un scénario qui écrit une route nouvelle vérifie dans la spec et les docs ce
    qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou dire dans `probe.md` pourquoi
    elle est acceptable.
    `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,

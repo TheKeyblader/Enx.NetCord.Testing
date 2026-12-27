@@ -273,15 +273,15 @@ internal sealed partial class TargetPolicy
 
         foreach (var property in root.EnumerateObject())
         {
-            if (property.NameEquals("channel_id"))
-            {
-                throw new ProbeGuardException("channel_id moves a member to another voice channel or disconnects it: never sent.");
-            }
-
-            var sanctions = property.NameEquals("communication_disabled_until")
-                ? property.Value.ValueKind != JsonValueKind.Null
-                : (property.NameEquals("mute") || property.NameEquals("deaf"))
-                    && property.Value.ValueKind is not (JsonValueKind.False or JsonValueKind.Null);
+            // channel_id moves the member to another voice channel, or disconnects it (null): judged whatever its value.
+            var sanctions =
+                property.NameEquals("channel_id")
+                || (
+                    property.NameEquals("communication_disabled_until")
+                        ? property.Value.ValueKind != JsonValueKind.Null
+                        : (property.NameEquals("mute") || property.NameEquals("deaf"))
+                            && property.Value.ValueKind is not (JsonValueKind.False or JsonValueKind.Null)
+                );
             if (sanctions)
             {
                 CheckSanctionTarget(member);
@@ -303,7 +303,7 @@ internal sealed partial class TargetPolicy
         }
 
         throw new ProbeGuardException(
-            "A timeout, a mute or a deafening only targets the bot or an account of Users:* other than the operator."
+            "A timeout, a mute, a deafening or a voice move only targets the bot or an account of Users:* other than the operator."
         );
     }
 

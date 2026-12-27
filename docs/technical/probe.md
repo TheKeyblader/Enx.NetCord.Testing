@@ -1397,7 +1397,7 @@ où un trou vaut un segment d'ID.
      que la requête passe la garde (une réponse perdue peut cacher un message modifié).
    - *Callback de type 7* : il ne nomme pas son message ; dès qu'un message à mention existe, il est
      traité comme la modification d'un tel message (ligne 11), quel que soit son jeton. Un jeton
-      retenu suffit aussi (un callback sans `with_response` ne rend aucun ID).
+     retenu suffit aussi (un callback sans `with_response` ne rend aucun ID).
    - *Limites* : un callback sans `with_response` ne rend aucun ID ; un ID appris seulement d'un
      dispatch Gateway n'est pas retenu comme message à mention.
    - *Message exempté* : message créé par une requête `RealMentions` du scénario (même relevé).
@@ -1500,8 +1500,10 @@ refusé (« Lecture d'un corps »).
 | Requête | Condition | Étapes |
 | --- | --- | --- |
 | `POST …/messages/{m}/crosspost` | salon **créé par la run** (préparation, ou `id` rendu par `POST /guilds/{g}/channels` dans le scénario), ou sentinelle `1` : un salon neuf n'a pas d'abonnés (`CheckCrosspost`) | UR-011 |
-| `PATCH /guilds/{g}/members/{u}` avec `communication_disabled_until` non nul, `mute` ou `deaf` | `u` est le bot (`@me`, son ID ou `ApplicationId`), un `Users:*` autre que l'opérateur, ou `1` (`CheckMemberChange`). Lever une sanction passe toujours | UR-019, UR-028, UR-030 |
-| le même, avec `channel_id` (déplace ou déconnecte du vocal) | jamais | aucune |
+| `PATCH /guilds/{g}/members/{u}` avec `communication_disabled_until` non nul, `mute` ou `deaf` vrai, ou `channel_id` quelle que soit sa valeur (`null` déconnecte du vocal) | `u` est le bot (`@me`, son ID ou `ApplicationId`), un `Users:*` autre que l'opérateur, ou `1` (`CheckMemberChange`) ; un tiers et l'opérateur sont refusés. Lever un timeout, un `mute` ou un `deaf` passe toujours | UR-019, UR-028, UR-030, UR-145 (lot MP-UR150) |
+
+**Limite : rôles et pseudo.** La garde ne restreint ni les rôles ni le pseudo d'un membre tiers dont
+l'ID a été capturé.
 
 **Acceptées telles quelles**, et pourquoi :
 
@@ -1561,6 +1563,10 @@ simulé d'un run complet : `Mp04dScenarioTests` s'en sert. Le corps que NetCord 
 de ce qui suit n'est livré. Clés `Channels:GDM`, `Channels:GDM2`… (alias qui commence par `GDM`) :
 des groupes *en attente*. Les groupes admis seront remis à zéro avec ce qui permet
 (`BeginScenario`).
+
+Ce lot devra aussi ouvrir `PUT` et `DELETE /channels/{c}/recipients/{u}` sur un groupe admis, et sur
+`$CH1` et un DM pour les refus de l'étape 3 (UR-022 3 à 5) : aujourd'hui « Routes à effet de bord »
+les refuse toujours.
 
 - `TargetPolicy` : seul `GET /channels/{id}` atteint un groupe en attente. `ProbeHttpHandler` juge
   la réponse dès qu'elle est lue, **avant `OnSuccess`**, avant l'entrée `rest` et avant de la
