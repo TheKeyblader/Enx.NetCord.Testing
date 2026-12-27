@@ -262,7 +262,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
   ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
   valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
-  court ni un texte courant (un nom de guilde, par exemple) sans nécessité.
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité. **Une liste d'ID se rend par
+  indices** : une étape par position (`roles[0]`, `roles[1]`…), chacune avec son `Cleanup` qui redonne
+  l'élément ; la position absente est `inconclusive`, et ce qui dépasse le nombre d'étapes se déclare en
+  `Cost.Destructive` (UR-019).
 - **`CaptureIfCreated("id", out var created)`** : pour une étape de création invalide dont le refus est le
   résultat **attendu** (un refus n'est ni une capture ratée ni un `inconclusive`). Avec
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
@@ -301,9 +304,14 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
   `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
   Quand **toute la suite** n'a de sens que si une étape apparie (le membre sur lequel la run agit,
-  UR-019 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
+  UR-019 0.a, UR-030 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
+  Marque-la aussi quand une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**
+  (ADR 0015 § 7.4) : ban, surnom, timeout, liste de commandes remplacée par un `PUT` (UR-019 14,
+  UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
+  garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
+  besoin.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
@@ -538,6 +546,9 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).
 - **Journal** : un champ de `fields` ne peut pas s'appeler `seq`, `at`, `kind` ni `step` (`ArgumentException`).
+- **Date relative au run** : un plan est statique. Pour « maintenant + 5 min », créer une invitation
+  (`max_age` 300) sur un salon temporaire, capturer son `expires_at` (le code en `CaptureSecret`, supprimé au
+  nettoyage) et l'envoyer tel quel (UR-030, UR-028 étape 4).
 
 ## Où lire le reste
 

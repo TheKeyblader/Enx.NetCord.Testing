@@ -82,7 +82,7 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal(["Guilds:G1"], PlanOf("UR-009").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-010").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-016").Requires);
-        Assert.Equal(["Guilds:G1", "Users:OtherBot", "Users:Second"], PlanOf("UR-019").Requires);
+        Assert.Equal(["Guilds:G1", "Guilds:G2", "Users:OtherBot", "Users:Second"], PlanOf("UR-019").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-023").Requires);
     }
 
@@ -90,6 +90,9 @@ public sealed partial class Mp02AScenarioTests
     [InlineData("UR-001", "7")]
     [InlineData("UR-003", "2.b")]
     [InlineData("UR-019", "4")]
+    [InlineData("UR-019", "15")]
+    [InlineData("UR-019", "19.b")]
+    [InlineData("UR-019", "19.c")]
     [InlineData("UR-023", "2")]
     public void Plans_TheStepsThatNeedAHumanOrAreRefusedByTheGuard_AreDeclaredNotAutomated(string id, string number)
     {
@@ -618,52 +621,7 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal(["GUILD_UPDATE comes first", "no GUILD_UPDATE"], window.Alternatives.Select(a => a.Label));
     }
 
-    // --- UR-019 -------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public async Task Ur019_NoKickAndNoBanIsSentButTheCleanupOfAPutThatDiscordAccepted()
-    {
-        var (harness, _) = await RunAsync("UR-019");
-
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "4");
-    }
-
-    [Fact]
-    public async Task Ur019_APutThatAddsTheMember_IsUndoneByKickingTheAccountDiscordAdded()
-    {
-        var (harness, outcome) = await RunAsync("UR-019", replica =>
-            replica.Overrides["5.b"] = Replies.Json(
-                201,
-                new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.OtherBot } }.ToJsonString()
-            )
-        );
-
-        var kick = Assert.Single(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
-        Assert.Equal($"/guilds/{Ids.G1}/members/{Ids.OtherBot}", kick.Path);
-        Assert.True(kick.IsCleanup);
-        Assert.Empty(outcome.CleanupFailures);
-    }
-
-    [Fact]
-    public async Task Ur019_APutThatAnswers204WithNoBody_MeansTheAccountWasAlreadyAMember_AndIsNeverKicked()
-    {
-        var (harness, _) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Empty(204));
-
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
-        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c =>
-            c["resource"]!.GetValue<string>().Contains("{added}", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
-    public void Ur019_TheRolesOfTheMemberAreObservedBeforeStep3bRemovesThem()
-    {
-        var plan = PlanOf("UR-019");
-
-        Assert.Contains(plan.Steps.Single(s => s.Number == "0.a").Observes, o => o.Path == "roles");
-        Assert.True(plan.Steps.ToList().FindIndex(s => s.Number == "0.a") < plan.Steps.ToList().FindIndex(s => s.Number == "3.b"));
-    }
+    // --- UR-003 and UR-001, the plans ---------------------------------------------------------------------------------
 
     [Fact]
     public void Ur003_NoProfileFieldOfTheBotIsObservedByName_TheyAreCheckedForPresence()
@@ -683,42 +641,6 @@ public sealed partial class Mp02AScenarioTests
 
         Assert.Contains("renames $G2", cost, StringComparison.Ordinal);
         Assert.DoesNotContain("nothing else is written", cost, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Ur019_ATimeoutOrAMuteThatDiscordAccepts_IsLifted()
-    {
-        var (harness, _) = await RunAsync("UR-019", replica =>
-        {
-            replica.Overrides["6.a"] = Replies.Json(200, "{}");
-            replica.Overrides["7"] = Replies.Json(200, """{"mute":true}""");
-        });
-
-        var lifts = harness.Transport.Requests.Where(r => r.IsCleanup).Select(r => r.Body).ToList();
-        Assert.Equal(["""{"mute":false}""", """{"communication_disabled_until":null}"""], lifts);
-        Assert.Equal("accepted", harness.AlternativeOf("6.a"));
-    }
-
-    [Fact]
-    public async Task Ur019_TheTimeoutDateIsFixedFarAhead_AndTheOtherDatesAreTheOnesOfTheHypothesis()
-    {
-        var (harness, _) = await RunAsync("UR-019");
-
-        Assert.Equal("""{"communication_disabled_until":"2099-01-01T00:00:00+00:00"}""", harness.Request("6.a").Body);
-        Assert.Equal("""{"communication_disabled_until":"tomorrow"}""", harness.Request("6.b").Body);
-        Assert.Equal("""{"communication_disabled_until":"12/25/2026"}""", harness.Request("6.c").Body);
-        Assert.Equal($$"""{"roles":["{{Ids.G1}}"]}""", harness.Request("3.b").Body);
-        Assert.Equal("""{"roles":["1"]}""", harness.Request("2.a").Body);
-        Assert.Equal("""{"nick":123}""", harness.Request("9").Body);
-    }
-
-    [Fact]
-    public async Task Ur019_TheMemberTheRunActsOn_IsReadFirst_SoAMissingMemberShowsUpAtStep0()
-    {
-        var (harness, _) = await RunAsync("UR-019", replica => replica.Overrides["0.a"] = Error(404, 10007, "Unknown Member"));
-
-        Assert.Equal("mismatch", harness.Verdicts()["0.a"]);
-        Assert.Null(harness.AlternativeOf("0.a"));
     }
 
     // --- UR-023 -------------------------------------------------------------------------------------------------------

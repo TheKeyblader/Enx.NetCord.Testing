@@ -122,6 +122,12 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
 
         foreach (var capture in step.Captures)
         {
+            // A refusal creates nothing: the error body carries no ID (and writing one could replace the body).
+            if (capture.OnlyIfCreated && expectation.Status >= 400)
+            {
+                continue;
+            }
+
             if (capture.Reference is { } reference && !expectation.Body.Any(b => b.Path == capture.Path))
             {
                 Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
