@@ -197,6 +197,7 @@ public sealed class PreconditionTests
                 ("UR-150", "0.g2"),
                 ("UR-150", "0.a"),
                 ("UR-153", "2.b"),
+                ("UR-161", "1"),
                 ("UR-163", "0.a"),
                 ("UR-163", "0.b"),
                 ("UR-163", "2.0"),

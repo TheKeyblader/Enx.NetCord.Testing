@@ -144,6 +144,9 @@ public sealed partial class GuardExceptionTests
                 new GuardExceptionEntry("UR-163", "3.b", GuardExceptionKind.RealMentions),
                 new GuardExceptionEntry("UR-153", "1.b", GuardExceptionKind.SelfReply),
                 new GuardExceptionEntry("UR-153", "1.c", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "1", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "6.a", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "7.a", GuardExceptionKind.SelfReply),
             ],
             GuardExceptions.Table
         );

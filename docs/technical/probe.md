@@ -37,7 +37,7 @@ Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080 (lectures seules),
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-135 (qui porte aussi le point (7)
-d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-163.
+d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-161, UR-163.
 
 ## Commandes
 
@@ -1196,6 +1196,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
 | UR-153 | 2.c et 2.d si 2.b n'est pas `match` ; 3.0, 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.0 si `$Join` n'est pas un salon de `$G1` ; 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 1.b, 1.c, 2.d et 3.b n'ont jamais été observées. 1.b et 1.c déclarent `SelfReply` (« Réponse à soi-même »). Aucun geste, aucune connexion |
+| UR-161 | 8 (`@everyone` dans un texte relu) et le témoin humain (`NotAutomated`) ; hors clic passé ou expiré (2 clics de l'opérateur, 7.f et 7.h sont alors `inconclusive`) ; tout ce qui suit 1 si elle n'est pas `match` | aucun contre Discord : attendus du fake jamais observés ; le bot est l'auteur cité, le témoin humain dit si la règle en dépend |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
@@ -1753,7 +1754,8 @@ et toute différence ici est une erreur de ce fichier) :
 **Liste fermée.** `GuardExceptions.Table` : des `GuardExceptionEntry(Scenario, Step, Kind)`, avec
 `GuardExceptionKind` `RealMentions`, `SelfDirectMessage` ou `SelfReply`. Elle contient
 `("UR-003", "2.b", SelfDirectMessage)`, `("UR-163", "1" | "2" | "3.a" | "3.b", RealMentions)` et
-`("UR-153", "1.b" | "1.c", SelfReply)`. Aucune autre entrée sans amendement.
+`("UR-153", "1.b" | "1.c", SelfReply)`, `("UR-161", "1" | "6.a" | "7.a", SelfReply)`. Aucune autre
+entrée sans amendement.
 
 **Déclaration dans une étape** (`StepBuilder`, sur une étape `Rest`) :
 
@@ -2061,7 +2063,7 @@ les refuse toujours.
 
 Livré d'après
 l'[amendement 15G](../adr/0015-real-discord-probe-tool.md#amendement-15g--réponse-du-bot-à-son-propre-message)
-de l'ADR 0015 (MP-01V) ; UR-161 reste à écrire (MP-UR161). Les numéros de ligne sont ceux de la table
+de l'ADR 0015 (MP-01V, MP-UR161). Les numéros de ligne sont ceux de la table
 des mentions ci-dessus. L'exception se retire en supprimant `MessageGuard.SelfReply.cs`, sa nature,
 ses entrées et `StepBuilder.SelfReply()` ; la modification d'une réponse à autrui
 (`ReplyReferences.cs`) ne dépend pas d'elle.
@@ -2149,11 +2151,16 @@ Lecture d'UR-153 : 1.b `[]` et 1.c `[bot]`, l'absence du champ ne notifie pas (l
 à revoir) ; `[]` aux deux, Discord n'inscrit pas l'auteur qui se cite, et la variante d'UR-161 ne
 tranche rien.
 
-**UR-161 — à implémenter (MP-UR161).** Entrées `("UR-161", "1" | "6.a" | "7.a", SelfReply)`. Étapes 1,
-6.a et 7.a : créations avec notification, le bot citant ses messages ; 2, 6 et 7 sans notification :
-`{"parse": [], "replied_user": false}` ; modifications telles que le point les écrit ; 8 et le témoin
-humain `NotAutomated` (15G, § 4). Le lancer seul : un message à mention laissé par un autre scénario
-du lancement fait refuser ses callbacks de type 7.
+**UR-161** (`Ur161ReplyPingAfterEdit`, variante de 15G, § 4). Le bot cite ses messages `$Q1` à `$Q5`
+(préparation) : 1, 6.a et 7.a sans `allowed_mentions` (`SelfReply`) ; 2, 6.b et 7.b avec
+`{"parse": [], "replied_user": false}` ; modifications telles que le point les écrit, les callbacks de
+7.f et 7.h (`with_response`) portant `{"type": 7, "data": {"content": "x"}}` sous
+`KeepAllowedMentions` ; 7.e et 7.g sont des clics de l'opérateur ; 8 et le témoin humain
+`NotAutomated`. L'étape 1 est une `Precondition` : si le bot n'est pas dans ses `mentions`, rien ne part
+ensuite. L'attendu est le fake (« selon la création ») ; « jamais », « toujours », « la dernière
+modification explicite décide » sont des alternatives. Les `mentions` des dispatchs de chaque étape
+sont relevées dans sa fenêtre. Relance : `--steps 0,1,2,5`, `0,1,6` ou `0,1,7`. Le lancer seul : un
+message à mention laissé par un autre scénario du lancement fait refuser ses callbacks de type 7.
 
 **Tests** (`GuardExceptionTests.SelfReply.cs` et `.Replies.cs`, aucune requête ne sort d'un refus) :
 chaque ligne ; l'auteur non démontré sous chacune de ses formes ; les formes de `message_reference`

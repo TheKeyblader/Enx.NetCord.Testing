@@ -42,6 +42,9 @@ internal static class GuardExceptions
         new("UR-163", "3.b", GuardExceptionKind.RealMentions),
         new("UR-153", "1.b", GuardExceptionKind.SelfReply),
         new("UR-153", "1.c", GuardExceptionKind.SelfReply),
+        new("UR-161", "1", GuardExceptionKind.SelfReply),
+        new("UR-161", "6.a", GuardExceptionKind.SelfReply),
+        new("UR-161", "7.a", GuardExceptionKind.SelfReply),
     ];
 
     /// <summary>Whether the step of the scenario may declare this exception.</summary>
