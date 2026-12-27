@@ -199,6 +199,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      `code`, arbre `errors` (supprimer ce qui a été créé). Dans une guilde Community : sur un salon
      d'annonces `{"type":2}`, puis `{"type":0}`, puis retour `{"type":5}` ; sur un salon texte
      `{"type":2}`.
+- **Fake depuis le 2026-12-27** : aligné sur l'observé par PAR-REST-02C et PAR-REST-02D (merge
+  `79fdf48`) ; l'hypothèse ci-dessus et le résultat attendu ci-dessous décrivent l'état antérieur.
+  Restent la création des types 5 et 13 selon les `features` (M4-ADR-10) et les extrapolations que
+  vérifiera MP-UR010A.
 - **Résultat attendu** : 9 ⇒ le fake rend 201 aux deux créations (E19, UR-066 ; le résultat
   fixe la réponse de M4-REST-10) ; en guilde Community « (0, 5) », 200, 200, puis « (0, 5) »
   (le fake, sans `NEWS`, refuse le retour en 5 avec « (0,) » : écart assumé, UR-067) ; 1 ⇒ `type: 5`, slowmode 0 ou absent (noter le refus en guilde non
