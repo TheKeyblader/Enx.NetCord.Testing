@@ -190,22 +190,23 @@ public sealed class ScenarioRunnerTests
 
         Assert.True(outcome.Completed);
 
-        // Every step matches, but 12.c, which the tool cannot perform (a bot has no group DM).
+        // Every step matches, but 12.c, which the tool cannot perform (a bot has no group DM), and 24.h, whose media channel the
+        // bot cannot create (24.g).
+        string[] unperformed = ["12.c", "24.h"];
         var verdicts = harness
             .Journal.Of("step.end")
             .ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
-        Assert.Equal("inconclusive", verdicts["12.c"]);
-        Assert.All(verdicts.Where(v => v.Key != "12.c"), v => Assert.True(v.Value is "match", $"step {v.Key}: {v.Value}"));
-        Assert.Equal(plan.Steps.Count - 1, outcome.Counts["match"]);
-        Assert.Equal(1, outcome.Counts["inconclusive"]);
+        Assert.All(unperformed, step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.All(verdicts.Where(v => !unperformed.Contains(v.Key)), v => Assert.True(v.Value is "match", $"step {v.Key}: {v.Value}"));
+        Assert.Equal(plan.Steps.Count - 2, outcome.Counts["match"]);
+        Assert.Equal(2, outcome.Counts["inconclusive"]);
         Assert.Empty(outcome.CleanupFailures);
 
         // Reverse order of creation: the channels of steps 24 and 16, the voice channel, the DM, the temporary channel. The
-        // creations that Discord refused left nothing to delete.
+        // creations that Discord refused left nothing to delete, the media channel of 24.g among them.
         var cleanups = harness.Journal.Of("cleanup");
         Assert.Equal(
             [
-                "/channels/{media}",
                 "/channels/{forum}",
                 "/channels/{stage}",
                 "/channels/{category}",
@@ -237,7 +238,9 @@ public sealed class ScenarioRunnerTests
         );
 
         Assert.True(outcome.Completed);
-        Assert.Equal(harness.Journal.Of("step.start").Count(), outcome.Counts["match"]);
+        // All but 24.h, whose media channel the bot cannot create (24.g).
+        Assert.Equal(harness.Journal.Of("step.start").Count() - 1, outcome.Counts["match"]);
+        Assert.Equal(1, outcome.Counts["inconclusive"]);
         Assert.Empty(outcome.CleanupFailures);
 
         // Neither the DM of step 4 nor the voice channel of step 11 is needed, and the invalid PATCH of the guild restores nothing.

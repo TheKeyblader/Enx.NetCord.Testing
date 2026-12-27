@@ -526,12 +526,13 @@ public sealed class RawBodyAndOptionalCaptureTests
     }
 
     [Fact]
-    public async Task Ur004_Step24g_TheObservedRefusalOfAMediaChannel_IsANamedAlternative()
+    public async Task Ur004_Step24g_TheObservedRefusalOfAMediaChannelIsExpected_AndItsCreationIsANamedAlternative()
     {
+        await AssertMatchAsync("24.g", Replies.Json(400, """{"message":"Cannot execute action on this channel type","code":50024}"""));
         await AssertNamedAlternativeAsync(
             "24.g",
-            Replies.Json(400, """{"message":"Cannot execute action on this channel type","code":50024}"""),
-            "a bot cannot create a media channel (observed, UR-010)"
+            Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":16}"""),
+            "the media channel is created (the fake creates it in any guild)"
         );
     }
 

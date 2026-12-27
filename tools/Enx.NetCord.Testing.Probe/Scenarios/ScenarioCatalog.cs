@@ -25,6 +25,13 @@ internal sealed class ScenarioCatalog
             new Ur017Pins(),
             new Ur019Members(),
             new Ur023SystemMessageDelete(),
+            new Ur024Roles(),
+            new Ur025CurrentUserGuilds(),
+            new Ur027Bans(),
+            new Ur028MembersSearch(),
+            new Ur030SelfTimeout(),
+            new Ur048ApplicationCommands(),
+            new Ur051CommandLimits(),
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
         ]);
