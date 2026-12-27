@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Probe.Rest;
 internal interface IProbeNetCordCalls : IDisposable
 {
     /// <summary><c>SendInteractionResponseAsync</c> of the client.</summary>
-    Task SendInteractionResponseAsync(
+    Task<InteractionCallbackResponse?> SendInteractionResponseAsync(
         ulong interactionId,
         string interactionToken,
         InteractionCallbackProperties callback,

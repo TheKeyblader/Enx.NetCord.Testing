@@ -547,6 +547,17 @@ internal sealed class ScenarioRunner(
             request,
             state,
             redactor,
+            outcome =>
+                journal.Write(
+                    "observation",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["name"] = "NetCord",
+                        ["path"] = "$",
+                        ["value"] = outcome,
+                    }
+                ),
             exception =>
                 journal.Write(
                     "netcord.log",

@@ -219,7 +219,7 @@ internal sealed class LiveSession : IProbeSession
 
     private sealed class LiveNetCordCalls(RestClient client) : IProbeNetCordCalls
     {
-        public Task SendInteractionResponseAsync(
+        public Task<InteractionCallbackResponse?> SendInteractionResponseAsync(
             ulong interactionId,
             string interactionToken,
             InteractionCallbackProperties callback,

@@ -11,7 +11,8 @@ internal static class NetCordStep
 {
     /// <summary>
     /// Calls the NetCord method of <paramref name="call"/>. <paramref name="declared"/> is the request of the step: the handler lets
-    /// only that method and path out. <paramref name="unread"/> is told when NetCord could not read a 2xx, which is a gap of the seam.
+    /// only that method and path out. <paramref name="outcome"/> is told what the method returned or threw (ADR 0015 section 2), and
+    /// <paramref name="unread"/> when NetCord could not read a 2xx, which is a gap of the seam.
     /// </summary>
     public static async Task<ProbeRestResponse> SendAsync(
         IProbeNetCordRest netCord,
@@ -20,6 +21,7 @@ internal static class NetCordStep
         ProbeRestRequest declared,
         RunState state,
         Redactor redactor,
+        Action<string> outcome,
         Action<Exception> unread,
         CancellationToken cancellationToken
     )
@@ -35,9 +37,14 @@ internal static class NetCordStep
         using var calls = netCord.Create(handler);
         try
         {
-            await calls
+            var value = await calls
                 .SendInteractionResponseAsync(interaction, token, Properties(response.Callback), response.WithResponse, cancellationToken)
                 .ConfigureAwait(false);
+            outcome(
+                value is null
+                    ? "returned null"
+                    : $"returned an InteractionCallbackResponse (resource message: {(value.Resource.Message is null ? "absent" : "present")})"
+            );
         }
         catch (ProbeGuardException refusal)
         {
@@ -49,6 +56,9 @@ internal static class NetCordStep
             {
                 return ProbeRestResponse.Failed(RestFailure.Refused, $"NetCord failed before sending: {exception.GetType().Name}");
             }
+
+            // Only the type: a message could quote the route, which carries the token.
+            outcome($"threw {exception.GetType().Name}");
 
             // NetCord throws on a refusal of Discord, which is a result of the step; on a success it could not read, it is not.
             if (handler.Response is { Failure: RestFailure.None, Status: >= 200 and < 300 })

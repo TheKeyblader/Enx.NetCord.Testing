@@ -20,7 +20,7 @@ internal sealed class ScriptedNetCordRest(string? otherPath = null) : IProbeNetC
 
     private sealed class Calls(IRestRequestHandler handler, ScriptedNetCordRest owner, string? otherPath) : IProbeNetCordCalls
     {
-        public async Task SendInteractionResponseAsync(
+        public async Task<InteractionCallbackResponse?> SendInteractionResponseAsync(
             ulong interactionId,
             string interactionToken,
             InteractionCallbackProperties callback,
@@ -40,6 +40,7 @@ internal sealed class ScriptedNetCordRest(string? otherPath = null) : IProbeNetC
             var response = await handler.SendAsync(message, cancellationToken);
             owner.Handed.Add(response);
             response.EnsureSuccessStatusCode();
+            return null;
         }
 
         public void Dispose() => handler.Dispose();
@@ -129,8 +130,12 @@ public sealed class NetCordStepTests
         Assert.Equal((int)MessageFlags.SuppressNotifications, body["data"]!["flags"]!.GetValue<int>());
         Assert.Equal("match", fixture.Verdicts()["2"]);
         Assert.Single(netCord.Handed);
+        Assert.Contains("returned null", NetCordOutcome(fixture), StringComparison.Ordinal);
         Assert.DoesNotContain(Token, fixture.Journal.Text, StringComparison.Ordinal);
     }
+
+    private static string NetCordOutcome(GatewayFixture fixture) =>
+        fixture.Journal.Of("observation").Single(e => e["name"]!.GetValue<string>() == "NetCord")["value"]!.GetValue<string>();
 
     [Fact]
     public async Task NetCord_DiscordRefuses_IsTheResultOfTheStepNotAFailure()
@@ -138,6 +143,7 @@ public sealed class NetCordStepTests
         var (fixture, _) = await RunAsync(new ScriptedNetCordRest(), Replies.Json(404, """{"code":10062,"message":"x"}"""));
 
         Assert.Equal("mismatch", fixture.Verdicts()["2"]);
+        Assert.Equal("threw HttpRequestException", NetCordOutcome(fixture));
         Assert.Empty(fixture.Journal.Of("netcord.log"));
     }
 
