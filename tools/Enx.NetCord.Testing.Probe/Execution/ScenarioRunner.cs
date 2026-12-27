@@ -66,6 +66,8 @@ internal sealed class ScenarioRunner(
         string? abort = null;
         IReadOnlyList<string> failures = [];
 
+        // What a previous scenario of the launch was allowed to write is not allowed to this one.
+        policy.BeginScenario();
         journal.Write("run.start", null, StartFields(plan, settings));
         settings.Preflight?.ReplayTo(journal);
 
@@ -252,6 +254,7 @@ internal sealed class ScenarioRunner(
                 policy.AllowCreated(value);
                 if (resource.Kind == "channel")
                 {
+                    policy.TrustTemporaryChannel(value);
                     // A channel the run created in a guild of the whitelist is never a third party's private channel.
                     gateway?.Runtime.Privacy.TrustChannel(value);
                 }

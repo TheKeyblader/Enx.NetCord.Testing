@@ -172,6 +172,7 @@ public sealed class ProbeHttpHandlerTests
     public void Check_BanOrKick_NeverTargetsTheOperatorNorAnAccountOutsideUsers()
     {
         var policy = TargetPolicy.From(Ids.Configuration());
+        policy.KnowBot(Ids.Bot);
         policy.AllowCaptured("700000000000000001");
 
         Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/{Ids.Operator}", null));
@@ -185,6 +186,7 @@ public sealed class ProbeHttpHandlerTests
     public void Check_DirectMessage_IsOnlyOpenedWithAConfiguredAccount()
     {
         var policy = TargetPolicy.From(Ids.Configuration());
+        policy.KnowBot(Ids.Bot);
 
         policy.Check(HttpMethod.Post, "/users/@me/channels", $$"""{"recipient_id":"{{Ids.Operator}}"}""");
         policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"1"}""");

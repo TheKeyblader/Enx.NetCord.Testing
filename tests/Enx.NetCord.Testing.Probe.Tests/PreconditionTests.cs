@@ -162,6 +162,9 @@ public sealed class PreconditionTests
                 ("UR-052", "4.0"),
                 // The twenty reactions that fill the message: the last step of the plan needs them.
                 .. Enumerable.Range(0, 20).Select(i => ("UR-077", "7." + (char)('a' + i))),
+                ("UR-163", "0.a"),
+                ("UR-163", "0.b"),
+                ("UR-163", "2.0"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );

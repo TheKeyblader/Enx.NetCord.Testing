@@ -41,7 +41,6 @@ internal static partial class SweepCommand
         session.Runtime.Journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
 
         var bot = await Preflight.RunAsync(session, requireWhitelist: true, cancellationToken).ConfigureAwait(false);
-        session.Runtime.Policy.AllowCaptured(bot.BotId);
 
         var leftovers = new List<Leftover>();
         foreach (var guild in bot.GuildIds)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Plan;
 
@@ -20,6 +21,9 @@ internal sealed record CostSummary(
     IReadOnlyList<Cost> Declared
 )
 {
+    /// <summary>The messages sent with real mentions and who they mention, or <see langword="null"/>.</summary>
+    public string? RealMentions { get; init; }
+
     /// <summary>The estimated duration: half a second per request (pacing and latency), plus the waits.</summary>
     public TimeSpan EstimatedDuration => TimeSpan.FromSeconds(Requests * 0.5) + Waits;
 
@@ -35,6 +39,11 @@ internal sealed record CostSummary(
         var notable = new List<string>();
         notable.AddRange(Declared.Select(c => c.Describe()));
         notable.AddRange(ApplicationEffects.Select(e => "application effect: " + e));
+        if (RealMentions is { } mentions)
+        {
+            notable.Add(mentions);
+        }
+
         if (Gestures > 0)
         {
             notable.Add($"{Gestures} human gesture(s)");
@@ -114,7 +123,27 @@ internal static class CostAnalyzer
 
         // Two IDENTIFY are 5.5 s apart: the wait is part of the announced waits.
         var spacing = identify > 1 ? GatewaySettings.DefaultSpacing * (identify - 1) : TimeSpan.Zero;
-        return new CostSummary(requests, waits + spacing, identify, gestures, effects, plan.DeclaredCosts);
+        return new CostSummary(requests, waits + spacing, identify, gestures, effects, plan.DeclaredCosts)
+        {
+            RealMentions = RealMentions(plan),
+        };
+    }
+
+    // Announced before the confirmation (ADR 0015, amendment 15F); on its own it does not ask for the typed identifier.
+    private static string? RealMentions(ProbePlan plan)
+    {
+        var requests = plan
+            .Steps.Select(step => step.Request)
+            .Where(request => request?.Exemption?.Kind == GuardExceptionKind.RealMentions)
+            .ToList();
+        if (requests.Count == 0)
+        {
+            return null;
+        }
+
+        var messages = requests.Count(request => request!.Method == HttpMethod.Post);
+        var accounts = requests.SelectMany(request => request!.Exemption!.Accounts.Select(a => a.Label)).Distinct().Order();
+        return $"real mentions: {messages.ToString(CultureInfo.InvariantCulture)} messages, {string.Join(", ", accounts)}";
     }
 
     private static string? ApplicationEffect(ProbeRequestSpec request)

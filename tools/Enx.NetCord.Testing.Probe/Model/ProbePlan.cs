@@ -62,6 +62,9 @@ internal sealed record ProbeRequestSpec(
 {
     /// <summary>Files sent with the request: it is then <c>multipart/form-data</c>, <see cref="Body"/> being <c>payload_json</c>.</summary>
     public IReadOnlyList<ProbeFile> Files { get; init; } = [];
+
+    /// <summary>The named exception to the guards this request declares; only a step of the closed table has one.</summary>
+    public Rest.GuardExemption? Exemption { get; init; }
 }
 
 /// <summary>A value kept from a response.</summary>

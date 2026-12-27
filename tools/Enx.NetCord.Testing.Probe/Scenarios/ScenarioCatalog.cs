@@ -47,6 +47,7 @@ internal sealed class ScenarioCatalog
             new Ur044EphemeralDispatches(),
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
+            new Ur163ComponentsMentions(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
