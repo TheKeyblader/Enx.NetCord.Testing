@@ -397,7 +397,7 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   créer dans un quota de places, un `GET` avec `Json.CountAtMost(n)` + `CaptureIfMatched`, et `.Needs(…)` sur
   les créations.
 - **Octets et texte non Unicode** (UR-162) : `.RawBytes(octets, asPayloadJson)` sur
-  `POST /channels/{c}/messages` seulement, sans `@`, `\` ni ID littéral ; `RawBody` pour un substitut isolé,
+  `POST /channels/{c}/messages` seulement, sans `@`, `\`, octet `C0` ou `C1` ni ID littéral ; `RawBody` pour un substitut isolé,
   qui ne passe pas la garde sur une route de message (`NotAutomated`, ou une autre route si le point le
   permet, avec `Deviation`). Une réponse qui garde le substitut se compare à `Json.Is("""a\ud800b""")`
   (`LoneSurrogates`).

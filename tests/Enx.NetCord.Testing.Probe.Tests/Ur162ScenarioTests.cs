@@ -156,6 +156,66 @@ public sealed class Ur162ScenarioTests
             })
         );
 
+    [Theory]
+    [InlineData((byte)0xC0)]
+    [InlineData((byte)0xC1)]
+    public void RawBytes_AnOverlongLeadByte_IsAPlanError(byte lead) =>
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s =>
+            {
+                var channel = s.Channel("CH1");
+                byte[] body = [.. "{\"content\":\""u8, lead, 0x80, .. "\"}"u8];
+                s.Step("1", "raw").Rest(HttpMethod.Post, $"/channels/{channel}/messages").RawBytes(body);
+            })
+        );
+
+    // The plan refuses such bytes: this is the guard at the sending, on a request built without the plan.
+    [Theory]
+    [InlineData("{\"content\":\"@everyone\"}", false)]
+    [InlineData("{\"content\":\"@everyone\"}", true)]
+    [InlineData("{\"content\":\"@everyone \u00ff\"}", false)]
+    [InlineData("{\"content\":\"@everyone \u00ff\"}", true)]
+    public async Task HandlerTransport_RawBytesMentioningEveryone_AreNotSent(string latin1, bool asPayloadJson)
+    {
+        var journal = new MemoryJournal();
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, FakeTokens.Bot()),
+            TargetPolicy.From(Ids.Configuration()),
+            "DiscordBot (https://example.com, 1.0.0)"
+        )
+        {
+            Journal = journal.Writer,
+        };
+        runtime.Policy.AllowCreated(Ids.TempChannel);
+        var sent = 0;
+        var stub = new StubHandler(_ =>
+        {
+            sent++;
+            return StubHandler.Reply(HttpStatusCode.OK, "{}");
+        });
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, new FakeTimeProvider())));
+        var request = new ProbeRestRequest(
+            HttpMethod.Post,
+            $"/channels/{Ids.TempChannel}/messages",
+            "/channels/{channel}/messages",
+            [],
+            [],
+            null,
+            ProbeAuth.Bot,
+            "1"
+        )
+        {
+            RawBytes = new ProbeRawBytes(Encoding.Latin1.GetBytes(latin1), asPayloadJson),
+        };
+
+        var response = await transport.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(RestFailure.Refused, response.Failure);
+        Assert.Contains("mention", response.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(0, sent);
+    }
+
     [Fact]
     public void RawBytes_OnAnotherRoute_IsAPlanError() =>
         Assert.Throws<ScenarioException>(() =>

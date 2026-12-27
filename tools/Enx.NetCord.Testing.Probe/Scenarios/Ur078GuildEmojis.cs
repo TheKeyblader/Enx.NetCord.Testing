@@ -4,10 +4,10 @@ using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-078: the rules of the guild emoji routes. The fake implements the list only: every other expectation is what the run of
-/// 2026-12-27 observed, and what the point supposed before it (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative.
-/// Still open, and expected as the point supposes: 4 (the size limit), 5.b (a still WebP), 6.b (the emoji of another guild) and 7.b
-/// (an unknown role on a modification, expected as the creation observed it).
+/// UR-078: the rules of the guild emoji routes. The expectations are what the run of 2026-12-27 observed, which the fake follows
+/// (M4-REST-04), and what the point supposed before it (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative. Still
+/// open, and expected as the point supposes and the fake does: 4 (the size limit), 5.b (a still WebP), 6.b (the emoji of another
+/// guild) and 7.b (an unknown role on a modification, expected as the creation observed it).
 /// </summary>
 internal sealed class Ur078GuildEmojis : IProbeScenario
 {

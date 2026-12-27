@@ -76,18 +76,18 @@ public sealed class Ur080ScenarioTests
         Assert.Equal("file", form.FileField);
     }
 
-    [Fact]
-    public async Task RunAsync_Ur080WithoutRoom_SendsNoneOfTheFourCreationsOfStep4()
+    // 4.a to 4.c take three of the five slots and 4.d needs a free one: one sticker already there is the most.
+    [Theory]
+    [InlineData("""[{}]""", true)]
+    [InlineData("""[{},{}]""", false)]
+    public async Task RunAsync_Ur080_SendsTheFourCreationsOfStep4OnlyWithRoomForThem(string stickers, bool room)
     {
         var harness = await RunAsync(replica =>
-            replica.Overrides["4.0"] = Replies.Json(200, """{"id":"900000000000000009","stickers":[{},{},{}]}""")
+            replica.Overrides["4.0"] = Replies.Json(200, $$"""{"id":"900000000000000009","stickers":{{stickers}}}""")
         );
 
         var sent = harness.Transport.Requests.Select(r => r.Step).ToHashSet();
-        Assert.DoesNotContain("4.a", sent);
-        Assert.DoesNotContain("4.b", sent);
-        Assert.DoesNotContain("4.c", sent);
-        Assert.DoesNotContain("4.d", sent);
+        Assert.All(new[] { "4.a", "4.b", "4.c", "4.d" }, step => Assert.Equal(room, sent.Contains(step)));
         Assert.Contains("5", sent);
         Assert.Contains("6", sent);
     }

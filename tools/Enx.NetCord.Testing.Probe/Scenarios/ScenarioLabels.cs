@@ -17,7 +17,7 @@ internal static class ScenarioLabels
 
     /// <summary>
     /// Names the alternative that is what a point supposed before the run of <paramref name="date"/> observed otherwise, on a route
-    /// the fake does not implement yet.
+    /// the fake did not implement then: no answer of a former fake to name.
     /// </summary>
     public static string FormerHypothesis(string label, string date) => $"{label} (the hypothesis before the run of {date})";
 

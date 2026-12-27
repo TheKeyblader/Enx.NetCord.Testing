@@ -3,8 +3,8 @@ using Enx.NetCord.Testing.Probe.Model;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-080: guild stickers. The fake implements no sticker route: the expectations are the recorded hypothesis of the point and the
-/// spec, except the reads of 1 to 3, observed on 2026-12-27.
+/// UR-080: guild stickers. The reads of 1 to 3 were observed on 2026-12-27; every other expectation is the recorded hypothesis of
+/// the point and the spec, which the fake follows (M4-REST-04) and which no run has confirmed yet.
 /// </summary>
 internal sealed class Ur080GuildStickers : IProbeScenario
 {
@@ -27,7 +27,7 @@ internal sealed class Ur080GuildStickers : IProbeScenario
         scenario.Costs(
             Cost.Quota("guild sticker creates", 10, "5 free slots per guild without boost, and a quota that no document gives"),
             Cost.Note(
-                "4.a to 4.d and 5 create stickers in $G1, every one deleted at the end; the bot needs Create Expressions and Manage Expressions there. 4.a to 4.d are not sent when $G1 holds more than 2 stickers (4.0 reads it); a partial rerun (--steps) of one of them adds 4.0"
+                "4.a to 4.d and 5 create stickers in $G1, every one deleted at the end; the bot needs Create Expressions and Manage Expressions there. 4.a to 4.d are not sent when $G1 holds more than 1 sticker (4.0 reads it: 4.a to 4.c take three slots and 4.d needs a free one, or it would answer 30039); a partial rerun (--steps) of one of them adds 4.0"
             )
         );
         scenario.Deviation(
@@ -61,10 +61,10 @@ internal sealed class Ur080GuildStickers : IProbeScenario
             .Expect(Expect.Status(404).Code(10060));
 
         scenario
-            .Step("4.0", "room for three stickers in $G1")
+            .Step("4.0", "room for the three stickers of 4.a to 4.c and a free slot for 4.d in $G1")
             .Rest(HttpMethod.Get, $"/guilds/{g1}")
             .CaptureIfMatched("id", out var room)
-            .Expect(Expect.Status(200).WithBody("stickers", Json.CountAtMost(2)))
+            .Expect(Expect.Status(200).WithBody("stickers", Json.CountAtMost(1)))
             .Observe("premium tier", "premium_tier");
 
         var png = Created(

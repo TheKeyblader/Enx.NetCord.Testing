@@ -15,10 +15,10 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// Never observed: the message in a media channel (4, a channel the run cannot create: <c>Channels:Media</c>, optional), the second
 /// topic of a voice channel (6.d) and the group 10, which checks what the fake extrapolates (PAR-REST-02C and 02D): a topic on a
 /// stage channel and at the creation of a voice channel, the slowmode at the creation of an announcement channel, the bitrate ceiling
-/// of a stage, a category without <c>nsfw</c> in <c>GET</c> and <c>GUILD_CREATE</c>. What UR-004 already settles on <c>PATCH /channels/{channel_id}</c> (the type of a text channel, the
-/// empty name, the creation of a type 14) is not asked again: steps 8.b and 8.c of the point are UR-004 12.a and 12.b, and 9.f is
-/// UR-004 2.a. A channel whose creation can be refused is created with <c>CaptureIfCreated</c>: the steps that use it are then
-/// inconclusive.
+/// of a stage, a category without <c>nsfw</c> in <c>GET</c> and <c>GUILD_CREATE</c>. What UR-004 already settles on
+/// <c>PATCH /channels/{channel_id}</c> (the type of a text channel, the empty name, the creation of a type 14) is not asked again:
+/// steps 8.b and 8.c of the point are UR-004 12.a and 12.b, and 9.f is UR-004 2.a. A channel whose creation can be refused is created
+/// with <c>CaptureIfCreated</c>: the steps that use it are then inconclusive.
 /// </summary>
 internal sealed class Ur010ChannelBounds : IProbeScenario
 {

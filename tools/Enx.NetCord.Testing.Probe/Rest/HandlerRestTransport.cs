@@ -28,23 +28,7 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
                 message.Headers.TryAddWithoutValidation(name, value);
             }
 
-            if (request.RawBytes is { } raw)
-            {
-                message.Content = Raw(raw);
-            }
-            else if (request.Form is { } form)
-            {
-                message.Content = Form(form);
-            }
-            else if (request.Files.Count > 0)
-            {
-                message.Content = Multipart(request);
-            }
-            else if (request.Body is not null)
-            {
-                message.Content = new StringContent(request.Body, Encoding.UTF8, "application/json");
-            }
-
+            message.Content = ContentOf(request);
             using var response = await invoker.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (ProbeGuardException refusal)
@@ -76,6 +60,14 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
             outcome.JournalSeq
         );
     }
+
+    /// <summary>The body of the request as it leaves, or <see langword="null"/> without one.</summary>
+    internal static HttpContent? ContentOf(ProbeRestRequest request) =>
+        request.RawBytes is { } raw ? Raw(raw)
+        : request.Form is { } form ? Form(form)
+        : request.Files.Count > 0 ? Multipart(request)
+        : request.Body is not null ? new StringContent(request.Body, Encoding.UTF8, "application/json")
+        : null;
 
     // payload_json, then files[n]: the form Discord documents and NetCord sends.
     private static MultipartFormDataContent Multipart(ProbeRestRequest request)

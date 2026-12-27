@@ -28,7 +28,7 @@ internal sealed class Ur162InvalidUnicode : IProbeScenario
         var channel = scenario.TempTextChannel(scenario.Guild("G1"), "ur162", replaces: "CH1");
 
         scenario.Deviation(
-            "3.a and 4.a send the lone surrogate to the topic and to an unknown field of the channel, a route without mentions; the messages of the procedure are 3.b and 4.b, not automated"
+            "3.a and 4.a send the lone surrogate to the topic and to an unknown field of the channel, a route without mentions, and prove nothing about the content of a message; the messages of the procedure are 3.b and 4.b, not automated"
         );
         scenario.Deviation("7 is not in the procedure: it reads that only the control 6 created a message");
 

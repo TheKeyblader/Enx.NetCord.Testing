@@ -119,7 +119,14 @@ public sealed partial class Mp02AScenarioTests
         // UR-010 connects a second handle for the GUILD_CREATE of 10.f.
         var channels = PlanOf("UR-010");
         Assert.Equal(["bot", "late"], channels.Gateways.Select(g => g.Label));
+        Assert.All(channels.Gateways, g => Assert.True(g.Intents.HasFlag(GatewayIntents.Guilds)));
         Assert.Equal(2, CostAnalyzer.Analyze(channels).Identify);
+        Assert.Equal(
+            ["0.connect bot", "9.disconnect bot", "10.f late", "10.g late"],
+            channels
+                .Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect)
+                .Select(s => $"{s.Number} {s.Handle!.Label}")
+        );
 
         foreach (var id in new[] { "UR-009", "UR-016" })
         {

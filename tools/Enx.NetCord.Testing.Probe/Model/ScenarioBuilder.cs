@@ -942,15 +942,23 @@ internal sealed partial class StepBuilder
     /// A body given as bytes, which need not be UTF-8, sent as <c>application/json</c>, or with <paramref name="asPayloadJson"/> as the
     /// only part of a multipart body. Only <c>POST /channels/{channel}/messages</c> takes one. The guard of the mentions reads each
     /// invalid byte as a replacement character, and Discord could remove it instead, joining what is around it: so the bytes hold no
-    /// <c>@</c> and no backslash, whatever is removed from them, and no literal ID.
+    /// <c>@</c> and no backslash, whatever is removed from them, and no literal ID. The bytes <c>C0</c> and <c>C1</c> are refused too:
+    /// they only start an overlong form of an ASCII character (<c>C1 80</c> for <c>@</c>), which a lax decoder would read.
     /// </summary>
     public StepBuilder RawBytes(byte[] body, bool asPayloadJson = false)
     {
         ArgumentNullException.ThrowIfNull(body);
         var ascii = string.Concat(body.Where(value => value < 0x80).Select(value => (char)value));
-        if (_rawBytes is not null || body.Length == 0 || ascii.Contains('@') || ascii.Contains('\\') || LongDigits().IsMatch(ascii))
+        if (
+            _rawBytes is not null
+            || body.Length == 0
+            || body.AsSpan().ContainsAny((byte)0xC0, (byte)0xC1)
+            || ascii.Contains('@')
+            || ascii.Contains('\\')
+            || LongDigits().IsMatch(ascii)
+        )
         {
-            throw new ScenarioException($"Step {Number}: raw bytes are given once, without '@', backslash or literal ID.");
+            throw new ScenarioException($"Step {Number}: raw bytes are given once, without '@', backslash, byte C0 or C1, or literal ID.");
         }
 
         _rawBytes = new ProbeRawBytes([.. body], asPayloadJson);

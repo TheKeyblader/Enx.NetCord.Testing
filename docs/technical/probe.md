@@ -251,7 +251,8 @@ qui n'est pas de l'UTF-8 part tel quel en `application/json`, ou comme seule par
 multipart. Il n'est admis que sur un `POST /channels/{channel}/messages` sans autre corps, fichier,
 série ni exception (erreur de plan ailleurs), et ses octets ASCII ne portent ni `@`, ni `\`, ni ID
 littéral : la garde des mentions lit chaque octet invalide comme U+FFFD, alors que Discord pourrait le
-**retirer** et souder ce qui l'entoure. La garde lit ce qui part (`GuardPayload.ReadAsync`). Au journal,
+**retirer** et souder ce qui l'entoure. Les octets `C0` et `C1` sont aussi refusés : ils n'ouvrent
+que des formes trop longues d'un caractère ASCII (`C1 80` pour `@`), qu'un décodeur laxiste lirait. La garde lit ce qui part (`GuardPayload.ReadAsync`). Au journal,
 `request_body` vaut `{bytes, length, part?}`, chaque octet hors ASCII imprimable écrit `\xNN` ; `plan`
 montre la même forme.
 
@@ -352,7 +353,8 @@ internal sealed class Ur900Example : IProbeScenario
   l'exige pas. Utilisée par UR-014 9.l et UR-078 6 (`Guilds:G5`).
 - `OptionalSticker(alias)` : de même pour un sticker (`Stickers:G2Sticker`, UR-080 6).
 - **Place avant une création** : `Json.CountAtMost(n)` juge qu'un tableau a au plus `n` éléments. UR-080
-  `4.0` lit `GET /guilds/$G1`, garde l'ID par `CaptureIfMatched` si `stickers` en a au plus deux, et les
+  `4.0` lit `GET /guilds/$G1`, garde l'ID par `CaptureIfMatched` si `stickers` en a au plus un (4.a à 4.c
+  en créent trois, et 4.d a besoin d'un emplacement libre pour que son refus ne soit pas `30039`), et les
   créations 4.a à 4.d portent `Needs` sur cette référence : sans place elles sont `inconclusive`, le
   reste du scénario tourne.
 
@@ -362,7 +364,7 @@ internal sealed class Ur900Example : IProbeScenario
 
 | Déclencheur | Méthode | Notes |
 | --- | --- | --- |
-| `Rest` | `Rest(method, route, auth)` | avec `Json`, `RawBody`, `Query`, `Header` (`X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`), `KeepAllowedMentions`, `Cleanup`, `Capture…`, `Observe`, `Expect` |
+| `Rest` | `Rest(method, route, auth)` | avec `Json`, `RawBody`, `RawBytes`, `Form`, `Files`, `Query`, `Header` (`X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`), `KeepAllowedMentions`, `Cleanup`, `Capture…`, `Observe`, `Expect` |
 | `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ou `UntilRefused(refus)` ; ni `Capture` ni `Cleanup` |
 | `Rest` écrit par NetCord | `NetCord(NetCordCall.InteractionResponse(interaction, token, callback, withResponse))` | `callback` : `NetCordCallback.Deferred(flags?)` ou `Message(content, flags?)` ; route `POST …/callback` (`?with_response=True`) en `ProbeAuth.None` ; `Expect`, `Capture`, `Observe`, `Cleanup` ; ni corps, ni en-tête, ni série |
 | `Human` | `Human(consigne, fin, délai?)` | 5 min par défaut ; `Capture`, `CaptureSecret`, `Observe` lisent le `d` du dispatch ; pas d'attendu propre (verdict `observed`), mais `ExpectDispatches` permis |
@@ -1215,7 +1217,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4 (image incompressible), 5.b (WebP fixe), 6.a, 6.b et 7.b (rôle inconnu au `PATCH`) n'ont jamais été observées. Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
-| UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus de deux stickers dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
+| UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
@@ -1346,9 +1348,8 @@ et un chemin mal formé masque la query (11.a, 11.b : `errors.limit` absent).
 UR-048 1.a nomme aussi 403 `20012` : c'est la réponse observée sur les emojis de l'application d'un
 autre bot (UR-079 3.b). UR-089 2 attend `MESSAGE_REACTION_ADD` sans `burst_colors`.
 
-**UR-078 et UR-079** attendent l'observé du 2026-12-27 sur des routes que le fake ne fait pas
-(voir « Attendus des emojis et stickers ») ; ce que le point supposait avant est nommé
-`FormerHypothesis`.
+**UR-078 et UR-079** attendent l'observé du 2026-12-27 (voir « Attendus des emojis et stickers ») ; ce
+que le point supposait avant est nommé `FormerHypothesis`.
 
 **UR-153 3** lit d'abord `$Join` (3.0) : 3.a et 3.b ne partent que si c'est un salon de `$G1`
 (`guild_id`), leur chemin portant l'ID que 3.0 capture (`CaptureIfMatched`). 3.b ne répond qu'à un
@@ -1684,25 +1685,21 @@ peut lire un autre sticker ; 6.a, 6.b, 6.c et 7.c jugent de même le premier él
 sans sticker déposé à 7.a (un geste ne dépend d'aucune capture) ; la consigne dit de taper `skip`.
 
 Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS`, et de
-`MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre et UR-080 au moins trois
+`MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre et UR-080 au moins quatre
 (sans quoi 4.a à 4.d sont `inconclusive`).
 
-### Attendus des emojis et stickers que le fake ne fait pas
+### Attendus des emojis et stickers
 
-Le fake ne livre que la liste des emojis d'une guilde, l'objet guilde et la règle des réactions
-(M4-REST-04A). Les attendus suivants viennent de la spec, des docs, de l'hypothèse du point ou,
-pour UR-078 et UR-079, de l'observé du 2026-12-27 ; il n'y a donc pas d'alternative « current
-fake », le fake répondant « non implémenté » :
+Le fake a les routes d'emojis et de stickers (M4-REST-04) et leurs events (M3-03E). Les attendus
+viennent de la spec, des docs, de l'hypothèse du point ou de l'observé du 2026-12-27 (UR-078, UR-079,
+UR-080 1 à 3) : aucun n'a d'alternative `FormerFake`, les routes n'existant pas avant cet observé.
 
-| Étapes | Route ou event | Tâche |
-| --- | --- | --- |
-| UR-077 0.a à 0.c, 5.b, 4.b ; UR-078 (sauf 0 et 1.c, 5.b et 7.b compris) ; UR-081 2, 3, 5, 8 | créer, lire, modifier, supprimer un emoji de guilde ou d'application | M4-REST-04 |
-| UR-077 2 (réaction avec l'emoji d'application `$AE`) | suppose la création d'un emoji d'application | M4-REST-04 |
-| UR-077 4.c à 4.f (emoji supprimé : réaction, lecture, retraits) et 5.c (ancien nom après renommage) | supposent la suppression et le renommage d'un emoji | M4-REST-04 |
-| UR-081 7.b et 7.c (lire un sticker, `stickers` de l'objet guilde) | routes et seed des stickers | M4-REST-04 |
-| UR-079 | routes des emojis d'application | M4-REST-04 |
-| UR-080 1 à 6 | routes des stickers, et `stickers` de l'objet guilde (`4.0`) | M4-REST-04 |
-| UR-081 2 à 4, 7, 8 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` | M3-03E |
+- **UR-078 et UR-080** : le fake répond l'attendu principal de chaque étape. Les hypothèses non
+  observées (UR-078 4, 5.b, 6.b, 7.b ; UR-080 4 à 6) sont donc aussi les siennes : un `match` les
+  confirme, un écart change le fake.
+- **UR-079** : de même, sauf 3.b : le fake n'a qu'une application et répond 404 `10002` à une autre
+  (alternative « unknown application »), là où l'attendu est 403 `20012`.
+- **UR-077 et UR-081** : leurs attendus n'ont pas été comparés au code du fake.
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 
@@ -1711,7 +1708,7 @@ Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 | Aide | Libellé | Sens |
 | --- | --- | --- |
 | `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, que l'observation a fait changer |
-| `FormerHypothesis(label, date)` | `… (the hypothesis before the run of AAAA-MM-JJ)` | ce que le point supposait d'une route que le fake ne fait pas, avant l'observation |
+| `FormerHypothesis(label, date)` | `… (the hypothesis before the run of AAAA-MM-JJ)` | ce que le point supposait d'une route que le fake ne faisait pas encore, avant l'observation |
 | `CurrentFakeUntil(label, task)` | `… (current fake, before PAR-…)` | réponse actuelle du fake, l'attendu principal étant une observation qu'il ne suit pas encore |
 | `CurrentFakeGuild(label)` | `… (current fake, before PAR-ERR-03D)` | routes `/guilds/{guild_id}`, sans `RouteScope` |
 
@@ -1807,8 +1804,8 @@ Aucune autre entrée sans nouvel amendement.
 - `ScenarioBuilder.Build` lève `ScenarioException` (`CheckGuards`) si le couple (scénario, étape)
   n'est pas dans la table pour cette nature (`GuardExceptions.Allows`). La ligne `exception:`
   (`PlanRenderer`) entre dans `plan_hash`.
-- Une étape à exception est une requête unique au corps JSON : avec `Times`, `ForEach`, `NetCord`
-  ou `RawBody`, ou avec deux exceptions, c'est une erreur de plan. `RealMentions` ne se déclare que
+- Une étape à exception est une requête unique au corps JSON : avec `Times`, `ForEach`, `NetCord`,
+  `RawBody`, `RawBytes` ou `Form`, ou avec deux exceptions, c'est une erreur de plan. `RealMentions` ne se déclare que
   sur `POST /channels/{c}/messages` et `PATCH /channels/{c}/messages/{m}`, `SelfDirectMessage` que
   sur `POST /users/@me/channels`.
 - **Mention dans une chaîne** (`Ref.Mention`, type `UserMention`, surcharge
@@ -1820,7 +1817,9 @@ Aucune autre entrée sans nouvel amendement.
 - **Contrôle dès le plan** (`CheckMentions` de `ScenarioBuilder`) : chaque corps de message
   (préparation, étapes, séries, nettoyages, `RawBody` compris) est rendu avec des ID fictifs,
   complété des défauts, puis jugé par `MessageGuard.Refusal` sans les faits d'une run (lignes 6, 8
-  et 11 sautées). Un refus certain est une erreur de plan, visible dès `plan`.
+  et 11 sautées). Un refus certain est une erreur de plan, visible dès `plan`. Il ne lit ni les octets
+  de `RawBytes`, que `StepBuilder.RawBytes` restreint à la déclaration (« Corps en octets »), ni les
+  champs de `Form`, qu'aucune route de message ne prend.
 - `CostAnalyzer` déduit le coût « real mentions: N messages, $Operator, $Second » (`N` compte les
   créations), affiché avant la confirmation ; il n'impose pas la confirmation typée.
 - `KeepAllowedMentions` garde son sens (ne pas ajouter le défaut) et n'est pas une échappatoire :
