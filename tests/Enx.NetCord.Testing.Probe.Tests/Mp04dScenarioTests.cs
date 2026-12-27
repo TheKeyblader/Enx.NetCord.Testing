@@ -32,9 +32,31 @@ public sealed class Mp04dScenarioTests
         return Wire.Dispatch("INTERACTION_CREATE", 10 + gesture, data.ToJsonString());
     }
 
+    private static string UserMessage() =>
+        Wire.Dispatch(
+            "MESSAGE_CREATE",
+            90,
+            new JsonObject
+            {
+                ["id"] = "1500000000000000777",
+                ["type"] = 0,
+                ["channel_id"] = Ids.TempChannel,
+                ["guild_id"] = Ids.G1,
+                ["author"] = new JsonObject { ["id"] = Ids.Operator, ["username"] = "operator" },
+            }.ToJsonString()
+        );
+
     private static ProbeRestResponse Answer(ProbeRestRequest request) =>
         request switch
         {
+            { Method.Method: "POST" } when request.Path.StartsWith("/webhooks/", StringComparison.Ordinal) => Replies.Json(
+                200,
+                $$"""{"id":"15000000000000006{{request.Step[0]}}0","type":20}"""
+            ),
+            { Method.Method: "POST" } when request.Path.EndsWith("/messages", StringComparison.Ordinal) => Replies.Json(
+                201,
+                """{"id":"1500000000000000555"}"""
+            ),
             { Method.Method: "POST", RouteTemplate: var route } when route.EndsWith("/channels", StringComparison.Ordinal) => Replies.Json(
                 201,
                 $$"""{"id":"{{Ids.TempChannel}}"}"""
@@ -43,11 +65,14 @@ public sealed class Mp04dScenarioTests
                 201,
                 $$"""{"id":"{{CommandId}}"}"""
             ),
-            { Method.Method: "DELETE" } => Replies.Json(200, "{}"),
+            { Method.Method: "DELETE" or "GET" } => Replies.Json(200, "{}"),
             _ => Replies.Empty(204),
         };
 
-    /// <summary>Runs a whole scenario whose gestures are all the command of the run, and checks that no token is written.</summary>
+    /// <summary>
+    /// Runs a whole scenario and checks that no token is written. Each gesture is the command of the run, unless the instruction asks for a
+    /// message.
+    /// </summary>
     private static async Task<(ScriptedTransport Transport, GatewayFixture Fixture)> PlayAsync(string id, int gestures)
     {
         var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
@@ -60,7 +85,8 @@ public sealed class Mp04dScenarioTests
             said.Add(text);
             if (text.StartsWith("ACTION", StringComparison.Ordinal))
             {
-                server!.Push(Interaction(++played));
+                ++played;
+                server!.Push(text.Contains("send a message", StringComparison.Ordinal) ? UserMessage() : Interaction(played));
             }
         };
         var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
@@ -82,6 +108,21 @@ public sealed class Mp04dScenarioTests
         }
 
         return (transport, fixture);
+    }
+
+    [Fact]
+    public async Task Ur052_TriesTheTokenOfAOnTheFollowupOfBAndNeverChangesTheMessageOfTheUser()
+    {
+        var (transport, _) = await PlayAsync("UR-052", 3);
+
+        var followupB = transport.Requests.Single(r => r.Step == "4.d").Path.Split('/')[^1];
+        Assert.All(transport.Requests.Where(r => r.Step is "4.a" or "4.b" or "4.c"), request =>
+            Assert.Equal($"/webhooks/{Ids.App}/{Token(1)}/messages/{followupB}", request.Path)
+        );
+
+        // The message of the operator is only read: the run did not create it.
+        var onUserMessage = transport.Requests.Where(r => r.Path.EndsWith("/1500000000000000777", StringComparison.Ordinal));
+        Assert.Equal(HttpMethod.Get, Assert.Single(onUserMessage).Method);
     }
 
     [Fact]
