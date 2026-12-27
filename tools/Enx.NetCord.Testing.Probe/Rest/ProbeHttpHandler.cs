@@ -297,7 +297,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         {
             Announce(info, wait, cause, global, waited: false);
             throw new ProbeQuotaException(
-                $"not sent: the quota of {BucketKey(info)}{(global ? " (global limit)" : string.Empty)} is spent for "
+                $"not sent: the quota of {Route(info)}{(global ? " (global limit)" : string.Empty)} is spent for "
                     + $"{WaitText.Of(wait)}, more than the {WaitText.Of(Cap(info))} the run waits"
             );
         }
@@ -323,12 +323,13 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
     private async Task WaitAsync(ProbeRestRequest info, TimeSpan wait, string cause, bool global, CancellationToken cancellationToken)
     {
-        Announce(info, wait, cause, global, waited: true);
+        // The cleanup of a run sends with a token that cannot be cancelled: Ctrl+C does not cut its waits.
+        Announce(info, wait, cause, global, waited: true, interruptible: cancellationToken.CanBeCanceled);
         await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
     }
 
     // The journal holds every wait; the console says those of a quota, and those that are too long to be waited.
-    private void Announce(ProbeRestRequest info, TimeSpan wait, string cause, bool global, bool waited)
+    private void Announce(ProbeRestRequest info, TimeSpan wait, string cause, bool global, bool waited, bool interruptible = false)
     {
         var entry = new JsonObject
         {
@@ -349,9 +350,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         }
 
         var limit = (global ? "global " : string.Empty) + (cause == "429" ? "429" : "quota bucket spent");
+        var interrupt = interruptible ? "Ctrl+C stops the run" : "the cleanup goes on, Ctrl+C does not stop it";
         var line = waited
-            ? $"[wait] {WaitText.Of(wait)} before {BucketKey(info)} ({limit}); Ctrl+C stops the run"
-            : $"[not waited] {BucketKey(info)} is held for {WaitText.Of(wait)} ({limit}), more than {WaitText.Of(Cap(info))}";
+            ? $"[wait] {WaitText.Of(wait)} before {Route(info)} ({limit}); {interrupt}"
+            : $"[not waited] {Route(info)} is held for {WaitText.Of(wait)} ({limit}), more than {WaitText.Of(Cap(info))}";
         try
         {
             runtime.Notify(line);
@@ -376,7 +378,25 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         }
     }
 
-    private static string BucketKey(ProbeRestRequest info) => info.Method.Method + " " + info.RouteTemplate;
+    // Discord shares a bucket between the requests of a route that differ by a minor parameter only (a role, a message, an emoji); the
+    // channel, the guild and the webhook with its token are the major ones. The key holds real IDs: it stays in memory.
+    private static string BucketKey(ProbeRestRequest info)
+    {
+        var segments = info.Path.Split('/');
+        for (var i = 1; i < segments.Length; i++)
+        {
+            var major = segments[i - 1] is "channels" or "guilds" or "webhooks";
+            if (!major && (segments[i - 1] == "reactions" || ulong.TryParse(segments[i], out _)))
+            {
+                segments[i] = "{}";
+            }
+        }
+
+        return info.Method.Method + " " + string.Join('/', segments);
+    }
+
+    // What is said of a bucket: the aliases, never an ID nor a token.
+    private static string Route(ProbeRestRequest info) => info.Method.Method + " " + info.RouteTemplate;
 
     private static bool TryRetryAfter(string body, Dictionary<string, string> headers, out TimeSpan wait, out bool isGlobal)
     {

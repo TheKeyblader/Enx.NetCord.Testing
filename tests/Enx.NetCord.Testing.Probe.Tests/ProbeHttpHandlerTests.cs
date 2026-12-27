@@ -284,6 +284,37 @@ public sealed class ProbeHttpHandlerTests
         Assert.Contains(rig.Journal.Of("rest.wait"), e => e["cause"]!.GetValue<string>() == "bucket");
     }
 
+    // The roles of a guild share a bucket; two guilds do not.
+    [Theory]
+    [InlineData("/guilds/100000000000000001/roles/200000000000000001", "/guilds/100000000000000001/roles/200000000000000002", true)]
+    [InlineData("/guilds/100000000000000001/roles/200000000000000001", "/guilds/100000000000000002/roles/200000000000000001", false)]
+    [InlineData(
+        "/channels/100000000000000001/messages/200000000000000001/reactions/%F0%9F%91%8D/@me",
+        "/channels/100000000000000001/messages/200000000000000002/reactions/%E2%9D%A4/@me",
+        true
+    )]
+    [InlineData("/channels/100000000000000001/messages", "/channels/100000000000000002/messages", false)]
+    public async Task SendAsync_BucketSpent_IsSharedByTheRoutesThatDifferByAMinorParameterOnly(string first, string second, bool shared)
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "60"))
+                : Ok()
+        );
+        rig.Runtime.Policy.AllowCaptured("100000000000000001");
+        rig.Runtime.Policy.AllowCaptured("100000000000000002");
+        rig.Runtime.Policy.AllowCaptured("200000000000000001");
+        rig.Runtime.Policy.AllowCaptured("200000000000000002");
+        await rig.SendAsync(Get(first));
+        var started = rig.Time.GetUtcNow();
+
+        var response = await rig.Time.CompleteAsync(rig.SendAsync(Get(second)));
+
+        Assert.Equal(200, response.Status);
+        Assert.Equal(shared, rig.Time.GetUtcNow() - started >= TimeSpan.FromSeconds(60));
+    }
+
     private static List<string> Listen(Rig rig)
     {
         var lines = new List<string>();
@@ -381,6 +412,23 @@ public sealed class ProbeHttpHandlerTests
         Assert.Equal(200, cleanup.Status);
         Assert.True(rig.Time.GetUtcNow() - started >= TimeSpan.FromMinutes(10));
         Assert.Contains(lines, line => line.StartsWith("[wait] 10 min 0 s", StringComparison.Ordinal));
+    }
+
+    // The cleanup of a run sends without a token that Ctrl+C cancels: the line must not promise that it stops.
+    [Theory]
+    [InlineData(true, "Ctrl+C stops the run")]
+    [InlineData(false, "the cleanup goes on, Ctrl+C does not stop it")]
+    public async Task SendAsync_Wait_SaysWhatCtrlCDoes(bool cancellable, string expected)
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":90}""") : Ok());
+        var lines = Listen(rig);
+        using var source = new CancellationTokenSource();
+        var token = cancellable ? source.Token : CancellationToken.None;
+
+        await rig.Time.CompleteAsync(rig.Transport.SendAsync(Get($"/channels/{Ids.CH1}", cleanup: !cancellable), token));
+
+        Assert.EndsWith(expected, Assert.Single(lines));
     }
 
     [Fact]
