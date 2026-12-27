@@ -1222,7 +1222,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `burst_colors` absent du `MESSAGE_REACTION_ADD` d'une réaction normale | observé le 2026-12-27 | UR-089 |
 | `burst_colors` présent (vide dans le fake) pour une super réaction | documenté (`gateway-events.mdx`, « Message Reaction Add »), couleurs non modélisées | — |
 | `emoji.animated` de `MESSAGE_REACTION_ADD`, `_REMOVE` et `_REMOVE_EMOJI` : écrit pour un emoji animé | documenté (`emoji.mdx`, « Custom Emoji Examples ») | — |
-| `emoji.animated` omis pour un emoji non animé ou unicode ; `name` et `animated` d'un retrait = ceux gardés par la réaction | hypothèse : à confirmer | UR-077 |
+| `emoji.animated` omis pour un emoji non animé ou unicode ; `name` et `animated` d'un retrait = ceux gardés par la réaction (emoji existant ; supprimé : ligne suivante) | hypothèse : à confirmer | UR-077 |
 | emoji supprimé : `name: null` dans `MESSAGE_REACTION_ADD` et `_REMOVE` | admis par les docs (« may be `null` », `emoji.mdx`) ; toujours `null`, `animated` gardé, nom gardé dans `_REMOVE_EMOJI` : hypothèse, à confirmer | UR-077 |
 | `emojis` et `stickers` de `GUILD_CREATE` et `GUILD_UPDATE` : tous ceux de la guilde, par ordre de création, sans `user` | hypothèse : à confirmer | UR-081 |
 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` : liste complète | documenté (`gateway-events.mdx`, « Guild Emojis Update », « Guild Stickers Update ») | — |
