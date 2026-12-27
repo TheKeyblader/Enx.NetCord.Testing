@@ -60,6 +60,22 @@ internal sealed partial class ProbeConfiguration
             values[key] = value.Trim();
         }
 
+        // UR-025 makes the bot leave $G3: the same guild copied under another key would make it leave a guild that is still needed.
+        if (
+            values.TryGetValue("Guilds:G3", out var left)
+            && values.FirstOrDefault(p =>
+                p.Value == left
+                && p.Key.StartsWith("Guilds:", StringComparison.OrdinalIgnoreCase)
+                && !p.Key.Equals("Guilds:G3", StringComparison.OrdinalIgnoreCase)
+            )
+                is { Key: { } other }
+        )
+        {
+            throw new ProbeConfigurationException(
+                $"The configuration keys 'Guilds:G3' and '{other}' name the same guild: UR-025 makes the bot leave $G3, so give it a guild of its own."
+            );
+        }
+
         return new ProbeConfiguration(values);
     }
 
@@ -128,6 +144,8 @@ internal sealed partial class ProbeConfiguration
         ("Channels:CH1", "a text channel of $G1 where the bot can write ($CH1)", true),
         ("Guilds:G2", "guild where the bot is NOT a member ($G2)", false),
         ("Channels:CH2", "a channel of $G2 ($CH2)", false),
+        ("Guilds:G3", "guild where the bot is a member and that UR-025 makes it leave ($G3)", false),
+        ("Guilds:G4", "another guild of the bot: UR-025 pages through three guilds at least ($G4)", false),
         ("Users:Operator", "your own account, which does the human gestures", false),
         ("Users:Second", "your second account, target of bans and kicks", false),
         ("Users:OtherBot", "ID of another bot", false),
