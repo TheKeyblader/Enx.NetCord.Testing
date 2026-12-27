@@ -604,7 +604,7 @@ Effets d'une acceptation, en un commit :
   **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
   (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
-  composants envoyés, `SUPPRESS_EMBEDS`, mentions (si `content` est envoyé : « Mentions »), `edited_timestamp`
+  composants envoyés, `SUPPRESS_EMBEDS`, mentions (si le texte est réécrit : « Mentions »), `edited_timestamp`
   et publie `MessageEdited` ; un 6 ne change rien.
 - **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
   une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
@@ -624,8 +624,10 @@ message créé par une interaction, tout pour un message ordinaire. La règle es
 | édition par jeton, `PATCH` de salon | réponse ou followup | utilisateurs seuls |
 
 - Une édition sans `allowed_mentions` revient à ce défaut, quoi qu'ait permis la création.
-- Un callback 7, comme toute édition, ne reconstruit les mentions que si `content` est **envoyé** (vide ou `null`
-  compris) : sinon elles restent, même avec un `allowed_mentions`.
+- Un callback 7, comme toute édition, ne reconstruit les mentions que s'il réécrit le texte : `content` envoyé
+  (vide ou `null` compris), ou `components` envoyés à un message Components V2 après la mise à jour. Sinon elles
+  restent, même avec un `allowed_mentions`. Le texte d'un message V2 est celui de ses Text Display
+  ([`state.md`](state.md), « Texte lu pour les mentions »), à la création (4, followup) comme à l'édition.
 - Le ping de l'auteur cité par une réponse du bot : [`state.md`](state.md), « Mentions d'une édition » (UR-161).
 
 ### Réécriture `attachment://`
@@ -1255,7 +1257,8 @@ autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommand
 `40060`), `ComponentInteractionTests` (bouton, cinq menus, forme du payload, contrôles locaux),
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
 par un bouton ou une commande), `InteractionDefaultMentionsTests` (« Mentions » : chaque écriture du tableau,
-`allowed_mentions` explicite, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+`allowed_mentions` explicite, dispatchs), `ComponentsV2MentionsInteractionTests` (mentions lues dans les Text
+Display : 4, 5 complété, 7, followup, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
 `InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
 `GatewayClient` prêt, bot puis tiers en vocal, présences, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
