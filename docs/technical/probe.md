@@ -34,7 +34,7 @@ modifié) ; le journal la porte.
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017, UR-019,
-UR-023, UR-039, UR-092.
+UR-023, UR-039, UR-089, UR-092.
 
 ## Commandes
 
@@ -716,7 +716,7 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur019ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -759,6 +759,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
+| UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -779,6 +780,11 @@ dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session d
 termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
 premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
 ou le refus.
+
+UR-089 est à moitié porté par UR-017 : la saisie du bot est son étape 4.0 (`run UR-017 --steps 0,4`, qui
+couvre aussi UR-141). Elle n'attend que `channel_id` et `user_id` ; la présence de `member`, que UR-089
+demande, se lit au JSONL :
+`jq 'select(.kind=="gateway.frame" and .step=="4.0" and .t=="TYPING_START") | .payload.d | has("member")' <journal.jsonl>`.
 
 UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
 « (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
