@@ -66,11 +66,29 @@ public sealed class Mp04dScenarioTests
             _ => Replies.Json(201, """{"id":"1500000000000000555"}"""),
         };
 
+    // The bodies of the fake, written by hand: the replica builds its answers from the plan, so it cannot show a wrong expectation.
+    private const string ExclusiveMentions =
+        """{"_errors":[{"code":"MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE","message":"parse:[\"users\"] and users: [ids...] are mutually exclusive."}]}""";
+
+    private const string LongTitle = """{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH","message":"Must be 1024 or fewer in length."}]}""";
+
+    private const string UnknownMessage = """{"message":"Unknown Message","code":10008}""";
+
+    private const string UnknownChannel = """{"message":"Unknown Channel","code":10003}""";
+
+    private static ProbeRestResponse InvalidForm(string errors) =>
+        Replies.Json(400, $$"""{"message":"Invalid Form Body","code":50035,"errors":{{errors}}}""");
+
     /// <summary>
-    /// Runs a whole scenario against a Discord that answers each step with its main expectation, so that every REST step must match, and
-    /// checks that no token is written. Each gesture is the command of the run, unless the instruction asks for a message.
+    /// Runs a whole scenario against a Discord that answers each step with its main expectation, or with the answer given for it, so that
+    /// every REST step must match, and checks that no token is written. Each gesture is the command of the run, unless the instruction
+    /// asks for a message.
     /// </summary>
-    private static async Task<(ScriptedTransport Transport, GatewayFixture Fixture)> PlayAsync(string id, int gestures)
+    private static async Task<(ScriptedTransport Transport, GatewayFixture Fixture)> PlayAsync(
+        string id,
+        int gestures,
+        params (string Step, ProbeRestResponse Response)[] answers
+    )
     {
         var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
         ScriptedWebSocketConnection? server = null;
@@ -88,6 +106,11 @@ public sealed class Mp04dScenarioTests
         };
         var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
         var replica = new PlanReplica(plan, fixture.Configuration);
+        foreach (var (step, response) in answers)
+        {
+            replica.Overrides.Add(step, response);
+        }
+
         var transport = new ScriptedTransport(request =>
             request.Step == "setup" || request.IsCleanup ? Resources(request) : replica.Answer(request)
         );
@@ -115,7 +138,7 @@ public sealed class Mp04dScenarioTests
     [Fact]
     public async Task Ur052_TriesTheTokenOfAOnTheFollowupOfBAndNeverChangesTheMessageOfTheUser()
     {
-        var (transport, _) = await PlayAsync("UR-052", 3);
+        var (transport, _) = await PlayAsync("UR-052", 3, ("4.a", Replies.Json(404, UnknownMessage)));
 
         var followupB = transport.Requests.Single(r => r.Step == "4.d").Path.Split('/')[^1];
         Assert.All(transport.Requests.Where(r => r.Step is "4.a" or "4.b" or "4.c"), request =>
@@ -130,7 +153,12 @@ public sealed class Mp04dScenarioTests
     [Fact]
     public async Task Ur043_ReadsBeforeTheDeletionThenTriesEveryRouteOfBothPasses()
     {
-        var (transport, _) = await PlayAsync("UR-043", 3);
+        var (transport, _) = await PlayAsync(
+            "UR-043",
+            3,
+            ("5.a", Replies.Json(404, UnknownMessage)),
+            ("5.g", Replies.Json(404, UnknownChannel))
+        );
 
         var steps = transport.Requests.Select(r => r.Step).ToList();
         var deletion = steps.IndexOf("4");
@@ -194,6 +222,7 @@ public sealed class Mp04dScenarioTests
         Assert.All(fixture.Verdicts().Values, verdict => Assert.Equal("inconclusive", verdict));
         var end = fixture.Journal.Of("step.end").First(e => e["step"]!.GetValue<string>() == "0.guild");
         Assert.Contains("maps to shard 1 of 2", end["reason"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains(said, line => line.Contains("maps to shard 1 of 2", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -287,6 +316,10 @@ public sealed class Mp04dScenarioTests
             Assert.Equal("match", verdicts[step])
         );
         Assert.Equal("mismatch", verdicts["2.a"]);
+        var window = Assert.Single(fixture.Journal.Of("expectation"), e =>
+            e["step"]!.GetValue<string>() == "2.a" && e["subject"]!.GetValue<string>() == "gateway"
+        );
+        Assert.Equal("received under GUILD_MESSAGES", window["alternative"]!.GetValue<string>());
     }
 
     [Fact]
@@ -397,7 +430,12 @@ public sealed class Mp04dScenarioTests
     [Fact]
     public async Task Ur042_SendsBothCasesOnEveryRouteWithoutAddingOrDroppingAField()
     {
-        var (transport, _) = await PlayAsync("UR-042", 2);
+        var (transport, _) = await PlayAsync(
+            "UR-042",
+            2,
+            ("1.a", InvalidForm("""{"data":{"allowed_mentions":""" + ExclusiveMentions + "}}")),
+            ("2.a", InvalidForm("""{"data":{"attachments":{"0":{"title":""" + LongTitle + "}}}}"))
+        );
 
         var exclusive = transport.Requests.Where(r => r.Step is "1.a" or "3.a" or "3.c" or "4.a").ToList();
         Assert.Equal(4, exclusive.Count);
