@@ -1102,9 +1102,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 4 ; complète UR-014, UR-070, UR-072
 - **Concerne** : `PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me`, `GET …/reactions/{emoji_name}`, les `DELETE` de réaction, `10014`, `30010` ; `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE`, `MESSAGE_REACTION_REMOVE_EMOJI` (`gateway.md`) ; tableau « Hypothèses » de [`state.md`](technical/state.md) (« Emojis et stickers ») ; tests `Rest/Reactions/`, `State/ReactionStateTests`, `ReactionDispatchTests.Reactions_CustomEmoji_RawShapeHasAnimatedOnlyForAnAnimatedEmoji` (M4-REST-04A)
-- **Hypothèse / décision** : le nom de `name:id` est ignoré, la réaction porte le nom réel ; un emoji d'une guilde sans le bot ou `available: false` ⇒ 400 `10014`, un emoji de l'application est accepté ; on rejoint une réaction existante même si l'emoji a été supprimé ; renommer l'emoji ne réécrit pas les réactions posées ; `animated` n'est écrit que s'il est vrai ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 ; à l'ajout, `10014` avant `30010`. Côté Gateway, les events de réaction rendent le nom et l'`animated` gardés par la réaction, même une fois l'emoji supprimé ; or `emoji.mdx` dit que `name` peut être `null` dans `MESSAGE_REACTION_ADD` et `_REMOVE` quand l'emoji n'est plus disponible (à trancher avant M4-REST-04, qui livre la suppression).
+- **Hypothèse / décision** : le nom de `name:id` est ignoré, la réaction porte le nom réel ; un emoji d'une guilde sans le bot ou `available: false` ⇒ 400 `10014`, un emoji de l'application est accepté ; on rejoint une réaction existante même si l'emoji a été supprimé ; renommer l'emoji ne réécrit pas les réactions posées ; `animated` n'est écrit que s'il est vrai ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 ; à l'ajout, `10014` avant `30010`. Côté Gateway, les events de réaction rendent le nom et l'`animated` gardés par la réaction, sauf pour un emoji supprimé : `name` vaut alors `null` dans `MESSAGE_REACTION_ADD` et `_REMOVE`, selon `emoji.mdx` (« may be »), et le nom est gardé dans `_REMOVE_EMOJI` (M3-03E ; test `ReactionDispatchTests.Reactions_DeletedEmoji_…`).
 - **Procédure** : dans G1, créer un emoji `$E` et un emoji d'application `$AE`. (1) `PUT …/reactions/x:$E/@me` puis `GET` du message ; (2) `PUT` avec `$AE` ; (3) `PUT` avec un emoji de G2 (guilde sans le bot) ; (4) un humain réagit avec `$E`, supprimer `$E`, puis `PUT …/$E/@me` ; (5) renommer un emoji déjà utilisé puis `GET` du message ; (6) `GET`/`DELETE` d'un `name:id` inconnu ; (7) message à 20 emojis distincts, puis `PUT` d'un emoji inconnu ; (8) bot connecté avec `GUILD_MESSAGE_REACTIONS` : relever `emoji` dans les trois events pour un emoji animé, un emoji non animé et l'emoji supprimé de (4), dont on retire ensuite la réaction.
-- **Résultat attendu** : 204 et nom réel ; 204 ; 400 `10014` ; 204 ; ancien nom ; `[]`/204 ; 400 `10014` (pas `30010`) ; (8) `animated: true` pour l'animé, champ absent pour le non animé, `name` de l'emoji supprimé à relever (nom gardé dans le fake, `null` selon les docs).
+- **Résultat attendu** : 204 et nom réel ; 204 ; 400 `10014` ; 204 ; ancien nom ; `[]`/204 ; 400 `10014` (pas `30010`) ; (8) `animated: true` pour l'animé, champ absent pour le non animé, `name` de l'emoji supprimé : `null` dans `MESSAGE_REACTION_ADD` et `_REMOVE`, nom gardé dans `_REMOVE_EMOJI` (fake depuis M3-03E, selon `emoji.mdx`) ; relever aussi `animated` d'un emoji animé supprimé.
 - **Si différent** : ajuster la règle des réactions (`FakeDiscordState.Reactions.cs`), les tests et les notes de `rest.md`/`errors.md`.
 - **Réponse** : _(à remplir)_
 
@@ -1150,19 +1150,21 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
 - **Concerne** : les cinq routes `/guilds/{guild_id}/stickers…`, `GET /stickers/{sticker_id}`, `30039`, `50046` ; tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M4-REST-04)
 - **Hypothèse / décision** : description vide rendue `""` ; format déduit du fichier (PNG contre APNG ; NetCord envoie `image/png` pour les deux) ; Lottie sans `VERIFIED`/`PARTNERED` ⇒ 400 `50046` ; 6ᵉ sticker sans boost ⇒ 400 `30039` « Maximum number of stickers reached (5) » ; `GET /stickers/{id}` d'un sticker de G2 (sans le bot) ⇒ 200.
-- **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`.
+- **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`. (ajout M4-REST-04) `user` présent ou non dans la réponse du `POST` puis du `PATCH` ; `POST` d'un fichier de plus de 512 Kio, puis d'un JPEG (codes) ; `GET /sticker-packs/1` (statut du `10061`, 404 par hypothèse).
 - **Résultat attendu** : comme l'hypothèse.
 - **Si différent** : ajuster l'état, la validation et les tests.
 - **Réponse** (partielle) : Observé le 2026-12-27 (sonde, lectures seules, plan `be15e8e3`) : liste
   d'une guilde sans sticker ⇒ 200 `[]` ; sticker inexistant, par `GET /stickers/{id}` comme par
   `GET /guilds/$G1/stickers/{id}` ⇒ 404 `10060` « Unknown sticker » (« s » minuscule). Les créations,
-  les limites et le sticker d'une guilde sans le bot restent à observer (MP-01M).
+  les limites et le sticker d'une guilde sans le bot restent à observer : `probe run UR-080` (plan
+  `46cac08d`, livré par MP-01M). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
+  Manage Expressions pour le bot ; `Stickers:G2Sticker` (sticker d'une guilde sans le bot) pour l'étape 6.
 
 ### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
 
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 3
-- **Concerne** : `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (`gateway.md`), objet guilde (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`) ; tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests `EmojiGuildObjectTests`, `GuildCreateTests`, `GuildDispatchTests` (objet guilde, M4-REST-04A), events à venir (M3-03E)
+- **Concerne** : `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (`gateway.md`), objet guilde (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`) ; tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests `EmojiGuildObjectTests`, `GuildCreateTests`, `GuildDispatchTests` (objet guilde, M4-REST-04A), `ExpressionDispatchTests` (events, M3-03E)
 - **Hypothèse / décision** : un event par création, modification ou suppression, avec la liste complète ; pas de `user` dans les emojis des events ni dans les `emojis`/`stickers` imbriqués de l'objet guilde ; supprimer un rôle cité par un emoji le retire sans `GUILD_EMOJIS_UPDATE`.
 - **Procédure** : bot connecté avec `GUILD_EXPRESSIONS`, dérouler UR-078 et UR-080, puis supprimer un rôle cité par un emoji ; `GET /guilds/$G1` pour l'objet imbriqué.
 - **Résultat attendu** : comme l'hypothèse.
@@ -2099,7 +2101,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : PAR-ERR-UTF8 (`b044293`, `e515f2b`, `4091277`, merge `ea90c4d`)
 - **Concerne** : `50109` (`errors.md`), toutes les routes REST qui lisent un corps ; hypothèse E20 de `docs/technical/rest-validation.md` ; tests `InvalidUnicodeBodyTests`
 - **Hypothèse / décision** : un corps qui n'est pas de l'UTF-8 valide, ou qui porte un substitut échappé sans sa paire (`"\ud800"`), est refusé en entier comme un JSON invalide : 400 `50109`. Ni les docs, ni la spec, ni fauxcord ne traitent le cas. La confiance est plus faible pour le substitut isolé : `"\ud800"` respecte la grammaire JSON, et `message.mdx` (« Discord may strip certain characters from message content, like invalid unicode characters ») rend plausible un 200 avec le caractère retiré. Un bot NetCord n'en envoie pas (NetCord écrit U+FFFD à la place).
-- **Procédure** : `$CH1`, bot avec `SEND_MESSAGES`. Préparer `printf '{"content":"a\xff"}' > bad.json` et `printf '{"content":"x","\xff":1}' > badkey.json`. Chaque étape est un `curl -sS -i -X POST "https://discord.com/api/v10/channels/$CH1/messages" -H "Authorization: Bot $TOKEN"` complété par ce qui suit (sans l'en-tête `Content-Type`, `--data-binary` envoie un formulaire et l'étape ne prouve rien). Noter le statut, le `code` et le `content` rendu.
+- **Procédure** : `probe run UR-162` (plan `c3d11a05`, MP-UR162) fait 1, 2, 5 et 6 ; 3 et 4 n'y sont essayées que sur un `PATCH` de salon, ce qui ne prouve rien pour `content` : les faire par `curl`. À la main : `$CH1`, bot avec `SEND_MESSAGES`. Préparer `printf '{"content":"a\xff"}' > bad.json` et `printf '{"content":"x","\xff":1}' > badkey.json`. Chaque étape est un `curl -sS -i -X POST "https://discord.com/api/v10/channels/$CH1/messages" -H "Authorization: Bot $TOKEN"` complété par ce qui suit (sans l'en-tête `Content-Type`, `--data-binary` envoie un formulaire et l'étape ne prouve rien). Noter le statut, le `code` et le `content` rendu.
   1. `-H "Content-Type: application/json" --data-binary @bad.json`
   2. `-H "Content-Type: application/json" --data-binary @badkey.json`
   3. `-H "Content-Type: application/json" --data-binary '{"content":"a\ud800b"}'`
@@ -2194,6 +2196,61 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : UR-161 ; MP-UR161 ; `PATCH /channels/{channel_id}/messages/{message_id}`, `callback:7`
 - **Hypothèse / décision** : pas d'exception pour répondre avec notification à `$Operator` ou `$Second`. La sonde joue les étapes 1 à 7 avec des messages du bot ; elle ne tranche rien si Discord n'inscrit pas l'auteur qui se cite (UR-153 1.b le dira). Restent à la main : un témoin avec un humain (étapes 1 à 3 du point) et l'étape 8 (`@everyone` dans un texte que Discord pourrait relire).
 - **Si différent** : accepter une vraie notification sur tes deux comptes ⇒ amendement court, exception aux limites d'UR-164, après les résultats d'UR-163.
+- **Réponse** : _(à remplir)_
+
+### UR-172 — API des fonctionnalités de guilde : `Seed.Guild(features:)`, `SetFeatures`, `GuildFeatures` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, [ADR 0018](adr/0018-guild-features.md) (« Proposée ») § 1, § 2
+- **Concerne** : `DiscordSeed.Guild`, `SeededGuild.SetFeatures`, `GuildFeatures` ; M4-REST-10
+- **Hypothèse / décision** : des chaînes, comme Discord et NetCord ; aucune fonctionnalité par défaut ; deux constantes (`Community`, `News`), sans que l'une entraîne l'autre ; `SetFeatures` remplace l'ensemble et publie un `GUILD_UPDATE` s'il change. Écartés : énumération fermée, préréglage « guilde Community », `guild.EnableCommunity()`.
+- **Si différent** : avant M4-REST-10 si possible ; ensuite, API publique à changer.
+- **Réponse** : _(à remplir)_
+
+### UR-173 — Seed d'un salon d'annonces ou d'un stage sans la fonctionnalité : permissif (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 4 (révise l'ADR 0013 § 6)
+- **Concerne** : `SeededGuild`/`SeededCategory` `AnnouncementChannel`, `StageChannel` ; `Slowmode` d'un salon d'annonces
+- **Hypothèse / décision** : le seed n'exige ni n'ajoute de fonctionnalité (compatibilité, pas de `GUILD_UPDATE` caché). `Slowmode` devient accepté sur un salon d'annonces, comme sur Discord. Écartés : refuser, ajouter `NEWS`/`COMMUNITY` en silence.
+- **Si différent** : exiger la fonctionnalité au seed ⇒ des tests existants cassent.
+- **Réponse** : _(à remplir)_
+
+### UR-174 — `MediaChannel` au seed (`décision`, révise UR-006)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 3, § 4 (révise l'ADR 0013 § 6)
+- **Concerne** : `SeededGuild.MediaChannel`, `SeededCategory.MediaChannel` (poignée `SeededForumChannel`) ; `POST /guilds/{guild_id}/channels` ; UR-010
+- **Hypothèse / décision** : UR-006, que tu as validé le 2026-11-28, excluait le salon media du seed parce qu'il se créait par `CreateGuildChannelAsync`. Discord refuse à un bot la création du type 16 (400 `50024`), avec ou sans `COMMUNITY` et `NEWS` (UR-010), et le fake va s'aligner : le seed devient la seule façon d'en obtenir un. Le reste d'UR-006 tient, l'annuaire reste exclu.
+- **Si différent** : retirer les deux méthodes ⇒ un salon media est inatteignable dans un test.
+- **Réponse** : _(à remplir)_
+
+### UR-175 — Création des types 5, 13 et 16 par le bot refusée sans la fonctionnalité (`décision`, révise UR-066 et UR-007, décision 3)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 3, § 5 ; UR-010
+- **Concerne** : `POST /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}` ; E19 ; M4-REST-10
+- **Hypothèse / décision** : aligné sur l'observé. Changement de comportement : un test dont le bot crée un salon d'annonces ou un stage doit ajouter `features:` à sa guilde ; un salon media se prépare par le seed.
+- **Si différent** : garder la création permissive ⇒ un bot passe ses tests puis échoue sur Discord.
+- **Réponse** : _(à remplir)_
+
+### UR-176 — `NEWS` et `COMMUNITY` séparées, rang des refus, ce qui ouvre un salon media (`test-manuel`, complète UR-010)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 ; hypothèses F1 à F4 de `docs/technical/rest-validation.md`
+- **Concerne** : `POST /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}` ; `50035`, `50024` ; M4-REST-10
+- **Hypothèse / décision** : `NEWS` seule ouvre le type 5, `COMMUNITY` seule le type 13 (docs ; la sonde ne les a vues qu'ensemble).
+- **Procédure** : 1. désactiver la communauté de `$G1` et lire `features` ; s'il reste `NEWS` sans `COMMUNITY`, rejouer `POST` type 5, `POST` type 13 et `PATCH` 0 → 5. 2. Guilde sans `NEWS` : `POST` `{"name":"","type":5}`, puis `{"name":"x","type":5,"parent_id":"1"}`. 3. `POST` `{"name":"","type":13}`. 4. Relever les `features` d'une guilde où un salon media existe.
+- **Résultat attendu (fake)** : 1 ⇒ type 5 : 201, type 13 : 400 `50024` ; 2 ⇒ `name` seul, puis `type` seul ; 3 ⇒ `name` seul.
+- **Si différent** : changer la fonctionnalité lue par `CanCreate`/`CanBecome`, ou le rang du refus.
+- **Réponse** : _(à remplir)_
+
+### UR-177 — Fonctionnalités de guilde encore sans effet (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 6
+- **Concerne** : `50074`, `50086`, `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, `DISCOVERABLE`, stickers Lottie, `features` de `PATCH /guilds/{guild_id}`
+- **Hypothèse / décision** : étiquettes gardées et rendues, sans effet, jusqu'à M4-REST-10B, 10C et 10D ; le Lottie reste refusé par REST. Les paliers de boost ne sont pas planifiés.
 - **Réponse** : _(à remplir)_
 
 ## Traités

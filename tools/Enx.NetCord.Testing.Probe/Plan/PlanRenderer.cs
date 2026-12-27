@@ -401,7 +401,7 @@ internal static partial class PlanRenderer
         {
             var node = body.ParseForPlan();
             node = RequestDefaults.WithAllowedMentions(request.Method, request.Route.Template, node, request.KeepAllowedMentions);
-            text += "  " + Abbreviate(node?.ToJsonString(CompactOptions) ?? string.Empty);
+            text += "  " + Abbreviate(AbbreviateImages(node?.ToJsonString(CompactOptions) ?? string.Empty));
         }
 
         if (request.RawBody is { } raw)
@@ -409,9 +409,25 @@ internal static partial class PlanRenderer
             text += "  raw " + Abbreviate(JsonSerializer.Serialize(raw, CompactOptions));
         }
 
+        if (request.RawBytes is { } bytes)
+        {
+            text +=
+                $"  bytes \"{bytes.Escaped()}\"{(bytes.AsPayloadJson ? " as the payload_json part of a multipart body" : string.Empty)}";
+        }
+
         for (var i = 0; i < request.Files.Count; i++)
         {
             text += $"  [files[{i.ToString(CultureInfo.InvariantCulture)}]: {request.Files[i].Describe()}]";
+        }
+
+        if (request.Form is { } form)
+        {
+            foreach (var (name, value) in form.Fields)
+            {
+                text += $"  [form {name}: {JsonSerializer.Serialize(value, CompactOptions)}]";
+            }
+
+            text += $"  [form {form.FileField}: {form.File.Describe()}]";
         }
 
         if (request.Auth != ProbeAuth.Bot)
@@ -436,6 +452,19 @@ internal static partial class PlanRenderer
 
     [GeneratedRegex(@"(?<c>[^\\])\k<c>{63,}", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Run();
+
+    // An image of 2000 base64 characters or more shows as its length and a digest, so that the plan hash still follows its content.
+    private static string AbbreviateImages(string text) =>
+        LongImage()
+            .Replace(text, match =>
+            {
+                var data = match.Groups["data"].Value;
+                var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(data)))[..8];
+                return $"{match.Groups["prefix"].Value}<{data.Length.ToString(CultureInfo.InvariantCulture)} chars, sha256 {digest}>";
+            });
+
+    [GeneratedRegex(@"(?<prefix>data:[\w/+.-]+;base64,)(?<data>[A-Za-z0-9+/=]{2000,})")]
+    private static partial Regex LongImage();
 
     private static readonly JsonSerializerOptions CompactOptions = new()
     {

@@ -54,6 +54,7 @@ internal sealed class ScenarioCatalog
             new Ur150Presences(),
             new Ur153Replies(),
             new Ur161ReplyPingAfterEdit(),
+            new Ur162InvalidUnicode(),
             new Ur163ComponentsMentions(),
         ]);
 

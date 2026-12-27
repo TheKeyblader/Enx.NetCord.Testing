@@ -71,7 +71,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
   interactions d'une application installée par l'utilisateur),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (acceptée ; livré par M4-REST-04A : emojis d'une guilde et
-  de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; à implémenter, M4-REST-04 : stickers, `guild.Sticker`).
+  de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; à implémenter, M4-REST-04 : stickers, `guild.Sticker`),
+  [ADR 0018](adr/0018-guild-features.md) (proposée, à implémenter par M4-REST-10 : `features` d'une guilde, données par
+  `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -93,7 +95,9 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   trouver ; livré par M4-REST-04A : cette entité, la liste d'une guilde (`GET /guilds/{guild_id}/emojis`), les emojis
   dans l'objet guilde et la règle des réactions ; à implémenter : les autres routes d'emojis, les stickers et leur
   seed (M4-REST-04), `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (M3-03E) ; détail dans
-  [`state.md`](technical/state.md), « Emojis et stickers »).
+  [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de guilde
+  ([ADR 0018](adr/0018-guild-features.md), proposée, à implémenter par M4-REST-10 : le bot ne crée un salon d'annonces
+  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST

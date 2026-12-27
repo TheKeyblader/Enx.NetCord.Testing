@@ -113,25 +113,19 @@ public sealed partial class GuardExceptionTests
         await AssertOnlyAnInertEditLeavesAsync(rig);
     }
 
-    // Recorded as the handler does, without the journal.
+    // Through the handler, journal included: a string that cannot be decoded stops neither the guard nor the entry.
     [Theory]
     [InlineData("""{"id":"{m}","content":"\ud800","message_reference":{"message_id":"{o}"}}""")]
     [InlineData("""{"id":"{m}","\ud800":1,"message_reference":{"message_id":"{o}"}}""")]
     [InlineData("""{"id":"{m}","message_reference":{"message_id":"\ud800"}}""")]
-    public async Task Reply_InAnAnswerWithAStringThatCannotBeDecoded_IsKept(string answer)
-    {
-        var rig = new Rig();
-
-        rig.Policy.Record(
-            HttpMethod.Get,
-            Edit,
-            GuardPayload.Of(null),
-            null,
-            answer.Replace("{m}", Message, StringComparison.Ordinal).Replace("{o}", Outsider, StringComparison.Ordinal)
+    public async Task Reply_InAnAnswerWithAStringThatCannotBeDecoded_IsKept(string answer) =>
+        await AssertOnlyAnInertEditLeavesAsync(
+            await AnsweredAsync(
+                "GET",
+                "/channels/{c}/messages/{m}",
+                answer.Replace("{m}", Message, StringComparison.Ordinal).Replace("{o}", Outsider, StringComparison.Ordinal)
+            )
         );
-
-        await AssertOnlyAnInertEditLeavesAsync(rig);
-    }
 
     [Fact]
     public async Task Reply_UnderAToken_KeepsTheTokenToo()

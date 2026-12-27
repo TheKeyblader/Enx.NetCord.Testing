@@ -57,6 +57,9 @@ internal static partial class BodySanitizer
             text = redactor.Sweep(text);
         }
 
+        // A string that cannot be read would stop the replacement of the images and the filter of the third parties.
+        text = LoneSurrogates.Readable(text);
+
         var truncated = text.Length > MaxBodyBytes;
         JsonNode? node;
         try

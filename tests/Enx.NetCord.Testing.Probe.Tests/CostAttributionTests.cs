@@ -43,6 +43,9 @@ public sealed class CostAttributionTests
     // The quota totals of a whole run are those the scenarios declared before they were attributed to steps.
     [Theory]
     [InlineData("UR-004", "channels-create", 19)]
+    [InlineData("UR-008", "channels-create", 61)]
+    [InlineData("UR-010", "channels-create", 9)]
+    [InlineData("UR-078", "guild emoji creates", 5)]
     [InlineData("UR-009", "channels-create", 5)]
     [InlineData("UR-017", "messages-create", 259)]
     [InlineData("UR-033", "global application-command creates", 1)]
@@ -81,6 +84,8 @@ public sealed class CostAttributionTests
     [InlineData("UR-019", "0,9", "0,2")]
     [InlineData("UR-027", "0,8", "0,3")]
     [InlineData("UR-150", "0,1", "0,151")]
+    [InlineData("UR-008", "0,1", "0,2")]
+    [InlineData("UR-010", "0.connect,1", "0")]
     public void ADestructiveEffect_IsAnnouncedOnlyWithTheStepsThatCauseIt(string id, string without, string with)
     {
         var plan = PlanOf(id);

@@ -116,7 +116,19 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public void Plans_TheGatewayScenarios_ConnectOneHandleWithTheGuildsIntent_AndCloseIt()
     {
-        foreach (var id in new[] { "UR-009", "UR-010", "UR-016" })
+        // UR-010 connects a second handle for the GUILD_CREATE of 10.f.
+        var channels = PlanOf("UR-010");
+        Assert.Equal(["bot", "late"], channels.Gateways.Select(g => g.Label));
+        Assert.All(channels.Gateways, g => Assert.True(g.Intents.HasFlag(GatewayIntents.Guilds)));
+        Assert.Equal(2, CostAnalyzer.Analyze(channels).Identify);
+        Assert.Equal(
+            ["0.connect bot", "9.disconnect bot", "10.f late", "10.g late"],
+            channels
+                .Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect)
+                .Select(s => $"{s.Number} {s.Handle!.Label}")
+        );
+
+        foreach (var id in new[] { "UR-009", "UR-016" })
         {
             var plan = PlanOf(id);
 
@@ -433,9 +445,9 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Theory]
-    [InlineData("5.a", 204, "accepted: the entry that keeps its parent does not count (current fake, before PAR-REST-02B)")]
-    [InlineData("6.b", 204, "the channel cited twice counts once (current fake, before PAR-REST-02B)")]
-    public async Task Ur009_TheObserved40009IsTheExpectation_AndTheAcceptanceOfTheFakeIsNamed(string step, int status, string label)
+    [InlineData("5.a", 204, "accepted: the entry that keeps its parent does not count (the fake before PAR-REST-02B)")]
+    [InlineData("6.b", 204, "the channel cited twice counts once (the fake before PAR-REST-02B)")]
+    public async Task Ur009_TheObserved40009IsTheExpectation_AndTheAcceptanceOfTheFormerFakeIsNamed(string step, int status, string label)
     {
         var (observed, _) = await RunAsync("UR-009");
         var (accepted, _) = await RunAsync("UR-009", replica => replica.Overrides[step] = Replies.Empty(status));
@@ -446,12 +458,12 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Fact]
-    public async Task Ur009_AnUnknownChannelIsIgnored_AndThe404OfTheFakeIsNamed()
+    public async Task Ur009_AnUnknownChannelIsIgnored_AndThe404OfTheFormerFakeIsNamed()
     {
         var (harness, _) = await RunAsync("UR-009", replica => replica.Overrides["5.c"] = Error(404, 10003, "Unknown Channel"));
 
         Assert.Equal("mismatch", harness.Verdicts()["5.c"]);
-        Assert.Equal("the unknown channel is refused (current fake, before PAR-REST-02B)", harness.AlternativeOf("5.c"));
+        Assert.Equal("the unknown channel is refused (the fake before PAR-REST-02B)", harness.AlternativeOf("5.c"));
     }
 
     [Fact]
@@ -585,12 +597,50 @@ public sealed partial class Mp02AScenarioTests
     [InlineData("6.a", """{"rate_limit_per_user":0}""", "the field is ignored")]
     [InlineData("6.b", "{}", "the topic is ignored")]
     [InlineData("7.l", """{"default_thread_rate_limit_per_user":0}""", "the field is present")]
-    public async Task Ur010_WhatTheFakeAnswersToday_IsANamedAlternative_NotAMatch(string step, string body, string label)
+    public async Task Ur010_WhatTheFakeAnsweredBefore_IsANamedAlternative_NotAMatch(string step, string body, string label)
     {
         var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides[step] = Replies.Json(200, body));
 
         Assert.Equal("mismatch", harness.Verdicts()[step]);
-        Assert.Equal($"{label} (current fake, before PAR-REST-02C)", harness.AlternativeOf(step));
+        Assert.Equal($"{label} (the fake before PAR-REST-02C)", harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur010_Group10_ExpectsWhatTheFakeExtrapolates_AndCleansUpItsTwoChannels()
+    {
+        var (harness, outcome) = await RunAsync("UR-010");
+
+        Assert.All(new[] { "10.a", "10.b", "10.c", "10.d", "10.e" }, step => Assert.Equal("match", harness.Verdicts()[step]));
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Equal("""{"topic":"weekly meeting"}""", harness.Request("10.a").Body);
+        Assert.Equal("""{"bitrate":64001}""", harness.Request("10.d").Body);
+        var creations = harness.Transport.Requests.Count(r =>
+            r.Method == HttpMethod.Post && r.Path.EndsWith("/channels", StringComparison.Ordinal)
+        );
+        Assert.Equal(9, creations);
+        Assert.Equal(9, CostAnalyzer.Analyze(PlanOf("UR-010")).Declared.OfType<QuotaCost>().Single().Amount);
+    }
+
+    [Theory]
+    [InlineData("""{"channels":[{"id":"1","nsfw":true},{"id":"700"}]}""", true, false)]
+    [InlineData("""{"channels":[{"id":"700","nsfw":false}]}""", false, true)]
+    [InlineData("""{"channels":[{"id":"1"}]}""", false, false)]
+    [InlineData("""{}""", false, false)]
+    public void Ur010_TheCategoryOfGuildCreateIsFoundById(string data, bool withoutNsfw, bool nsfwFalse)
+    {
+        var window = PlanOf("UR-010").Steps.Single(s => s.Number == "10.f").Dispatches!.Expectation;
+        var channels = Assert.Single(window.Ordered).Conditions.Single(c => c.Path == "channels");
+        var former = Assert.Single(window.Alternatives, a => a.Label.Contains("PAR-REST-02D", StringComparison.Ordinal));
+        var json = JsonNode.Parse(data);
+
+        Assert.Equal(withoutNsfw, ExpectationEvaluator.CheckBody(channels, json, _ => "700") is null);
+        Assert.Equal(
+            nsfwFalse,
+            ExpectationEvaluator.CheckBody(former.Expectation.Ordered.Single().Conditions.Single(c => c.Path == "channels"), json, _ =>
+                "700"
+            )
+                is null
+        );
     }
 
     [Theory]

@@ -124,6 +124,7 @@ public sealed class RestIsolationTests
             nameof(FakeDiscordState.FindMessage),
             nameof(FakeDiscordState.FindRole),
             nameof(FakeDiscordState.CreateGuild),
+            nameof(FakeDiscordState.SetGuildFeatures),
             nameof(FakeDiscordState.TakeProjection),
             nameof(FakeDiscordState.GetInteractionOutcome),
             nameof(FakeDiscordState.HasInteraction),

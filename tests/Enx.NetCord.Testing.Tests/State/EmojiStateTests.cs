@@ -79,7 +79,7 @@ public sealed class EmojiStateTests
     [Fact]
     public async Task CreateApplicationEmoji_OtherApplicationOrTakenName_RefusesAndWritesNothing()
     {
-        // Names unique per application and 50001 for another application: hypothesis (UR-079).
+        // Names unique per application and 10002 for an ID no application has (observed, UR-079).
         await using var discord = FakeDiscord.Create();
         discord.Seed.ApplicationEmoji("wave");
         using var subscription = discord.State.SubscribeGateway();
@@ -90,8 +90,8 @@ public sealed class EmojiStateTests
             new CreateApplicationEmojiInput(discord.ApplicationId, "wave")
         );
 
-        Assert.Equal(StateFailureKind.MissingAccess, otherApplication.Failure.Kind);
-        Assert.Equal(StateFailureKind.DuplicateEmojiName, takenName.Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownApplication, otherApplication.Failure.Kind);
+        Assert.Equal((StateFailureKind.DuplicateEmojiName, "wave"), (takenName.Failure.Kind, takenName.Failure.Name));
         Assert.Empty(Drain(subscription));
     }
 
@@ -111,6 +111,59 @@ public sealed class EmojiStateTests
 
         Assert.Equal(StateFailureKind.MaxApplicationEmojis, refused.Failure.Kind);
         Assert.Throws<InvalidOperationException>(() => discord.Seed.ApplicationEmoji("one_too_many"));
+    }
+
+    [Fact]
+    public async Task UpdateAndDeleteGuildEmoji_PublishOneFactPerEffectiveChange()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var first = guild.Role("first");
+        var second = guild.Role("second");
+        var emoji = guild.Emoji("wave", options: new() { Roles = [first, second] });
+        using var subscription = discord.State.SubscribeGateway();
+
+        var unchanged = discord.State.UpdateGuildEmoji(
+            StateCaller.Bot,
+            new UpdateGuildEmojiInput(guild.Id, emoji, "wave", Change<IReadOnlyList<ulong>>.To([second, first]))
+        );
+        Assert.True(unchanged.IsSuccess);
+        Assert.Empty(Drain(subscription));
+
+        var renamed = discord.State.UpdateGuildEmoji(StateCaller.Bot, new UpdateGuildEmojiInput(guild.Id, emoji, "party"));
+        Assert.True(renamed.IsSuccess);
+        var update = Assert.IsType<GuildEmojisUpdated>(Assert.Single(Drain(subscription)));
+        Assert.Equal("party", Assert.Single(update.Emojis).Name);
+
+        Assert.True(discord.State.DeleteGuildEmoji(StateCaller.Bot, guild.Id, emoji).IsSuccess);
+        Assert.Empty(Assert.IsType<GuildEmojisUpdated>(Assert.Single(Drain(subscription))).Emojis);
+    }
+
+    [Fact]
+    public async Task Reactions_AfterTheEmojiIsDeleted_TheFactsSayTheEmojiDataIsGone()
+    {
+        // `name` may be null in MESSAGE_REACTION_ADD and _REMOVE after a deletion (emoji.mdx, UR-077): the Gateway writes it (M3-03E).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        var message = general.Message("hello", alice);
+        var emoji = guild.Emoji("wave");
+        using var subscription = discord.State.SubscribeGateway();
+
+        general.Reaction(message, $"wave:{emoji}", alice);
+        Assert.False(Assert.IsType<ReactionAdded>(Assert.Single(Drain(subscription))).EmojiDeleted);
+        Assert.True(discord.State.DeleteGuildEmoji(StateCaller.Bot, guild.Id, emoji).IsSuccess);
+        Drain(subscription);
+
+        general.Reaction(message, $"wave:{emoji}", bob);
+        var added = Assert.IsType<ReactionAdded>(Assert.Single(Drain(subscription)));
+        Assert.True(discord.State.RemoveReaction(StateCaller.Fixture, general.Id, message, new("wave", emoji), bob).Value);
+        var removed = Assert.IsType<ReactionRemoved>(Assert.Single(Drain(subscription)));
+
+        Assert.Equal((true, "wave"), (added.EmojiDeleted, added.Emoji.Name));
+        Assert.True(removed.EmojiDeleted);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Facade;
@@ -118,13 +119,69 @@ public sealed class SeedChannelTests
         Assert.Equal((true, 4), (snapshot.Nsfw, snapshot.RateLimitPerUser));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnnouncementChannel_Slowmode_IsAppliedAndReadBack(bool inCategory)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var news = inCategory
+            ? guild.Category("Lobby").AnnouncementChannel("news", options: new() { Slowmode = 5 })
+            : guild.AnnouncementChannel("news", options: new() { Slowmode = 5 });
+
+        var read = await rest.GetChannelAsync(news.Id, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(5, Assert.IsType<AnnouncementGuildChannel>(read).Slowmode);
+        Assert.Empty((await rest.GetGuildAsync(guild.Id, cancellationToken: TestContext.Current.CancellationToken)).Features);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MediaChannel_WithOptions_IsReadBackAsAMediaForum(bool inCategory)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var options = new SeededChannelOptions
+        {
+            Topic = new string('x', 4096),
+            Nsfw = true,
+            Slowmode = 7,
+            Position = 3,
+        };
+        using var rest = discord.CreateRestClient();
+
+        var gallery = inCategory ? lobby.MediaChannel("gallery", options: options) : guild.MediaChannel("gallery", options: options);
+
+        var read = Assert.IsType<MediaForumGuildChannel>(
+            await rest.GetChannelAsync(gallery.Id, cancellationToken: TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(("gallery", true, 7, 3), (read.Name, read.Nsfw, read.Slowmode, read.Position));
+        Assert.Equal(options.Topic, read.Topic);
+        Assert.Equal(inCategory ? lobby.Id : null, read.ParentId);
+        Assert.Empty((await rest.GetGuildAsync(guild.Id, cancellationToken: TestContext.Current.CancellationToken)).Features);
+    }
+
     [Fact]
-    public async Task AnnouncementChannel_Slowmode_ThrowsArgumentException()
+    public async Task SeedChannels_RefusedOption_NamesTheChannelTypeWithItsArticle()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
 
-        Assert.Throws<ArgumentException>(() => guild.AnnouncementChannel("news", options: new() { Slowmode = 5 }));
+        var category = Assert.Throws<ArgumentException>(() => guild.Category("c", options: new() { Slowmode = 1 }));
+        var announcement = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            guild.AnnouncementChannel("a", options: new() { Topic = new string('x', 1025) })
+        );
+
+        Assert.StartsWith("A category has no slowmode.", category.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The topic of an announcement channel is at most 1024 characters long.",
+            announcement.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

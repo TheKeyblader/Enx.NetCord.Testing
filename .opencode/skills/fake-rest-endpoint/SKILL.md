@@ -90,11 +90,15 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
     branche de plus ;
   - conversion de type : une ligne de `ChannelTraits.ConvertibleTo`, plus son cas dans `CanBecome` si une
     fonctionnalité de guilde la conditionne (deux lectures : `state.md`, « Conversion de type ») ; pour tester
-    une conversion 0 → 5 d'état, passer `StateCaller.Fixture` ;
+    la conversion 0 → 5 par REST, semer la guilde avec `features: [GuildFeatures.News]` ;
+  - **fonctionnalités de guilde** (ADR 0018) : ce qu'une fonctionnalité ouvre au bot est un contrôle de
+    l'appelant dans l'état (`HasFeature`, lu par `CanCreate`/`CanBecome`), jamais un `switch` dans un handler,
+    et le seed n'y est pas soumis ; une règle nouvelle ajoute sa constante à `GuildFeatures`. Un test dont le
+    **bot** crée un salon d'annonces ou un stage sème `features: [GuildFeatures.News]` ou
+    `[GuildFeatures.Community]` ;
   - tests : `ChannelsTestSupport.HasFieldError(exception, "type")` affirme qu'une branche de l'arbre `errors`
-    n'existe **pas** ; un salon media n'est pas seedable (`discord.State.CreateGuildChannel(StateCaller.Fixture,
-    new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))`) ; compter les salons par
-    `FakeDiscordState.MaxChannelsPerGuild`/`MaxChannelsPerCategory`.
+    n'existe **pas** ; un salon media se sème (`guild.MediaChannel("gallery")`), le bot ne peut pas en créer ;
+    compter les salons par `FakeDiscordState.MaxChannelsPerGuild`/`MaxChannelsPerCategory`.
 - **Champ à trois états** (absent / `null` / valeur) : le validateur lit la clé avec `root.TryGetProperty` et
   rend un drapeau `ChangeX` à côté de la valeur ; l'état n'applique la valeur nulle que si le drapeau est levé.
   Dans une entrée d'état : `Change<T>` (`default` = non envoyé, `Change<T>.To(null)` = effacer ; pour un
@@ -128,7 +132,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Réponse 201 : `RestResult.Json(HttpStatusCode.Created, dto, typeInfo)` (`RestResult.Ok` est 200).
 - Conformité stricte : une propriété **requise** nullable de la spec (`icon`, `description`…) s'écrit `null`
   (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media) n'est pas dans
-  l'énumération de la spec : un scénario de conformité ne peut pas le créer, le couvrir dans les tests de route.
+  l'énumération de la spec : un scénario de conformité ne peut pas valider sa réponse, le couvrir dans les tests
+  du fake (salon semé).
 - Pièges NetCord : `GetGuildAsync` écrit `?with_counts=True`/`False` (lire sans tenir compte de la casse) ; un
   JPEG part en `data:image/jpg;base64,` (`ImageData.TryGetHash` accepte les deux, ne rien normaliser dans un
   validateur) ; `GuildOptions`/`GuildChannelProperties` n'envoient jamais `null` ; `ForumLayoutType` :
@@ -224,12 +229,21 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
 
-**Emojis** (`Rest/Routes/Emojis/`, `State/Expressions.cs`, `FakeDiscordState.Emojis.cs`)
+**Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,
+`FakeDiscordState.{Emojis,Stickers}.cs`)
 
-Modèle, opérations et règle des réactions : [`state.md`](../../../docs/technical/state.md), « Emojis et stickers ».
+Modèle, opérations et règle des réactions : [`state.md`](../../../docs/technical/state.md), « Emojis et stickers » ;
+champs et refus : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Emojis et stickers ».
 
-- **Ce que porte l'objet guilde** (emojis, plus tard stickers) va dans `GuildSnapshot`, rempli par `SnapshotOf` :
+- **Ce que porte l'objet guilde** (emojis, stickers) va dans `GuildSnapshot`, rempli par `SnapshotOf` :
   le REST, `GUILD_CREATE` et `GUILD_UPDATE` le rendent sans toucher à `Gateway/`.
+- **Image en data URI** : `ImageData.TryDecode(value, allowAvif, out DecodedImage)` (format déclaré, octets,
+  `IsAnimated`) ; `ImageData.TryGetHash` pour une image dont l'API rend un hash.
+- **Multipart à champs de formulaire** (sticker, sans `payload_json`) : chercher les parties de `RestMultipart`
+  par leur `Name` (`Text` pour un champ, `Content` et `ContentType` pour un fichier). NetCord envoie le nom de la
+  pièce jointe comme champ `name` d'un sticker : un test nomme l'attachement comme le sticker attendu.
+- **Route d'application** : un `application_id` inconnu est un refus de l'état (`UnknownApplication`, `10002`),
+  après la validation.
 - **DTO partagé entre une route et une liste imbriquée** : la propriété que la liste imbriquée omet (`user`) est
   nullable `WhenWritingNull`, et l'appelant du `*Wire` la demande (`EmojiWire.ToEmoji(emoji, withUser:)`).
 - Tests : un `name:id` avec lequel réagir se sème d'abord (`guild.Emoji("wave", id: …)` ou

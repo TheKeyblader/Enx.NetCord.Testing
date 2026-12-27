@@ -330,8 +330,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Noms des ressources créées** : salon, rôle et commande s'appellent `probe-urNNN…` (le numéro du point,
   d'où `TempTextChannel(guild, "ur004")` et `TempGuildCommand(guild, "ur005")`), emoji et sticker
   `probe_urNNN…`. `sweep` ne supprime que ces noms (`SweepCommand.IsOfARun`) : un « probe » de
-  l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie, pour les salons, rôles et commandes, sur tout le
-  catalogue.
+  l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie, pour les salons, rôles, commandes, emojis et
+  stickers, sur tout le catalogue.
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de
   `SecretRef`) ; `ProbeJson.FromLiteral(unJsonObject.ToJsonString())` pour un corps construit ou trop
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans
@@ -402,6 +402,17 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   quand le point teste **ce que NetCord écrit ou lit** (sinon `Rest`) : relevé `NetCord` et, sur une 2xx
   illisible, `netcord.log` ; `.Files(ProbeFile.Text(nom, texte), ProbeFile.Generated(nom, taille))` avec
   `Json(…)` comme `payload_json`.
+- **Formulaire à champs nommés** : `.Form("file", ProbeFile.Binary(nom, type, octets), ("name", "probe_urNNN_<run>"),
+  …)`, sur `POST /guilds/{g}/stickers` seulement (erreur de plan ailleurs : aucune route de message n'en prend,
+  la garde des mentions lit du JSON). Fichiers engendrés par `GeneratedImages` (PNG, APNG, GIF, Lottie, PNG
+  incompressible), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
+  créer dans un quota de places, un `GET` avec `Json.CountAtMost(n)` + `CaptureIfMatched`, et `.Needs(…)` sur
+  les créations.
+- **Octets et texte non Unicode** (UR-162) : `.RawBytes(octets, asPayloadJson)` sur
+  `POST /channels/{c}/messages` seulement, sans `@`, `\`, octet `C0` ou `C1` ni ID littéral ; `RawBody` pour un substitut isolé,
+  qui ne passe pas la garde sur une route de message (`NotAutomated`, ou une autre route si le point le
+  permet, avec `Deviation`). Une réponse qui garde le substitut se compare à `Json.Is("""a\ud800b""")`
+  (`LoneSurrogates`).
 - **Ressources** : `TempMessage(channel, "texte")` (message du bot, supprimé avant le salon) ;
   `GuildOnShard(shard, of)` (première guilde de la liste blanche dont le bot est membre sur ce shard,
   `inconclusive` si aucune).
@@ -468,7 +479,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis
   un corps de `Cleanup` `$$"""{{new CapturedArray(p)}}"""` rétablit l'ordre des rôles sous celui du bot ;
   `UntilRefused(refus)` arrête une série au premier 4xx. `Json.Entry(ref, chemin, valeur)` juge l'entrée
-  d'un objet indexé par ID ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
+  d'un objet indexé par ID, `Json.Item(ref, chemin, valeur)` l'élément d'une **liste** dont l'`id` est celui de
+  `ref` (`channels` de `GUILD_CREATE`) ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de

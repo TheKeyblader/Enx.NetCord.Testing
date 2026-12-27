@@ -35,7 +35,7 @@ internal static class ReactionDispatches
             MessageId = DispatchJson.Id(added.MessageId),
             GuildId = DispatchJson.OptionalId(added.GuildId),
             Member = DispatchJson.FullMember(added.GuildId, added.Member, added.User),
-            Emoji = Emoji(added.Emoji),
+            Emoji = Emoji(added.Emoji, added.EmojiDeleted),
             MessageAuthorId = DispatchJson.Id(added.MessageAuthorId),
             Burst = added.Burst,
             BurstColors = added.Burst ? [] : null,
@@ -59,7 +59,7 @@ internal static class ReactionDispatches
             ChannelId = DispatchJson.Id(removed.ChannelId),
             MessageId = DispatchJson.Id(removed.MessageId),
             GuildId = DispatchJson.OptionalId(removed.GuildId),
-            Emoji = Emoji(removed.Emoji),
+            Emoji = Emoji(removed.Emoji, removed.EmojiDeleted),
             Burst = removed.Burst,
             Type = removed.Burst ? 1 : 0,
         };
@@ -107,12 +107,14 @@ internal static class ReactionDispatches
         );
     }
 
-    // The facts carry the emoji the reaction stored when it was created, not the one a route named: its real name and animated.
-    private static PartialEmojiPayload Emoji(ReactionEmoji emoji) =>
+    // The facts carry the emoji the reaction stored when it was created, not the one a route named: its real name and animated. The name of a
+    // deleted custom emoji « may be null » in _ADD and _REMOVE (emoji.mdx, « Custom Emoji Examples »): always null here, while animated stays
+    // (hypothesis, UR-077). The docs do not say so of _REMOVE_EMOJI, which keeps the name.
+    private static PartialEmojiPayload Emoji(ReactionEmoji emoji, bool deleted = false) =>
         new()
         {
             Id = DispatchJson.OptionalId(emoji.Id),
-            Name = emoji.Name,
+            Name = deleted ? null : emoji.Name,
             Animated = emoji.Animated,
         };
 }

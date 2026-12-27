@@ -129,12 +129,11 @@ public sealed class GuildChannelsTests
     [InlineData(ChannelType.AnnouncementGuildChannel, 5)]
     [InlineData(ChannelType.StageGuildChannel, 13)]
     [InlineData(ChannelType.ForumGuildChannel, 15)]
-    [InlineData(ChannelType.MediaForumGuildChannel, 16)]
     [Parity("POST /guilds/{guild_id}/channels")]
     public async Task CreateGuildChannelAsync_EachChannelType_IsCreatedWithTheTypeOfTheRequest(ChannelType type, int expected)
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.Community, GuildFeatures.News]);
         using var rest = discord.CreateRestClient();
 
         var created = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("channel", type), cancellationToken: Ct);
@@ -241,7 +240,7 @@ public sealed class GuildChannelsTests
     {
         // A PATCH applies it (observed, UR-010, step 6); the creation is extrapolated.
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.News]);
         using var rest = discord.CreateRestClient();
 
         var created = await rest.CreateGuildChannelAsync(
@@ -355,7 +354,7 @@ public sealed class GuildChannelsTests
     public async Task CreateGuildChannelAsync_BoundsOfTheType_AreRefusedWithTheCatalogErrors()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.Community]);
         using var rest = discord.CreateRestClient();
 
         var bitrate = await Assert.ThrowsAsync<RestException>(() =>
@@ -610,21 +609,6 @@ public sealed class GuildChannelsTests
 
     [Fact]
     [Parity("POST /guilds/{guild_id}/channels")]
-    public async Task CreateGuildChannelAsync_AnnouncementChannel_IsStillCreatedUntilTheNewsFeatureIsModeled()
-    {
-        // The gap kept by the revision M1-ADR-05G (E19, UR-007; to observe: UR-010): the fake refuses the conversion text -> announcement
-        // like a guild without NEWS (UR-065) but creates a type 5, the response of Discord to which is neither documented nor observed.
-        await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
-        using var rest = discord.CreateRestClient();
-
-        var news = await rest.CreateGuildChannelAsync(guild.Id, new("news", ChannelType.AnnouncementGuildChannel), cancellationToken: Ct);
-
-        Assert.IsType<AnnouncementGuildChannel>(news);
-    }
-
-    [Fact]
-    [Parity("POST /guilds/{guild_id}/channels")]
     [Parity("50035")]
     public async Task CreateGuildChannelAsync_EmptyNameAndType14_ReportsTheNameAloneBecauseTheTypeIsPhaseTwo()
     {
@@ -707,6 +691,9 @@ public sealed class GuildChannelsTests
         );
         await Assert.ThrowsAsync<RestException>(() =>
             rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { Bitrate = 96001 }, cancellationToken: Ct)
+        );
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("news", ChannelType.AnnouncementGuildChannel), cancellationToken: Ct)
         );
         var created = await rest.CreateGuildChannelAsync(guild.Id, new("ok", ChannelType.TextGuildChannel), cancellationToken: Ct);
         var fresh = FakeDiscord.Create();

@@ -10,13 +10,15 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// Discord answered on 2026-12-10 (the "Réponse" of the point) in a guild that is Community and has <c>NEWS</c>, which <c>$G1</c> has
 /// been since: a bot creates an announcement, a stage and a forum channel but no media channel (50024), a conversion keeps the
 /// slowmode, a slowmode is applied to an announcement channel, the bounds are form errors and every accepted <c>PATCH</c> publishes a
-/// <c>CHANNEL_UPDATE</c>. The named alternative "(current fake, before PAR-REST-02C)" is what the fake answers until it is aligned;
-/// "guild without NEWS" is the answer of such a guild, observed by the first run and followed by the fake, which has no other.
-/// Never observed: the message in a media channel (4, a channel the run cannot create: <c>Channels:Media</c>, optional) and the second
-/// topic of a voice channel (6.d). What UR-004 already settles on <c>PATCH /channels/{channel_id}</c> (the type of a text channel, the
-/// empty name, the creation of a type 14) is not asked again: steps 8.b and 8.c of the point are UR-004 12.a and 12.b, and 9.f is
-/// UR-004 2.a. A channel whose creation can be refused is created with <c>CaptureIfCreated</c>: the steps that use it are then
-/// inconclusive.
+/// <c>CHANNEL_UPDATE</c>. The named alternative "(the fake before PAR-REST-02C)" (or 02D) is what the fake answered before it was
+/// aligned; "guild without NEWS" is the answer of such a guild, observed by the first run and followed by the fake, which has no other.
+/// Never observed: the message in a media channel (4, a channel the run cannot create: <c>Channels:Media</c>, optional), the second
+/// topic of a voice channel (6.d) and the group 10, which checks what the fake extrapolates (PAR-REST-02C and 02D): a topic on a
+/// stage channel and at the creation of a voice channel, the slowmode at the creation of an announcement channel, the bitrate ceiling
+/// of a stage, a category without <c>nsfw</c> in <c>GET</c> and <c>GUILD_CREATE</c>. What UR-004 already settles on
+/// <c>PATCH /channels/{channel_id}</c> (the type of a text channel, the empty name, the creation of a type 14) is not asked again:
+/// steps 8.b and 8.c of the point are UR-004 12.a and 12.b, and 9.f is UR-004 2.a. A channel whose creation can be refused is created
+/// with <c>CaptureIfCreated</c>: the steps that use it are then inconclusive.
 /// </summary>
 internal sealed class Ur010ChannelBounds : IProbeScenario
 {
@@ -38,17 +40,31 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
         var g1 = scenario.Guild("G1");
         var mediaChannel = scenario.OptionalChannel("Media");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
+        var late = scenario.Gateway("late", GatewayIntents.Guilds);
 
         // General substitution: the procedure's $CH1 is a temporary text channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur010", replaces: "CH1");
 
         var longTopic = new string('t', 1025);
 
-        scenario.Costs(
+        const string createLimit = "no documented limit: Discord may rate-limit the creation of channels in a guild";
+
+        // The temporary text channel of the preparation; each step counts what it creates.
+        scenario.Costs(Cost.Quota("channels-create", 1, createLimit));
+        scenario.CostsOf(Cost.Quota("channels-create", 1, createLimit), "0.a", "0.b", "0.c", "0.d", "0.e", "0.f", "10.b", "10.c");
+        scenario.CostsOf(
             Cost.Destructive(
-                "creates, then deletes, up to seven channels of $G1: an announcement channel, a stage channel, a voice channel, a forum, a media channel (Discord refuses it) and a category, plus the temporary text channel; step 4 posts one message in $Media, your own channel, and deletes it if Discord accepts it; if Discord accepted it as a new post (a thread), that deletion would not reach it and would read as already gone: delete the post \"probe message <run>\" by hand (channel_id of the answer is observed); a partial rerun (--steps) needs 0: --steps 0,4,6 and not --steps 4,6"
+                "creates, then deletes, up to nine channels of $G1: an announcement channel, a stage channel, a voice channel, a forum, a media channel (Discord refuses it) and a category, a second voice and a second announcement channel (10), plus the temporary text channel; step 4 posts one message in $Media, your own channel, and deletes it if Discord accepts it; if Discord accepted it as a new post (a thread), that deletion would not reach it and would read as already gone: delete the post \"probe message <run>\" by hand (channel_id of the answer is observed); a partial rerun (--steps) needs 0: --steps 0,4,6 and not --steps 4,6"
             ),
-            Cost.Quota("channels-create", 7, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+            "0.a",
+            "0.b",
+            "0.c",
+            "0.d",
+            "0.e",
+            "0.f",
+            "4",
+            "10.b",
+            "10.c"
         );
         scenario.Deviation(
             "0.a and 0.b are the creations of § 9 (type 5, then type 13), made first because the steps 5, 6 and 9 need the channels: a guild without the NEWS and Community features refuses them, and the steps that use them are then inconclusive (named alternatives \"guild without …\")"
@@ -81,6 +97,9 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             "7: the region of the voice channel is set to us-east before the null (7.d), as the point says \"after having set it\"; 7.f to 7.j and 7.m use the forum of 0.d"
         );
         scenario.Deviation("5.b and 6 read CHANNEL_UPDATE on the channel of the step only (scope), with the intent GUILDS");
+        scenario.Deviation(
+            "10 is not in the procedure: it checks what the fake extrapolates from the observations (PAR-REST-02C and 02D); 10.f connects a second time, so that GUILD_CREATE holds the category of 0.f"
+        );
 
         scenario.Step("0.connect", "connect the bot (GUILDS)").Connect(bot);
 
@@ -164,7 +183,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .WithBody("rate_limit_per_user", Json.Is(30))
                     .Or(WithoutNews, Expect.Status(400).Code(50035).FieldError("type", "BASE_TYPE_CHOICES", ChoicesTextOnly))
                     .Or(
-                        CurrentFakeUntil("converted, the slowmode dropped", "PAR-REST-02C"),
+                        FormerFake("converted, the slowmode dropped", "PAR-REST-02C"),
                         Expect.Status(200).WithBody("type", Json.Is(5)).WithBody("rate_limit_per_user", Json.Is(0))
                     )
                     .Or(
@@ -209,7 +228,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Code(50035)
                     .FieldError("topic", "BASE_TYPE_MAX_LENGTH", TopicTooLong)
                     .Or(
-                        CurrentFakeUntil("a length out of range", "PAR-REST-02C"),
+                        FormerFake("a length out of range", "PAR-REST-02C"),
                         Expect.Status(400).Code(50035).FieldError("topic", "BASE_TYPE_BAD_LENGTH", TopicOutOfRange)
                     )
                     .Or("another error on topic", Expect.Status(400).Code(50035).FieldErrorPresent("topic"))
@@ -254,7 +273,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Status(400)
                     .Code(50035)
                     .FieldError("bitrate", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 96000.")
-                    .Or(CurrentFakeUntil("the bitrate has its own code", "PAR-REST-02C"), Expect.Status(400).Code(30052))
+                    .Or(FormerFake("the bitrate has its own code", "PAR-REST-02C"), Expect.Status(400).Code(30052))
                     .Or("another error on bitrate", Expect.Status(400).Code(50035).FieldErrorPresent("bitrate"))
                     .Or("accepted", Expect.Status(200))
             )
@@ -296,7 +315,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Status(200)
                     .WithBody("default_thread_rate_limit_per_user", Json.Absent)
                     .Or(
-                        CurrentFakeUntil("the field is present", "PAR-REST-02C"),
+                        FormerFake("the field is present", "PAR-REST-02C"),
                         Expect.Status(200).WithBody("default_thread_rate_limit_per_user", Json.Present)
                     )
             )
@@ -327,17 +346,14 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("rate_limit_per_user", Json.Is(5))
-                    .Or(
-                        CurrentFakeUntil("the field is ignored", "PAR-REST-02C"),
-                        Expect.Status(200).WithBody("rate_limit_per_user", Json.Is(0))
-                    )
+                    .Or(FormerFake("the field is ignored", "PAR-REST-02C"), Expect.Status(200).WithBody("rate_limit_per_user", Json.Is(0)))
                     .Or("refused", Expect.Status(400).Code(50035))
             )
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(news)
                     .InOrder(Updated(news).Where("rate_limit_per_user", Json.Is(5)))
-                    .Or(CurrentFakeUntil("no CHANNEL_UPDATE", "PAR-REST-02C"), other => other.Never("CHANNEL_UPDATE"))
+                    .Or(FormerFake("no CHANNEL_UPDATE", "PAR-REST-02C"), other => other.Never("CHANNEL_UPDATE"))
             );
 
         scenario
@@ -358,7 +374,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("nsfw", Json.AbsentOrNull)
-                    .Or("nsfw false", Expect.Status(200).WithBody("nsfw", Json.Is(false)))
+                    .Or(FormerFake("nsfw false", "PAR-REST-02D"), Expect.Status(200).WithBody("nsfw", Json.Is(false)))
                     .Or("the flag is applied", Expect.Status(200).WithBody("nsfw", Json.Is(true)))
                     .Or("refused", Expect.Status(400).Code(50035))
             )
@@ -366,7 +382,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                 window
                     .Scope(category)
                     .InOrder(Updated(category))
-                    .Or(CurrentFakeUntil("no CHANNEL_UPDATE without a change", "PAR-REST-02C"), other => other.Never("CHANNEL_UPDATE"))
+                    .Or(FormerFake("no CHANNEL_UPDATE without a change", "PAR-REST-02C"), other => other.Never("CHANNEL_UPDATE"))
             );
 
         scenario
@@ -476,7 +492,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Code(50035)
                     .FieldError("default_tag_setting", "ENUM_TYPE_COERCE")
                     .Or(
-                        CurrentFakeUntil("a list of choices", "PAR-REST-02C"),
+                        FormerFake("a list of choices", "PAR-REST-02C"),
                         Expect.Status(400).Code(50035).FieldError("default_tag_setting", "BASE_TYPE_CHOICES")
                     )
                     .Or("another code on default_tag_setting", Expect.Status(400).Code(50035).FieldErrorPresent("default_tag_setting"))
@@ -529,7 +545,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Status(200)
                     .WithBody("default_thread_rate_limit_per_user", Json.Absent)
                     .Or(
-                        CurrentFakeUntil("the field is present", "PAR-REST-02C"),
+                        FormerFake("the field is present", "PAR-REST-02C"),
                         Expect.Status(200).WithBody("default_thread_rate_limit_per_user", Json.Present)
                     )
                     .Or("refused", Expect.Status(400).Code(50035).FieldErrorPresent("default_thread_rate_limit_per_user"))
@@ -562,7 +578,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN")
                     .FieldError("topic", "BASE_TYPE_MAX_LENGTH")
                     .Or(
-                        CurrentFakeUntil("the topic is judged after the form", "PAR-REST-02C"),
+                        FormerFake("the topic is judged after the form", "PAR-REST-02C"),
                         Expect
                             .Status(400)
                             .Code(50035)
@@ -613,15 +629,116 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Observe("type error message", "errors.type._errors[0].message");
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
+
+        // Step 10: what the fake extrapolates from the observations (PAR-REST-02C, 02D).
+        scenario
+            .Step("10.a", "topic on a stage channel: ignored, as the fake does")
+            .Rest(HttpMethod.Patch, $"/channels/{stage}")
+            .Json($$"""{"topic": "weekly meeting"}""")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("id", Json.Is(stage))
+                    .WithBody("topic", Json.AbsentOrNull)
+                    .Or("the topic is applied", Expect.Status(200).WithBody("topic", Json.Is("weekly meeting")))
+                    .Or("refused like a voice channel", Expect.Status(400).Code(50035).FieldError("topic", "CHANNEL_TOPIC_INVALID"))
+                    .Or("another refusal", Expect.Status(400))
+            )
+            .Observe("topic", "topic")
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("10.b", "create a voice channel with a topic: ignored, as the fake does")
+            .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
+            .Json($$"""{"name": "probe-ur010-voice-topic-<run>", "type": 2, "topic": "weekly meeting"}""")
+            .CaptureIfCreated("id", out var voiceWithTopic)
+            .Cleanup(HttpMethod.Delete, $"/channels/{voiceWithTopic}")
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("type", Json.Is(2))
+                    .WithBody("topic", Json.AbsentOrNull)
+                    .Or("the topic is applied", Expect.Status(201).WithBody("topic", Json.Is("weekly meeting")))
+                    .Or("refused like a modification", Expect.Status(400).Code(50035).FieldError("topic", "CHANNEL_TOPIC_INVALID"))
+                    .Or("another refusal", Expect.Status(400))
+            )
+            .Observe("topic", "topic")
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("10.c", "create an announcement channel with a slowmode: applied, as the fake does")
+            .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
+            .Json($$"""{"name": "probe-ur010-news-slow-<run>", "type": 5, "rate_limit_per_user": 5}""")
+            .CaptureIfCreated("id", out var slowNews)
+            .Cleanup(HttpMethod.Delete, $"/channels/{slowNews}")
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("type", Json.Is(5))
+                    .WithBody("rate_limit_per_user", Json.Is(5))
+                    .Or("the slowmode is ignored", Expect.Status(201).WithBody("rate_limit_per_user", Json.Is(0)))
+                    .Or("the slowmode is refused", Expect.Status(400).Code(50035).FieldErrorPresent("rate_limit_per_user"))
+                    .Or("guild without the NEWS feature", Expect.Status(400))
+            )
+            .Observe("rate_limit_per_user", "rate_limit_per_user")
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("10.d", "bitrate of 64001 on a stage channel: above its ceiling")
+            .Rest(HttpMethod.Patch, $"/channels/{stage}")
+            .Json($$"""{"bitrate": 64001}""")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("bitrate", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 64000.")
+                    .Or("same code, another message", Expect.Status(400).Code(50035).FieldError("bitrate", "NUMBER_TYPE_MAX"))
+                    .Or(FormerFake("the bitrate has its own code", "PAR-REST-02C"), Expect.Status(400).Code(30052))
+                    .Or("another error on bitrate", Expect.Status(400).Code(50035).FieldErrorPresent("bitrate"))
+                    .Or("accepted", Expect.Status(200))
+            )
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("10.e", "read the category: no nsfw field")
+            .Rest(HttpMethod.Get, $"/channels/{category}")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("id", Json.Is(category))
+                    .WithBody("nsfw", Json.Absent)
+                    .Or(FormerFake("nsfw false", "PAR-REST-02D"), Expect.Status(200).WithBody("nsfw", Json.Is(false)))
+                    .Or("the flag of 6.c is there", Expect.Status(200).WithBody("nsfw", Json.Is(true)))
+                    .Or("nsfw null", Expect.Status(200).WithBody("nsfw", Json.Null))
+            )
+            .Observe("nsfw", "nsfw");
+
+        scenario
+            .Step("10.f", "connect a second time: the category of GUILD_CREATE has no nsfw")
+            .Connect(late)
+            .ExpectDispatches(late, window =>
+                window
+                    .Scope(g1)
+                    .InOrder(GuildWith(g1, category, Json.Absent))
+                    .Or(FormerFake("nsfw false in GUILD_CREATE", "PAR-REST-02D"), other =>
+                        other.InOrder(GuildWith(g1, category, Json.Is(false)))
+                    )
+                    .Or("nsfw true in GUILD_CREATE", other => other.InOrder(GuildWith(g1, category, Json.Is(true))))
+            );
+
+        scenario.Step("10.g", "close the second connection").Disconnect(late);
     }
 
-    // Observed with one value only ("x"): the fake ignores a topic on a voice channel.
+    private static DispatchMatcher GuildWith(Ref guild, Ref category, JsonExpectation nsfw) =>
+        Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(guild)).Where("channels", Json.Item(category, "nsfw", nsfw));
+
+    // Observed with one value only ("x"): the fake refuses any text, as a hypothesis.
     private static RestExpectation VoiceTopic(string topic) =>
         Expect
             .Status(400)
             .Code(50035)
             .FieldError("topic", "CHANNEL_TOPIC_INVALID")
-            .Or(CurrentFakeUntil("the topic is ignored", "PAR-REST-02C"), Expect.Status(200).WithBody("topic", Json.AbsentOrNull))
+            .Or(FormerFake("the topic is ignored", "PAR-REST-02C"), Expect.Status(200).WithBody("topic", Json.AbsentOrNull))
             .Or("the topic is applied", Expect.Status(200).WithBody("topic", Json.Is(topic)))
             .Or("another error on topic", Expect.Status(400).Code(50035).FieldErrorPresent("topic"));
 

@@ -3,6 +3,7 @@ using System.Net;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Emojis;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
+using Enx.NetCord.Testing.Rest.Routes.Stickers;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -36,7 +37,7 @@ internal static class GuildWire
             HomeHeader = settings.HomeHeaderHash,
             Splash = settings.SplashHash,
             DiscoverySplash = settings.DiscoverySplashHash,
-            Features = [],
+            Features = [.. guild.Features],
             Banner = settings.BannerHash,
             OwnerId = Id(guild.OwnerId),
             ApplicationId = null,
@@ -67,7 +68,7 @@ internal static class GuildWire
             Nsfw = false,
             NsfwLevel = 0,
             Emojis = [.. guild.Emojis.Select(emoji => EmojiWire.ToEmoji(emoji, withUser: false))],
-            Stickers = [],
+            Stickers = [.. guild.Stickers.Select(sticker => StickerWire.ToSticker(sticker, withUser: false))],
             IncidentsData = null,
             ApproximateMemberCount = withCounts ? details.MemberCount : null,
             ApproximatePresenceCount = withCounts ? details.PresenceCount : null,
@@ -90,11 +91,11 @@ internal static class GuildWire
             HomeHeader = settings.HomeHeaderHash,
             Splash = settings.SplashHash,
             DiscoverySplash = settings.DiscoverySplashHash,
-            Features = [],
+            Features = [.. guild.Features],
             ApproximateMemberCount = details.MemberCount,
             ApproximatePresenceCount = details.PresenceCount,
             Emojis = [.. guild.Emojis.Select(emoji => EmojiWire.ToEmoji(emoji, withUser: false))],
-            Stickers = [],
+            Stickers = [.. guild.Stickers.Select(sticker => StickerWire.ToSticker(sticker, withUser: false))],
         };
     }
 

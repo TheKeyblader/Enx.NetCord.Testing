@@ -161,8 +161,26 @@ public sealed class Ur077ScenarioTests
 
         Assert.Equal(["VP8X", "ANIM", "ANMF", "ANMF"], chunks);
 
-        var oversized = Decode(EmojiImages.OversizedPng);
-        Assert.Equal(300 * 1024, oversized.Length);
-        Assert.Equal(png, oversized[..png.Length]);
+        var still = Decode(EmojiImages.StillWebp);
+        Assert.Equal("RIFF"u8.ToArray(), still[..4]);
+        Assert.Equal(still.Length - 8, BitConverter.ToInt32(still, 4));
+        Assert.Equal("WEBPVP8L"u8.ToArray(), still[8..16]);
+        Assert.Equal(still.Length, 20 + BitConverter.ToInt32(still, 16) + 1);
+    }
+
+    [Fact]
+    public void IncompressiblePng_StaysOverTheLimitOfAnEmojiOnceDeflatedAgain()
+    {
+        var png = Decode(EmojiImages.IncompressiblePng);
+        var pixels = Ur080ScenarioTests.Inflate(Ur080ScenarioTests.Chunks(png).Single(c => c.Type == "IDAT").Data);
+        using var deflated = new MemoryStream();
+        using (var zlib = new ZLibStream(deflated, CompressionLevel.SmallestSize, leaveOpen: true))
+        {
+            zlib.Write(pixels);
+        }
+
+        Assert.Equal(320 * (1 + 3 * 320), pixels.Length);
+        Assert.InRange(deflated.Length, 256 * 1024 + 1, pixels.Length + 1024);
+        Assert.Equal(png, GeneratedImages.NoisePng(320));
     }
 }

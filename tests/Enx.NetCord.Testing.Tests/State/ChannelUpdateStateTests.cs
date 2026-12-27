@@ -227,7 +227,7 @@ public sealed class ChannelUpdateStateTests
     [Fact]
     public async Task UpdateChannel_TextToAnnouncementByTheBot_IsInvalidChannelTypeListingOnlyText()
     {
-        // The bot is not a fixture: the fake behaves like a guild without NEWS (UR-004 § 2 and second run 2.a, 13.a; UR-065).
+        // The bot is not a fixture: a guild without NEWS refuses it (UR-004 § 2 and second run 2.a, 13.a).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var subscription = discord.State.SubscribeGateway();

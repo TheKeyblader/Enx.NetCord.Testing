@@ -8,9 +8,10 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-009, lot B: the positions and the listing of the channels of a guild (ADR 0013, § 4). The main expectation of a step is what
 /// Discord answered on 2026-12-10 (the "Réponse" of the point, two runs): no neighbour is renumbered, a move keeps the position and
 /// publishes the channel and then its new category, two entries with a <c>parent_id</c> in one batch are 400 <c>40009</c> even when
-/// one keeps its parent, an unknown channel is ignored and an entry without an ID is a 500. The named alternative "(current fake,
-/// before …)" is what the fake answers until PAR-REST-02B and M3-03C. The procedure assumes a new guild, which <c>$G1</c> is not:
-/// the positions the run reads depend on the channels $G1 already has, so the default positions are observed, not compared.
+/// one keeps its parent, an unknown channel is ignored and an entry without an ID is a 500. The named alternative "(the fake before
+/// PAR-REST-02B)" is what the fake answered before it was aligned, "(current fake, before M3-03C)" what it still publishes on a move;
+/// for an entry without an ID the fake differs on purpose. The procedure assumes a new guild, which <c>$G1</c> is not: the
+/// positions the run reads depend on the channels $G1 already has, so the default positions are observed, not compared.
 /// </summary>
 internal sealed class Ur009Positions : IProbeScenario
 {
@@ -70,7 +71,7 @@ internal sealed class Ur009Positions : IProbeScenario
         );
         scenario.Deviation("5.d is added: it reads $T1 after the refused batch of 5.b, which must have changed nothing");
         scenario.Deviation(
-            "5.a, 5.c and 6.a: the point expects 204, 404 10003 and 400 50035; the main expectation is what was observed (400 40009, 204 and a 500), the answer of the fake is the named alternative (on purpose for 6.a)"
+            "5.a, 5.c and 6.a: the point expects 204, 404 10003 and 400 50035; the main expectation is what was observed (400 40009, 204 and a 500); what the point says is the named alternative: the fake before PAR-REST-02B for 5.a and 5.c, the fake on purpose for 6.a"
         );
 
         scenario.Step("0.connect", "connect the bot (GUILDS)").Connect(bot);
@@ -182,13 +183,13 @@ internal sealed class Ur009Positions : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(40009)
-                    .Or(CurrentFakeUntil("accepted: the entry that keeps its parent does not count", "PAR-REST-02B"), Expect.Status(204))
+                    .Or(FormerFake("accepted: the entry that keeps its parent does not count", "PAR-REST-02B"), Expect.Status(204))
             )
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(t1, t2, voice, category, category2)
                     .Never("CHANNEL_UPDATE")
-                    .Or(CurrentFakeUntil("the second channel is moved", "PAR-REST-02B"), other =>
+                    .Or(FormerFake("the second channel is moved", "PAR-REST-02B"), other =>
                         other.InOrder(Updated(t2).Where("parent_id", Json.Is(category))).Never(Updated(t1), Updated(voice))
                     )
             )
@@ -209,7 +210,7 @@ internal sealed class Ur009Positions : IProbeScenario
             .Expect(
                 Expect
                     .Status(204)
-                    .Or(CurrentFakeUntil("the unknown channel is refused", "PAR-REST-02B"), Expect.Status(404).Code(10003))
+                    .Or(FormerFake("the unknown channel is refused", "PAR-REST-02B"), Expect.Status(404).Code(10003))
                     .Or("a form error", Expect.Status(400).Code(50035))
             )
             .Observe("error message", "message");
@@ -241,16 +242,13 @@ internal sealed class Ur009Positions : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/channels")
             .Json($$"""[{"id": {{t1}}, "parent_id": {{category2}} }, {"id": {{t1}}, "parent_id": null}]""")
             .Expect(
-                Expect
-                    .Status(400)
-                    .Code(40009)
-                    .Or(CurrentFakeUntil("the channel cited twice counts once", "PAR-REST-02B"), Expect.Status(204))
+                Expect.Status(400).Code(40009).Or(FormerFake("the channel cited twice counts once", "PAR-REST-02B"), Expect.Status(204))
             )
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(t1, t2, voice, category, category2)
                     .Never("CHANNEL_UPDATE")
-                    .Or(CurrentFakeUntil("the last parent is applied", "PAR-REST-02B"), other =>
+                    .Or(FormerFake("the last parent is applied", "PAR-REST-02B"), other =>
                         other.InOrder(Updated(t1)).Never(Updated(t2), Updated(voice))
                     )
             );

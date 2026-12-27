@@ -66,19 +66,18 @@ public sealed class GuildDispatchTests
     }
 
     [Fact, Parity("GUILD_UPDATE")]
-    public async Task ModifyGuild_EmojiSeededAfterReady_GuildUpdateBringsItToTheCache()
+    public async Task ModifyGuild_EmojiSeededAfterReadyWithoutItsIntent_GuildUpdateBringsItToTheCache()
     {
-        // The emoji facts have no dispatch until M3-03E, even with the intent of GUILD_EMOJIS_UPDATE: the pump and FlushAsync pass over them.
+        // Without GUILD_EXPRESSIONS there is no GUILD_EMOJIS_UPDATE: the guild object of the next GUILD_UPDATE is what tells the new emoji.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var wave = guild.Emoji("wave");
-        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildEmojisAndStickers });
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var before = client.SequenceNumber;
 
         var party = guild.Emoji("party", options: new() { Animated = true });
-        discord.Seed.ApplicationEmoji("app");
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(before, client.SequenceNumber);
         Assert.Equal([wave], client.Cache.Guilds[guild.Id].Emojis.Keys);

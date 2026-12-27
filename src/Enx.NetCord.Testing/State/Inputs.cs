@@ -29,7 +29,8 @@ internal sealed record CreateGuildInput(
     string? IconHash = null,
     string? Description = null,
     ulong? EveryonePermissions = null,
-    bool WithBot = false
+    bool WithBot = false,
+    EquatableArray<string> Features = default
 );
 
 // Creates any guild channel (ADR 0013). Position null means "after the others of the sorting group". Settings that do not

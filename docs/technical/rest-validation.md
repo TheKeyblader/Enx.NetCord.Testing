@@ -162,8 +162,10 @@ nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`,
   (`preferred_locale`), `CommandValidators`, `ReactionValidators`, `MessageValidators`,
   `MessageFormReaders`, `InteractionCallbackValidators`, `DiscordError.InvalidChannelType` et
   `DiscordError.InvalidInteractionCallbackType`.
-- **Exception** : la liste des locales d'une commande (`CommandValidators`, dictionnaires de
-  localisation) s'écrit sans guillemets. C'est une autre hypothèse de forme, laissée telle quelle.
+- **Exceptions** : la liste des locales d'une commande (`CommandValidators`, dictionnaires de
+  localisation) s'écrit sans guillemets. C'est une autre hypothèse de forme, laissée telle quelle. La
+  création d'un salon d'annonces sans `NEWS` rend une liste **entre accolades**, observée
+  (`FormValidation.AddChoiceSet` ; « Types selon les fonctionnalités de la guilde »).
 - Les listes à une valeur des types de callback (`(1,)` pour un ping, `(8,)` pour une
   autocomplétion) et du type d'une option dans un groupe de sous-commandes (`(1,)`) sont des
   hypothèses : aucune de ces routes n'est observée.
@@ -479,14 +481,14 @@ reste du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name
 | `type` chaîne qui n'est pas un entier | 400 `50035`, `type` : `NUMBER_TYPE_COERCE` « Value "x" is not int32. » | 1 | observé au `PATCH` (UR-004, 3ᵉ et 4ᵉ exécutions) ; création : E14 |
 | `type` de l'énumération hors des dix valeurs (1, 3, 10, 11, 12, 17, 20), au `PATCH` et à la création | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21). » | 1, réuni avec les autres contraintes | observé pour 1, 3, 10, 11, 12 au `PATCH` d'un salon texte, pour 1, 3 et 11 à la création ; 10 et 12 à la création, 17 et 20 : extrapolation (E14) |
 | `PATCH`, `type` absent, `null` ou égal au type courant | 200, inchangé | — | observé pour un salon texte (UR-004) ; autres salons : E15 |
-| `PATCH`, salon **texte**, tout autre type des dix valeurs (5, 6, 21 compris) | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | 2 | observé pour 2, 5, 6 et 21 dans une guilde sans `NEWS` (UR-004, UR-065, 3ᵉ exécution 7.f et 7.g) ; autres valeurs : E14 |
-| `PATCH`, salon d'**annonces**, `type` 0 | 200, converti en texte ; à sens unique | 2 | conversion observée dans une guilde avec `NEWS` (UR-010, 9.d) ; sens unique : choix du fake (E18, UR-067) |
+| `PATCH`, salon **texte** d'une guilde sans `NEWS`, tout autre type des dix valeurs (5, 6, 21 compris) | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | 2 | observé pour 2, 5, 6 et 21 (UR-004, UR-065, 3ᵉ exécution 7.f et 7.g) ; autres valeurs : E14 |
+| `PATCH`, salon d'**annonces**, `type` 0 | 200, converti en texte ; à sens unique dans une guilde sans `NEWS` | 2 | conversion observée dans une guilde avec `NEWS` (UR-010, 9.d) ; sens unique sans `NEWS` : choix du fake (E18, UR-067) |
 | `PATCH`, salon d'**annonces**, tout autre type des dix valeurs | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | 2 | observé pour 2 dans une guilde avec `NEWS` (UR-010, 9.c) ; autres valeurs : extrapolation |
 | `PATCH`, salon qui ne se convertit jamais (voix, stage, catégorie, forum, media), tout autre type des dix valeurs | 400 `50035`, `type` : `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed » (sans point final) | 2 | observé pour un salon vocal, un stage, une catégorie et un forum (UR-004, 2ᵉ et 4ᵉ exécutions) ; media : E15 |
 | création, type 14 | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | 2, après la forme | observé (UR-004, 2ᵉ exécution) |
 | création, type 6 | 400 `50035`, `sku_id` : `CHANNEL_STORE_SKU_INVALID` « Store (and only) channels need an associated SKU » | 2, après la forme | observé (UR-004, 4ᵉ exécution) ; ordre : E16 |
 | création, type 21 | 400 `50035`, `application_id` : `APP_CHANNEL_REQUIRES_APPLICATION` « App channels need an associated application » | 2, après la forme | observé (UR-004, 4ᵉ exécution) ; ordre : E16 |
-| création, type 5 | 201 | — | écart assumé (E19, UR-066) |
+| création, types 5, 13 et 16 | selon les fonctionnalités de la guilde : section suivante | 2, après la forme | observé (UR-010) |
 
 - La liste de `BASE_TYPE_CHOICES` est « ce que ce salon peut être » : son type courant et les
   conversions que la guilde permet à l'appelant, en ordre croissant
@@ -503,9 +505,35 @@ reste du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name
   `AppChannelRequiresApplication`), après l'accès à la guilde et la limite de 500 salons, avant le
   parent. Le fake ne modélise ni `sku_id` ni `application_id` : les fournir ne change pas le refus
   (extrapolation).
-- Les fonctionnalités de guilde ne sont pas modélisées : le fake se comporte comme une guilde sans
-  `NEWS` pour la conversion, mais crée un salon d'annonces ou un stage dans toute guilde. À
-  implémenter (M4-REST-10, après `M4-ADR-10`) : contrôles par `features`.
+
+### Types selon les fonctionnalités de la guilde
+
+Décision : [ADR 0018](../adr/0018-guild-features.md), § 3. Contrôles de l'appelant `Bot`, dans l'opération
+d'état (phase 2, un refus à la fois) ; le seed n'y est pas soumis. Modèle : [`state.md`](state.md),
+« Fonctionnalités de la guilde ».
+
+| Cas | Réponse | Statut |
+| --- | --- | --- |
+| création, type 5, guilde sans `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}. » : **accolades**, les dix valeurs sans 5 | message observé (UR-010) ; rang : F3 |
+| création, type 13, guilde sans `COMMUNITY` | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | observé (UR-010) ; F1 |
+| création, type 16, toute guilde | 400 `50024`, sans arbre `errors` | observé sans fonctionnalité, puis avec `COMMUNITY` et `NEWS` (UR-010) ; F2 |
+| création, type 5 avec `NEWS`, type 13 avec `COMMUNITY` | 201 | observé avec les deux fonctionnalités ensemble ; F1 |
+| création, type 15, toute guilde | 201 | observé dans les deux guildes (UR-010) |
+| `PATCH`, salon texte, `type` 5, guilde avec `NEWS` | 200, converti, slowmode gardé ; le retour en 0 puis en 5 aussi | observé (UR-010, 1, 9.d, 9.e) |
+| `PATCH`, salon texte, tout autre type des dix valeurs, guilde avec `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | observé pour 14 (UR-010, 7.k) ; autres valeurs : extrapolation |
+
+La liste entre accolades est une forme de plus que le tuple de `FormatChoices` : `FormValidation.AddChoiceSet`
+l'écrit (valeurs dans l'ordre reçu, séparées par `, `), aucun handler ne compose le message. Le refus d'état
+(`AnnouncementChannelRequiresNews`) ne porte pas de `Choices` : `DiscordError.AnnouncementChannelRequiresNews`
+compose la liste depuis `ChannelValidators.GuildChannelTypes` moins 5.
+
+| | Hypothèse | Statut | Point |
+| --- | --- | --- | --- |
+| F1 | `NEWS` seule ouvre le type 5 (création et conversion) ; `COMMUNITY` seule ouvre le type 13 | lecture de `guild.mdx` et `channel.mdx` ; observées seulement ensemble | UR-010, UR-176 |
+| F2 | aucune fonctionnalité que le fake connaît n'ouvre le type 16 au bot | refus observé dans deux guildes ; ce qui l'ouvre : ni documenté ni observé | UR-010, UR-176 |
+| F3 | le refus du type 5 est de phase 2, seul, au rang des types 6, 14 et 21 : après la forme, l'accès et les 500 salons, avant le parent. `{"name":"","type":5}` rend donc `name` seul | extrapolation : une liste qui dépend de la guilde lit l'état | UR-176 |
+| F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | UR-176 |
+| F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
 ## `parent_id`
 
@@ -1179,13 +1207,54 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
 | salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
-## Emojis de guilde
+## Emojis et stickers
 
-`GET /guilds/{guild_id}/emojis` (`Routes/Emojis/EmojiRoutes.cs`) déclare la portée
-`RouteScope.Guild(GuildAccessProfile.Denied)` et n'a ni validateur ni query : ID mal formé ⇒ `50035`
-`guild_id`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`. Les permissions
-`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05). Les autres routes
-d'emojis sont à implémenter (M4-REST-04).
+Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Routes/Stickers/`
+(`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05).
+
+**Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied)` : ID mal formé ⇒
+`50035`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`, puis le corps, puis l'état (`10014` ou
+`10060`, puis les limites). Les routes d'application, `GET /stickers/{sticker_id}` et
+`GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
+`50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
+
+**Emoji** (`name`, `image`, `roles`).
+
+| Champ | Refus |
+| --- | --- |
+| `name` (requis à la création) | `BASE_TYPE_REQUIRED` ; non-chaîne (dont `null`) `BASE_TYPE_BAD_TYPE` ; hors 2-32 `BASE_TYPE_BAD_LENGTH` ; hors `A-Z a-z 0-9 _` `STRING_TYPE_REGEX` « String value did not match validation regex. » (les deux se cumulent) |
+| `image` (requis) | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_TYPE` ; `IMAGE_INVALID` « Invalid image data » hors data URI base64 png, jpeg, jpg, gif, webp, avif non vide ; plus de 256 Kio décodés : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 256.0 kb. » |
+| `roles` | tableau de 1521 IDs sans doublon (`FormValidation.ReadSnowflakeArray`) ; au `PATCH`, `null` ou `[]` retire la restriction. Un ID qui n'est pas un rôle de la guilde est **ignoré** pour le bot |
+| emoji d'application, nom déjà pris | `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this application. Applications can not have duplicate emoji names. » (état, à la création et au `PATCH`) |
+
+`animated` : type déclaré `gif`, ou WebP dont l'en-tête étendu porte le drapeau d'animation
+(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, pas aux `POST` ni aux `PATCH`.
+
+**Sticker.** `POST` lit un `multipart/form-data` (`RestMultipart`) : `name` et `tags` requis, `description`
+facultative, `file` requis. Un corps qui n'est pas multipart n'a aucun champ (`BASE_TYPE_REQUIRED` sur les
+trois) ; un multipart illisible ⇒ `50109`. `PATCH` lit du JSON.
+
+| Champ | Refus |
+| --- | --- |
+| `name` | 2-30, `BASE_TYPE_BAD_LENGTH` |
+| `description` | `""` admise, sinon 2-100 ; `null` admis au `PATCH` |
+| `tags` | 1-200 |
+| `file` | plus de 512 Kio : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 512.0 kb. » ; puis, sans autre erreur, un type de partie qui n'est ni `image/png`, ni `image/gif`, ni `application/json` ⇒ `50046` (`DiscordError.InvalidFileUploaded`) |
+
+L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`). Les routes de stickers
+écrivent toujours `user`. `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
+`10061`.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| `STRING_TYPE_REGEX` pour `-` et `é` ; rôle inconnu ignoré au `POST` ; WebP animé ⇒ `animated` ; `user` absent des `POST`/`PATCH` d'emoji de guilde ; `10014` d'un emoji absent ou supprimé | observé le 2026-12-27 | UR-078 |
+| message d'`APPLICATION_EMOJI_NAME_ALREADY_TAKEN`, casse distinguée ; `user` absent du `POST` ; `10002` d'une application inconnue (`GET` de la liste), `20012` de celle d'un autre bot | observé le 2026-12-27 (`20012` : injectable seulement) | UR-079 |
+| `10060` « Unknown sticker » aux deux `GET` ; liste vide `[]` | observé le 2026-12-27 | UR-080 |
+| jeu de caractères exact d'un nom ; rôle inconnu ignoré au `PATCH` ; 256 Kio et son code ; `30008`/`30018` | hypothèse | UR-078 |
+| `10002` sur les autres routes d'application ; `user` absent du `PATCH` d'application ; `30008` au 2001ᵉ | extrapolé ou hypothèse | UR-079 |
+| routes d'application : `50035` du corps avant `10002` (« Ordre ») | hypothèse | UR-079 |
+| format lu dans le fichier, `description` vide, 512 Kio, `50046`, `30039`, `user` rendu au `POST` et au `PATCH`, `GET /stickers/{id}` sans adhésion | hypothèse | UR-080 |
 
 ## Observé, extrapolé, à confirmer
 
@@ -1215,8 +1284,8 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | observé : le refus pour un salon vocal (2026-12-03) et pour un stage, une catégorie et un forum (2026-12-27), la phase 2 et le type courant accepté pour un salon vocal ; extrapolé : media | UR-004, UR-010 |
 | E16 | création : `50024` pour 14, `50035` sur `sku_id` pour 6 et sur `application_id` pour 21 ; ces trois refus après un `50035` de forme | observé : les trois réponses (6 et 21 le 2026-12-27) et l'ordre pour 14 ; extrapolé : l'ordre pour 6 et 21, et le refus quand `sku_id` ou `application_id` est fourni | UR-004 |
 | E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (E17 « seul `type` coupe » démentie), puis à la création d'un salon et au `PATCH` d'une guilde le 2026-12-27 ; extrapolée aux autres routes (UR-074) | UR-004, UR-074 |
-| E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | liste et 5 → 0 observés dans une guilde avec `NEWS` (UR-010) ; `(0,)` après la conversion : choix du fake, qui se comporte en guilde sans `NEWS` | UR-067 ; UR-010 |
-| E19 | création d'un type 5 (ou 13) dans une guilde sans la fonctionnalité : le fake crée le salon | écart assumé : Discord refuse (`50035` pour 5, `50024` pour 13, UR-010) ; à traiter par M4-REST-10 | UR-066 ; UR-010 |
+| E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | liste et 5 → 0 observés dans une guilde avec `NEWS` (UR-010) ; `(0,)` après la conversion, dans une guilde sans `NEWS` : choix du fake (un salon d'annonces n'y vient que du seed) | UR-067 ; UR-010 |
+| E19 | création d'un type 5 (ou 13) dans une guilde sans la fonctionnalité : le fake crée le salon | démentie le 2026-12-10 (UR-010) : le fake refuse (`50035` pour 5, `50024` pour 13), « Types selon les fonctionnalités de la guilde » | UR-010 ; UR-176 |
 | E20 | corps qui porte des octets non UTF-8 ou un substitut échappé isolé, dans n'importe quelle chaîne : `50109`, rien écrit. `message.mdx` (« Discord may strip … invalid unicode characters » du contenu) laisse ouvert que Discord retire un substitut isolé au lieu de refuser | hypothèse, sans source pour le refus | UR-162 |
 
 E3 étant démentie pour les réactions, la correction est locale : la forme de l'emoji
@@ -1234,10 +1303,10 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 | --- | --- | --- |
 | A — hiérarchie | **observé le 2026-12-06**, plus d'hypothèse : codes de champ et messages des refus de parent (tableau de `parent_id`) ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
 | B — positions | **observé le 2026-12-10** : position « 1 + max du groupe » ; pas de renumérotation des voisins ; position inchangée par un déplacement ; listing par ID ; `40009` dès que deux entrées portent `parent_id` ; ID inconnu ignoré (204). Restent : position du premier salon d'une guilde neuve ; ordre des `CHANNEL_UPDATE` du lot de positions ; second `CHANNEL_UPDATE` (catégorie parente) d'un déplacement, non modélisé (M3-03C) | UR-009 |
-| C — types | **observé le 2026-12-10**, plus d'hypothèse : la conversion vers les annonces garde le slowmode ; un salon d'annonces prend `rate_limit_per_user` et n'a `default_thread_rate_limit_per_user` qu'une fois posé ; refus de `topic`, `bitrate`, `user_limit` et `default_tag_setting` ; bitrate par défaut 64000 ; tout `PATCH` accepté est annoncé. Restent : conversion appliquée avant les autres champs ; `topic` sur un salon vocal avec une autre valeur, sur un stage et à la création ; statut HTTP de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; les autres champs hors de leur famille validés puis ignorés ; création des types 5 et 13 sans la fonctionnalité (E19) et du type 16 | UR-010 |
+| C — types | **observé le 2026-12-10**, plus d'hypothèse : la conversion vers les annonces garde le slowmode ; un salon d'annonces prend `rate_limit_per_user` et n'a `default_thread_rate_limit_per_user` qu'une fois posé ; refus de `topic`, `bitrate`, `user_limit` et `default_tag_setting` ; bitrate par défaut 64000 ; tout `PATCH` accepté est annoncé. Restent : conversion appliquée avant les autres champs ; `topic` sur un salon vocal avec une autre valeur, sur un stage et à la création ; statut HTTP de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; les autres champs hors de leur famille validés puis ignorés. La création des types 5, 13 et 16 suit les fonctionnalités de la guilde | UR-010 |
 
-Dans une guilde du fake, « slowmode gardé » et « conversion avant les autres champs » ne se voient par
-REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les tests d'état en `StateCaller.Fixture`.
+Par REST, « slowmode gardé » et « conversion avant les autres champs » se voient pour 5 → 0 dans toute guilde,
+et pour 0 → 5 dans une guilde avec `NEWS`.
 
 ## À implémenter
 
@@ -1245,7 +1314,6 @@ REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les tests d'état
 | --- | --- |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 4 d'« Ordre des refus d'une tentative » et E2 |
 | PAR-REST-07B, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
-| M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

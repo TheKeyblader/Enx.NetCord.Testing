@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -140,6 +141,87 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError UnknownReactionEmoji() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
 
+    /// <summary>404 with code 10002: no application has this ID (observed on the emoji routes, UR-079).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownApplication() => new(HttpStatusCode.NotFound, 10002, "Unknown Application");
+
+    /// <summary>
+    /// 403 with code 20012: the application belongs to another bot (observed on the emoji routes, UR-079). The fake holds one application,
+    /// so no request produces it: a test injects it.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnauthorizedForApplication() =>
+        new(HttpStatusCode.Forbidden, 20012, "You are not authorized to perform this action on this application");
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>name</c>, <c>APPLICATION_EMOJI_NAME_ALREADY_TAKEN</c>: another emoji of the application has the name. Code and
+    /// message are observed (UR-079).
+    /// </summary>
+    /// <param name="name">The name sent.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError ApplicationEmojiNameTaken(string name) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "name",
+                "APPLICATION_EMOJI_NAME_ALREADY_TAKEN",
+                $"An emoji named {name} already exists for this application. Applications can not have duplicate emoji names."
+            )
+        );
+
+    /// <summary>
+    /// 400 with code 30008: the 50 static emoji slots of the guild are full. The code is documented; the status and the message are
+    /// hypotheses (UR-078).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxEmojisReached() => MaxEmojisReached(FakeDiscordState.MaxStaticEmojisPerGuild);
+
+    /// <summary>
+    /// <see cref="MaxEmojisReached()"/> with the number of slots in the message: 2000 for the application (a hypothesis, UR-079).
+    /// </summary>
+    /// <param name="limit">The number of slots.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxEmojisReached(int limit) =>
+        new(HttpStatusCode.BadRequest, 30008, $"Maximum number of emojis reached ({limit.ToString(CultureInfo.InvariantCulture)})");
+
+    /// <summary>
+    /// 400 with code 30018: the 50 animated emoji slots of the guild are full. The code is documented; the status and the message are
+    /// hypotheses (UR-078).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxAnimatedEmojisReached() =>
+        new(
+            HttpStatusCode.BadRequest,
+            30018,
+            $"Maximum number of animated emojis reached ({FakeDiscordState.MaxAnimatedEmojisPerGuild.ToString(CultureInfo.InvariantCulture)})"
+        );
+
+    /// <summary>404 with code 10060: no such sticker (observed, UR-080).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownSticker() => new(HttpStatusCode.NotFound, 10060, "Unknown sticker");
+
+    /// <summary>404 with code 10061: no such sticker pack. The fake has no pack; the message is the documented one.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownStickerPack() => new(HttpStatusCode.NotFound, 10061, "Unknown sticker pack");
+
+    /// <summary>
+    /// 400 with code 30039: the 5 sticker slots of the guild are full. The code is documented; the status and the message are hypotheses
+    /// (UR-080).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxStickersReached() =>
+        new(
+            HttpStatusCode.BadRequest,
+            30039,
+            $"Maximum number of stickers reached ({FakeDiscordState.MaxStickersPerGuild.ToString(CultureInfo.InvariantCulture)})"
+        );
+
+    /// <summary>
+    /// 400 with code 50046: the uploaded file is refused (a sticker of a type that is none of PNG, GIF and Lottie, or a Lottie in a guild
+    /// that may not have one). The code is documented; its use here is a hypothesis (UR-080).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidFileUploaded() => new(HttpStatusCode.BadRequest, 50046, "Invalid file uploaded");
+
     /// <summary>
     /// 403 with code 30010: the message already has 20 distinct reactions. The code is documented; the status and the message are observed
     /// on Discord (UR-014).
@@ -272,10 +354,11 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of (0,).": a text or announcement channel cannot become the requested type
-    /// (only text and announcement convert, and the bot turns a channel into an announcement channel only in a guild with <c>NEWS</c>, which no guild of
-    /// the fake has). Observed on Discord for a text channel of a guild without <c>NEWS</c> (UR-004 § 2 and second run, 2.a and 13.a, UR-065); the list is
-    /// the type of the channel plus the conversions the caller may make (ADR 0005, amendment 05C, revision M1-ADR-05G): <c>(0,)</c> for a text channel,
-    /// <c>(0, 5)</c> for an announcement channel (a choice of the fake). Used by <c>PATCH /channels/{channel_id}</c> only.
+    /// (only text and announcement convert, and the bot turns a channel into an announcement channel only in a guild with <c>NEWS</c>). The list is
+    /// the type of the channel plus the conversions the caller may make (ADR 0005, amendment 05C; ADR 0018): <c>(0,)</c> for a text channel of a
+    /// guild without <c>NEWS</c> (observed, UR-004 § 2 and second run, 2.a and 13.a), <c>(0, 5)</c> for a text channel of a guild with it (observed,
+    /// UR-010) and for an announcement channel (observed with <c>NEWS</c>, UR-010; a choice of the fake without it). Used by
+    /// <c>PATCH /channels/{channel_id}</c> only.
     /// </summary>
     /// <param name="choices">The values the field may take, ascending.</param>
     /// <returns>The error.</returns>
@@ -294,6 +377,20 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError ChannelTypeChangeInvalid() =>
         InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}.": an announcement channel
+    /// (type 5) is created in a guild without <c>NEWS</c>. The list is the channel types of a guild without 5, between braces. Observed on
+    /// Discord (UR-010).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError AnnouncementChannelRequiresNews()
+    {
+        var errors = new FormErrors();
+        var choices = ChannelValidators.GuildChannelTypes.Where(type => type != (int)ChannelKind.GuildAnnouncement).ToArray();
+        FormValidation.AddChoiceSet(errors, "type", choices);
+        return InvalidFormBody(errors);
+    }
 
     /// <summary>
     /// 400 <c>50035</c> on <c>sku_id</c>, <c>CHANNEL_STORE_SKU_INVALID</c>: a store channel (type 6) is created without an SKU. Observed on Discord
@@ -483,7 +580,16 @@ internal sealed class DiscordError
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the name, such as <c>name</c> or <c>3.options.0.name</c>.</param>
     /// <returns><paramref name="errors"/>.</returns>
-    public static FormErrors AddInvalidCommandName(FormErrors errors, string path) =>
+    public static FormErrors AddInvalidCommandName(FormErrors errors, string path) => AddStringRegex(errors, path);
+
+    /// <summary>
+    /// Adds the field error of a string that does not fit its pattern, <c>STRING_TYPE_REGEX</c>. Code and message are observed for the name
+    /// of an emoji (UR-078). The only writer of the message.
+    /// </summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddStringRegex(FormErrors errors, string path) =>
         errors.Add(path, "STRING_TYPE_REGEX", "String value did not match validation regex.");
 
     /// <summary>400 <c>50035</c> on <c>name</c> of a command: another command of the scope has this type and name. The field code is a hypothesis (reported by fauxcord).</summary>
@@ -632,9 +738,19 @@ internal sealed class DiscordError
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
             StateFailureKind.CannotMessageUser => CannotMessageUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
+            StateFailureKind.AnnouncementChannelRequiresNews => AnnouncementChannelRequiresNews(),
             StateFailureKind.StoreChannelRequiresSku => StoreChannelRequiresSku(),
             StateFailureKind.AppChannelRequiresApplication => AppChannelRequiresApplication(),
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
+            StateFailureKind.MaxGuildEmojis or StateFailureKind.MaxApplicationEmojis => MaxEmojisReached(failure.Limit),
+            StateFailureKind.MaxGuildAnimatedEmojis => MaxAnimatedEmojisReached(),
+            StateFailureKind.UnknownApplication => UnknownApplication(),
+            StateFailureKind.DuplicateEmojiName => ApplicationEmojiNameTaken(
+                failure.Name ?? throw new InvalidOperationException("A DuplicateEmojiName failure carries its name.")
+            ),
+            StateFailureKind.UnknownSticker => UnknownSticker(),
+            StateFailureKind.MaxGuildStickers => MaxStickersReached(),
+            StateFailureKind.StickerFormatNotAllowed => InvalidFileUploaded(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
@@ -724,6 +840,14 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 40009) => OnlyOneParentChange(),
             (HttpStatusCode.NotFound, 10014) => UnknownEmoji(),
             (HttpStatusCode.BadRequest, 10014) => UnknownReactionEmoji(),
+            (HttpStatusCode.NotFound, 10002) => UnknownApplication(),
+            (HttpStatusCode.NotFound, 10060) => UnknownSticker(),
+            (HttpStatusCode.NotFound, 10061) => UnknownStickerPack(),
+            (HttpStatusCode.BadRequest, 30039) => MaxStickersReached(),
+            (HttpStatusCode.BadRequest, 50046) => InvalidFileUploaded(),
+            (HttpStatusCode.Forbidden, 20012) => UnauthorizedForApplication(),
+            (HttpStatusCode.BadRequest, 30008) => MaxEmojisReached(),
+            (HttpStatusCode.BadRequest, 30018) => MaxAnimatedEmojisReached(),
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),

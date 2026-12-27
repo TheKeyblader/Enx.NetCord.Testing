@@ -415,6 +415,7 @@ internal sealed partial class FakeDiscordState
             {
                 IconHash = input.IconHash,
                 Description = input.Description,
+                Features = DistinctFeatures(input.Features),
             };
             var everyone = new RoleEntity(id, id, "@everyone", NextOrdinal())
             {

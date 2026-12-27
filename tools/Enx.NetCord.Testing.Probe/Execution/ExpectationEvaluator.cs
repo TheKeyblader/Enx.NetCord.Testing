@@ -141,6 +141,7 @@ internal static class ExpectationEvaluator
             JsonExpectation.AbsentValue => !exists,
             JsonExpectation.AbsentOrNullValue => !exists || isNull,
             JsonExpectation.Null => isNull,
+            JsonExpectation.CountAtMost count => value is JsonArray items && items.Count <= count.Value,
             JsonExpectation.Number number => exists && value is JsonValue v && v.TryGetValue<long>(out var l) && l == number.Value,
             JsonExpectation.Text text => exists && value is JsonValue v && v.TryGetValue<string>(out var s) && s == text.Value,
             JsonExpectation.Flag flag => exists && value is JsonValue v && v.TryGetValue<bool>(out var b) && b == flag.Value,
@@ -154,6 +155,8 @@ internal static class ExpectationEvaluator
                 && resolve(entry.Key) is { } key
                 && keyed.TryGetPropertyValue(key, out var held)
                 && CheckBody(new BodyExpectation(entry.Path, entry.Value), held, resolve) is null,
+            JsonExpectation.Item item => ElementOf(value as JsonArray, resolve(item.Id)) is { } element
+                && CheckBody(new BodyExpectation(item.Path, item.Value), element, resolve) is null,
             _ => false,
         };
 
@@ -167,8 +170,20 @@ internal static class ExpectationEvaluator
             exists = JsonPath.TryGet(shown, body.Path, out value);
         }
 
+        // A list searched by ID (every channel of a guild) is too long to be quoted: its element alone is.
+        if (body.Value is JsonExpectation.Item searched)
+        {
+            value = ElementOf(value as JsonArray, resolve(searched.Id));
+            exists = value is not null;
+        }
+
         return $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
     }
+
+    private static JsonObject? ElementOf(JsonArray? list, string? id) =>
+        id is null
+            ? null
+            : list?.OfType<JsonObject>().FirstOrDefault(e => e["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id);
 
     // A proof: false unless the role is found and its permissions can be read.
     private static bool HoldsNone(JsonArray? roles, string? id, ulong permissions) =>

@@ -206,6 +206,85 @@ public sealed class ReactionDispatchTests
         );
     }
 
+    [Theory, Parity("MESSAGE_REACTION_ADD"), Parity("MESSAGE_REACTION_REMOVE"), Parity("MESSAGE_REACTION_REMOVE_EMOJI")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reactions_DeletedEmoji_NameIsNullInAddAndRemoveButKeptInRemoveEmoji(bool ofTheGuild)
+    {
+        // « name may be null when custom emoji data is not available (for example, if it was deleted from the guild) » in _ADD and _REMOVE
+        // (emoji.mdx, « Custom Emoji Examples »), _REMOVE_EMOJI not being named: always null in the first two, kept in the third, and animated
+        // kept in all, are hypotheses, to be confirmed (UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var emoji = ofTheGuild
+            ? guild.Emoji("party", options: new() { Animated = true })
+            : discord.Seed.ApplicationEmoji("party", options: new() { Animated = true });
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("vote", alice);
+        general.Reaction(message, $"party:{emoji}", alice);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions });
+        var events = new ConcurrentQueue<(string Event, ulong? Id, string? Name, bool Animated)>();
+        client.MessageReactionAdd += args =>
+        {
+            events.Enqueue(("add", args.Emoji.Id, args.Emoji.Name, args.Emoji.Animated));
+            return default;
+        };
+        client.MessageReactionRemove += args =>
+        {
+            events.Enqueue(("remove", args.Emoji.Id, args.Emoji.Name, args.Emoji.Animated));
+            return default;
+        };
+        client.MessageReactionRemoveEmoji += args =>
+        {
+            events.Enqueue(("clear", args.Emoji.Id, args.Emoji.Name, args.Emoji.Animated));
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        if (ofTheGuild)
+        {
+            await client.Rest.DeleteGuildEmojiAsync(guild.Id, emoji, cancellationToken: Ct);
+        }
+        else
+        {
+            await client.Rest.DeleteApplicationEmojiAsync(discord.ApplicationId, emoji, cancellationToken: Ct);
+        }
+
+        var named = new ReactionEmojiProperties("party", emoji);
+        await client.Rest.AddMessageReactionAsync(general.Id, message, named, cancellationToken: Ct);
+        await client.Rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, named, cancellationToken: Ct);
+        await client.Rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, named, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([("add", emoji, null, true), ("remove", emoji, null, true), ("clear", emoji, "party", true)], events);
+    }
+
+    [Fact, Parity("MESSAGE_REACTION_ADD"), Parity("MESSAGE_REACTION_REMOVE")]
+    public async Task Reactions_DeletedEmoji_RawShapeWritesTheNullName()
+    {
+        // The second example of « Custom Emoji Examples » (emoji.mdx): { "id": "…", "name": null }.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        guild.Emoji("wave", id: CustomEmojiId);
+        var general = guild.TextChannel("general");
+        var message = general.Message("vote", guild.Member("alice"));
+        general.Reaction(message, $"wave:{CustomEmojiId}", guild.Member("bob"));
+        using var rest = discord.CreateRestClient();
+        await rest.DeleteGuildEmojiAsync(guild.Id, CustomEmojiId, cancellationToken: Ct);
+        using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessageReactions);
+        var named = new ReactionEmojiProperties("wave", CustomEmojiId);
+
+        await rest.AddMessageReactionAsync(general.Id, message, named, cancellationToken: Ct);
+        var added = await ReceiveDispatchAsync(connection, "MESSAGE_REACTION_ADD");
+        await rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, named, cancellationToken: Ct);
+        var removed = await ReceiveDispatchAsync(connection, "MESSAGE_REACTION_REMOVE");
+
+        Assert.All([added, removed], d =>
+            Assert.Equal($$"""{"id":"{{CustomEmojiId}}","name":null}""", d.GetProperty("emoji").GetRawText())
+        );
+    }
+
     [Fact, Parity("MESSAGE_REACTION_REMOVE"), Parity("MESSAGE_REACTION_REMOVE_ALL"), Parity("MESSAGE_REACTION_REMOVE_EMOJI")]
     public async Task RemoveReactions_GuildChannel_RemoveRemoveEmojiAndRemoveAllAreReceived()
     {

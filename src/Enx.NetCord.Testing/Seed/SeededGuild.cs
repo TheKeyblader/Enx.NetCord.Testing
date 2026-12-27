@@ -56,10 +56,8 @@ public sealed class SeededGuild
 
     /// <summary>Creates an announcement channel outside any category and returns its handle.</summary>
     /// <remarks>
-    /// The seed takes no slowmode for an announcement channel, so a nonzero <see cref="SeededChannelOptions.Slowmode"/> throws
-    /// <see cref="ArgumentException"/>.
-    /// Seeding is the way to get an announcement channel into a conversion test: the guilds of the fake behave like guilds without the
-    /// NEWS feature, where Discord refuses to convert a text channel into an announcement channel.
+    /// The seed neither needs nor adds a feature: any guild accepts an announcement channel, although the bot creates one through REST
+    /// only in a guild with <see cref="GuildFeatures.News"/>.
     /// </remarks>
     /// <param name="name">The channel name.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
@@ -67,7 +65,6 @@ public sealed class SeededGuild
     /// <returns>A handle on the channel.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
-    /// <exception cref="ArgumentException">An option has no object for an announcement channel.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
     public SeededTextChannel AnnouncementChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
@@ -88,7 +85,10 @@ public sealed class SeededGuild
         new(_fake, Create(ChannelKind.GuildVoice, name, id, options).Id);
 
     /// <summary>Creates a stage channel outside any category and returns its handle.</summary>
-    /// <remarks>The fake does not check the guild's features: any guild accepts a stage channel (ADR 0013, § 5).</remarks>
+    /// <remarks>
+    /// The seed neither needs nor adds a feature: any guild accepts a stage channel, although the bot creates one through REST only in a
+    /// guild with <see cref="GuildFeatures.Community"/>.
+    /// </remarks>
     /// <param name="name">The channel name.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
@@ -114,6 +114,22 @@ public sealed class SeededGuild
     public SeededForumChannel ForumChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
         new(_fake, Create(ChannelKind.GuildForum, name, id, options).Id);
 
+    /// <summary>Creates a media channel (NetCord's <c>MediaForumGuildChannel</c>) outside any category and returns its handle.</summary>
+    /// <remarks>
+    /// The seed is the only way to get one: the bot cannot create a media channel through REST, in any guild. It takes the options of a
+    /// forum, its topic (the guidelines) being at most 4096 characters long.
+    /// </remarks>
+    /// <param name="name">The channel name.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>A handle on the channel.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
+    public SeededForumChannel MediaChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildMedia, name, id, options).Id);
+
     private ChannelSnapshot Create(ChannelKind kind, string name, ulong? id, SeededChannelOptions? options) =>
         SeedChannels.Create(_fake, Id, null, kind, name, id, options);
 
@@ -138,6 +154,22 @@ public sealed class SeededGuild
         return SeedGuard.Unwrap(_fake.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(Id, name, id))).Id;
     }
 
+    /// <summary>Replaces the features of the guild, as an administrator or Discord would; an empty list removes them all.</summary>
+    /// <remarks>
+    /// Existing channels stay. The state publishes a guild update, which the Gateway sends as <c>GUILD_UPDATE</c>, only if the set
+    /// changes (the order does not count); no REST request is recorded and no ID is allocated. It works on a guild without the bot,
+    /// where nothing is dispatched.
+    /// </remarks>
+    /// <param name="features">
+    /// The complete set of features, as Discord writes them (<see cref="GuildFeatures"/>); a name given twice counts once. Read and
+    /// copied at the call.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="features"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A name is <see langword="null"/>, empty or not made of <c>A-Z</c>, <c>0-9</c> and <c>_</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild no longer exists. Nothing is written.</exception>
+    public void SetFeatures(IEnumerable<string> features) => SeedGuard.SetFeatures(_fake, Id, features);
+
     /// <summary>Creates a custom emoji of this guild, as a member other than the bot would, and returns its ID.</summary>
     /// <remarks>
     /// The uploader is the guild owner unless <see cref="SeededEmojiOptions.CreatorId"/> says otherwise. The seed is not limited by the
@@ -157,6 +189,30 @@ public sealed class SeededGuild
     /// </exception>
     public ulong Emoji(string name, ulong? id = null, SeededEmojiOptions? options = null) =>
         SeedGuard.CreateGuildEmoji(_fake, Id, name, id, options);
+
+    /// <summary>Creates a sticker of this guild, as a member other than the bot would, and returns its ID.</summary>
+    /// <remarks>
+    /// The uploader is the guild owner unless <see cref="SeededStickerOptions.CreatorId"/> says otherwise. The seed is not limited by the
+    /// sticker slots of an unboosted guild, and may create a Lottie sticker. It publishes what a REST creation publishes and records no
+    /// REST request.
+    /// </remarks>
+    /// <param name="name">The name: 2 to 30 characters.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The sticker ID.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="name"/> or <see cref="SeededStickerOptions.Description"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="id"/> is zero, the name is not 2 to 30 characters long, the description is neither empty nor 2 to 100 characters
+    /// long, the tags are not 1 to 200 characters long, or the format is not a sticker format.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild no longer exists, the uploader does not exist, or the ID was already assigned in this fake.
+    /// </exception>
+    public ulong Sticker(string name, ulong? id = null, SeededStickerOptions? options = null) =>
+        SeedGuard.CreateGuildSticker(_fake, Id, name, id, options);
 
     /// <summary>Creates a user and guild membership together and returns the user ID.</summary>
     /// <remarks>

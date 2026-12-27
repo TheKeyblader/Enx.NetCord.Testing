@@ -8,8 +8,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
 /// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
 /// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
-/// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>) and
-/// interactions (<see cref="InteractionDispatches"/>).
+/// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
+/// stickers (<see cref="ExpressionDispatches"/>) and interactions (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
@@ -83,7 +83,10 @@ internal static class GatewayDispatches
             InviteCreated created => [InviteDispatches.CreateOf(created)],
             InviteDeleted deleted => [InviteDispatches.DeleteOf(deleted)],
 
-            // Emojis and stickers (M3-03E) and the internal facts produce nothing yet.
+            GuildEmojisUpdated updated => [ExpressionDispatches.EmojisUpdateOf(updated)],
+            GuildStickersUpdated updated => [ExpressionDispatches.StickersUpdateOf(updated)],
+
+            // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],
         };
     }

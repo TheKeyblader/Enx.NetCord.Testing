@@ -8,7 +8,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-008, lot A: the parent of a channel and the deletion of a category. The expectation of a step is the hypothesis of the point
 /// (ADR 0013), which the fake follows: the error codes of <c>parent_id</c>, then the dispatches of the deletion of a category (a
 /// <c>CHANNEL_UPDATE</c> per child, then the <c>CHANNEL_DELETE</c>) and of a channel that holds messages (no <c>MESSAGE_DELETE</c>).
-/// Step 2.c expects what was observed (2026-12-06), which the fake does not answer yet (PAR-REST-02A).
+/// Step 2.c expects what was observed (2026-12-06), which the fake answers since PAR-REST-02A.
 /// </summary>
 internal sealed class Ur008CategoryParent : IProbeScenario
 {
@@ -28,11 +28,24 @@ internal sealed class Ur008CategoryParent : IProbeScenario
         var other = scenario.TempTextChannel(g1, "ur008-other");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
 
-        scenario.Costs(
+        const string createLimit = "no documented limit: Discord may rate-limit the creation of channels in a guild";
+
+        // The two temporary channels of the preparation; each step counts what it creates.
+        scenario.Costs(Cost.Quota("channels-create", 2, createLimit));
+        scenario.CostsOf(Cost.Quota("channels-create", 1, createLimit), "2.a", "2.b", "3.a", "4.a", "5.a");
+        scenario.CostsOf(Cost.Quota("channels-create", 51, createLimit), "3.b");
+        scenario.CostsOf(Cost.Quota("channels-create", 3, createLimit), "4.b");
+        scenario.CostsOf(
             Cost.Destructive(
                 "creates, then deletes, about 60 channels of $G1: two categories, the 50 children of a third and a 51st attempt, a fourth category and its three children, one channel with messages"
             ),
-            Cost.Quota("channels-create", 61, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+            "2.a",
+            "2.b",
+            "3.a",
+            "3.b",
+            "4.a",
+            "4.b",
+            "5.a"
         );
         scenario.Deviation(
             "0.connect: the bot connects with GUILDS and GUILD_MESSAGES, not GUILDS alone: step 5 must be able to see a MESSAGE_DELETE for its absence to mean something"
@@ -106,7 +119,7 @@ internal sealed class Ur008CategoryParent : IProbeScenario
                     .Code(50035)
                     .FieldError("parent_id", "CHANNEL_PARENT_INVALID_PARENT")
                     .Or(
-                        CurrentFakeUntil("CHANNEL_PARENT_INVALID", "PAR-REST-02A"),
+                        FormerFake("CHANNEL_PARENT_INVALID", "PAR-REST-02A"),
                         Expect.Status(400).Code(50035).FieldError("parent_id", "CHANNEL_PARENT_INVALID")
                     )
                     .Or("a category with a parent is accepted", Expect.Status(200))
