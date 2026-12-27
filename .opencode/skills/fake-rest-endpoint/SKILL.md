@@ -114,9 +114,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Une valeur que tout lecteur doit rendre pareil se résout **dans l'état**, jamais par un repli (`?? _botId`)
   dans un `*Wire` ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou.
 - **Lot validé en entier puis appliqué** (`PATCH …/channels`, `PATCH …/roles`) : contrôler tous les éléments
-  (existence), puis la règle de lot (`40009`…), puis les invariants par élément, **puis** écrire dans l'ordre du
-  tableau ; publier un fait par objet **réellement** différent après le lot (comparer avant/après), pas un par
-  entrée. Un refus d'état qui vise l'entrée N porte `StateFailure.Index` (`failure with { Index = i }`) et la
+  (existence, quand la route la refuse : `PATCH …/channels` **ignore** un ID inconnu), puis la règle de lot
+  (`40009`, comptée sur les entrées reçues et non sur les changements), puis les invariants par élément,
+  **puis** écrire dans l'ordre du tableau ; publier un fait par objet **réellement** différent après le lot
+  (comparer avant/après), pas un par entrée. Un refus d'état qui vise l'entrée N porte `StateFailure.Index` (`failure with { Index = i }`) et la
   fabrique prend `int? index` pour écrire `N.parent_id`.
 - Corps racine tableau : `request.Body.TryParseJson` (`50109`), racine non tableau ⇒ `AddBadType(errors, "",
   "array")`, puis une `errors.Scope("<indice>")` par élément (chemins `0.id`, `1.position`).

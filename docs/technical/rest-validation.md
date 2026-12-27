@@ -580,10 +580,14 @@ Validateur : `GuildValidators.ValidateChannelPositions`. Opération :
   (`MODEL_TYPE_CONVERT` à l'indice sinon) ; `id` requis ; `position` ≥ 0, `null` = inchangé ;
   `parent_id` à trois états ; `lock_permissions` validé, sans effet avant M4-REST-05. Erreurs à
   `N.champ`.
-- Phase 2, dans l'ordre : accès à la guilde ; ID qui n'est pas un salon de la guilde ⇒ 404
-  `10003`, rien n'est écrit ; plus d'une entrée dont le `parent_id` diffère du parent courant ⇒ 400
+- Phase 2, dans l'ordre : accès à la guilde ; plus d'une entrée qui porte `parent_id` (parent courant
+  ou salon répété compris : observé, UR-009 ; `null` et ID inconnu comptés : extrapolation) ⇒ 400
   `40009` « Only one channel can have a parent_id modified at a time » ; invariants de parent.
+- Une entrée dont l'ID n'est pas un salon de la guilde est ignorée (observé pour un ID inconnu,
+  UR-009 ; autre guilde : extrapolation) ; il n'y a pas de `10003` sur cette route.
 - Réponse 204 ; un `ChannelUpdated` par salon réellement changé.
+- **Divergence volontaire** : une entrée sans `id` répond 400 `50035` (`N.id`, `BASE_TYPE_REQUIRED`) ;
+  Discord répond 500 `code` 0 (observé et reproduit le 2026-12-10, UR-009), que le fake ne copie pas.
 
 ## Salons privés
 
@@ -1218,7 +1222,7 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 | Lot | Hypothèses | Point |
 | --- | --- | --- |
 | A — hiérarchie | **observé le 2026-12-06**, plus d'hypothèse : codes de champ et messages des refus de parent (tableau de `parent_id`) ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
-| B — positions | groupes de tri ; position par défaut d'un nouveau salon ; pas de renumérotation des voisins ; position inchangée par un déplacement ; ordre de `GET /guilds/{guild_id}/channels` par ID ; sens de « changes `parent_id` » pour `40009` ; `10003` pour un ID inconnu et ordre des `CHANNEL_UPDATE` du lot de positions | UR-009 |
+| B — positions | **observé le 2026-12-10** : position « 1 + max du groupe » ; pas de renumérotation des voisins ; position inchangée par un déplacement ; listing par ID ; `40009` dès que deux entrées portent `parent_id` ; ID inconnu ignoré (204). Restent : position du premier salon d'une guilde neuve ; ordre des `CHANNEL_UPDATE` du lot de positions ; second `CHANNEL_UPDATE` (catégorie parente) d'un déplacement, non modélisé (M3-03C) | UR-009 |
 | C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
 
 Dans une guilde du fake, « slowmode remis à `0` » et « conversion avant les autres champs » ne se

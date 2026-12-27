@@ -638,7 +638,8 @@ fil et le seed. Un type non modélisé lève `ArgumentOutOfRangeException`.
   familles `Text` et `Forum`, annonces comprises.
 - `ChannelTraits.DefaultBitrate` vaut 64000. Les paliers de boost ne sont pas modélisés : le
   plafond vocal est celui d'une guilde sans boost.
-- Les groupes de tri viennent du comportement des clients, pas des docs (hypothèse, lot B).
+- Les groupes de tri viennent du comportement des clients, pas des docs ; le défaut de position par
+  groupe qui les utilise a été observé (UR-009).
 
 ## Champs et blocs
 
@@ -760,9 +761,13 @@ Le lot de `PATCH /guilds/{guild_id}/channels` : vérifié en entier, puis appliq
 l'ordre du tableau. Ordre des refus :
 
 1. guilde : `UnknownGuild`, `MissingAccess` ;
-2. un ID qui n'est pas un salon de cette guilde : `UnknownChannel` ;
-3. plus d'un salon dont le `parent_id` diffère du parent courant : `TooManyParentChanges` ;
-4. invariants de parent du salon qui se déplace ; le refus porte `Index`, l'indice de l'entrée.
+2. plus d'une entrée qui porte un parent : `TooManyParentChanges`. Chacune compte, que sa valeur soit
+   le parent courant ou `null`, qu'elle répète un salon ou nomme un ID inconnu (observé pour le parent
+   courant et le salon répété, UR-009 ; `null` et l'ID inconnu : extrapolation) ;
+3. invariants de parent du salon qui se déplace ; le refus porte `Index`, l'indice de l'entrée.
+
+Une entrée dont l'ID n'est pas un salon de cette guilde est ignorée (observé pour un ID inconnu,
+UR-009 ; salon d'une autre guilde : extrapolation).
 
 Un `ChannelUpdated` par salon dont la position ou le parent diffère réellement après le lot, dans
 l'ordre de première apparition ; un salon cité deux fois reçoit ses entrées dans l'ordre et un
@@ -770,7 +775,7 @@ seul fait. La valeur rendue est le nombre de salons changés.
 
 ### `ListGuildChannels(caller, guildId)` — `FakeDiscordState.cs`
 
-Par ID croissant, pas par position (hypothèse, lot B). `GUILD_CREATE.channels` suit le même ordre.
+Par ID croissant, pas par position (observé, UR-009). `GUILD_CREATE.channels` suit le même ordre.
 
 ## Invariants
 
@@ -793,7 +798,7 @@ Tenus pour tout appelant, seed compris.
 ## `position`
 
 - Une valeur stockée, propre au salon, non unique. Aucune opération ne renumérote un autre salon :
-  ni la création, ni le déplacement, ni la suppression (hypothèse, lot B).
+  ni la création, ni le déplacement, ni la suppression (observé pour le déplacement, UR-009).
 - Défaut à la création (`DefaultPosition`) : `1 + max(position)` parmi les salons de la guilde du
   **même groupe de tri**, toutes catégories confondues ; `0` s'il n'y en a pas.
 - Un déplacement (`parent_id`) ne change que `ParentId`.

@@ -252,9 +252,9 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 30013, "Maximum number of guild channels reached (500)");
 
     /// <summary>
-    /// 400 with code 40009: more than one channel of a <c>PATCH /guilds/{guild_id}/channels</c> changes its parent. The code, the message
-    /// and the status are documented (<c>guild.mdx</c>: "fails with a <c>400</c> response and error code <c>40009</c>"); only what counts as
-    /// "changing" the parent is a hypothesis (see <c>docs/parity/errors.md</c>).
+    /// 400 with code 40009: more than one entry of a <c>PATCH /guilds/{guild_id}/channels</c> carries a <c>parent_id</c>. The code, the
+    /// message and the status are documented (<c>guild.mdx</c>: "fails with a <c>400</c> response and error code <c>40009</c>"); that an
+    /// entry counts even when it names its current parent was observed on Discord (UR-009).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError OnlyOneParentChange() =>
