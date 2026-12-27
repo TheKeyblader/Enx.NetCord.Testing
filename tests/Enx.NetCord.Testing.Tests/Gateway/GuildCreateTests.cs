@@ -152,6 +152,11 @@ public sealed class GuildCreateTests
         var voice = guild.VoiceChannel("voice");
         var pinned = guild.TextChannel("pinned");
         var deleted = guild.TextChannel("deleted");
+        var needless = guild.TextChannel("needless");
+        var refreshed = guild.TextChannel("refreshed");
+        var inNeedless = needless.Message("rules", alice);
+        var inRefreshed = refreshed.Message("rules", alice);
+        var otherInRefreshed = refreshed.Message("never pinned", alice);
         var inUnpinned = unpinned.Message("rules", alice);
         var inVoice = voice.Message("rules", alice);
         var inPinned = pinned.Message("rules", alice);
@@ -165,6 +170,10 @@ public sealed class GuildCreateTests
         await client.Rest.PinMessageAsync(pinned.Id, inPinned, cancellationToken: Ct);
         await client.Rest.PinMessageAsync(deleted.Id, inDeleted, cancellationToken: Ct);
         await client.Rest.DeleteMessageAsync(deleted.Id, inDeleted, cancellationToken: Ct);
+        await client.Rest.UnpinMessageAsync(needless.Id, inNeedless, cancellationToken: Ct);
+        await client.Rest.PinMessageAsync(refreshed.Id, inRefreshed, cancellationToken: Ct);
+        await client.Rest.DeleteMessageAsync(refreshed.Id, inRefreshed, cancellationToken: Ct);
+        await client.Rest.UnpinMessageAsync(refreshed.Id, otherInRefreshed, cancellationToken: Ct);
 
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -177,6 +186,8 @@ public sealed class GuildCreateTests
         Assert.Equal(JsonValueKind.Null, LastPinKind(ChannelIn(created, voice.Id)));
         Assert.Equal(JsonValueKind.String, LastPinKind(ChannelIn(created, pinned.Id)));
         Assert.Equal(JsonValueKind.String, LastPinKind(ChannelIn(created, deleted.Id)));
+        Assert.Null(LastPinKind(ChannelIn(created, needless.Id))); // unpinned without ever having had a pin (extrapolated)
+        Assert.Equal(JsonValueKind.Null, LastPinKind(ChannelIn(created, refreshed.Id))); // the unpin drops the date of the deleted pin
         Assert.Null(LastPinKind(LastDispatch(discord, "CHANNEL_UPDATE")));
         var cached = Assert.IsType<TextGuildChannel>(client.Cache.Guilds[guild.Id].Channels[unpinned.Id]);
         Assert.Equal(("renamed", null), (cached.Name, cached.LastPin));
