@@ -138,6 +138,37 @@ public sealed class LeftoverTests
         Assert.Contains("run `sweep` to remove", leftover);
     }
 
+    [Theory]
+    [InlineData("emojis")]
+    [InlineData("stickers")]
+    public async Task RunAsync_AnExpressionCreationThatGetsAServerError_IsOneSweepRemoves(string kind)
+    {
+        var (outcome, _, _) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                var step = s.Step("1", "create");
+                if (kind == "emojis")
+                {
+                    step.Rest(HttpMethod.Post, $"/guilds/{guild}/emojis")
+                        .Json(ProbeJson.FromLiteral("""{"name":"probe_ur900_<run>"}"""))
+                        .CaptureIfCreated("id", out var emoji)
+                        .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/emojis/{emoji}");
+                }
+                else
+                {
+                    step.Rest(HttpMethod.Post, $"/guilds/{guild}/stickers")
+                        .Form("file", ProbeFile.Text("a.txt", "a"), ("name", "probe_ur900_<run>"))
+                        .CaptureIfCreated("id", out var sticker)
+                        .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/stickers/{sticker}");
+                }
+            },
+            ServerErrorOnFirstPost()
+        );
+
+        Assert.Contains("run `sweep` to remove", Assert.Single(outcome.CleanupFailures));
+    }
+
     /// <summary>A step that times a member out and removes the timeout afterwards: nothing <c>sweep</c> can see.</summary>
     private static void Timeouts(ScenarioBuilder scenario, params string[] numbers)
     {

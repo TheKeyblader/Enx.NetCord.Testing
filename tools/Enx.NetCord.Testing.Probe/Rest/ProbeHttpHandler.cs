@@ -73,9 +73,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         var bodyBytes = request.Content is null
             ? null
             : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        // Of a multipart body, only payload_json is text: the guards and the journal never decode the files.
+        // Of a multipart body, only payload_json is text: the guards and the journal never decode the files. A form has none.
         var bodyText =
-            info.Files.Count > 0 ? info.Body
+            info.Form is not null || info.RawBytes is not null ? null
+            : info.Files.Count > 0 ? info.Body
             : bodyBytes is null ? null
             : Encoding.UTF8.GetString(bodyBytes);
         // The guards read what actually leaves, the parts of a multipart body included.
@@ -529,7 +530,11 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["path"] = info.Path,
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
-            ["request_body"] = info.Files.Count > 0 ? MultipartBody(info.Files, bodyText) : Sanitized(bodyText),
+            ["request_body"] =
+                info.RawBytes is { } raw ? RawBytesBody(raw)
+                : info.Form is { } form ? FormBody(form)
+                : info.Files.Count > 0 ? MultipartBody(info.Files, bodyText)
+                : Sanitized(bodyText),
             ["status"] = status,
             ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
             ["response_body"] = Sanitized(text),
@@ -549,20 +554,48 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         var parts = new JsonArray();
         for (var i = 0; i < files.Count; i++)
         {
-            parts.Add(
-                (JsonNode)
-                    new JsonObject
-                    {
-                        ["name"] = $"files[{i}]",
-                        ["filename"] = files[i].Name,
-                        ["content_type"] = files[i].ContentType,
-                        ["size"] = files[i].Size,
-                    }
-            );
+            parts.Add((JsonNode)FilePartEntry($"files[{i}]", files[i]));
         }
 
         return new JsonObject { ["payload_json"] = Sanitized(payload), ["files"] = parts };
     }
+
+    // Bytes that are not text are written escaped, never parsed: they are constants of a scenario, swept like any other text.
+    private JsonObject RawBytesBody(ProbeRawBytes raw)
+    {
+        var written = new JsonObject { ["bytes"] = runtime.Redactor.Sweep(raw.Escaped()), ["length"] = raw.Content.Count };
+        if (raw.AsPayloadJson)
+        {
+            written["part"] = "payload_json";
+        }
+
+        return written;
+    }
+
+    // The fields go through the same masking as a JSON body; the file is named, typed and sized only.
+    private JsonObject FormBody(ProbeForm form)
+    {
+        var fields = new JsonObject();
+        foreach (var (name, value) in form.Fields)
+        {
+            fields[name] = value;
+        }
+
+        return new JsonObject
+        {
+            ["form"] = Sanitized(fields.ToJsonString()),
+            ["files"] = new JsonArray((JsonNode)FilePartEntry(form.FileField, form.File)),
+        };
+    }
+
+    private static JsonObject FilePartEntry(string name, ProbeFile file) =>
+        new()
+        {
+            ["name"] = name,
+            ["filename"] = file.Name,
+            ["content_type"] = file.ContentType,
+            ["size"] = file.Size,
+        };
 
     private JsonNode? Sanitized(string? body) => BodySanitizer.Body(body, runtime.Redactor, runtime.Journal.ThirdParties);
 
@@ -579,7 +612,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
         try
         {
-            Walk(JsonNode.Parse(text));
+            Walk(JsonNode.Parse(LoneSurrogates.Readable(text)));
         }
         catch (JsonException)
         {

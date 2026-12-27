@@ -111,6 +111,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.Null:
                     Set(ref root, body.Path, null);
                     break;
+                case JsonExpectation.CountAtMost:
+                    Set(ref root, body.Path, new JsonArray());
+                    break;
                 case JsonExpectation.PresentValue:
                     Set(ref root, body.Path, JsonValue.Create("replica"));
                     break;

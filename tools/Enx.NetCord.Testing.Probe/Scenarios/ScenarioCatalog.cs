@@ -52,6 +52,7 @@ internal sealed class ScenarioCatalog
             new Ur145VoiceByMemberPatch(),
             new Ur150Presences(),
             new Ur153Replies(),
+            new Ur162InvalidUnicode(),
             new Ur163ComponentsMentions(),
         ]);
 
