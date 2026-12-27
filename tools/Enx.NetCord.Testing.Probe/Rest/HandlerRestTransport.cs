@@ -1,4 +1,5 @@
 using System.Text;
+using Enx.NetCord.Testing.Probe.Model;
 
 namespace Enx.NetCord.Testing.Probe.Rest;
 
@@ -27,7 +28,11 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
                 message.Headers.TryAddWithoutValidation(name, value);
             }
 
-            if (request.Files.Count > 0)
+            if (request.Form is { } form)
+            {
+                message.Content = Form(form);
+            }
+            else if (request.Files.Count > 0)
             {
                 message.Content = Multipart(request);
             }
@@ -79,12 +84,29 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
 
         for (var i = 0; i < request.Files.Count; i++)
         {
-            var file = request.Files[i];
-            var part = new ByteArrayContent(file.Bytes());
-            part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
-            form.Add(part, $"files[{i}]", file.Name);
+            form.Add(FilePart(request.Files[i]), $"files[{i}]", request.Files[i].Name);
         }
 
         return form;
+    }
+
+    // The named fields, then the file part: the form of a sticker creation, as NetCord writes it.
+    private static MultipartFormDataContent Form(ProbeForm declared)
+    {
+        var form = new MultipartFormDataContent();
+        foreach (var (name, value) in declared.Fields)
+        {
+            form.Add(new StringContent(value), name);
+        }
+
+        form.Add(FilePart(declared.File), declared.FileField, declared.File.Name);
+        return form;
+    }
+
+    private static ByteArrayContent FilePart(ProbeFile file)
+    {
+        var part = new ByteArrayContent(file.Bytes());
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+        return part;
     }
 }

@@ -72,7 +72,7 @@ public sealed class Ur078ScenarioTests
 
         Assert.Equal(["Guilds:G1"], Scenario.Requires);
         Assert.DoesNotMatch(@"\d{15,}", text);
-        Assert.Contains("<'A' x ", text, StringComparison.Ordinal);
+        Assert.Matches(@"data:image/png;base64,<\d+ chars, sha256 [0-9a-f]{8}>", text);
         Assert.True(text.Length < 30_000, $"{text.Length} characters");
         Assert.Equal(["10"], Scenario.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
     }

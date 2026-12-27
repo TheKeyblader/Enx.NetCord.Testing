@@ -56,6 +56,12 @@ internal sealed partial class ScenarioBuilder
     /// <summary>A configured user the run does <b>not</b> require, like <see cref="OptionalChannel"/>.</summary>
     public Ref OptionalUser(string alias) => Optional(Configured("Users", alias, "$" + alias));
 
+    /// <summary>
+    /// A configured sticker the run does <b>not</b> require, like <see cref="OptionalChannel"/>: one a human knows the ID of (a
+    /// sticker of a guild without the bot).
+    /// </summary>
+    public Ref OptionalSticker(string alias) => Optional(Configured("Stickers", alias, "$" + alias));
+
     private Ref Mandatory(Ref reference) => Declare(reference, _mandatory, other: _optional);
 
     private Ref Optional(Ref reference) => Declare(reference, _optional, other: _mandatory);
@@ -613,6 +619,7 @@ internal sealed partial class StepBuilder
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
+    private ProbeForm? _form;
     private readonly List<Ref> _needs = new();
     private readonly List<ManualUndo> _leaves = new();
     private readonly List<ManualUndo> _undoes = new();
@@ -942,6 +949,32 @@ internal sealed partial class StepBuilder
         }
 
         _files.AddRange(files);
+        return this;
+    }
+
+    /// <summary>
+    /// Sends a <c>multipart/form-data</c> body of named fields and one file, instead of a JSON body: the form of a sticker creation
+    /// (<c>name</c>, <c>description</c>, <c>tags</c>, <c>file</c>). Only <c>POST /guilds/{guild}/stickers</c> takes one: no route that
+    /// writes a message does, so the guard of the mentions always reads JSON. A value may hold <c>&lt;run&gt;</c>.
+    /// </summary>
+    public StepBuilder Form(string fileField, ProbeFile file, params (string Name, string Value)[] fields)
+    {
+        var names = fields.Select(field => field.Name).Append(fileField).ToList();
+        if (
+            _form is not null
+            || names.Distinct(StringComparer.Ordinal).Count() != names.Count
+            || names.Any(name => !FieldName().IsMatch(name) || name == "payload_json")
+        )
+        {
+            throw new ScenarioException($"Step {Number}: a form is declared once, with distinct field names, none of them payload_json.");
+        }
+
+        if (fields.Any(field => LongDigits().IsMatch(field.Value)))
+        {
+            throw new ScenarioException($"Step {Number}: a form field has a literal ID (15 digits or more).");
+        }
+
+        _form = new ProbeForm([.. fields.Select(field => KeyValuePair.Create(field.Name, field.Value))], fileField, file);
         return this;
     }
 
@@ -1298,6 +1331,26 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: files go with a single Rest request and its JSON body.");
         }
 
+        if (
+            _form is not null
+            && (
+                _trigger != StepTrigger.Rest
+                || _netCord is not null
+                || _body is not null
+                || _rawBody is not null
+                || _files.Count > 0
+                || _perItem is not null
+                || _exemption is not null
+                || _method != HttpMethod.Post
+                || _route!.Template != "/guilds/{}/stickers"
+            )
+        )
+        {
+            throw new ScenarioException(
+                $"Step {Number}: a form goes alone on POST /guilds/{{guild}}/stickers, without a body, files or an exception."
+            );
+        }
+
         if (_exemption is not null)
         {
             CheckExemption();
@@ -1325,6 +1378,7 @@ internal sealed partial class StepBuilder
             )
             {
                 Files = [.. _files],
+                Form = _form,
                 Exemption = _exemption,
             };
             if (_times > 0)
@@ -1444,6 +1498,9 @@ internal sealed partial class StepBuilder
 
     [GeneratedRegex(@"^\d{15,}$")]
     private static partial Regex LooksLikeSnowflake();
+
+    [GeneratedRegex(@"^[a-z_]+$")]
+    private static partial Regex FieldName();
 
     [GeneratedRegex(@"\d{15,}")]
     private static partial Regex LongDigits();

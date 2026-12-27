@@ -26,6 +26,9 @@ internal abstract record JsonExpectation
     /// <summary>The path does not exist or is <c>null</c>.</summary>
     internal sealed record AbsentOrNullValue : JsonExpectation;
 
+    /// <summary>The value is a list of at most this many entries (the free slots a creation needs).</summary>
+    internal sealed record CountAtMost(int Value) : JsonExpectation;
+
     /// <summary>The value is the string of this reference.</summary>
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
 
@@ -63,6 +66,7 @@ internal abstract record JsonExpectation
             PresentValue => "present",
             AbsentValue => "absent",
             AbsentOrNullValue => "absent or null",
+            CountAtMost count => $"a list of at most {count.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)} entries",
             IsReference reference => reference.Reference.Label,
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
@@ -82,6 +86,9 @@ internal static class Json
 
     /// <summary>The value equals this boolean.</summary>
     public static JsonExpectation Is(bool value) => new JsonExpectation.Flag(value);
+
+    /// <summary>The value is a list of at most <paramref name="count"/> entries.</summary>
+    public static JsonExpectation CountAtMost(int count) => new JsonExpectation.CountAtMost(count);
 
     /// <summary>The value is the ID of a reference.</summary>
     public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);

@@ -35,7 +35,7 @@ modifié) ; le journal la porte.
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
-UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080 (lectures seules),
+UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-135 (qui porte aussi le point (7)
 d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-163.
 
@@ -111,11 +111,14 @@ pas) est facultative (UR-010 4 ; `4.0` en relit le type). `Channels:Join` (salon
 dernier message est un message d'arrivée, en général le salon système juste après une arrivée)
 l'est aussi (UR-153 3). `Guilds:G5` (seconde guilde du bot, avec au
 moins un emoji personnalisé) l'est aussi (UR-014 9.l, UR-078 6) ; la même valeur que `Guilds:G1` est
-refusée.
+refusée. `Stickers:G2Sticker` (ID d'un sticker d'une guilde où le bot n'est **pas**, UR-080 6) est
+facultative ; son alias est `$G2Sticker`, distinct de `$G2`, et elle compte dans `NonGuildIds` : la
+garde des cibles laisse la route `GET /stickers/{id}` la nommer. L'outil ne peut pas vérifier que la
+guilde de ce sticker est sans le bot : l'étape observe l'objet (`guild_id`).
 
 - Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
   une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
-  (`ApplicationId`, `SecondBot:ApplicationId`, `Guilds:*`, `Channels:*`, `Users:*`) qui n'est
+  (`ApplicationId`, `SecondBot:ApplicationId`, `Guilds:*`, `Channels:*`, `Users:*`, `Stickers:*`) qui n'est
   pas un Snowflake de 15 à 20 chiffres ; `Guilds:G3` égale à une autre clé `Guilds:*` (UR-025 fait
   quitter `$G3` au bot : une recopie lui ferait quitter une guilde encore utile).
 - Vues : `WhitelistedGuilds` (toutes les `Guilds:*`), `ConfiguredUsers`, `ConfiguredChannels`,
@@ -167,7 +170,8 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans égard à la casse. Une
   suppression ne se reprend pas : un salon `probe-results` ou une commande `/probe` de l'utilisateur
   ne sont pas touchés. C'est plus étroit que le `probe-*` de l'ADR 0015 § 7.4. `SweepNameTests` vérifie
-  que tout salon, rôle et commande qu'un scénario du catalogue demande de créer porte un tel nom.
+  que tout salon, rôle, commande, emoji et sticker qu'un scénario du catalogue demande de créer porte un
+  tel nom (pour un sticker, le champ `name` du formulaire).
 
 ## Transport REST
 
@@ -226,11 +230,21 @@ connu (`RunState.Received`), `RequestFactory` pose `InteractionReceivedAt` et l'
 **Multipart** (`StepBuilder.Files`, `ProbeFile`) : `HandlerRestTransport` envoie
 `multipart/form-data`, `payload_json` (le corps JSON de l'étape) puis `files[n]`. Le contenu d'un
 fichier est un court texte du scénario ou des octets engendrés à l'envoi (`ProbeFile.Generated`,
-64 Mio au plus) : rien n'est lu sur le disque. Un formulaire à champs nommés, comme la création d'un
-sticker (`name`, `description`, `tags`, `file`, ce dernier binaire), ne peut pas être envoyé : ces
-étapes d'UR-080 sont `NotAutomated`. La garde des cibles et le journal ne lisent que
+64 Mio au plus), ou un contenu binaire engendré par le scénario (`ProbeFile.Binary`, dont `plan` montre
+les 8 premiers chiffres du SHA-256 pour que l'empreinte suive le contenu) : rien n'est lu sur le disque.
+La garde des cibles et le journal ne lisent que
 `payload_json` ; `request_body` vaut `{payload_json, files: [{name, filename, content_type, size}]}`.
 Le délai d'une tentative gagne 1 s par Mio de corps.
+
+**Formulaire à champs nommés** (`StepBuilder.Form(fileField, file, champs…)`, `ProbeForm`) : la création
+d'un sticker (`name`, `description`, `tags`, puis la partie `file`), sans `payload_json` ; `<run>` est
+remplacé dans les valeurs, un ID littéral y est refusé. Il n'est admis que sur
+`POST /guilds/{guild_id}/stickers` (erreur de plan ailleurs), sans corps JSON, `Files`, `ForEach` ni
+exception : **aucune route de message ne le prend**, la garde des mentions continue donc de ne lire que
+du JSON (à l'envoi, `GuardPayload` tient un tel formulaire pour illisible, ce qu'aucune garde ne juge sur
+cette route). Une série `Times` le répète (UR-080 5). Au journal, `request_body` vaut
+`{form: {champs}, files: [{name, filename, content_type, size}]}` ; les champs passent par le même
+masquage qu'un corps JSON, aucun octet du fichier n'est écrit.
 
 **Appel par NetCord** (`NetCordRequestHandler`, un `IRestRequestHandler` par étape) : il reçoit la
 requête décrite par l'étape et n'accepte de NetCord qu'**un** message, de même méthode et de même
@@ -320,6 +334,11 @@ internal sealed class Ur900Example : IProbeScenario
 - `OptionalGuild(alias)` (`Model/ScenarioBuilder.OptionalGuild.cs`) fait de même pour une guilde :
   configurée, elle est dans la liste blanche comme toute `Guilds:*` ; `Preflight.RequireGuilds` ne
   l'exige pas. Utilisée par UR-014 9.l et UR-078 6 (`Guilds:G5`).
+- `OptionalSticker(alias)` : de même pour un sticker (`Stickers:G2Sticker`, UR-080 6).
+- **Place avant une création** : `Json.CountAtMost(n)` juge qu'un tableau a au plus `n` éléments. UR-080
+  `4.0` lit `GET /guilds/$G1`, garde l'ID par `CaptureIfMatched` si `stickers` en a au plus deux, et les
+  créations 4.a à 4.d portent `Needs` sur cette référence : sans place elles sont `inconclusive`, le
+  reste du scénario tourne.
 
 ### Déclencheurs d'une étape
 
@@ -640,18 +659,25 @@ soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou
   réponse, répondue 2xx ou 5xx, ou transport qui ne dit rien : signalée.
 
 Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il retrouve
-(`SweepCanFind`) : un salon, un rôle ou une commande (de guilde ou globale) créés par un `POST` sous un nom
-que `sweep` retient (`SweepCommand.IsOfARun`). Sinon (DM, timeout, mute, ajout d'un membre, message,
-réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
-la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît pas les emojis ni les
-stickers : pour un emoji dont la création a été coupée, le geste dit à tort que `sweep` ne le trouve
-pas (il le liste, « Contrôles avant exécution »).
+(`SweepCanFind`) : un salon, un rôle, une commande (de guilde ou globale), un emoji (de guilde ou
+d'application) ou un sticker créés par un `POST` sous un nom que `sweep` retient
+(`SweepCommand.IsOfARun` ; pour un sticker, le champ `name` du formulaire). Sinon (DM, timeout, mute,
+ajout d'un membre, message, réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de
+l'étape, ou la route de la création temporaire) et la requête qui défait.
 
-**Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`, seule source) : un PNG, un GIF animé et un
+**Images des emojis** (`Scenarios/Ur077Images.cs`, `EmojiImages`) : un PNG, un GIF animé et un
 WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
-d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`), `plan` abrège le
-remplissage. `BodySanitizer.Body` remplace les images `data:` d'un corps JSON **avant** de juger sa
-longueur : le corps d'UR-078 4 n'est donc pas tronqué et ne laisse aucun base64 au journal.
+d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`). `plan` abrège une image de
+2000 caractères base64 ou plus en `<N chars, sha256 …>` (`PlanRenderer.AbbreviateImages`).
+`BodySanitizer.Body` remplace les images `data:` d'un corps JSON **avant** de juger sa longueur : le
+corps d'UR-078 4 n'est donc pas tronqué et ne laisse aucun base64 au journal.
+
+**Fichiers engendrés** (`Scenarios/GeneratedImages.cs`) : octet par octet, sans compresseur (blocs
+deflate « stored »), pour que les octets, et l'empreinte d'un plan, soient les mêmes sur toute machine.
+`Png(taille)` (palette de deux couleurs), `AnimatedPng` (`acTL`, deux images d'une demi-seconde),
+`AnimatedGif` (deux images, un code « clear » tous les deux pixels, sans table LZW), `Lottie()` (un
+carré de 320×320) et `NoisePng` (RVB pseudo-aléatoire à graine fixe, incompressible). UR-080 envoie
+des carrés de 320×320.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
 tout si un nettoyage inscrit la couvre (`ScenarioRunner.Covers`) : la même requête (le timeout retiré
@@ -1168,7 +1194,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 6.a et 6.b n'ont jamais été observées, et 4 ne prouve rien de la limite de taille (image complétée de zéros, MP-UR078B). Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
-| UR-080 | 4.a à 4.d et 5 (formulaire multipart que l'outil n'envoie pas) ; 6 (sticker d'une guilde sans le bot) | aucun connu, jamais observé |
+| UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus de deux stickers dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
@@ -1612,11 +1638,11 @@ rétablissement de positions.
 
 ### Effets qui restent après un run (MP-UR077)
 
-Chaque emoji et chaque rôle créés par UR-077, UR-078, UR-079 et UR-081 sont supprimés à la fin, y
-compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni sticker
-antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
-créations comptées dans le quota propre aux routes d'emojis, et le sticker déposé à la main pour
-UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
+Chaque emoji, rôle et sticker créés par UR-077, UR-078, UR-079, UR-080 et UR-081 sont supprimés à la
+fin, y compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni
+sticker antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
+créations comptées dans le quota propre aux routes d'emojis et de stickers (UR-080 : dix créations au
+plus), et le sticker déposé à la main pour UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
 listé « à défaire à la main » tant que `7.e` n'a pas lu son absence (7.a passé : `7.e` n'a pas d'ID
 et la ligne reste).
 
@@ -1630,7 +1656,8 @@ peut lire un autre sticker ; 6.a, 6.b, 6.c et 7.c jugent de même le premier él
 sans sticker déposé à 7.a (un geste ne dépend d'aucune capture) ; la consigne dit de taper `skip`.
 
 Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS`, et de
-`MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre.
+`MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre et UR-080 au moins trois
+(sans quoi 4.a à 4.d sont `inconclusive`).
 
 ### Attendus des emojis et stickers que le fake ne fait pas
 
@@ -1646,7 +1673,7 @@ fake », le fake répondant « non implémenté » :
 | UR-077 4.c à 4.f (emoji supprimé : réaction, lecture, retraits) et 5.c (ancien nom après renommage) | supposent la suppression et le renommage d'un emoji | M4-REST-04 |
 | UR-081 7.b et 7.c (lire un sticker, `stickers` de l'objet guilde) | routes et seed des stickers | M4-REST-04 |
 | UR-079 | routes des emojis d'application | M4-REST-04 |
-| UR-080 1 à 3 | routes des stickers | M4-REST-04 |
+| UR-080 1 à 6 | routes des stickers, et `stickers` de l'objet guilde (`4.0`) | M4-REST-04 |
 | UR-081 2 à 4, 7, 8 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` | M3-03E |
 
 ### Attendus d'ordre qui ne sont pas encore le fake

@@ -45,6 +45,9 @@ internal sealed record ProbeRestRequest(
     /// <summary>Files sent with the request, as <c>files[n]</c> beside <see cref="Body"/> as <c>payload_json</c>.</summary>
     public IReadOnlyList<ProbeFile> Files { get; init; } = [];
 
+    /// <summary>A form of named fields and one file, instead of <see cref="Body"/> and <see cref="Files"/>.</summary>
+    public ProbeForm? Form { get; init; }
+
     /// <summary>The named exception of the step, which the guard checks against the values that leave.</summary>
     public SendExemption? Exemption { get; init; }
 

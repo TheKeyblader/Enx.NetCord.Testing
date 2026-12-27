@@ -1268,7 +1268,9 @@ internal sealed class ScenarioRunner(
             ? $"server error {response.Status}"
         : null;
 
-    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a command with a probe name.</summary>
+    /// <summary>
+    /// Whether <c>sweep</c> finds what the request creates: a channel, a role, a command, an emoji or a sticker with a probe name.
+    /// </summary>
     private static bool SweepCanFind(ProbeRequestSpec sent)
     {
         var kind =
@@ -1279,12 +1281,20 @@ internal sealed class ScenarioRunner(
                     "/guilds/{}/channels" => "channel",
                     "/guilds/{}/roles" => "role",
                     "/applications/{}/commands" or "/applications/{}/guilds/{}/commands" => "command",
+                    "/guilds/{}/emojis" => "emoji",
+                    "/applications/{}/emojis" => "application emoji",
+                    "/guilds/{}/stickers" => "sticker",
                     _ => null,
                 };
-        return kind is not null
-            && sent.Body?.ParseForPlan() is JsonObject body
-            && body["name"] is { } name
-            && SweepCommand.IsOfARun(kind, name.ToString());
+        if (kind is null)
+        {
+            return false;
+        }
+
+        // A sticker is named by a field of its form, the rest by their JSON body.
+        var name = sent.Form?.Fields.FirstOrDefault(field => field.Key == "name").Value
+            ?? (sent.Body?.ParseForPlan() as JsonObject)?["name"]?.ToString();
+        return name is not null && SweepCommand.IsOfARun(kind, name);
     }
 
     /// <summary>The leftover of a setup creation whose ID never came back.</summary>
@@ -1304,7 +1314,7 @@ internal sealed class ScenarioRunner(
     private static LostEffect CutShort(ProbeStep step, ProbeRequestSpec sent, ProbeRequestSpec undo, string cause, RunState state)
     {
         var gesture = SweepCanFind(sent)
-            ? "run `sweep` to remove what it created (a channel, role or command named probe-…)"
+            ? "run `sweep` to remove what it created (a channel, role, command, emoji or sticker with a probe name)"
             : $"`sweep` cannot find it: check by hand what \"{step.Title}\" did, and undo it "
                 + $"({undo.Method.Method} {undo.Route.Render()}{CleanupBody(undo, state)})";
         return new(undo, $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");

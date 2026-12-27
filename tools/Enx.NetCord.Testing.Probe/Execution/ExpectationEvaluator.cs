@@ -141,6 +141,7 @@ internal static class ExpectationEvaluator
             JsonExpectation.AbsentValue => !exists,
             JsonExpectation.AbsentOrNullValue => !exists || isNull,
             JsonExpectation.Null => isNull,
+            JsonExpectation.CountAtMost count => value is JsonArray items && items.Count <= count.Value,
             JsonExpectation.Number number => exists && value is JsonValue v && v.TryGetValue<long>(out var l) && l == number.Value,
             JsonExpectation.Text text => exists && value is JsonValue v && v.TryGetValue<string>(out var s) && s == text.Value,
             JsonExpectation.Flag flag => exists && value is JsonValue v && v.TryGetValue<bool>(out var b) && b == flag.Value,

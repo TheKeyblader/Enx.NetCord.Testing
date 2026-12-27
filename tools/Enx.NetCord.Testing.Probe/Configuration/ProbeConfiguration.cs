@@ -162,6 +162,7 @@ internal sealed partial class ProbeConfiguration
         ("UserAgentUrl", "URL put in the User-Agent (default: a neutral one)", false),
         ("Channels:Media", "a media channel of $G1 created by hand, which a bot cannot create ($Media)", false),
         ("Channels:Join", "a channel of $G1 whose newest message is a join message, for UR-153 3 ($Join)", false),
+        ("Stickers:G2Sticker", "ID of a sticker of a guild the bot is NOT in, for UR-080 6 ($G2Sticker)", false),
     ];
 
     private IEnumerable<KeyValuePair<string, string>> Section(string section) =>
@@ -174,7 +175,8 @@ internal sealed partial class ProbeConfiguration
         || key.Equals("SecondBot:ApplicationId", StringComparison.OrdinalIgnoreCase)
         || key.StartsWith("Guilds:", StringComparison.OrdinalIgnoreCase)
         || key.StartsWith("Channels:", StringComparison.OrdinalIgnoreCase)
-        || key.StartsWith("Users:", StringComparison.OrdinalIgnoreCase);
+        || key.StartsWith("Users:", StringComparison.OrdinalIgnoreCase)
+        || key.StartsWith("Stickers:", StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"^\d{15,20}$")]
     private static partial Regex Snowflake();

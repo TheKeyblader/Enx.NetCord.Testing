@@ -26,7 +26,7 @@ public sealed class SweepNameTests
     }
 
     [Fact]
-    public void Catalog_EveryChannelRoleAndCommandItAsksToCreate_IsOneSweepRemoves()
+    public void Catalog_EveryResourceItAsksToCreate_IsOneSweepRemoves()
     {
         var checkedNames = 0;
         var missed = new List<string>();
@@ -44,8 +44,21 @@ public sealed class SweepNameTests
                     ("POST", "/guilds/{}/channels") => "channel",
                     ("POST", "/guilds/{}/roles") => "role",
                     (_, "/applications/{}/commands" or "/applications/{}/guilds/{}/commands") => "command",
+                    ("POST", "/guilds/{}/emojis") => "emoji",
+                    ("POST", "/applications/{}/emojis") => "application emoji",
+                    ("POST", "/guilds/{}/stickers") => "sticker",
                     _ => null,
                 };
+                // A sticker is named by a field of its form.
+                if (kind is "sticker" && request.Form?.Fields.FirstOrDefault(f => f.Key == "name").Value is { } sticker)
+                {
+                    checkedNames++;
+                    if (!SweepCommand.IsOfARun(kind, sticker))
+                    {
+                        missed.Add($"{plan.Id}: {kind} {sticker}");
+                    }
+                }
+
                 if (kind is null || request.Body?.ParseForPlan() is not { } body)
                 {
                     continue;
