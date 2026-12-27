@@ -166,6 +166,16 @@ public sealed partial class GatewayScenarioTests
     }
 
     [Fact]
+    public void Ur008_ACategoryWithAParent_ExpectsTheObservedCode_AndNamesTheCurrentFake()
+    {
+        var expectation = PlanOf("UR-008").Steps.Single(s => s.Number == "2.c").Expectation!;
+
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", Assert.Single(expectation.Fields).Code);
+        var former = Assert.Single(expectation.Alternatives, a => a.Label == "CHANNEL_PARENT_INVALID (current fake, before PAR-REST-02A)");
+        Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(former.Expectation.Fields).Code);
+    }
+
+    [Fact]
     public void Ur002_TheJoinAndTheKickAreHumanSteps_ThatKeepTheIntendedDispatches()
     {
         var plan = PlanOf("UR-002");

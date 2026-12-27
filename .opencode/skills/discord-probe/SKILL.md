@@ -242,6 +242,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `restored` (et non `deleted`). Une valeur `null` ne se capture pas : l'étape est `inconclusive` et rien
   n'est restauré. Un scénario qui change un réglage de guilde ou un membre le **restaure**, et déclare
   `Cost.Destructive` quand il ne peut pas (les rôles d'un membre).
+- **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
+  ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
+  valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité.
 - **`CaptureIfCreated("id", out var created)`** : pour une étape de création invalide dont le refus est le
   résultat **attendu** (un refus n'est ni une capture ratée ni un `inconclusive`). Avec
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
