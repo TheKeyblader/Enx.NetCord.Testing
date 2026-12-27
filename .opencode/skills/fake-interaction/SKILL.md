@@ -148,6 +148,11 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   pièces, puis passe les embeds par `AttachmentLinks.Rewrite(embeds, channelId, pièces du message)` ;
   jamais `message.Embeds.AddRange(embeds)` brut. Détail : `interactions.md`, « Limites d'envoi » et
   « Réécriture `attachment://` ».
+- **Mentions** : tout contenu écrit dans l'état passe par `ApplyMentions` (création) ou `RebuildEditedMentions` (édition,
+  seulement si `content` est envoyé), avec l'`allowed_mentions` reçu ou `null`. Ne jamais choisir un défaut dans l'appelant :
+  `DefaultAllowedMentions` le tire du message **écrit** (`MessageEntity.Interaction` non nul ⇒ utilisateurs seuls), donc un
+  message créé par une interaction doit recevoir son `Interaction` **avant** l'appel. Test d'un ping de rôle ou d'`@everyone`
+  par une réponse : `AllowedMentions = AllowedMentionsProperties.All`. Détail : `state.md`, « Mentions par défaut ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

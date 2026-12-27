@@ -1577,7 +1577,20 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
   `JsonElement?` : une entrée d'édition sans liste passe `null`).
-- **Mentions d'une édition** (`RebuildEditedMentions`, `FakeDiscordState.Messages.cs`). Une réponse garde à sa
+- **Mentions par défaut** (`ApplyMentions`, `FakeDiscordState.Messages.cs`, seule écriture de `mentions`,
+  `mention_roles` et `mention_everyone`). Sans `allowed_mentions`, `DefaultAllowedMentions(message)` donne le défaut du
+  **message écrit**, jamais celui de la route (`message.mdx`, « Default Settings for Allowed Mentions ») :
+
+  | Message | `MessageEntity.Interaction` | Défaut |
+  | --- | --- | --- |
+  | créé par une interaction (réponse, différé, followup, éphémères compris) : webhook d'application, type 3 | non nul | `AllowedMentionsValue.UsersOnly` : `parse: ["users"]` |
+  | tout autre (route de salon, seed) | nul | `AllowedMentionsValue.Everything` : `parse: ["users","roles","everyone"]` |
+
+  `Interaction` est fixé à la création : la règle vaut donc à l'identique à la création et à chaque édition, quelle que
+  soit la route. Un webhook entrant (type 1, M4-REST-02), même possédé par une application, garde tout : son message ne
+  doit pas porter d'`Interaction`. Un `allowed_mentions` présent décide seul. Tests :
+  `Interactions/InteractionDefaultMentionsTests`.
+- **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
   restent nuls ou faux pour tout autre message (forward, message système de pin, message d'interaction, référence
@@ -1587,7 +1600,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   sur son composant en fait la réponse originale. Tous trois ne le font que si `content` est envoyé (vide compris) :
   sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. Limite : pour un message Components V2,
   Discord reconstruit les mentions d'après `components` ; non modélisé (PAR-REST-MENTIONS-V2). `ApplyMentions` lit le
-  contenu, puis ajoute l'auteur cité :
+  contenu selon l'`allowed_mentions` de l'édition, sinon selon le défaut du message (ci-dessus), quoi qu'ait permis la
+  création, puis ajoute l'auteur cité :
 
   | `allowed_mentions` de l'édition | auteur cité dans `mentions` (hors contenu) |
   | --- | --- |
@@ -1601,7 +1615,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   **Hypothèse, à confirmer (UR-161)** : le sort de l'auteur cité à une édition sans `allowed_mentions`. Lecture
   contraire de `message.mdx` : « Edit Message » y applique les permissions par défaut, sans égard pour
   l'`allowed_mentions` de la création, et « Allowed Mentions Object » donne pour un message ordinaire
-  `{"parse": ["users","roles","everyone"]}`, sans `replied_user`, qui « defaults to false » : à la lettre, une telle
+  `{"parse": ["users","roles","everyone"]}`, sans `replied_user`, qui « defaults to false », et le fait valoir à
+  l'édition « regardless of the allowances used when it was created » : à la lettre, une telle
   édition ne mentionnerait **jamais** l'auteur cité. Elle n'est pas retenue : la phrase d'« Edit Message » porte sur
   l'analyse du contenu (« the content will be parsed »), alors que l'auteur cité vient de `message_reference`, qu'une
   édition ne change pas ; et la même lecture appliquée à la création priverait de ping une réponse envoyée sans
@@ -2301,7 +2316,7 @@ d'état avec `StateCaller.Fixture`, refus traduit), sans retour.
 | Méthode | Arguments, avant l'état | Opération d'état |
 | --- | --- | --- |
 | `TriggerTyping(fake, channelId, userId)` | aucun | `TriggerTyping(Fixture, channelId, userId)` |
-| `EditMessage(fake, channelId, messageId, content)` | `ArgumentNullException.ThrowIfNull(content)` | `EditMessage(Fixture, new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content))` : rien d'autre n'est renseigné, donc ni embeds, ni pièces, ni composants, ni drapeaux, et `AllowedMentions` nul (mentions reconstruites avec les permissions par défaut, comme le dit `message.mdx` pour une édition sans `allowed_mentions`) |
+| `EditMessage(fake, channelId, messageId, content)` | `ArgumentNullException.ThrowIfNull(content)` | `EditMessage(Fixture, new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content))` : rien d'autre n'est renseigné, donc ni embeds, ni pièces, ni composants, ni drapeaux, et `AllowedMentions` nul (mentions reconstruites avec le défaut du message édité : « Mentions par défaut ») |
 | `DeleteMessage(fake, channelId, messageId)` | aucun | `DeleteMessage(Fixture, channelId, messageId)` (le snapshot rendu est ignoré) |
 | `RemoveReaction(fake, channelId, messageId, emoji, userId, burst)` | `SeedGuard.ReadEmoji`, partagé avec `AddReaction` : `ArgumentNullException`, puis `ReactionEmoji.TryParse` ⇒ `ArgumentException` | `RemoveReaction(Fixture, channelId, messageId, parsed, userId, burst)` |
 

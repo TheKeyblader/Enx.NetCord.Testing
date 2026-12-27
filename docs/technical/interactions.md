@@ -604,11 +604,29 @@ Effets d'une acceptation, en un commit :
   **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
   (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
-  composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
-  ne change rien.
+  composants envoyés, `SUPPRESS_EMBEDS`, mentions (si `content` est envoyé : « Mentions »), `edited_timestamp`
+  et publie `MessageEdited` ; un 6 ne change rien.
 - **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
   une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
   `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
+
+### Mentions
+
+Sans `allowed_mentions`, le défaut est celui du **message écrit**, pas de la route : `parse: ["users"]` pour un
+message créé par une interaction, tout pour un message ordinaire. La règle est dans l'état, en un seul point
+([`state.md`](state.md), « Mentions par défaut ») ; aucun appelant ne la connaît.
+
+| Écriture | Message écrit | Sans `allowed_mentions` |
+| --- | --- | --- |
+| callback 4, followup | créé par l'interaction | utilisateurs seuls |
+| `@original` ou premier followup après un 5 | le différé, créé par l'interaction | utilisateurs seuls (l'`allowed_mentions` du 5 n'est pas gardé) |
+| callback 7, puis `@original` | le message du composant | utilisateurs seuls s'il vient d'une interaction, tout s'il est ordinaire (`POST /channels/{id}/messages`, seed) |
+| édition par jeton, `PATCH` de salon | réponse ou followup | utilisateurs seuls |
+
+- Une édition sans `allowed_mentions` revient à ce défaut, quoi qu'ait permis la création.
+- Un callback 7, comme toute édition, ne reconstruit les mentions que si `content` est **envoyé** (vide ou `null`
+  compris) : sinon elles restent, même avec un `allowed_mentions`.
+- Le ping de l'auteur cité par une réponse du bot : [`state.md`](state.md), « Mentions d'une édition » (UR-161).
 
 ### Réécriture `attachment://`
 
@@ -1236,7 +1254,8 @@ autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommand
 `AutocompleteTests` (callback 8 par REST et inline, 26 choix ⇒ `50035`, 4/5/9 refusés `50035`,
 `40060`), `ComponentInteractionTests` (bouton, cinq menus, forme du payload, contrôles locaux),
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
-par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+par un bouton ou une commande), `InteractionDefaultMentionsTests` (« Mentions » : chaque écriture du tableau,
+`allowed_mentions` explicite, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
 `InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
 `GatewayClient` prêt, bot puis tiers en vocal, présences, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
