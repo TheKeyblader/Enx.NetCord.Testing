@@ -139,6 +139,71 @@ public sealed class GuildCreateTests
         );
     }
 
+    [Fact, Parity("GUILD_CREATE"), Parity("CHANNEL_UPDATE")]
+    public async Task StartAsync_ChannelWhosePinsAreAllGone_LastPinTimestampIsNullInGuildCreateOnly()
+    {
+        // UR-142 (observed 2026-12-27): absent from a channel that was never pinned, null for a text channel pinned then unpinned (a voice
+        // channel by extrapolation), and absent from CHANNEL_UPDATE in every case. UR-143: a deleted pin leaves its date.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var never = guild.TextChannel("never");
+        var unpinned = guild.TextChannel("unpinned");
+        var voice = guild.VoiceChannel("voice");
+        var pinned = guild.TextChannel("pinned");
+        var deleted = guild.TextChannel("deleted");
+        var inUnpinned = unpinned.Message("rules", alice);
+        var inVoice = voice.Message("rules", alice);
+        var inPinned = pinned.Message("rules", alice);
+        var inDeleted = deleted.Message("rules", alice);
+        never.Message("rules", alice);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        await client.Rest.PinMessageAsync(unpinned.Id, inUnpinned, cancellationToken: Ct);
+        await client.Rest.UnpinMessageAsync(unpinned.Id, inUnpinned, cancellationToken: Ct);
+        await client.Rest.PinMessageAsync(voice.Id, inVoice, cancellationToken: Ct);
+        await client.Rest.UnpinMessageAsync(voice.Id, inVoice, cancellationToken: Ct);
+        await client.Rest.PinMessageAsync(pinned.Id, inPinned, cancellationToken: Ct);
+        await client.Rest.PinMessageAsync(deleted.Id, inDeleted, cancellationToken: Ct);
+        await client.Rest.DeleteMessageAsync(deleted.Id, inDeleted, cancellationToken: Ct);
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.Rest.ModifyGuildChannelAsync(unpinned.Id, options => options.Name = "renamed", cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var created = LastDispatch(discord, "GUILD_CREATE");
+        Assert.Null(LastPinKind(ChannelIn(created, never.Id)));
+        Assert.Equal(JsonValueKind.Null, LastPinKind(ChannelIn(created, unpinned.Id)));
+        Assert.Equal(JsonValueKind.Null, LastPinKind(ChannelIn(created, voice.Id)));
+        Assert.Equal(JsonValueKind.String, LastPinKind(ChannelIn(created, pinned.Id)));
+        Assert.Equal(JsonValueKind.String, LastPinKind(ChannelIn(created, deleted.Id)));
+        Assert.Null(LastPinKind(LastDispatch(discord, "CHANNEL_UPDATE")));
+        var cached = Assert.IsType<TextGuildChannel>(client.Cache.Guilds[guild.Id].Channels[unpinned.Id]);
+        Assert.Equal(("renamed", null), (cached.Name, cached.LastPin));
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task SeedMember_BotRejoinsAGuildWithAnUnpinnedChannel_LastPinTimestampIsNull()
+    {
+        // The GUILD_CREATE of an arrival has the shape of the initial one: UR-142, by extrapolation.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("rules", guild.Member("alice"));
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.Rest.PinMessageAsync(general.Id, message, cancellationToken: Ct);
+        await client.Rest.UnpinMessageAsync(general.Id, message, cancellationToken: Ct);
+
+        guild.RemoveMember(discord.ApplicationId);
+        guild.Member(discord.ApplicationId);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(2, discord.Recorded.GatewayFrames.Count(frame => frame.EventName == "GUILD_CREATE"));
+        Assert.Equal(JsonValueKind.Null, LastPinKind(ChannelIn(LastDispatch(discord, "GUILD_CREATE"), general.Id)));
+    }
+
     [Fact, Parity("READY"), Parity("GUILD_CREATE"), Parity("intents-filter")]
     public async Task StartAsync_WithoutGuildsIntent_ReadyListsTheGuildAndNoGuildCreateFollows()
     {
@@ -521,4 +586,17 @@ public sealed class GuildCreateTests
         Assert.Equal(251, d.GetProperty("member_count").GetInt32());
         Assert.Equal(JsonValueKind.True, d.GetProperty("large").ValueKind);
     }
+
+    private static JsonElement LastDispatch(FakeDiscord discord, string eventName) =>
+        discord.Recorded.GatewayFrames.Last(frame => frame.EventName == eventName).Data!.Value;
+
+    private static JsonElement ChannelIn(JsonElement guildCreate, ulong channelId) =>
+        guildCreate
+            .GetProperty("channels")
+            .EnumerateArray()
+            .Single(channel => channel.GetProperty("id").GetString() == DispatchTestSupport.Id(channelId));
+
+    // The kind of last_pin_timestamp in a channel object, or null when the property is absent.
+    private static JsonValueKind? LastPinKind(JsonElement channel) =>
+        channel.TryGetProperty("last_pin_timestamp", out var lastPin) ? lastPin.ValueKind : null;
 }
