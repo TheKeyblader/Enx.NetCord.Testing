@@ -34,7 +34,7 @@ modifié) ; le journal la porte.
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017, UR-019,
-UR-023, UR-024, UR-039.
+UR-023, UR-024, UR-025, UR-039.
 
 ## Commandes
 
@@ -629,7 +629,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -672,6 +672,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
+| UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -718,6 +719,10 @@ UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le memb
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
 | UR-024 | les rôles du run sont supprimés ; 3.a consomme 250 créations de rôles (Discord peut plafonner les créations par jour, non documenté) : `--steps` sans `3.a` et `3.b` les évite | `sweep` retire les rôles `probe-…` d'un run interrompu |
+| UR-025 | **le bot quitte `$G1`** (5.a) : le réinviter à la main, avec ses permissions et son rôle, avant tout autre scénario ; `--steps 0,1,2,3,4,6,7` l'évite. 4.a quitte `$G2` si le bot y est | — (l'outil ne peut pas réinviter un bot) |
+
+UR-025 déclare ses étapes 5 après 6 et 7 : le bot doit encore être dans `$G1` pour la 6, et le
+départ ne se défait pas.
 
 UR-024 se termine par ses étapes 3.a et 3.b (la limite de 250 rôles) : elles viennent après les
 autres pour que `--steps` puisse les laisser. Un 429 de plus de cinq minutes n'est pas attendu par

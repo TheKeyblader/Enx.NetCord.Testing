@@ -25,6 +25,7 @@ internal sealed class ScenarioCatalog
             new Ur019Members(),
             new Ur023SystemMessageDelete(),
             new Ur024Roles(),
+            new Ur025CurrentUserGuilds(),
             new Ur039GatewaySession(),
         ]);
 

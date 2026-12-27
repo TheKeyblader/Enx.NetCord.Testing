@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -131,6 +131,45 @@ public sealed partial class Mp02BScenarioTests
 
         Assert.Equal("mismatch", harness.Verdicts()["6.b"]);
         Assert.Equal("the role is looked up first", harness.AlternativeOf("6.b"));
+    }
+
+    // --- UR-025 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Ur025_LeavingG1IsTheLastRequestOfThePlan_AndIsDeclaredDestructive()
+    {
+        var plan = PlanOf("UR-025");
+        var rest = plan.Steps.Where(s => s.Trigger == StepTrigger.Rest).Select(s => s.Number).ToList();
+
+        Assert.Equal(["5.a", "5.b", "5.c"], rest.TakeLast(3));
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("LEAVE $G1", StringComparison.Ordinal));
+        Assert.Equal(["Guilds:G1", "Guilds:G2"], plan.Requires);
+    }
+
+    [Fact]
+    public async Task Ur025_WithoutStep5_TheBotNeverLeavesG1()
+    {
+        var steps = PlanOf("UR-025").Steps.Select(s => s.Number).Where(n => !n.StartsWith("5.", StringComparison.Ordinal)).ToList();
+
+        var (harness, _) = await RunAsync("UR-025", steps: steps);
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/users/@me/guilds/{Ids.G1}");
+    }
+
+    [Fact]
+    public async Task Ur025_PagesInAscendingOrder_AreANamedAlternative()
+    {
+        var (harness, _) = await RunAsync("UR-025", replica => replica.Overrides["1.a"] = Replies.Json(200, "[]"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["1.a"]);
+    }
+
+    [Fact]
+    public async Task Ur025_LeavingG2WhenTheBotIsInIt_IsNamed()
+    {
+        var (harness, _) = await RunAsync("UR-025", replica => replica.Overrides["4.a"] = Replies.Empty(204));
+
+        Assert.Equal("the bot was in the guild and left it", harness.AlternativeOf("4.a"));
     }
 
     [GeneratedRegex(@"\d{15,}")]
