@@ -357,8 +357,9 @@ internal sealed class GatewaySession
                             var (frame, binary) = send.Frame is BinaryFrame wrapped ? (wrapped.Inner, true) : (send.Frame, false);
                             await connection.SendAsync(RenderFrame(frame, state), binary, cancellationToken).ConfigureAwait(false);
                         }
-                        catch (UnresolvedException exception)
+                        catch (Exception exception) when (exception is UnresolvedException or ProbeGuardException)
                         {
+                            // A guard refusal is a fault of the scenario: the frame does not leave, as a request would not.
                             broken = true;
                             Add(Verdict.Inconclusive, exception.Message, action);
                         }
@@ -806,6 +807,12 @@ internal sealed class GatewaySession
             return false;
         }
 
+        // A silence that names a dispatch (Frame.NoDispatch) reads that one.
+        if (expectation.Kind == FrameKind.Quiet)
+        {
+            return expectation.Type != dispatch.Type;
+        }
+
         return !(
             expectation.Kind == FrameKind.Op && expectation.Code == 0 && (expectation.Type is null || expectation.Type == dispatch.Type)
         );
@@ -955,9 +962,37 @@ internal sealed class GatewaySession
                 return new JsonObject { ["op"] = op.Op, ["d"] = JsonNode.Parse(op.DataJson) }.ToJsonString();
             case TextFrame text:
                 return text.Text;
+            case TargetingFrame targeting:
+                return RenderTargeting(targeting, state);
             default:
                 throw new InvalidOperationException("Unknown frame kind " + frame.GetType().Name);
         }
+    }
+
+    // The only frame that names IDs: each value cited is an ID, and the d as a whole is judged before it leaves (FrameTargets).
+    private string RenderTargeting(TargetingFrame frame, RunState state)
+    {
+        var data = frame.Data.Render(reference =>
+        {
+            var value = state.Resolve(reference);
+            return FrameTargets.IsSnowflake(value)
+                ? value
+                : throw new ProbeGuardException($"A frame cites {reference.Label}, whose value is not an ID: it is not sent.");
+        });
+
+        var configuration = _runtime.Configuration;
+        var refusal = FrameTargets.Refusal(
+            frame.Op,
+            data,
+            guild => configuration.WhitelistedGuilds.Contains(guild),
+            account => account == state.BotId || configuration.ConfiguredUsers.Contains(account)
+        );
+        if (refusal is not null)
+        {
+            throw new ProbeGuardException(refusal);
+        }
+
+        return new JsonObject { ["op"] = frame.Op, ["d"] = JsonNode.Parse(data) }.ToJsonString();
     }
 
     private string Token(TokenKind kind) =>

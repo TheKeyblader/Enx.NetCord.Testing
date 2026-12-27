@@ -13,6 +13,8 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed class GestureDependencyTests
 {
+    private const string RawSession = "raw-session";
+
     private static readonly ProbePlan Voice = ScenarioPlans.Build(new Ur145VoiceByMemberPatch());
     private static readonly ProbePlan Presences = ScenarioPlans.Build(new Ur150Presences());
 
@@ -193,7 +195,7 @@ public sealed class GestureDependencyTests
 
     // The captures the steps depend on take configured IDs: the summary keeps naming them by their configured alias.
     [Theory]
-    [InlineData("UR-145", "{joinedIn},{muted},{leftIn}")]
+    [InlineData("UR-145", "{joinedIn},{muted},{leftIn},{movedIn}")]
     [InlineData("UR-150", "{offlineIn},{onlineIn},{voiceIn},{dndIn},{leftIn},{rejoinedIn}")]
     public async Task Run_ACaptureOfAConfiguredId_LeavesTheConfiguredAliasInTheSummary(string scenario, string captures)
     {
@@ -280,8 +282,10 @@ public sealed class GestureDependencyTests
         var replica = new PlanReplica(plan, fixture.Configuration);
         arrange(replica);
         var voiceChannel = string.Empty;
+        var secondVoiceChannel = string.Empty;
         var connections = new List<ScriptedWebSocketConnection>();
         fixture.Transports.Client = fixture.ScriptedClient((connection, _) => connections.Add(connection), Ids.G1);
+        fixture.Transports.OnSocket = (_, socket) => RawServer(socket, () => voiceChannel);
         var lines = Channel.CreateUnbounded<string?>();
         fixture.Typed = async token => await lines.Reader.ReadAsync(token);
         var asked = new List<string>();
@@ -302,7 +306,8 @@ public sealed class GestureDependencyTests
             }
 
             // The first connection is the one of the bot: every gesture is read on it.
-            foreach (var (type, data) in Gesture(plan.Id, step, voiceChannel))
+            // The moderator of UR-152 (case 1) moves the bot to the second voice channel of the run.
+            foreach (var (type, data) in Gesture(plan.Id, step, step == "152.1b" ? secondVoiceChannel : voiceChannel))
             {
                 data["guild_id"] = Ids.G1;
                 connections[0].Push(Wire.Dispatch(type, sequence++, data.ToJsonString()));
@@ -310,15 +315,23 @@ public sealed class GestureDependencyTests
         };
 
         // The join of a voice channel is waited for in the channel the run created first.
-        var first = plan.Steps.FirstOrDefault(s =>
-            s.Trigger == StepTrigger.Rest && s.Title.StartsWith("create the temporary voice channel", StringComparison.Ordinal)
-        );
+        var created = plan
+            .Steps.Where(s =>
+                s.Trigger == StepTrigger.Rest && s.Title.StartsWith("create the temporary voice channel", StringComparison.Ordinal)
+            )
+            .Select(s => s.Number)
+            .ToList();
         var transport = new ScriptedTransport(request =>
         {
             var response = replica.Answer(request);
-            if (request.Step == first?.Number && !request.IsCleanup)
+            var order = request.IsCleanup ? -1 : created.IndexOf(request.Step);
+            if (order == 0)
             {
                 voiceChannel = response.Json!["id"]!.GetValue<string>();
+            }
+            else if (order == 1)
+            {
+                secondVoiceChannel = response.Json!["id"]!.GetValue<string>();
             }
 
             answered?.Invoke(request, response, text => connections[0].Push(text));
@@ -331,8 +344,59 @@ public sealed class GestureDependencyTests
         return new Run(fixture, fixture.Verdicts(), transport.Requests, asked);
     }
 
+    // What the raw connections of UR-152 (case 1) and UR-150 (step 3) get back: a READY, then the answer to the command.
+    private static void RawServer(ScriptedRawSocket socket, Func<string> voiceChannel)
+    {
+        socket.Push(Wire.Hello(41250));
+        socket.WhenSent(1, () => socket.Push(Wire.Dispatch("READY", 1, $$"""{"session_id":"{{RawSession}}","guilds":[]}""")));
+        socket.WhenSent(2, () =>
+        {
+            var sent = JsonNode.Parse(socket.Sent[1])!;
+            var (type, data) =
+                sent["op"]!.GetValue<int>() == 4
+                    ? (
+                        "VOICE_STATE_UPDATE",
+                        new JsonObject
+                        {
+                            ["guild_id"] = Ids.G1,
+                            ["user_id"] = Ids.Bot,
+                            ["channel_id"] = voiceChannel(),
+                            ["session_id"] = RawSession,
+                        }
+                    )
+                    : (
+                        "GUILD_MEMBERS_CHUNK",
+                        new JsonObject
+                        {
+                            ["guild_id"] = Ids.G1,
+                            ["members"] = new JsonArray(),
+                            ["presences"] = new JsonArray(
+                                new JsonObject
+                                {
+                                    ["user"] = new JsonObject { ["id"] = Ids.Second },
+                                    ["status"] = "online",
+                                    ["activities"] = new JsonArray(),
+                                    ["client_status"] = new JsonObject(),
+                                }
+                            ),
+                        }
+                    );
+            socket.Push(Wire.Dispatch(type, 2, data.ToJsonString()));
+        });
+    }
+
     private static IEnumerable<(string Type, JsonObject Data)> Gesture(string scenario, string step, string voiceChannel)
     {
+        (string, JsonObject) OfTheBot(string? channel) =>
+            (
+                "VOICE_STATE_UPDATE",
+                new JsonObject
+                {
+                    ["user_id"] = Ids.Bot,
+                    ["channel_id"] = channel,
+                    ["session_id"] = RawSession,
+                }
+            );
         (string, JsonObject) InVoice(string? channel, bool mute = false) =>
             (
                 "VOICE_STATE_UPDATE",
@@ -360,6 +424,9 @@ public sealed class GestureDependencyTests
         return (scenario, step) switch
         {
             ("UR-145", "2.a" or "5.c") => [InVoice(voiceChannel)],
+            // UR-152, case 1: the facts are about the bot.
+            ("UR-145", "152.1b") => [OfTheBot(voiceChannel)],
+            ("UR-145", "152.1c") => [OfTheBot(null)],
             ("UR-145", "152.2a") => [InVoice(null, mute: true)],
             ("UR-145", "152.2b") => [InVoice(voiceChannel, mute: true)],
             ("UR-150", "1.a" or "2.b") => [Presence("online")],

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
 using NetCord.Gateway;
@@ -551,6 +552,20 @@ internal sealed partial class ScenarioBuilder
                 }
             }
 
+            if (step.Exchange is { } exchange)
+            {
+                foreach (
+                    var reference in exchange
+                        .Actions.OfType<RawAction.Send>()
+                        .Select(send => send.Frame)
+                        .OfType<TargetingFrame>()
+                        .SelectMany(frame => frame.Data.References)
+                )
+                {
+                    yield return reference;
+                }
+            }
+
             if (step.Human is { } human)
             {
                 foreach (var reference in human.Instruction.References.Concat(human.Completion.References()))
@@ -893,14 +908,76 @@ internal sealed partial class StepBuilder
                 case RawAction.CaptureFromLast capture:
                     capturedHere.Add(capture.Target);
                     break;
-                case RawAction.Send { Frame: ResumeFrame resume } when !capturedHere.Contains(resume.Session):
-                    CheckDefined([resume.Session]);
+                case RawAction.Send send:
+                    CheckFrame(send.Frame, capturedHere);
                     break;
             }
         }
 
         _exchange = new RawExchange(connection, actions);
         return this;
+    }
+
+    // A frame names an ID only through the references of a TargetingFrame; what a scenario writes as text holds none.
+    private void CheckFrame(RawFrame frame, HashSet<Ref> capturedHere)
+    {
+        IEnumerable<string> written = [];
+        switch (frame)
+        {
+            case BinaryFrame binary:
+                CheckFrame(binary.Inner, capturedHere);
+                return;
+            case TargetingFrame target:
+                target.Data.ParseForPlan();
+                if (target.Data.Mentions.Any())
+                {
+                    throw new ScenarioException($"Step {Number}: a frame mentions nobody.");
+                }
+
+                CheckDefined(target.Data.References.Where(reference => !capturedHere.Contains(reference)));
+                CheckCitedFields(target);
+                break;
+            case ResumeFrame resume:
+                if (!capturedHere.Contains(resume.Session))
+                {
+                    CheckDefined([resume.Session]);
+                }
+
+                written = resume.Overrides.Select(o => o.Value);
+                break;
+            case IdentifyFrame identify:
+                written = identify.Overrides.Select(o => o.Value);
+                break;
+            case OpFrame op:
+                written = [op.DataJson];
+                break;
+            case TextFrame text:
+                written = [text.Text];
+                break;
+        }
+
+        if (written.Any(FrameTargets.HoldsLiteralId))
+        {
+            throw new ScenarioException(
+                $"Step {Number}: a frame has a literal ID (15 digits or more): cite a Ref with Frames.Targeting (op 4 and op 8)."
+            );
+        }
+    }
+
+    // The fields are judged at plan time on stand-ins, one ID per reference, so that a misplaced reference is a plan error.
+    private void CheckCitedFields(TargetingFrame target)
+    {
+        var standIns = new HashSet<string>(StringComparer.Ordinal);
+        var data = target.Data.Render(reference =>
+        {
+            var standIn = reference.Kind == RefKind.Unknown ? "1" : (100_000_000_000_000_000L + standIns.Count).ToString("D", null);
+            standIns.Add(standIn);
+            return standIn;
+        });
+        if (FrameTargets.Refusal(target.Op, data, standIns.Contains, standIns.Contains) is { } refusal)
+        {
+            throw new ScenarioException($"Step {Number}: {refusal}");
+        }
     }
 
     /// <summary>
@@ -1344,7 +1421,7 @@ internal sealed partial class StepBuilder
             CheckExemption();
         }
 
-        if (_needs.Count > 0 && (_trigger != StepTrigger.Rest || _times > 0))
+        if (_needs.Count > 0 && (_trigger is not (StepTrigger.Rest or StepTrigger.Raw) || _times > 0))
         {
             throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request.");
         }

@@ -55,7 +55,17 @@ public sealed class Ur145ScenarioTests
     {
         Assert.True(IndexOf("5.c") > IndexOf("5.b"));
         Assert.Equal(StepTrigger.Human, Step("5.c").Trigger);
-        Assert.Equal(StepTrigger.NotAutomated, Step("152.1").Trigger);
+    }
+
+    // UR-152, case 1: the op 4 is a raw frame of the bot, the two gestures of the moderator are facts about the bot.
+    [Fact]
+    public void Plan_Ur152CaseOne_JoinsOnARawConnection_ThenWaitsForFactsAboutTheBot()
+    {
+        Assert.Equal(StepTrigger.Raw, Step("152.1a").Trigger);
+        Assert.All(new[] { "152.1b", "152.1c" }, number =>
+            Assert.True(Assert.IsType<EventCompletion>(Step(number).Human!.Completion).OnTheBot)
+        );
+        Assert.True(IndexOf("152.1a") > IndexOf("5.c"));
     }
 
     [Fact(Timeout = 30_000)]

@@ -18,7 +18,7 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
     public string Id => "UR-145";
 
     /// <inheritdoc />
-    public string Title => "Voice by PATCH of a member: refusals out of voice, order of the events (with UR-152, case 2)";
+    public string Title => "Voice by PATCH of a member: refusals out of voice, order of the events (with UR-152)";
 
     /// <inheritdoc />
     public void Describe(ScenarioBuilder scenario)
@@ -91,14 +91,57 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
         MuteSurvivesDeparture(scenario, bot, guild, second, first, muted);
         Restore(scenario, bot, guild, second, first, joinedIn);
 
-        scenario
-            .Step("152.1", "UR-152, case 1: the bot joins $V1 (op 4), a moderator moves it to $V2 and then disconnects it")
-            .NotAutomated(
-                "a plan cannot send the op 4 of the bot with a guild and a channel ID: a raw frame takes no reference; the intended result is two VOICE_STATE_UPDATE of the bot with the same session_id"
-            );
+        BotMovedByAModerator(scenario, bot, guild, first, other);
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
     }
+
+    // UR-152, case 1. The gestures of the moderator are made on the bot: their dispatches carry the ID of the bot.
+    private static void BotMovedByAModerator(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref first, Ref other)
+    {
+        // GUILDS | GUILD_VOICE_STATES.
+        var connection = scenario.RawGateway("voice");
+        Ref session = null!;
+        scenario
+            .Step("152.1a", "UR-152, case 1: the bot joins $V1 (op 4) on a raw connection of its own")
+            .Raw(connection, e =>
+                e.Open()
+                    .ExpectOp(10)
+                    .Send(Frames.Identify(TokenKind.Bot, 1 | 128))
+                    .ExpectDispatch("READY")
+                    .Capture("d.session_id", out session)
+                    .Send(
+                        Frames.Targeting(
+                            4,
+                            $$"""{"guild_id": {{guild}}, "channel_id": {{first}}, "self_mute": false, "self_deaf": false}"""
+                        )
+                    )
+                    .Expect(Frame.Dispatch(VoiceUpdate).Where("d.user_id", Json.Is(scenario.Bot)).Where("d.channel_id", Json.Is(first)))
+            );
+
+        scenario
+            .Step("152.1b", "UR-152, case 1: a moderator moves the bot to $V2")
+            .Human(
+                $"with your own account, drag the bot from the voice channel probe-ur145-v1-… into probe-ur145-v2-… in $G1",
+                HumanCompletion.Event(Voice(scenario.Bot).Where("channel_id", Json.Is(other))).AboutTheBot().On(bot)
+            )
+            .Capture("guild_id", out var movedIn)
+            .ExpectDispatches(bot, window => Moved(window.Scope(guild, session), scenario.Bot, Json.Is(other), session));
+
+        scenario
+            .Step("152.1c", "UR-152, case 1: the moderator disconnects the bot")
+            .Human(
+                $"with your own account, disconnect the bot from voice (right click on it, Disconnect)",
+                HumanCompletion.Event(Voice(scenario.Bot).Where("channel_id", Json.Null)).AboutTheBot().On(bot)
+            )
+            .ExpectDispatches(bot, window => Moved(window.Scope(guild, session, movedIn), scenario.Bot, Json.Null, session));
+    }
+
+    // The VOICE_STATE_UPDATE of the bot, with the session_id of the connection that joined.
+    private static void Moved(DispatchWindowBuilder window, Ref bot, JsonExpectation channel, Ref session) =>
+        window
+            .InOrder(Voice(bot).Where("channel_id", channel).Where("session_id", Json.Is(session)))
+            .Or("another session_id", other => other.InOrder(Voice(bot).Where("channel_id", channel)));
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
     {
@@ -119,8 +162,12 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
                 "before the run: $Second is in no voice channel and neither server muted nor deafened; the bot has MANAGE_CHANNELS, MUTE_MEMBERS, DEAFEN_MEMBERS and MOVE_MEMBERS; Server Members intent enabled"
             ),
             Cost.Note(
-                "select 0 whole (0.g keeps a server mute set before the run). UR-145 alone: --steps 0,1,2,3,4,5; UR-152 case 2 alone: --steps 0,2,152,5"
-            )
+                "select 0 whole (0.g keeps a server mute set before the run). UR-145 alone: --steps 0,1,2,3,4,5; UR-152 case 1 alone: --steps 0,152.1a,152.1b,152.1c; UR-152 case 2 alone: --steps 0,2,152.2a,152.2b,5"
+            ),
+            Cost.Note("UR-152 case 1: the bot has CONNECT, and your own account has Move Members in $G1")
+        );
+        scenario.Deviation(
+            "UR-152 case 1: the op 4 leaves from a raw connection of the bot, whose session_id the events are compared to; the bot never opens a voice connection, so if Discord ends its voice state before the gesture, 152.1b is not the point's"
         );
         scenario.Deviation(
             "the voice states and members of the other accounts of $G1 are left out of the frames (MP-01P); the field filtered of a frame counts them"

@@ -178,7 +178,9 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
     Les `IDENTIFY` sont espacés de 5,5 s avant **tout** op 2, sur les deux voies, par le
     décorateur de connexion et `RawGatewayConnection` : n'ajoute pas une seconde attente ailleurs
     (`GatewaySession.ConnectAsync` n'attend plus elle-même), elle doublerait le délai.
-13. **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame
+13. **Cibles d'une frame** : `Gateways/FrameTargets.cs` est une garde, à relire ligne à ligne comme
+    `Rest/TargetPolicy.cs` ; aucun compte ni guilde hors configuration n'est visé par une frame.
+    **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame
     le décrit (`TokenKind.Bot`), le runner le met à l'envoi
     (`ProbeCredentials.BotTokenForGateway`), le journal le masque. `TokenKind.Invalid` est une
     constante de l'outil, plausible (base64 d'un ID + deux segments), **inscrite au registre
@@ -418,6 +420,14 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   en message binaire (journal en texte,
   donc masqué). Un silence a des alternatives (`Frame.Quiet(d).Or("…", Frame.Op(9))`). Pendant un échange l'outil
   ne bat pas : pour observer plus longtemps que l'intervalle, une étape `Wait` puis un `Quiet` court.
+  `Quiet` saute les dispatchs : pour dire qu'un dispatch n'est pas venu sur la voie brute,
+  `Frame.NoDispatch("GUILD_MEMBERS_CHUNK", d)`.
+  **Une frame ne nomme un ID que par `Frames.Targeting(4 | 8, $$"""{"guild_id": {{guild}}}""")`** :
+  `guild_id` (liste blanche ou `scenario.Unknown`), `user_ids` (bot, `Users:*`, `Unknown`),
+  `channel_id` (une référence ou `null`). Jamais d'ID écrit en texte. Un attendu de dispatch se met
+  dans l'échange (`Expect(Frame.Dispatch(…))`), pas en `ExpectDispatches` sur une étape brute.
+  `.Needs(…)` retient aussi un échange. Un geste fait **sur** le bot (déplacé, déconnecté) se clôt
+  par `HumanCompletion.Event(…).AboutTheBot()`.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».

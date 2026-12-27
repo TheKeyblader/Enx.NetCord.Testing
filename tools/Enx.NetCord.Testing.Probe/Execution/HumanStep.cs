@@ -86,7 +86,7 @@ internal sealed class HumanStepRunner(
                     continue;
                 }
 
-                if (!IsActor(completion, frame.Frame.Data))
+                if (!IsActor(completion, frame.Frame.Data, state))
                 {
                     Write("ignored", "a gesture of an account that is not the one asked for", frame.JournalSeq);
                 }
@@ -225,9 +225,14 @@ internal sealed class HumanStepRunner(
 
     // A dispatch that names no account (GUILD_DELETE) has nobody to attribute the gesture to: it counts. An interaction always has
     // an author, and its token is used: without one it is refused.
-    private bool IsActor(HumanCompletion completion, JsonNode? data)
+    private bool IsActor(HumanCompletion completion, JsonNode? data, RunState state)
     {
         var id = ActorOf(data);
+        if (completion is EventCompletion { OnTheBot: true })
+        {
+            return id is not null && id == state.BotId;
+        }
+
         return id is null ? completion is not InteractionCompletion : id == configuration.Get("Users:" + completion.Actor);
     }
 
