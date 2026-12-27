@@ -102,6 +102,52 @@ public sealed class ConsoleFuseTests
     }
 
     [Fact]
+    public async Task SweepAsync_LeftoverNameWithATokenShape_StopsBeforeTheQuestion()
+    {
+        using var directory = new TempDirectory();
+        var token = FakeTokens.Interaction();
+        var console = new ScriptedConsole("y");
+        var transport = new ScriptedTransport(request =>
+            request.Path.EndsWith($"/guilds/{Ids.G1}/channels", StringComparison.Ordinal)
+                ? Replies.Json(200, $$"""[{"id":"{{Channel}}","name":"probe-{{token}}"}]""")
+            : request.Path.EndsWith("/roles", StringComparison.Ordinal) || request.Path.EndsWith("/commands", StringComparison.Ordinal)
+                ? Replies.Json(200, "[]")
+            : Reply(request)
+        );
+        var services = TestServices.Create(
+            console,
+            open: (_, _) => Task.FromResult<IProbeSession>(new FakeSession(transport)),
+            logDirectory: directory.Path
+        );
+
+        var code = await ProbeApp.RunAsync(["sweep"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Interrupted, code);
+        Assert.Empty(console.Prompts);
+        Assert.DoesNotContain(token, console.Text);
+        Assert.DoesNotContain(transport.Requests, r => r.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task DoctorAsync_EndsWellButALineWasWithheld_ExitsAsInterrupted()
+    {
+        using var directory = new TempDirectory();
+        var console = new ScriptedConsole();
+        var transport = new ScriptedTransport(request => Reply(request, botName: FakeTokens.Interaction()));
+        var services = TestServices.Create(
+            console,
+            open: (_, _) => Task.FromResult<IProbeSession>(new FakeSession(transport)),
+            logDirectory: directory.Path
+        );
+
+        var code = await ProbeApp.RunAsync(["doctor"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Interrupted, code);
+        Assert.Contains("<line withheld:", console.Text);
+        Assert.Contains("journal:", console.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_UnexpectedExceptionThatCarriesATokenShape_DoesNotShowIt()
     {
         var token = FakeTokens.Interaction();
