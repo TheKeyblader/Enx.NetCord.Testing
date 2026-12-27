@@ -108,7 +108,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `GuildUpdated` | `UpdateGuild` (si une valeur change) ; `DeleteChannel` qui efface une référence |
 | `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted` | création, modification, suppression de salon (voir « Faits publiés » des salons) ; `ChannelDeleted` porte aussi le group DM quitté |
 | `ChannelRecipientRemoved` | retrait d'un destinataire autre que le bot d'un group DM |
-| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, sans `MemberUpdated` |
+| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, avec un `MemberUpdated` chacun avant `RoleDeleted` |
 | `MemberAdded`, `MemberUpdated`, `MemberRemoved` | ajout, modification, retrait ou départ (bot compris) d'un membre ; un ban d'un membre |
 | `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
 | `PresenceUpdated` | `SetPresence` qui change une présence, un fait par guilde de l'utilisateur (voir « Présences ») |
@@ -1354,7 +1354,8 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
   guilde, par ordre de création.
 - **`DeleteGuildRole(caller, guildId, roleId)`** : `ResolveRole`, puis `@everyone` ⇒ `InvalidRole`. Dans le même
   commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
-  guilde ; **un seul** fait `RoleDeleted`, **aucun** `MemberUpdated` (hypothèse : UR-024).
+  guilde ; un `MemberUpdated` par membre qui l'avait, **puis** `RoleDeleted` (ordre observé, UR-024 ; l'ordre
+  entre plusieurs membres n'a pas été observé).
 - La hiérarchie des rôles et `MANAGE_ROLES` ne sont pas calculés : M4-REST-05.
 
 ### États vocaux
@@ -2655,8 +2656,8 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | membres : `10013` et `10007` (`ResolveMember`), rôle avant membre sur `PUT …/roles/{role_id}`, `@everyone` en `10011` sur cette route, rôles inconnus et `@everyone` ignorés dans `roles` d'un `PATCH`, `50025` avant « déjà membre », `40032` pour `mute` hors vocal, code du timeout à plus de 28 jours | observé le 2026-12-10 et le 2026-12-11 | UR-019 |
 | membres : `DELETE` d'un rôle comme le `PUT`, `10011` avant `10013`, rôle d'une autre guilde ignoré, `40007` avant `50025`, timeout de 28 jours juste accepté | hypothèse | UR-146 |
 | voix par `PATCH` d'un membre : `deaf`, `false` comme `true` et `channel_id` suivent `mute` hors vocal, place de ce refus ; `10003` / `50024` d'un salon refusé ; ordre `MemberUpdated` puis `VoiceStateUpdated`, aucun `MemberUpdated` pour un déplacement seul | hypothèse | UR-145 |
-| rôles : `30005` (statut, message, `@everyone` compté dans les 250), `50028` à la suppression d'`@everyone`, position 1 d'un rôle créé, déplacement d'`@everyone` accepté et sans effet sur lui | observé | UR-024 |
-| rôles : aucun `MemberUpdated` à la suppression d'un rôle (**démenti** par la sonde : `GUILD_MEMBER_UPDATE` puis `GUILD_ROLE_DELETE`, fake pas encore aligné), `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
+| rôles : `30005` (statut, message, `@everyone` compté dans les 250), `50028` à la suppression d'`@everyone`, position 1 d'un rôle créé, déplacement d'`@everyone` accepté et sans effet sur lui, `GUILD_MEMBER_UPDATE` avant `GUILD_ROLE_DELETE` | observé | UR-024 |
+| rôles : `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
 | commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
 | ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |

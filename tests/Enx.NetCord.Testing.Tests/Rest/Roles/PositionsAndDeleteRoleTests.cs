@@ -253,7 +253,7 @@ public sealed class PositionsAndDeleteRoleTests
 
     [Fact]
     [Parity("DELETE /guilds/{guild_id}/roles/{role_id}")]
-    public async Task DeleteGuildRoleAsync_RoleGivenToMembers_RemovesItEverywhereAndPublishesRoleDeletedOnly()
+    public async Task DeleteGuildRoleAsync_RoleGivenToMembers_RemovesItEverywhereAndPublishesTheMembersThenTheRole()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -274,8 +274,17 @@ public sealed class PositionsAndDeleteRoleTests
         Assert.Equal([guild.Id, vips], (await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct)).Select(r => r.Id));
         Assert.Equal([vips], (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
         Assert.Empty((await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
-        var change = Assert.Single(Drain(subscription)); // no MemberUpdated: Discord sends GUILD_ROLE_DELETE only
-        Assert.Equal((moderators, guild.Id), (Assert.IsType<RoleDeleted>(change).Role.Id, ((RoleDeleted)change).Role.GuildId));
+        // One MemberUpdated per holder, then RoleDeleted (order observed, UR-024, 5).
+        var changes = Drain(subscription);
+        Assert.Equal(3, changes.Count);
+        var members = changes
+            .Take(2)
+            .Cast<MemberUpdated>()
+            .ToDictionary(change => change.User.Id, change => change.Member.RoleIds.ToArray());
+        Assert.Equal([vips], members[alice]);
+        Assert.Empty(members[bob]);
+        var deleted = Assert.IsType<RoleDeleted>(changes[2]);
+        Assert.Equal((moderators, guild.Id), (deleted.Role.Id, deleted.Role.GuildId));
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[3].StatusCode);
     }
 

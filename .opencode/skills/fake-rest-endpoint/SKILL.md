@@ -155,8 +155,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   positions des salons ; positions stockées, **jamais** de renumérotation. Un rôle créé par le bot prend la
   position **1** (plusieurs rôles la partagent) ; le seed empile (`max + 1`) : un test qui veut une
   hiérarchie la sème avec `guild.Role`, dans l'ordre.
-- **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un seul fait
-  `RoleDeleted`, **pas** de `MemberUpdated`. Champs, ordre des refus et messages des rôles et des membres :
+- **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un
+  `MemberUpdated` par porteur **puis** `RoleDeleted` (observé). Champs, ordre des refus et messages des rôles et des membres :
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».
 - **Borne observée avant la portée mais aussi due au seed** (timeout de 28 jours) : un prédicat statique dans
   l'état (`FakeDiscordState.IsTimeoutTooFar`) et une aide d'erreur dans `DiscordError`
