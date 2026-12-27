@@ -844,7 +844,7 @@ public sealed class SendMessageTests
         );
     }
 
-    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8), extrapolated for a string.
+    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8) and for a string (UR-129).
     // NetCord reads both forms as a string.
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
