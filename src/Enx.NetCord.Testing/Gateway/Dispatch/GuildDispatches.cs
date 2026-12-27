@@ -40,9 +40,8 @@ internal static class GuildDispatches
 
     /// <summary>
     /// Translates a changed guild: the guild object of <c>GET /guilds/{guild_id}</c> (<c>gateway-events.mdx</c>, « Guild Update »), with the
-    /// roles the state attached, without the approximate counts, followed by <c>guild_id</c>. The docs do not list <c>guild_id</c>, but NetCord
-    /// reads the guild of the event from it (<c>GatewayClient</c>, <c>GetGuildId</c>) and drops the event without it: Discord is assumed to send
-    /// it (to be confirmed, UR-092).
+    /// roles the state attached, without the approximate counts, followed by <c>guild_id</c>. The docs do not list <c>guild_id</c>, but Discord
+    /// sends it (observed on 2026-12-27, UR-092) and NetCord reads the guild of the event from it (<c>GatewayClient</c>, <c>GetGuildId</c>).
     /// </summary>
     /// <param name="updated">The fact.</param>
     /// <returns>The dispatch.</returns>
@@ -98,7 +97,6 @@ internal static class GuildDispatches
             GuildWire.ToGuild(guild.Details, withCounts: false),
             FakeDiscordJsonContext.Default.GuildResponse
         );
-        List<GuildChannelUnion> channels = [.. guild.Channels.Select(GuildWire.ToChannelUnion)];
 
         var buffer = new ArrayBufferWriter<byte>(guildObject.Length * 2);
         using (var document = JsonDocument.Parse(guildObject))
@@ -134,8 +132,13 @@ internal static class GuildDispatches
 
             writer.WriteEndArray();
 
-            writer.WritePropertyName("channels");
-            JsonSerializer.Serialize(writer, channels, FakeDiscordJsonContext.Default.ListGuildChannelUnion);
+            writer.WriteStartArray("channels");
+            foreach (var channel in guild.Channels)
+            {
+                WriteChannel(writer, channel);
+            }
+
+            writer.WriteEndArray();
 
             WriteEmptyArray(writer, "threads");
 
@@ -179,6 +182,24 @@ internal static class GuildDispatches
 
         always.UnionWith(guild.Presences.Select(presence => presence.UserId));
         return guild.Members.Where(m => always.Contains(m.Member.UserId) || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
+    }
+
+    // The channel object of the REST routes, except that a channel whose pins are all gone has a null last_pin_timestamp here, and here only: it
+    // is absent from a channel that was never pinned, from CHANNEL_UPDATE and from GET /channels/{channel_id} (observed on 2026-12-27 on a text
+    // channel, UR-142; the other types of channel and the GUILD_CREATE of a guild the bot joins by extrapolation).
+    private static void WriteChannel(Utf8JsonWriter writer, ChannelSnapshot channel)
+    {
+        var union = GuildWire.ToChannelUnion(channel);
+        if (channel is not { WasEverPinned: true, LastPinTimestamp: null })
+        {
+            JsonSerializer.Serialize(writer, union, FakeDiscordJsonContext.Default.GuildChannelUnion);
+            return;
+        }
+
+        writer.WriteStartObject();
+        DispatchJson.CopyProperties(writer, JsonSerializer.SerializeToUtf8Bytes(union, FakeDiscordJsonContext.Default.GuildChannelUnion));
+        writer.WriteNull("last_pin_timestamp");
+        writer.WriteEndObject();
     }
 
     private static void WriteEmptyArray(Utf8JsonWriter writer, string name)

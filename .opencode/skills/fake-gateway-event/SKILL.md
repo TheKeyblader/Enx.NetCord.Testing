@@ -91,7 +91,10 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
   `MessageDispatches.WriteMessage`), jamais une seconde projection. Un champ facultatif (`guild_id?`)
   est omis (`JsonIgnore WhenWritingNull`) ; un champ nullable documenté (`last_pin_timestamp`
-  de `CHANNEL_PINS_UPDATE`) est écrit `null` (le même champ d'un objet salon, lui, est omis : UR-017).
+  de `CHANNEL_PINS_UPDATE`) est écrit `null`. Le même champ d'un objet salon est omis, sauf dans
+  `GUILD_CREATE`, où il est `null` pour un salon entièrement dépinglé (UR-142) : une ressource peut donc
+  différer d'un event à l'autre. Un tel écart s'écrit dans la traduction de l'event
+  (`GuildDispatches.WriteChannel`), pas dans le DTO REST partagé.
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
   l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
   un tiers l'est avec `RunContinuationsAsynchronously`.

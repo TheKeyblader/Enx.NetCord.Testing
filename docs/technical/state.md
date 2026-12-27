@@ -1762,6 +1762,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   aucun pin restant, jusqu'au dépin suivant. Observé pour la suppression simple (UR-143) ; les trois autres chemins
   sont extrapolés (l'absence de l'event s'appuie aussi sur `gateway-events.mdx`, « This is not sent when a pinned
   message is deleted »).
+- **`WasEverPinned`** (`ChannelEntity`, `ChannelSnapshot`) : vrai dès que `LastPinTimestamp` a reçu une date, pour
+  toujours ; c'est l'accesseur `set` de cette propriété qui le pose, aucune opération n'a à y penser. Il distingue un
+  salon jamais épinglé d'un salon entièrement dépinglé, dont la date est nulle dans les deux cas. Seul `GUILD_CREATE` le
+  lit (observé, UR-142, [`gateway.md`](gateway.md)) ; aucune réponse REST ne le montre.
 
 ## Emojis et stickers
 
@@ -2414,8 +2418,7 @@ l'égalité de `ReactionEmoji` (l'ID seul), le nom écrit dans `name:id` ne comp
 - Guilde sans le bot, salon privé sans le bot : les quatre gestes passent (`Fixture` ; dans un salon privé, pour ses
   destinataires), et rien n'est dispatché au bot.
 
-L'hypothèse d'UR-089 (le bot reçoit ses propres `TYPING_START`) ne concerne pas un tiers : la saisie d'un autre
-utilisateur est toujours dispatchée.
+La saisie d'un tiers est toujours dispatchée, comme celle du bot lui-même (observé, UR-089).
 
 **Tests** : `Facade/SeedGesturesTests` (les gestes par les vrais clients NetCord, leurs refus), `Facade/SeedGesturesGatewayTests`
 (les quatre dispatchs, rien sans le bot), `State/TypingStateTests` et `State/ReactionStateTests` (participants, retrait
@@ -2667,7 +2670,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 Aucun ne change une décision.
 
-- `ChannelSnapshot` porte aussi `LastPinTimestamp` (pins) et `Group` (ADR 0014).
+- `ChannelSnapshot` porte aussi `LastPinTimestamp` et `WasEverPinned` (pins) et `Group` (ADR 0014).
 - La suppression d'un salon efface les réglages de guilde qui le désignaient et publie un
   `GuildUpdated` ; l'ADR ne le décrit pas.
 - `default_auto_archive_duration` et `default_thread_rate_limit_per_user` sont acceptés à la

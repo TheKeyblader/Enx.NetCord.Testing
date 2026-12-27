@@ -1832,6 +1832,124 @@ les refuse toujours.
   humains (`curl` avec un `access_token` que l'outil ne voit jamais). Supprimer le groupe est un
   `Cost.Destructive`.
 
+### Réponse à soi-même — à implémenter (MP-01V, MP-UR161)
+
+Rien de ce qui suit n'est livré. Décision :
+[amendement 15G](../adr/0015-real-discord-probe-tool.md#amendement-15g--réponse-du-bot-à-son-propre-message)
+de l'ADR 0015. Les numéros de ligne renvoient à la table des mentions ci-dessus, que l'implementer
+réécrit en place.
+
+**Liste fermée.** `GuardExceptionKind.SelfReply` ; entrées `("UR-153", "1.b" | "1.c", SelfReply)` et
+`("UR-161", "1" | "6.a" | "7.a", SelfReply)`. `StepBuilder.SelfReply()` ne se déclare que sur
+`POST /channels/{c}/messages`, avec les erreurs de plan des autres exceptions (requête unique au
+corps JSON) ; ligne `exception: self-reply` dans `plan`, comprise dans `plan_hash`. Aucun coût :
+personne n'est notifié.
+
+**Message du bot** (fait nouveau de `TargetPolicy`, qui *permet* : oublié par `BeginScenario`).
+`Record` retient le couple (salon de la route, `id` rendu) sur la 2xx d'un
+`POST /channels/{c}/messages` quand `author.id` de la réponse est l'ID reçu par `KnowBot` et que la
+réponse n'a pas de `webhook_id`. Rien d'autre ne l'y fait entrer : ni une référence définie par le
+scénario, ni la configuration, ni `AllowCaptured`, ni un dispatch, ni la réponse d'une autre route
+(`GET`, webhook, callback), ni une création faite avant que le bot soit connu. Un `TempMessage` de
+préparation passe par le même handler : il y entre.
+
+**Réponse à soi-même** : l'objet lu porte `message_reference`, et **chaque** occurrence est un objet
+où :
+
+- il y a au moins un `message_id`, et chacune de ses occurrences (chaîne ou nombre) désigne un
+  message du bot retenu pour le salon de la route ;
+- chaque occurrence de `channel_id` (chaîne ou nombre) égale ce salon ;
+- chaque occurrence de `type` est le nombre 0.
+
+Une clé répétée **dans** `message_reference` doit donc satisfaire sa condition à chaque fois
+(« Lecture d'un corps »). Toute autre valeur d'une de ces trois clés, `null` compris, et l'absence
+de `message_id` n'en font pas une réponse à soi-même (ligne 3.a).
+
+| # | Étape | Cas | Décision |
+| --- | --- | --- | --- |
+| 3 | sans `SelfReply` | inchangée : `message_reference` présent, `allowed_mentions` non inerte | refusée |
+| 3.a | `SelfReply` | pas une réponse à soi-même : auteur non démontré, autre salon, transfert, `message_reference` absent ou illisible | refusée (« the exception self-reply only replies to a message this scenario created as the bot ») |
+| 3.b | `SelfReply` | le texte porte une mention, quelle qu'elle soit | refusée, même inerte |
+| 3.c | `SelfReply` | `allowed_mentions` présent, et une de ses occurrences n'a pas la forme `parse` vide, `replied_user` vrai, sans `users` ni `roles` non vides ; une valeur inerte en fait partie : l'étape n'aurait pas besoin d'exception | refusée |
+| 3.d | `SelfReply` | le salon de la route n'est pas un salon temporaire de la préparation | refusée |
+| 3.e | `SelfReply` | le reste | envoyée |
+
+Dès le plan (`CheckMentions`, sans les faits d'une run) : 3.b et 3.c ; 3.a et 3.d sont sautées. 1.b
+déclare `KeepAllowedMentions`, sinon le défaut `{"parse": []}` lui serait ajouté.
+
+**Modification d'une réponse** (15G, § 3). `Record` juge la **réponse** 2xx de Discord, pas le corps
+envoyé : Discord pose lui-même un `message_reference` sur la réponse initiale à une commande de
+message (`message.mdx`, `target_message_id`), souvent vers le message d'un humain. Sur toute route,
+`GET` compris :
+
+- *Messages rendus* : **tout objet** de la réponse qui porte un `id` et un `message_reference`, à
+  toute profondeur (parcours récursif, comme pour les mentions du texte). Pas de liste de formes :
+  la règle couvre la racine, une entrée de liste, `items[].message` (pins), `resource.message`
+  (callback), `message` (fil de forum), `referenced_message`, la clé `messages` de
+  `GET /guilds/{g}/messages/search`, et les routes à venir.
+- *Réponse à autrui* : un message rendu dont `message_reference` est présent et ne vise pas un
+  message du bot retenu (`message_id` retenu pour `message_reference.channel_id`, à défaut pour le
+  salon de la route). `type` n'est pas regardé : un transfert ou un message système qui cite
+  compte aussi.
+- Son `id` est retenu comme *message à mention* (ce qui refuse : tout le lancement). Sur une route à
+  jeton, le jeton l'est aussi, `@original` n'ayant pas d'ID, avec tous les effets du *jeton retenu*.
+
+Les lignes 11 et « callback de type 7 » s'appliquent alors telles quelles. Une réponse à soi-même
+n'est pas retenue **à ce titre** ; elle l'est, comme tout message, si son texte porte une mention.
+Hors ce cas, ses modifications passent par la ligne 12 quel que soit leur `allowed_mentions`, la
+ligne 10 jugeant toujours leur texte.
+
+Prix : des refus de plus, sans risque (l'étape est `inconclusive`). Après la lecture d'un message
+système qui cite le message d'un tiers (une épingle), un callback de type 7 non inerte est refusé
+jusqu'à la fin du lancement. Deux étapes livrées peuvent l'être aussi, selon ce que Discord répond :
+UR-042 3.c, si le followup de 3.a ou de 3.b est accepté et porte un `message_reference` (le jeton est
+alors retenu) ; UR-011 4.a, si le dernier message de l'opérateur dans le DM est lui-même une réponse.
+
+Limites restantes, toutes trois derrière un callback sans `with_response`, qui ne rend aucun message :
+
+- la première modification sous son jeton n'est pas connue comme celle d'une réponse ; la réponse à
+  ce `PATCH` la fait retenir, trop tard pour lui ;
+- sa création elle-même : le corps d'un callback de type 4 ne porte pas de `message_reference`, la
+  ligne 3 ne la voit donc pas, même non inerte ;
+- l'ID appris d'un dispatch : le `MESSAGE_CREATE` qui suit ce callback donne l'ID de la réponse, qu'un
+  dispatch ne fait pas retenir ; un `PATCH /channels/{c}/messages/{m}` sans `allowed_mentions` part
+  alors tel quel.
+
+Le défaut `{"parse": []}` couvre les deux premières, sur les routes à jeton seulement (callback de
+type 4 ou 7, `PATCH /webhooks/…`), sauf pour une étape qui écrit son `allowed_mentions` ou déclare
+`KeepAllowedMentions`. Il ne couvre pas la troisième : `PATCH /channels/{c}/messages/{m}` ne le reçoit
+jamais (`TakesDefault`). Aucun scénario livré n'invoque une commande de message ; celui qui le fera
+demande `with_response`, ou lit `@original`, avant toute modification, ce que le `reviewer` contrôle
+sur `plan`.
+
+**Étapes.**
+
+| Étape | Requête | Attendu |
+| --- | --- | --- |
+| UR-153 1.b | réponse à `$M1` sans `allowed_mentions` (`SelfReply`, `KeepAllowedMentions`) | `mentions` `[bot]` (hypothèse du point) ; alternative : `[]` |
+| UR-153 1.c | la même avec `{"parse": [], "replied_user": true}` (`SelfReply`) | `[bot]` ; alternative : `[]` |
+| UR-161 1, 6.a, 7.a | créations avec notification, le bot citant ses messages (`SelfReply`) ; 1 est une `Precondition` qui attend `[bot]` | ceux du point, `$U` remplacé par le bot |
+| UR-161 2, 6, 7 (sans notification) | `{"parse": [], "replied_user": false}`, sans exception | `[]` |
+| UR-161 3 à 6, callbacks de 7 | modifications telles que le point les écrit (`KeepAllowedMentions`), sans exception | ceux du point |
+| UR-161 8, témoin humain | `NotAutomated` : amendement 15G, § 4 | — |
+
+Lecture d'UR-153 : 1.b `[]` et 1.c `[bot]`, l'absence du champ ne notifie pas (l'étape 1 d'UR-161 est
+à revoir) ; `[]` aux deux, Discord n'inscrit pas l'auteur qui se cite, et la variante d'UR-161 ne
+tranche rien. UR-161 déclare ses écarts (`Deviation`) : auteur cité, `parse` vide. Le lancer seul :
+un message à mention laissé par un autre scénario du lancement fait refuser ses callbacks de type 7.
+
+**Tests** (`GuardExceptionTests`, aucune requête ne sort d'un refus) : la liste, par son littéral ;
+une ligne par test ; l'auteur non démontré sous chacune de ses formes (message d'un scénario
+précédent du lancement, ID capturé d'un `GET`, `author.id` autre, `webhook_id` présent, bot inconnu,
+autre salon) ; transfert et `message_reference` dupliqué ; `message_id`, `channel_id` et `type`
+répétés dans `message_reference`, valant `null`, et `message_reference` sans `message_id` ;
+modification non inerte d'une réponse à autrui refusée, **un test par forme de réponse** (racine,
+entrée de liste, `items[].message`, `resource.message`, `message`, `referenced_message`, `messages`
+d'une recherche, et un objet plus profond qu'aucune de ces formes), dont la réponse initiale à une
+commande de message ; jeton retenu, puis `PATCH …/@original` non inerte
+refusé ; modification d'une réponse à soi-même envoyée, et refusée (ligne 11) quand son texte envoyé
+portait une mention ; le catalogue entier passe encore la garde.
+
 ## À implémenter
 
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,

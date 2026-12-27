@@ -55,7 +55,7 @@ public sealed class GuildDispatchTests
         await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
 
         // The same object as GET /guilds/{guild_id}: same properties in the same order, no GUILD_CREATE extra field, no approximate count; then
-        // guild_id, undocumented but read by NetCord, which drops the event without it (hypothesis, to be confirmed, UR-092).
+        // guild_id, undocumented but sent by Discord (observed on 2026-12-27, UR-092) and read by NetCord, which drops the event without it.
         var restGuild = discord.Recorded.Requests[^1].ResponseBody!.Value;
         Assert.Equal([.. Names(restGuild), "guild_id"], Names(d));
         Assert.Equal(Id(guild.Id), d.GetProperty("guild_id").GetString());

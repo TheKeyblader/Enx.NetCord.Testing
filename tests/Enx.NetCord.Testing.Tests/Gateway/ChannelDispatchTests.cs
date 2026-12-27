@@ -327,7 +327,7 @@ public sealed class ChannelDispatchTests
     [Fact, Parity("TYPING_START")]
     public async Task TriggerTyping_GuildChannel_TypingStartCarriesTheMemberAndTheTime()
     {
-        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
+        // The bot receives its own typing, with member (observed on 2026-12-27, UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -354,7 +354,7 @@ public sealed class ChannelDispatchTests
     [Fact, Parity("TYPING_START")]
     public async Task TriggerTyping_RawShape_TimestampInUnixSeconds()
     {
-        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
+        // The bot receives its own typing, with member (observed on 2026-12-27, UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -369,10 +369,36 @@ public sealed class ChannelDispatchTests
         Assert.Equal(Id(discord.ApplicationId), d.GetProperty("member").GetProperty("user").GetProperty("id").GetString());
     }
 
+    [Fact, Parity("TYPING_START")]
+    public async Task TriggerTyping_CategoryThenForum_OnlyTheForumIsAnnounced()
+    {
+        // UR-141 (observed 2026-12-27): nothing for a category, a TYPING_START with member for a forum.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var category = guild.Category("quiet");
+        var forum = guild.ForumChannel("ideas");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageTyping });
+        var typing = new ConcurrentQueue<TypingStartEventArgs>();
+        client.TypingStart += args =>
+        {
+            typing.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.TriggerTypingAsync(category.Id, cancellationToken: Ct);
+        await client.Rest.TriggerTypingAsync(forum.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var args = Assert.Single(typing);
+        Assert.Equal((forum.Id, discord.ApplicationId), (args.ChannelId, args.User!.Id));
+    }
+
     [Fact, Parity("TYPING_START"), Parity("intents-filter")]
     public async Task TriggerTyping_InADm_RequiresDirectMessageTyping()
     {
-        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
+        // The bot receives its own typing: observed in a guild on 2026-12-27 (UR-089), a DM by extrapolation.
         await using var discord = FakeDiscord.Create();
         var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
         using var guildTyping = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildMessageTyping });
