@@ -479,11 +479,12 @@ public sealed class GuildStateTests
         var (state, guild, _) = NewGuildWithBot();
         var a = Channel(state, guild.Id, ChannelKind.GuildText, "a");
 
+        // Back to where it was: no net change.
         var result = state.UpdateChannelPositions(
             StateCaller.Bot,
             guild.Id,
             [new ChannelPlacement(a.Id, 5, default), new ChannelPlacement(a.Id, 0, default)]
-        ); // back to where it was: no net change
+        );
 
         Assert.Equal(0, result.Value);
         Assert.Equal(0, state.FindChannel(a.Id)!.Position);

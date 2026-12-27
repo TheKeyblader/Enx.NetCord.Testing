@@ -101,11 +101,13 @@ public sealed class PresenceDispatchTests
             UserStatusType.Idle,
             new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] }
         );
+
+        // The same presence again: nothing changes.
         discord.Seed.SetPresence(
             alice,
             UserStatusType.Idle,
             new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] }
-        ); // nothing changes
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var presence = Assert.Single(seen);

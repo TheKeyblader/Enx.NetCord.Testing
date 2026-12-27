@@ -128,10 +128,12 @@ public sealed class UnbanAndBulkBanTests
         Assert.Equal(old, Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Id);
         Assert.Null(discord.State.FindMessage(general.Id, recent));
         var facts = Drain(subscription);
+
+        // bob, then alice (and her recent message), then stranger
         Assert.Equal(
             [typeof(MemberRemoved), typeof(BanAdded), typeof(MemberRemoved), typeof(BanAdded), typeof(MessageDeleted), typeof(BanAdded)],
             facts.Select(f => f.GetType()).ToArray()
-        ); // bob, then alice (and her recent message), then stranger
+        );
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests.Last().StatusCode);
     }
 
