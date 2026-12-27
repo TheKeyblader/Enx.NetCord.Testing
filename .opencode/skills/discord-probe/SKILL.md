@@ -425,6 +425,17 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
   garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
   besoin.
+- **Sélection `--steps` et quotas** : `plan --steps` et `run` ajoutent d'eux-mêmes les préconditions, le
+  `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
+  `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une
+  étape d'un run sans `--steps` (quota long à revenir, UR-024 3.a et 3.b). `.Costs(Cost.…)` rattache un
+  coût à l'étape : il ne compte que si elle est retenue (un coût de `scenario` compte toujours).
+  Détail : `probe.md`, « Sélection ».
+- **Dates, positions, séries refusées** : `FromNow(TimeSpan)` dans un `Json(…)` écrit une date relative à
+  l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis
+  un corps de `Cleanup` `$$"""{{new CapturedArray(p)}}"""` rétablit l'ordre des rôles sous celui du bot ;
+  `UntilRefused(refus)` arrête une série au premier 4xx. `Json.Entry(ref, chemin, valeur)` juge l'entrée
+  d'un objet indexé par ID ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
