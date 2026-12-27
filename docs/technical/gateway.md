@@ -604,7 +604,9 @@ autres dispatchs).
   suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (`parent_id: null`, position inchangée),
   puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits (observé, UR-008). Tout
   `PATCH /channels/{channel_id}` accepté d'un salon de guilde produit un `CHANNEL_UPDATE`, avec ou sans changement
-  (observé, UR-010) ; un group DM, seulement si son nom ou son icône change. Sans date de pin, l'objet salon (group DM
+  (observé, UR-010) ; un group DM, seulement si son nom ou son icône change. Quand ce `PATCH`
+  déplace le salon dans une catégorie, le `CHANNEL_UPDATE` de la catégorie, inchangée, suit celui du salon (observé,
+  UR-009 ; autres cas : UR-178). Sans date de pin, l'objet salon (group DM
   compris) **omet** `last_pin_timestamp`, même si le salon a déjà eu des pins, au contraire de `CHANNEL_PINS_UPDATE`
   et de `GUILD_CREATE` (UR-142 ; « `GUILD_CREATE` »). Une catégorie n'a pas de `nsfw` (`CategoryChannelResponse`),
   extrapolé de la réponse d'un `PATCH` (UR-010).
@@ -1230,7 +1232,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
-| déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (M3-03C) | UR-009 |
+| déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **puis** de la catégorie | observé le 2026-12-10 ; reproduit : l'état publie deux `ChannelUpdated` ([`state.md`](state.md)), traduits sans règle propre | UR-009 |
+| aucun `CHANNEL_UPDATE` de catégorie pour l'ancienne catégorie, la sortie d'une catégorie, un `parent_id` inchangé, un déplacement par le lot de positions ou la création sous une catégorie | hypothèse : à confirmer | UR-178 |
 
 ## À implémenter
 
@@ -1242,7 +1245,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
-  rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E livré : emojis et
+  rôles, bans, permissions de commandes ; M3-03C livré : catégorie parente d'un salon déplacé, UR-009 ; M3-03E livré : emojis et
   stickers ; M3-03F livré : invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et

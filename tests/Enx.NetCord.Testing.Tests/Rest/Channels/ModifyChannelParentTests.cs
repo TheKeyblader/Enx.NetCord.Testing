@@ -44,8 +44,9 @@ public sealed class ModifyChannelParentTests
         Assert.Equal((7, "kept"), (moved.Position, moved.Topic)); // a move changes only the parent (ADR 0013, § 2)
         Assert.Equal(archive.Id, Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct)).ParentId);
         Assert.Null(Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(first.Id, cancellationToken: Ct)).ParentId);
-        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
-        Assert.Equal((general.Id, archive.Id), (change.Channel.Id, change.Channel.ParentId));
+        // UR-009 (observed): the moved channel, then the category it moved into.
+        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        Assert.Equal([(general.Id, (ulong?)archive.Id), (archive.Id, null)], changes.Select(c => (c.Channel.Id, c.Channel.ParentId)));
     }
 
     [Fact]
@@ -168,7 +169,7 @@ public sealed class ModifyChannelParentTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_ParentAndOtherFields_PublishOneChannelUpdated()
+    public async Task ModifyGuildChannelAsync_ParentAndOtherFields_PublishOneUpdateOfTheChannelThenOfTheCategory()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -188,7 +189,9 @@ public sealed class ModifyChannelParentTests
             cancellationToken: Ct
         );
 
-        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
+        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        Assert.Equal([general.Id, archive.Id], changes.Select(c => c.Channel.Id));
+        var change = changes[0];
         Assert.Equal((archive.Id, "old-general", "archived"), (change.Channel.ParentId, change.Channel.Name, change.Channel.Topic));
     }
 
