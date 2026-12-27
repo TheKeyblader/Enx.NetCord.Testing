@@ -34,6 +34,8 @@ internal sealed class ScenarioCatalog
             new Ur051CommandLimits(),
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
+            new Ur089OwnGestures(),
+            new Ur092GuildUpdate(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

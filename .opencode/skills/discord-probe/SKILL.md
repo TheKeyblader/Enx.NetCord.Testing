@@ -290,11 +290,15 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `{"communication_disabled_until": null}` lèvent ce qu'un `PATCH` accepté aurait posé. Le journal écrit
   `restored` (et non `deleted`). Une valeur `null` ne se capture pas : l'étape est `inconclusive` et rien
   n'est restauré. Un scénario qui change un réglage de guilde ou un membre le **restaure**, et déclare
-  `Cost.Destructive` quand il ne peut pas (les rôles d'un membre).
+  `Cost.Destructive` quand il ne peut pas (les rôles d'un membre). **Valeur qui peut être vide** (description
+  d'une guilde, UR-092) : ne pas exiger qu'elle le soit ni l'écraser à l'aveugle ; la lecture 0.x inscrit la
+  restauration de la valeur, l'étape qui écrit inscrit la remise à `null` (déroulées à l'envers : vider, puis
+  rendre). L'écriture vise l'ID **capturé** par la lecture, pour ne rien envoyer quand `--steps` l'écarte.
 - **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
   ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
   valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
-  court ni un texte courant (un nom de guilde, par exemple) sans nécessité. **Une liste d'ID se rend par
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité (quand la restauration l'impose, le
+  résumé `.md` peut en être brouillé : l'analyse lit alors le JSONL). **Une liste d'ID se rend par
   indices** : une étape par position (`roles[0]`, `roles[1]`…), chacune avec son `Cleanup` qui redonne
   l'élément ; la position absente est `inconclusive`, et ce qui dépasse le nombre d'étapes se déclare en
   `Cost.Destructive` (UR-019).

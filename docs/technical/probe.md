@@ -34,7 +34,7 @@ modifié) ; le journal la porte.
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
-UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-039, UR-041, UR-048, UR-051.
+UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-039, UR-041, UR-048, UR-051, UR-089, UR-092.
 
 ## Commandes
 
@@ -360,6 +360,27 @@ peut citer une capture de la même étape), c'est la **restauration d'une valeur
 lu par l'étape (UR-016, `PATCH /guilds/{g}` avec le salon d'origine), un timeout levé ou un mute retiré
 (UR-019). Une valeur `null` ne se capture pas : l'étape qui la lit est `inconclusive` et rien n'est
 restauré, ce qui est juste puisque le réglage était vide.
+
+Quand la requête écraserait un état que la lecture n'a pas pu garder, deux nettoyages empilés le
+couvrent (UR-092, `Scenarios/Ur092GuildUpdate.cs`) : l'étape de lecture 0.a inscrit la restauration
+du texte lu, l'étape 1 inscrit la remise à `null` ; le déroulement à l'envers vide puis rend le
+texte, et sans texte seule la remise à `null` existe. L'étape 1 vise l'ID de guilde **capturé** par
+0.a (`{guildAsRead}`) : si la lecture n'a pas eu lieu (échec, `--steps` sans 0), rien n'est envoyé.
+
+Limites d'UR-092 :
+
+- Après un timeout ou un 5xx de l'étape 1, la console demande de la défaire par
+  `{"description":null}` (« Restes signalés »). Si 0.a a lu un texte, **ignorer ce geste** (il
+  effacerait le texte que le nettoyage de 0.a rend) et vérifier la description.
+- Après un arrêt brutal, un timeout ou un nettoyage refusé, la description peut rester à la valeur
+  du run ; `sweep` ne la retrouve pas.
+- Le texte capturé devient un alias substitué partout dans le résumé `.md` : court ou courant, il le
+  brouille, et l'analyse lit alors le JSONL.
+- La valeur envoyée porte `<run>`, pour différer de celle d'un run précédent. L'attendu REST ne peut
+  donc pas la comparer (seul le corps d'une requête remplace `<run>`) : il dit seulement qu'une
+  description est rendue, et une ancienne description conservée y vaut `match`. L'analyse compare
+  les relevés « description after the PATCH » et « description before the run ». « no
+  GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé.
 
 ### Attendus
 
@@ -813,7 +834,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script) |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
@@ -868,6 +889,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
+| UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
+| UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
 avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
@@ -887,6 +910,11 @@ dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session d
 termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
 premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
 ou le refus.
+
+UR-089 est à moitié porté par UR-017 : la saisie du bot est son étape 4.0 (`run UR-017 --steps 0,4`, qui
+couvre aussi UR-141). Elle n'attend que `channel_id` et `user_id` ; la présence de `member`, que UR-089
+demande, se lit au JSONL :
+`jq 'select(.kind=="gateway.frame" and .step=="4.0" and .t=="TYPING_START") | .payload.d | has("member")' <journal.jsonl>`.
 
 UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
 « (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
