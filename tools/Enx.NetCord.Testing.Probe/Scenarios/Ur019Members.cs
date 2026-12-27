@@ -3,43 +3,55 @@ using Enx.NetCord.Testing.Probe.Model;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-019: guild members, codes, statuses and order (M1-REST-07). The expectation of a step is the hypothesis of the point, which
-/// the fake follows: an unknown user is 404 <c>10013</c> and an existing user who is not a member is 404 <c>10007</c>; an unknown
-/// role is 404 <c>10011</c> (not <c>50035</c>) and the member is not touched; <c>@everyone</c> is 400 <c>50028</c> on the role routes
-/// and is ignored in the <c>roles</c> of a <c>PATCH</c>; <c>PUT</c> of an existing member is 204 before the token is read, then 403
-/// <c>50025</c>; a timeout over 28 days has the invented code <c>GUILD_MEMBER_TIMEOUT_TOO_LONG</c>, an unreadable date is
-/// <c>DATE_TYPE_PARSE</c>; <c>mute</c> is accepted out of a voice channel; the form of the body is judged before the member is looked
-/// up (E3 of amendment 05C of ADR 0005, the last step). The member the run acts on is <c>Users:Second</c> (a member of $G1 with no
-/// role that matters); the user who exists without being a member is <c>Users:OtherBot</c>.
+/// UR-019: guild members, codes, statuses and order (M1-REST-07), with the automatable steps of UR-146 (steps 11, 13, 14 and 15,
+/// and 2.c) and the cases 8 and 9 of UR-132 (steps 18 and 19). The expectation of a step is what was observed against Discord,
+/// or else the hypothesis of the fake; where the fake has not caught up with an observation, the expectation is the observed answer
+/// and the alternative names what the fake does. The member the run acts on is <c>Users:Second</c>; the user who exists without being a member is
+/// <c>Users:OtherBot</c>. The roles <c>Users:Second</c> holds are read first and given back at the end, up to
+/// <see cref="RestoredRoles"/> of them.
 /// </summary>
 internal sealed class Ur019Members : IProbeScenario
 {
+    /// <summary>How many of the roles of the member the run reads, one by one, to give them back.</summary>
+    private const int RestoredRoles = 5;
+
+    /// <summary>The alternative of an answer the fake still gives, until the preliminary lookup of the user is delivered.</summary>
+    private const string BodyFirst = "the form of the body is judged first (current fake, before PAR-REST-07B)";
+
     /// <inheritdoc />
     public string Id => "UR-019";
 
     /// <inheritdoc />
-    public string Title => "Guild members: codes, statuses and order";
+    public string Title => "Guild members: codes, statuses and order (with UR-146 and UR-132 cases 8 and 9)";
 
     /// <inheritdoc />
     public void Describe(ScenarioBuilder scenario)
     {
         var g1 = scenario.Guild("G1");
+        var g2 = scenario.GuildWithoutBot("G2");
         var second = scenario.User("Second");
         var otherBot = scenario.User("OtherBot");
         var unknown = scenario.Unknown;
 
         scenario.Costs(
             Cost.Destructive(
-                "3.b sends {\"roles\": [$G1]} for $Second: every role of $Second in $G1 is removed and the tool cannot put them back (a throwaway account with no role that matters is expected)"
+                $"2.a, 3.b and 13 replace the roles of $Second in $G1: the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
+            ),
+            Cost.Destructive(
+                "8.a and 8.b set the nickname of $Second and of the bot in $G1, and the cleanup clears it: a nickname one of them had before is not put back"
             ),
             Cost.Destructive(
                 "6 and 7 ask for a timeout and a mute of $Second that Discord is expected to refuse: if it accepts one, the cleanup lifts it (communication_disabled_until null, mute false)"
-            )
+            ),
+            Cost.Destructive("14.b bans $OtherBot from $G1 and the cleanup lifts the ban (a ban $OtherBot already had would be lifted too)")
         );
         scenario.Deviation(
-            "the member of the point's $USER is Users:Second, which must be a member of $G1 (0.a checks it); the user who exists without being a member is Users:OtherBot (a bot that is not in $G1): 1.b, 2.b and 5.b use it. Both keys are optional for the other scenarios and required by this one"
+            "the member of the point's $USER is Users:Second, which must be a member of $G1 (0.a checks it); the user who exists without being a member is Users:OtherBot (a bot that is not in $G1, 0.b checks it): both keys are optional for the other scenarios and required by this one"
         );
-        scenario.Deviation("2.a and 2.b: the unknown role is the snowflake 1 (the point's 424242 is not an ID a plan may write)");
+        scenario.Deviation("2.a to 2.c: the unknown role is the snowflake 1 (the point's 424242 is not an ID a plan may write)");
+        scenario.Deviation(
+            "2.a also removes every role of the member (observed): 3.b and 3.c are preceded by 3.r, which gives $Second a temporary role (0.c) so that there is something to remove"
+        );
         scenario.Deviation(
             "4: kicking the bot itself and the owner is refused by the guard of ADR 0015 (7: a kick only targets Users:*, never the operator): a human gesture; the intended result is 403 50013 twice"
         );
@@ -48,10 +60,19 @@ internal sealed class Ur019Members : IProbeScenario
         );
         scenario.Deviation("6.c is added from the hypothesis (a date that is not ISO 8601, 12/25/2026)");
         scenario.Deviation(
-            "8: the order of the members is read by the analysis from the IDs observed at the top of the list (the point asks for several members whose name starts with a)"
+            "8: the search needs several members that share a prefix: 8.a and 8.b give $Second and the bot a nickname in probe-ur019-, and 8.c searches that prefix instead of the point's a; the order is read by the analysis from the two IDs"
         );
         scenario.Deviation(
-            "9 is the addition of M1-ADR-05C (E3): the form of the body is judged before the member is looked up, so a nick that is not a string on an unknown user answers 50035"
+            "9 is the addition of M1-ADR-05C (E3): a nick that is not a string on an unknown user; observed 404 10013 (the user is looked up before the body)"
+        );
+        scenario.Deviation(
+            "steps 11, 13, 14 and 15 are the cases 1, 3, 4 and 5 of UR-146 (its case 2 is step 2.c); 13 takes @everyone of $G2 as the role of another guild, since the bot reads no role of a guild it is not in"
+        );
+        scenario.Deviation(
+            "steps 18 and 19 are the cases 8 and 9 of UR-132; 19.a sends a well-formed access_token so that only the access can refuse"
+        );
+        scenario.Deviation(
+            "14 (the ban) is declared last so that its two preconditions hold back nothing else; select it as 14, never 14.b alone, which would skip the check that $OtherBot is not a member"
         );
 
         // Step 0: what the procedure assumes.
@@ -60,8 +81,45 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
             .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)))
             .Precondition()
-            // 3.b removes every role of the member and the tool cannot put them back: the IDs are kept here for a restoration by hand.
-            .Observe("roles before the run", "roles");
+            .Observe("roles before the run", "roles")
+            .Observe("nickname before the run", "nick");
+
+        scenario
+            .Step("0.b", "$OtherBot exists and is not a member of the guild")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{otherBot}")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10007)
+                    .Or("the user is a member of the guild", Expect.Status(200))
+                    .Or("unknown user", Expect.Status(404).Code(10013))
+            )
+            .Precondition();
+
+        scenario
+            .Step("0.c", "create a temporary role with no permission")
+            .Rest(HttpMethod.Post, $"/guilds/{g1}/roles")
+            .Json($$"""{"name": "probe-ur019-<run>", "permissions": "0"}""")
+            .Capture("id", out var role)
+            .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/roles/{role}")
+            .Expect(Expect.Status(200));
+
+        scenario
+            .Step("0.d", "read the member of the bot")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{scenario.Bot}")
+            .Expect(Expect.Status(200))
+            .Observe("nickname of the bot before the run", "nick");
+
+        // A capture reads one string, not a list: one step per role. The step past the last role of the member is inconclusive.
+        for (var index = 0; index < RestoredRoles; index++)
+        {
+            var step = scenario
+                .Step($"0.r{index + 1}", $"keep role {index + 1} of $Second, to give it back at the end (none: inconclusive)")
+                .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
+                .Capture($"roles[{index}]", out var held, $"originalRole{index + 1}")
+                .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)));
+            step.Cleanup(HttpMethod.Put, $"/guilds/{g1}/members/{second}/roles/{held}");
+        }
 
         // Step 1: an unknown user, then a user who is not a member.
         scenario
@@ -89,10 +147,11 @@ internal sealed class Ur019Members : IProbeScenario
             .Json($$"""{"roles": [{{unknown}} ]}""")
             .Expect(
                 Expect
-                    .Status(404)
-                    .Code(10011)
-                    .Or("a form error on roles", Expect.Status(400).Code(50035).FieldErrorPresent("roles.0"))
-                    .Or("a form error on the roles", Expect.Status(400).Code(50035).FieldErrorPresent("roles"))
+                    .Status(200)
+                    .WithBody("roles[0]", Json.Absent)
+                    .Or("the roles are kept", Expect.Status(200).WithBody("roles[0]", Json.Present))
+                    .Or("the role is refused (the fake before PAR-REST-07A)", Expect.Status(404).Code(10011))
+                    .Or("a form error on the roles", Expect.Status(400).Code(50035))
             )
             .Observe("error message", "message")
             .Observe("errors tree", "errors");
@@ -103,8 +162,26 @@ internal sealed class Ur019Members : IProbeScenario
             .Expect(
                 Expect
                     .Status(404)
+                    .Code(10011)
+                    .Or("the member is looked up first (the fake before PAR-REST-07A)", Expect.Status(404).Code(10007))
+                    .Or("unknown user", Expect.Status(404).Code(10013))
+            )
+            .Observe("error message", "message");
+
+        scenario
+            .Step("2.c", "PUT a role that does not exist on a user that does not exist")
+            .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{unknown}/roles/{unknown}")
+            .Expect(Expect.Status(404).Code(10011).Or("the user is looked up first", Expect.Status(404).Code(10013)))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("2.d", "PUT a role that exists on a user who is not a member")
+            .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{otherBot}/roles/{role}")
+            .Expect(
+                Expect
+                    .Status(404)
                     .Code(10007)
-                    .Or("the role is looked up first", Expect.Status(404).Code(10011))
+                    .Or("the role is not found", Expect.Status(404).Code(10011))
                     .Or("unknown user", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
@@ -115,11 +192,18 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{second}/roles/{g1}")
             .Expect(
                 Expect
-                    .Status(400)
-                    .Code(50028)
+                    .Status(404)
+                    .Code(10011)
+                    .Or("@everyone is refused with 50028 (the fake before PAR-REST-07A)", Expect.Status(400).Code(50028))
                     .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
                     .Or("accepted", Expect.Status(204))
             )
+            .Observe("error message", "message");
+
+        scenario
+            .Step("3.r", "give the temporary role to $Second, so that 3.b has a role to remove")
+            .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{second}/roles/{role}")
+            .Expect(Expect.Status(204))
             .Observe("error message", "message");
 
         scenario
@@ -129,6 +213,8 @@ internal sealed class Ur019Members : IProbeScenario
             .Expect(
                 Expect
                     .Status(200)
+                    .WithBody("roles[0]", Json.Absent)
+                    .Or("the roles are kept", Expect.Status(200).WithBody("roles[0]", Json.Present))
                     .Or("@everyone is refused", Expect.Status(400).Code(50028))
                     .Or("a form error on roles", Expect.Status(400).Code(50035))
             )
@@ -160,8 +246,9 @@ internal sealed class Ur019Members : IProbeScenario
             .Json($$"""{"access_token": "x"}""")
             .Expect(
                 Expect
-                    .Status(204)
-                    .Or("the token is read first", Expect.Status(403).Code(50025))
+                    .Status(403)
+                    .Code(50025)
+                    .Or("already a member is answered first (the fake before PAR-REST-07A)", Expect.Status(204))
                     .Or("a form error", Expect.Status(400).Code(50035))
                     .Or("the token is unauthorized", Expect.Status(401))
             )
@@ -196,9 +283,20 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("communication_disabled_until", "GUILD_MEMBER_TIMEOUT_TOO_LONG", "A timeout cannot last more than 28 days.")
+                    .FieldError(
+                        "communication_disabled_until",
+                        "INVALID_COMMUNICATION_DISABLED_TIMESTAMP",
+                        "Invalid communication disabled timestamp"
+                    )
                     .Or(
                         "same code, another message",
+                        Expect
+                            .Status(400)
+                            .Code(50035)
+                            .FieldError("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP")
+                    )
+                    .Or(
+                        "GUILD_MEMBER_TIMEOUT_TOO_LONG (the fake before PAR-REST-07A)",
                         Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "GUILD_MEMBER_TIMEOUT_TOO_LONG")
                     )
                     .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
@@ -206,35 +304,38 @@ internal sealed class Ur019Members : IProbeScenario
             )
             .Observe("errors tree", "errors");
 
-        scenario
-            .Step("6.b", "timeout of a member until a date that is a word")
-            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
-            .Json($$"""{"communication_disabled_until": "tomorrow"}""")
-            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
-            .Expect(
-                Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("communication_disabled_until", "DATE_TYPE_PARSE")
-                    .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
-                    .Or("accepted", Expect.Status(200))
-            )
-            .Observe("errors tree", "errors");
-
-        scenario
-            .Step("6.c", "timeout of a member until a date that is not ISO 8601")
-            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
-            .Json($$"""{"communication_disabled_until": "12/25/2026"}""")
-            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
-            .Expect(
-                Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("communication_disabled_until", "DATE_TYPE_PARSE")
-                    .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
-                    .Or("accepted", Expect.Status(200))
-            )
-            .Observe("errors tree", "errors");
+        foreach (
+            var (number, title, date) in (ReadOnlySpan<(string, string, string)>)
+                [
+                    ("6.b", "timeout of a member until a date that is a word", "tomorrow"),
+                    ("6.c", "timeout of a member until a date that is not ISO 8601", "12/25/2026"),
+                ]
+        )
+        {
+            var message = $"Could not parse {date}. Should be ISO8601.";
+            scenario
+                .Step(number, title)
+                .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+                .Json(ProbeJson.FromLiteral($$"""{"communication_disabled_until": "{{date}}"}"""))
+                .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
+                .Expect(
+                    Expect
+                        .Status(400)
+                        .Code(50035)
+                        .FieldError("communication_disabled_until", "DATE_TIME_TYPE_PARSE", message)
+                        .Or(
+                            "same code, another message",
+                            Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "DATE_TIME_TYPE_PARSE")
+                        )
+                        .Or(
+                            "DATE_TYPE_PARSE (the fake before PAR-REST-06A)",
+                            Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "DATE_TYPE_PARSE")
+                        )
+                        .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
+                        .Or("accepted", Expect.Status(200))
+                )
+                .Observe("errors tree", "errors");
+        }
 
         // Step 7: mute out of a voice channel.
         scenario
@@ -244,39 +345,161 @@ internal sealed class Ur019Members : IProbeScenario
             .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"mute": false}""")
             .Expect(
                 Expect
-                    .Status(200)
-                    .WithBody("mute", Json.Is(true))
-                    .Or("the member is not connected to voice", Expect.Status(400).Code(40032))
+                    .Status(400)
+                    .Code(40032)
+                    .Or("accepted (the fake before PAR-REST-07A)", Expect.Status(200))
                     .Or("refused with another code", Expect.Status(400))
             )
             .Observe("error message", "message");
 
-        // Step 8: the search.
+        // Step 8: the search, on two members given a common prefix.
         scenario
-            .Step("8", "search the members whose name starts with a")
-            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/search")
-            .Query("query", "a")
-            .Query("limit", "10")
-            .Expect(Expect.Status(200).WithBody("[0].user.id", Json.Present))
-            .Observe("ID of the first member", "[0].user.id")
-            .Observe("ID of the second member", "[1].user.id")
-            .Observe("ID of the third member", "[2].user.id")
-            .Observe("ID of the fourth member", "[3].user.id");
+            .Step("8.a", "give $Second a nickname in probe-ur019-")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+            .Json($$"""{"nick": "probe-ur019-second"}""")
+            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"nick": null}""")
+            .Expect(Expect.Status(200))
+            .Observe("error message", "message");
 
-        // Addition of M1-ADR-05C (E3): the form of the body before the member.
+        scenario
+            .Step("8.b", "give the bot a nickname in probe-ur019-")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/@me")
+            .Json($$"""{"nick": "probe-ur019-bot"}""")
+            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/@me", $$"""{"nick": null}""")
+            .Expect(Expect.Status(200))
+            .Observe("error message", "message");
+
+        scenario
+            .Step("8.c", "search the members whose name starts with probe-ur019-")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/search")
+            .Query("query", "probe-ur019-")
+            .Query("limit", "10")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[0].user.id", Json.Present)
+                    .WithBody("[1].user.id", Json.Present)
+                    .Or("fewer than two members found", Expect.Status(200))
+            )
+            .Observe("ID of the first member", "[0].user.id")
+            .Observe("ID of the second member", "[1].user.id");
+
+        // Addition of M1-ADR-05C (E3): the form of the body and the lookup of the member.
         scenario
             .Step("9", "PATCH a member that does not exist with a nick that is not a string")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{unknown}")
             .Json($$"""{"nick": 123}""")
             .Expect(
                 Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("nick", "BASE_TYPE_BAD_TYPE")
-                    .Or("the member is looked up first (unknown user)", Expect.Status(404).Code(10013))
+                    .Status(404)
+                    .Code(10013)
+                    .Or(BodyFirst, Expect.Status(400).Code(50035).FieldError("nick", "BASE_TYPE_BAD_TYPE"))
                     .Or("the member is looked up first (not a member)", Expect.Status(404).Code(10007))
                     .Or("a form error with another code", Expect.Status(400).Code(50035).FieldErrorPresent("nick"))
             )
             .Observe("errors tree", "errors");
+
+        // UR-146, cases 1, 3 and 5.
+        scenario
+            .Step("11", "DELETE a role that does not exist from a user who is not a member")
+            .Rest(HttpMethod.Delete, $"/guilds/{g1}/members/{otherBot}/roles/{unknown}")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10011)
+                    .Or("the member is looked up first", Expect.Status(404).Code(10007))
+                    .Or("accepted", Expect.Status(204))
+            )
+            .Observe("error message", "message");
+
+        scenario
+            .Step("13", "PATCH the roles of a member with a role of another guild (@everyone of $G2)")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+            .Json($$"""{"roles": [{{g2}} ]}""")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("roles[0]", Json.Absent)
+                    .Or("the roles are kept", Expect.Status(200).WithBody("roles[0]", Json.Present))
+                    .Or("the role is refused", Expect.Status(404).Code(10011))
+                    .Or("a form error on the roles", Expect.Status(400).Code(50035))
+                    .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
+            )
+            .Observe("error message", "message")
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("15", "timeout of 28 days less a minute, then 28 days and a minute")
+            .NotAutomated(
+                "a plan is static: a date relative to the instant of the run cannot be written; a human sends the two PATCH of UR-146 (5), then null; the intended result is 200, then 400 50035"
+            );
+
+        // UR-132, cases 8 and 9.
+        scenario
+            .Step("18", "PATCH a user who is not a member with a nick that is not a string")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{otherBot}")
+            .Json($$"""{"nick": 5}""")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("nick", "BASE_TYPE_BAD_TYPE")
+                    .Or("the member is looked up first (not a member)", Expect.Status(404).Code(10007))
+                    .Or("a form error with another code", Expect.Status(400).Code(50035).FieldErrorPresent("nick"))
+            )
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("19.a", "PUT a user that does not exist in a guild without the bot")
+            .Rest(HttpMethod.Put, $"/guilds/{g2}/members/{unknown}")
+            .Json($$"""{"access_token": "x"}""")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("missing access (current fake, before PAR-ERR-03D)", Expect.Status(403).Code(50001))
+                    .Or("the user is looked up first", Expect.Status(404).Code(10013))
+            )
+            .Observe("error message", "message");
+
+        scenario
+            .Step("19.b", "DELETE a user that does not exist from a guild without the bot")
+            .NotAutomated(
+                "a kick only targets Users:* (ADR 0015, 7), the sentinel 1 included; a human sends DELETE /guilds/$G2/members/1; the intended result is an access refusal (10004 or 50001), not 10013"
+            );
+
+        scenario
+            .Step("19.c", "ban a user that does not exist in a guild without the bot")
+            .NotAutomated(
+                "a ban only targets Users:* (ADR 0015, 7), the sentinel 1 included; a human sends PUT /guilds/$G2/bans/1 {}; the intended result is an access refusal (10004 or 50001), not 10013"
+            );
+
+        // UR-146, case 4: last, so that its preconditions hold back nothing else.
+        scenario
+            .Step("14.a", "$OtherBot is still not a member: a ban would remove it from the guild")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{otherBot}")
+            .Expect(Expect.Status(404).Code(10007).Or("the user is a member of the guild", Expect.Status(200)))
+            .Precondition();
+
+        scenario
+            .Step("14.b", "ban $OtherBot, who is not a member")
+            .Rest(HttpMethod.Put, $"/guilds/{g1}/bans/{otherBot}")
+            .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/bans/{otherBot}")
+            .Expect(Expect.Status(204).Or("refused for lack of a permission", Expect.Status(403).Code(50013)))
+            .Precondition()
+            .Observe("error message", "message");
+
+        scenario
+            .Step("14.c", "PUT a banned user, with an access token that is not valid")
+            .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{otherBot}")
+            .Json($$"""{"access_token": "x"}""")
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(40007)
+                    .Or("the token is read before the ban", Expect.Status(403).Code(50025))
+                    .Or("a form error", Expect.Status(400).Code(50035))
+            )
+            .Observe("error message", "message");
     }
 }
