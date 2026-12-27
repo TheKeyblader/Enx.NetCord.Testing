@@ -448,9 +448,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["path"] = info.Path,
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
-            ["request_body"] = info.Files.Count > 0
-                ? MultipartBody(info.Files, bodyText)
-                : BodySanitizer.Body(bodyText, runtime.Redactor),
+            ["request_body"] = info.Files.Count > 0 ? MultipartBody(info.Files, bodyText) : BodySanitizer.Body(bodyText, runtime.Redactor),
             ["status"] = status,
             ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
             ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),

@@ -505,6 +505,23 @@ internal sealed class ScenarioRunner(
         }
     }
 
+    // The direct message the run just opened with a configured account is not a third party's: its dispatches are kept.
+    private void TrustDirectMessage(ProbeRestRequest sent, ProbeRestResponse received)
+    {
+        if (
+            sent.Method == HttpMethod.Post
+            && sent.Path == "/users/@me/channels"
+            && received.Status is >= 200 and < 300
+            && JsonNode.Parse(sent.Body ?? "{}") is JsonObject body
+            && body["recipient_id"]?.ToString() is { } recipient
+            && configuration.ConfiguredUsers.Contains(recipient)
+            && (received.Json as JsonObject)?["id"]?.ToString() is { Length: > 0 } channel
+        )
+        {
+            gateway?.Runtime.Privacy.TrustChannel(channel);
+        }
+    }
+
     // The request of a step leaves through the transport, or through NetCord's own method over the same transport.
     private Task<ProbeRestResponse> SendStepAsync(
         ProbeStep step,
@@ -578,6 +595,7 @@ internal sealed class ScenarioRunner(
             }
 
             recorded = true;
+            TrustDirectMessage(request, received);
             foreach (var capture in step.Captures)
             {
                 if (Capture(capture, received, state, pending) is { } failure)

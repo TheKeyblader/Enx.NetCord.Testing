@@ -63,7 +63,10 @@ internal sealed partial record ProbeFile
 
     /// <summary>What the plan shows.</summary>
     public string Describe() =>
-        string.Create(CultureInfo.InvariantCulture, $"{Name} ({ContentType}, {Size} bytes{(_text is null ? ", generated" : string.Empty)})");
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Name} ({ContentType}, {Size} bytes{(_text is null ? ", generated" : string.Empty)})"
+        );
 
     [GeneratedRegex(@"^[A-Za-z0-9._-]+$")]
     private static partial Regex FileName();
