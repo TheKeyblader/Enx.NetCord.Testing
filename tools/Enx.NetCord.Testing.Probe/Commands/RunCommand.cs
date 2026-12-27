@@ -56,6 +56,7 @@ internal static class RunCommand
         // Its own scrubber: the {user#n} of an unnamed account are numbered by the order of the console, not of the summary.
         var scrubber = new UserScrubber(session.Configuration.Aliases.Select(p => KeyValuePair.Create(p.Value, p.Key)));
         void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(services.Screen(text)));
+        session.Runtime.Notify = Say;
 
         var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
         if (missing.Count > 0)

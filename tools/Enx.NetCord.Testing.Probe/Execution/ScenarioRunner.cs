@@ -1100,6 +1100,7 @@ internal sealed class ScenarioRunner(
             var item = cleanup[i];
             var done = item.Request.Method == HttpMethod.Delete ? "deleted" : "restored";
             var succeeded = false;
+            string? quota = null;
             string outcome;
             long evidence = 0;
             try
@@ -1109,6 +1110,7 @@ internal sealed class ScenarioRunner(
                 var response = await rest.SendAsync(request with { OnSuccess = _ => succeeded = true }, CancellationToken.None)
                     .ConfigureAwait(false);
                 evidence = response.JournalSeq;
+                quota = response.Failure == RestFailure.RateLimited ? $" [{response.FailureReason}]" : null;
                 outcome =
                     response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? done
                     : response.Failure == RestFailure.None && response.Status == 404 ? "already-gone"
@@ -1122,7 +1124,7 @@ internal sealed class ScenarioRunner(
 
             if (outcome == "failed")
             {
-                failures.Add(item.ManualGesture);
+                failures.Add(item.ManualGesture + quota);
             }
 
             try

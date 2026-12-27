@@ -34,6 +34,7 @@ internal static partial class SweepCommand
         await using var session = await services.OpenSession(new SessionRequest(false), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
         void Say(string text) => services.Console.WriteLine(text);
+        session.Runtime.Notify = Say;
         var directory = services.LogDirectory();
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, LogLocator.BaseName("sweep", services.Time.GetUtcNow()) + ".jsonl");
@@ -102,9 +103,9 @@ internal static partial class SweepCommand
                 IsCleanup: true
             );
             var response = await session.Rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            Say(
-                $"{(response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? "deleted" : "FAILED ")} {leftover.Kind} {leftover.Name}"
-            );
+            var deleted = response.Failure == RestFailure.None && response.Status is >= 200 and < 300;
+            var why = response.Failure == RestFailure.RateLimited ? $" ({response.FailureReason})" : string.Empty;
+            Say($"{(deleted ? "deleted" : "FAILED ")} {leftover.Kind} {leftover.Name}{why}");
         }
 
         Say($"journal: {path}");

@@ -107,9 +107,12 @@ internal enum RestFailure
     /// <summary>The network failed; the request is not replayed.</summary>
     Network,
 
-    /// <summary>Still a 429 after three replays.</summary>
+    /// <summary>A 429 that is not replayed any further, or a quota wait longer than the run sits through.</summary>
     RateLimited,
 }
+
+/// <summary>A request held by a quota for longer than the run waits: it was not sent.</summary>
+internal sealed class ProbeQuotaException(string message) : Exception(message);
 
 /// <summary>What came back.</summary>
 /// <param name="Status">The HTTP status (0 when there is none).</param>

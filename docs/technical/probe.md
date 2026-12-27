@@ -188,8 +188,10 @@ Règles d'envoi (`RestRuntime`) :
 | Règle | Valeur | Détail |
 | --- | --- | --- |
 | Espacement | `Pacing`, 250 ms | entre deux requêtes ; entrée `rest.wait`, cause `pacing` |
-| Bucket | par `METHOD route-avec-alias` | après `X-RateLimit-Remaining: 0`, attend `X-RateLimit-Reset-After` ; cause `bucket` |
-| 429 | `MaxRetries`, 3 reprises | attend `retry_after` (corps) ou `Retry-After` ; cause `429` ; pas de reprise si l'étape attend 429, si l'attente dépasse 5 min ou si le budget est épuisé ⇒ `RestFailure.RateLimited` |
+| Bucket | par `METHOD route-avec-alias` | après `X-RateLimit-Remaining: 0`, attend `X-RateLimit-Reset-After` ; cause `bucket`. Tout 429 ferme aussi le bucket (tous si `global`) pour `retry_after`, rejoué ou non |
+| 429 | `MaxRetries`, 3 reprises | attend `retry_after` (corps) ou `Retry-After` ; cause `429` ; pas de reprise si l'étape attend 429, si l'attente dépasse le plafond ou si le budget est épuisé ⇒ `RestFailure.RateLimited`, la raison portant la durée annoncée |
+| Plafond d'attente | `MaxWait`, 5 min ; `MaxCleanupWait`, 15 min pour un nettoyage | une attente de 429 ou de bucket plus longue n'est pas dormie : la requête ne part pas (`ProbeQuotaException` ⇒ `RestFailure.RateLimited`, « not sent: … »), l'étape est `inconclusive`. Les requêtes suivantes de la même route sont refusées de même (les autres si la limite est globale) ; un nettoyage refusé est listé en reste avec la raison, et `sweep` écrit la raison sur sa ligne `FAILED` |
+| Annonce | `RestRuntime.Notify` (`run`, `doctor`, `sweep` : la console) | chaque attente de 429 ou de bucket, dormie (`[wait] <durée> before <méthode route>`) ou non (`[not waited]`), durée au format de `WaitText.Of` ; l'espacement n'est pas annoncé. Une ligne que la console refuse ne fait pas échouer la requête |
 | Réponses invalides | `InvalidResponseBudget`, 100 par lancement | 401, 403 et 429 comptés |
 | 401 inattendu | arrêt | route authentifiée, hors nettoyage, statut non prévu par l'étape |
 | Réseau, délai | `RestFailure.Network` | jamais rejoué ; l'étape est `inconclusive` |
@@ -949,7 +951,7 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `step.start` / `step.end` | `title`, `trigger` ; `verdict`, `reason` |
 | `rest` | `attempt`, `via` (`raw`, `netcord`), `auth`, `method`, `route`, `path`, `query`, `request_headers`, `request_body`, `status`, `response_headers`, `response_body`, `elapsed_ms`, `since_interaction_ms` (route à jeton d'interaction) |
 | `human` | `handle`, `actor`, `instruction`, `completion`, `outcome` (`done`, `ignored`, `skipped`, `timeout`, `input-ended`, `interrupted`), `reason`, `waited_ms`, `evidence` |
-| `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` |
+| `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` ; `waited: false` quand l'attente dépasse le plafond |
 | `gateway.open` / `gateway.close` | `conn`, `handle`, `shard`, `transport`, `uri` ; `code`, `description`, `by` |
 | `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `filtered`, `auto`, `refused` |
 | `gateway.wait` | `handle`, `cause`, `wait_ms` |

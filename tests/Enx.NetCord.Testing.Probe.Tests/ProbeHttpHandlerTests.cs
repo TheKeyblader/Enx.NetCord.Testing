@@ -284,6 +284,105 @@ public sealed class ProbeHttpHandlerTests
         Assert.Contains(rig.Journal.Of("rest.wait"), e => e["cause"]!.GetValue<string>() == "bucket");
     }
 
+    private static List<string> Listen(Rig rig)
+    {
+        var lines = new List<string>();
+        rig.Runtime.Notify = lines.Add;
+        return lines;
+    }
+
+    // The case of UR-024: a creation quota announced 48 h away was waited for in silence.
+    [Fact]
+    public async Task SendAsync_429WithAWaitOfTwoDays_IsAnnounced_AndTheNextRequestOfTheRouteDoesNotLeave()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":172740,"global":false}"""));
+        var lines = Listen(rig);
+        var started = rig.Time.GetUtcNow();
+
+        var refused = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var held = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(RestFailure.RateLimited, refused.Failure);
+        Assert.Contains("47 h 59 min", refused.FailureReason);
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.StartsWith("not sent:", held.FailureReason);
+        Assert.Contains($"GET /channels/{Ids.CH1}", held.FailureReason);
+        Assert.Single(rig.Stub.Seen);
+        Assert.Equal(started, rig.Time.GetUtcNow());
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, line => Assert.StartsWith("[not waited]", line));
+        Assert.All(rig.Journal.Of("rest.wait"), e => Assert.False(e["waited"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task SendAsync_BucketSpentForTwoDays_HoldsTheNextRequestOfTheRouteOnly()
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "172800"))
+                : Ok()
+        );
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        var held = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+        var other = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.Contains("48 h 0 min", held.FailureReason);
+        Assert.Equal(200, other.Status);
+        Assert.Equal(2, rig.Stub.Seen.Count);
+    }
+
+    [Fact]
+    public async Task SendAsync_GlobalLimitBeyondTheCap_HoldsEveryRoute()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":3600,"global":true}"""));
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        var held = await rig.SendAsync(Get($"/channels/{Ids.CH2}"));
+
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.Contains("global limit", held.FailureReason);
+        Assert.Single(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_WaitWithinTheCap_IsSaidWithItsDurationAndRoute_AndThePacingIsNot()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":90}""") : Ok());
+        var lines = Listen(rig);
+
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+
+        var line = Assert.Single(lines);
+        Assert.StartsWith($"[wait] 1 min 30 s before GET /channels/{Ids.CH1} (429)", line);
+    }
+
+    [Fact]
+    public async Task SendAsync_Cleanup_SitsThroughAWiderCapThanAStep()
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "600"))
+                : Ok()
+        );
+        var lines = Listen(rig);
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var started = rig.Time.GetUtcNow();
+
+        var step = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var cleanup = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}", cleanup: true)));
+
+        Assert.Equal(RestFailure.RateLimited, step.Failure);
+        Assert.Equal(200, cleanup.Status);
+        Assert.True(rig.Time.GetUtcNow() - started >= TimeSpan.FromMinutes(10));
+        Assert.Contains(lines, line => line.StartsWith("[wait] 10 min 0 s", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task SendAsync_TwoRequests_AreSpacedByThePacing()
     {

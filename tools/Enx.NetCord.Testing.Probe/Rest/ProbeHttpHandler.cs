@@ -29,6 +29,9 @@ internal sealed class ProbeRequestOutcome
     /// <summary>True when the last response is a 429 that was not replayed any further.</summary>
     public bool RateLimitExhausted { get; set; }
 
+    /// <summary>Why it was not replayed, with the wait Discord announced.</summary>
+    public string? RateLimitReason { get; set; }
+
     /// <summary>The <c>seq</c> of the journal entry of the last attempt.</summary>
     public long JournalSeq { get; set; }
 }
@@ -49,8 +52,6 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
     /// <summary>Option key carrying the outcome object the handler fills.</summary>
     internal static readonly HttpRequestOptionsKey<ProbeRequestOutcome> OutcomeKey = new("probe.outcome");
-
-    private static readonly TimeSpan MaxPatience = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, DateTimeOffset> _bucketUntil = new(StringComparer.Ordinal);
@@ -214,37 +215,36 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
                 runtime.Budget.Record();
             }
 
+            TimeSpan? retryAfter = null;
+            var globalLimit = false;
+            if (status == 429 && TryRetryAfter(text, headers, out var announced, out globalLimit))
+            {
+                retryAfter = announced;
+                Block(info, announced, globalLimit);
+            }
+
             if (status == 429 && !info.Expect429)
             {
-                if (
-                    attempt <= runtime.MaxRetries
-                    && TryRetryAfter(text, headers, out var wait, out var isGlobal)
-                    && wait <= MaxPatience
-                    && !runtime.Budget.Exhausted
-                )
+                if (attempt <= runtime.MaxRetries && retryAfter is { } wait && wait <= Cap(info) && !runtime.Budget.Exhausted)
                 {
-                    runtime.Journal.Write(
-                        "rest.wait",
-                        info.Step,
-                        new JsonObject
-                        {
-                            ["cause"] = "429",
-                            ["wait_ms"] = (long)wait.TotalMilliseconds,
-                            ["global"] = isGlobal,
-                            ["scope"] = info.RouteTemplate,
-                        }
-                    );
-                    if (isGlobal)
-                    {
-                        _globalUntil = time.GetUtcNow() + wait;
-                    }
-
                     response.Dispose();
-                    await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
+                    await WaitAsync(info, wait, "429", globalLimit, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
                 outcome.RateLimitExhausted = true;
+                outcome.RateLimitReason = retryAfter switch
+                {
+                    { } tooLong when tooLong > Cap(info) =>
+                        $"429 after {attempt} attempt(s): Discord asks to wait {WaitText.Of(tooLong)}, more than the "
+                            + $"{WaitText.Of(Cap(info))} the run waits",
+                    { } last => $"still a 429 after {attempt} attempts (Discord asks to wait {WaitText.Of(last)})",
+                    null => $"still a 429 after {attempt} attempts (no wait announced)",
+                };
+                if (retryAfter is { } unwaited && unwaited > Cap(info))
+                {
+                    Announce(info, unwaited, "429", globalLimit, waited: false);
+                }
             }
 
             if (status == 401 && info.Auth != ProbeAuth.None && !info.IsCleanup && info.ExpectedStatuses?.Contains(401) != true)
@@ -292,18 +292,80 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             return;
         }
 
-        runtime.Journal.Write(
-            "rest.wait",
-            info.Step,
-            new JsonObject
-            {
-                ["cause"] = cause,
-                ["wait_ms"] = (long)wait.TotalMilliseconds,
-                ["global"] = cause == "429",
-                ["scope"] = info.RouteTemplate,
-            }
-        );
+        var global = cause == "429";
+        if (cause != "pacing" && wait > Cap(info))
+        {
+            Announce(info, wait, cause, global, waited: false);
+            throw new ProbeQuotaException(
+                $"not sent: the quota of {BucketKey(info)}{(global ? " (global limit)" : string.Empty)} is spent for "
+                    + $"{WaitText.Of(wait)}, more than the {WaitText.Of(Cap(info))} the run waits"
+            );
+        }
+
+        await WaitAsync(info, wait, cause, global, cancellationToken).ConfigureAwait(false);
+    }
+
+    private TimeSpan Cap(ProbeRestRequest info) => info.IsCleanup ? runtime.MaxCleanupWait : runtime.MaxWait;
+
+    // A 429 closes its bucket (every bucket when it is global) even when it is not replayed: what shares it does not leave.
+    private void Block(ProbeRestRequest info, TimeSpan wait, bool global)
+    {
+        var until = time.GetUtcNow() + wait;
+        if (global)
+        {
+            _globalUntil = until > _globalUntil ? until : _globalUntil;
+            return;
+        }
+
+        var key = BucketKey(info);
+        _bucketUntil[key] = _bucketUntil.TryGetValue(key, out var known) && known > until ? known : until;
+    }
+
+    private async Task WaitAsync(
+        ProbeRestRequest info,
+        TimeSpan wait,
+        string cause,
+        bool global,
+        CancellationToken cancellationToken
+    )
+    {
+        Announce(info, wait, cause, global, waited: true);
         await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The journal holds every wait; the console says those of a quota, and those that are too long to be waited.
+    private void Announce(ProbeRestRequest info, TimeSpan wait, string cause, bool global, bool waited)
+    {
+        var entry = new JsonObject
+        {
+            ["cause"] = cause,
+            ["wait_ms"] = (long)wait.TotalMilliseconds,
+            ["global"] = global,
+            ["scope"] = info.RouteTemplate,
+        };
+        if (!waited)
+        {
+            entry["waited"] = false;
+        }
+
+        runtime.Journal.Write("rest.wait", info.Step, entry);
+        if (cause == "pacing")
+        {
+            return;
+        }
+
+        var limit = (global ? "global " : string.Empty) + (cause == "429" ? "429" : "quota bucket spent");
+        var line = waited
+            ? $"[wait] {WaitText.Of(wait)} before {BucketKey(info)} ({limit}); Ctrl+C stops the run"
+            : $"[not waited] {BucketKey(info)} is held for {WaitText.Of(wait)} ({limit}), more than {WaitText.Of(Cap(info))}";
+        try
+        {
+            runtime.Notify(line);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A console that cannot take the line must not fail the request: the journal holds the wait.
+        }
     }
 
     private void UpdateBuckets(ProbeRestRequest info, Dictionary<string, string> headers)

@@ -27,6 +27,7 @@ internal static class DoctorCommand
         await using var session = await services.OpenSession(new SessionRequest(false), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
         void Say(string text) => services.Console.WriteLine(text);
+        session.Runtime.Notify = Say;
         var config = session.Configuration;
 
         var directory = services.LogDirectory();
