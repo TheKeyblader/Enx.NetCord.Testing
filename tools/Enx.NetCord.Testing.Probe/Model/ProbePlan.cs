@@ -33,6 +33,9 @@ internal enum StepTrigger
 
     /// <summary>An exchange on a raw Gateway connection.</summary>
     Raw,
+
+    /// <summary>An instruction to the user, ended by an observable fact.</summary>
+    Human,
 }
 
 /// <summary>A request described as data: method, route, query, headers and body.</summary>
@@ -55,7 +58,11 @@ internal sealed record ProbeRequestSpec(
     bool KeepAllowedMentions,
     string? RawBody = null,
     IReadOnlyList<KeyValuePair<string, Ref>>? RefQuery = null
-);
+)
+{
+    /// <summary>Files sent with the request: it is then <c>multipart/form-data</c>, <see cref="Body"/> being <c>payload_json</c>.</summary>
+    public IReadOnlyList<ProbeFile> Files { get; init; } = [];
+}
 
 /// <summary>A value kept from a response.</summary>
 /// <param name="Path">Dotted path in the response body.</param>
@@ -94,7 +101,10 @@ internal sealed record ProbeStep(
     RawExchange? Exchange = null,
     DispatchSpec? Dispatches = null,
     SeriesSpec? Series = null,
-    bool Precondition = false
+    bool Precondition = false,
+    HumanSpec? Human = null,
+    SecretRef? WaitSince = null,
+    NetCordCall? NetCord = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
@@ -103,7 +113,15 @@ internal sealed record ProbeStep(
 /// <param name="Create">The creation request.</param>
 /// <param name="IdPath">Path of the new ID in the creation response.</param>
 /// <param name="Cleanup">The deletion request.</param>
-internal sealed record SetupResource(string Kind, Ref Reference, ProbeRequestSpec Create, string IdPath, ProbeRequestSpec Cleanup);
+/// <param name="Display">The name a user finds it by, <c>&lt;run&gt;</c> included (<c>#probe-room-&lt;run&gt;</c>), for the instructions.</param>
+internal sealed record SetupResource(
+    string Kind,
+    Ref Reference,
+    ProbeRequestSpec Create,
+    string IdPath,
+    ProbeRequestSpec Cleanup,
+    string? Display = null
+);
 
 /// <summary>The general substitution of the procedure: what <c>$CH1</c> stands for.</summary>
 /// <param name="Placeholder">The name used in the procedure, without <c>$</c>.</param>

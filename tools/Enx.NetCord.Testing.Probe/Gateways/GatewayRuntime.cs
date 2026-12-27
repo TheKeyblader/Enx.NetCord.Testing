@@ -200,7 +200,28 @@ internal sealed class GatewayRuntime
         Time = time;
         Settings = settings;
         Privacy = new GatewayFramePrivacy(configuration);
+        Secrets = credentials.Redactor;
         _pacer = pacer ?? new IdentifyPacer(time);
+    }
+
+    /// <summary>The masking registry of the journal of the run: what a frame carries of a secret goes there first.</summary>
+    public Redactor Secrets { get; set; }
+
+    /// <summary>
+    /// Registers the token of a dispatch (<c>d.token</c>: an interaction token, or a voice one) for masking. Both routes call it when
+    /// a frame is received, <b>before</b> it is journaled, compared or captured (ADR 0015 section 5).
+    /// </summary>
+    public void RegisterSecrets(GatewayFrame frame)
+    {
+        if (
+            frame is { Op: 0, Data: JsonObject data }
+            && data["token"] is JsonValue value
+            && value.TryGetValue<string>(out var token)
+            && token.Length >= 8
+        )
+        {
+            Secrets.Register(token, frame.Type == "INTERACTION_CREATE" ? "interaction-token" : "gateway-token");
+        }
     }
 
     /// <summary>The factories of the transports; the real ones exist in <c>LiveSession</c> only.</summary>

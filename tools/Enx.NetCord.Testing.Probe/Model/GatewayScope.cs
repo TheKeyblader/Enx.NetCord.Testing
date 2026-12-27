@@ -6,16 +6,21 @@ namespace Enx.NetCord.Testing.Probe.Model;
 /// </summary>
 internal static class GatewayScope
 {
-    /// <summary>Walks the steps in order; throws <see cref="ScenarioException"/> on the first misplaced one.</summary>
-    public static void Validate(IReadOnlyList<ProbeStep> steps)
+    /// <summary>
+    /// Walks the steps in order; throws <see cref="ScenarioException"/> on the first misplaced one. Returns the steps with the handle of
+    /// every human step filled in (the one it names, or the only one connected there).
+    /// </summary>
+    public static IReadOnlyList<ProbeStep> Validate(IReadOnlyList<ProbeStep> steps)
     {
         var connected = new HashSet<GatewayHandle>();
         var everConnected = new HashSet<GatewayHandle>();
         var open = new HashSet<RawGatewayHandle>();
         var everOpened = new HashSet<RawGatewayHandle>();
+        var resolved = new List<ProbeStep>(steps.Count);
 
         foreach (var step in steps)
         {
+            var kept = step;
             switch (step.Trigger)
             {
                 case StepTrigger.Connect:
@@ -40,6 +45,25 @@ internal static class GatewayScope
                 case StepTrigger.Raw:
                     ValidateExchange(step, open, everOpened);
                     break;
+                case StepTrigger.Human when step.Human!.Completion is not EnterCompletion:
+                    var human = step.Human;
+                    var handle = human.Completion.Handle ?? (connected.Count == 1 ? connected.First() : null);
+                    if (handle is null)
+                    {
+                        throw new ScenarioException(
+                            $"Step {step.Number}: a human step reads its fact on a connected handle; {connected.Count} are connected here: name one with On(handle)."
+                        );
+                    }
+
+                    if (!connected.Contains(handle))
+                    {
+                        throw new ScenarioException(
+                            $"Step {step.Number} waits for a gesture on '{handle.Label}', which is not connected at this point of the plan."
+                        );
+                    }
+
+                    kept = step with { Human = human with { Completion = human.Completion with { Handle = handle } } };
+                    break;
             }
 
             if (step.Dispatches is { } dispatches && !connected.Contains(dispatches.Handle))
@@ -48,7 +72,11 @@ internal static class GatewayScope
                     $"Step {step.Number} expects dispatches on '{dispatches.Handle.Label}', which is not connected at this point of the plan."
                 );
             }
+
+            resolved.Add(kept);
         }
+
+        return resolved;
     }
 
     private static void ValidateExchange(ProbeStep step, HashSet<RawGatewayHandle> open, HashSet<RawGatewayHandle> everOpened)

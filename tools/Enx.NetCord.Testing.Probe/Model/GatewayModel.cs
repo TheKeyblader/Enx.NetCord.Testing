@@ -507,6 +507,9 @@ internal abstract record RawAction
     /// <summary>Keeps a string of the last frame as a reference (<c>d.session_id</c>).</summary>
     internal sealed record CaptureFromLast(string Path, Ref Target) : RawAction;
 
+    /// <summary>Keeps a token of the last frame as a secret (<c>d.token</c>).</summary>
+    internal sealed record CaptureSecretFromLast(string Path, SecretRef Target) : RawAction;
+
     /// <summary>Drops the connection without a closing handshake (a session that stays resumable).</summary>
     internal sealed record Abort : RawAction;
 
@@ -588,6 +591,27 @@ internal sealed class RawExchangeBuilder
             definedAt: _stepIndex
         );
         _actions.Add(new RawAction.CaptureFromLast(path, value));
+        return this;
+    }
+
+    /// <summary>
+    /// Keeps the token at <paramref name="path"/> of the last frame received (<c>d.token</c> of an <c>INTERACTION_CREATE</c>) as a secret:
+    /// usable in a route, masked everywhere else.
+    /// </summary>
+    public RawExchangeBuilder CaptureSecret(
+        string path,
+        string kind,
+        out SecretRef value,
+        [CallerArgumentExpression(nameof(value))] string? name = null
+    )
+    {
+        var text = name ?? "value";
+        value = new SecretRef(
+            kind,
+            "{" + (text.Split([' ', '.'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "value") + "}",
+            definedAt: _stepIndex
+        );
+        _actions.Add(new RawAction.CaptureSecretFromLast(path, value));
         return this;
     }
 

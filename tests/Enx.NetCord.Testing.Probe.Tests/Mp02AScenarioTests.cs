@@ -789,6 +789,22 @@ public sealed partial class Mp02AScenarioTests
         Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(user));
     }
 
+    [Fact]
+    public void OptionalKey_OfTheAccountAskedForAGesture_IsAPlanError()
+    {
+        static void Describe(ScenarioBuilder s)
+        {
+            _ = s.OptionalUser("Second");
+            var bot = s.Gateway("bot", global::NetCord.Gateway.GatewayIntents.Guilds);
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("1", "a message").Human($"Write", HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE")).By(HumanActor.Second));
+        }
+
+        var error = Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(Describe));
+
+        Assert.Contains("Users:Second", error.Message, StringComparison.Ordinal);
+    }
+
     // --- The cleanup of a value ---------------------------------------------------------------------------------------
 
     [Fact]

@@ -153,7 +153,8 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
             // Every named account is known. The channel is learned only from the ACTORS of the dispatch (author, user, recipients: the first level
             // of the payload), and only when every one of them is a configured account: a mention of the operator in a message of the bot in
             // a stranger's DM, or the bot acting alone, teaches nothing.
-            if (channel is not null && Actors(data) is { Count: > 0 } actors && actors.All(_accounts.Contains))
+            // Never from a frame the tool sends: what it wrote proves nothing about who is in the channel.
+            if (inbound && channel is not null && Actors(data) is { Count: > 0 } actors && actors.All(_accounts.Contains))
             {
                 TrustChannel(channel);
             }

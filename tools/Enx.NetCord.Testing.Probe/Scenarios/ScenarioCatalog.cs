@@ -15,6 +15,7 @@ internal sealed class ScenarioCatalog
             new Ur002BotGuild(),
             new Ur003Users(),
             new Ur004PatchChannel(),
+            new Ur005InteractionRules(),
             new Ur008CategoryParent(),
             new Ur009Positions(),
             new Ur010ChannelBounds(),
@@ -32,6 +33,7 @@ internal sealed class ScenarioCatalog
             new Ur048ApplicationCommands(),
             new Ur051CommandLimits(),
             new Ur039GatewaySession(),
+            new Ur041InteractionCallback(),
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
         ]);

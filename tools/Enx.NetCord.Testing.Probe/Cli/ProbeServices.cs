@@ -14,6 +14,19 @@ internal interface IProbeConsole
 
     /// <summary>Shows a prompt and reads a line; <see langword="null"/> at the end of the input.</summary>
     string? ReadLine(string prompt);
+
+    /// <summary>
+    /// The next line typed, without a prompt, while something else is awaited (a human step); <see langword="null"/> at the end of the
+    /// input. A line typed after the wait was cancelled is not lost: the next read gets it. A console that reads nothing never answers.
+    /// </summary>
+    Task<string?> WaitLineAsync(CancellationToken cancellationToken) =>
+        new TaskCompletionSource<string?>().Task.WaitAsync(cancellationToken);
+
+    /// <summary>
+    /// Drops the lines already typed, so that a line typed between two gestures does not answer the next one. A console that reads
+    /// nothing has none.
+    /// </summary>
+    void DiscardTypedLines() { }
 }
 
 /// <summary>The IDs file: read and written by the single live-session file; tests give a memory one.</summary>
@@ -40,6 +53,9 @@ internal interface IProbeSession : IAsyncDisposable
 
     /// <summary>The Gateway transports (NetCord clients behind the capturing provider, raw sockets); <see langword="null"/> when the session has none.</summary>
     IProbeGatewayTransports? Gateway => null;
+
+    /// <summary>NetCord's own REST client over the probe handler; <see langword="null"/> when the session has none.</summary>
+    IProbeNetCordRest? NetCordRest => null;
 }
 
 /// <summary>What a launch asks of the session factory.</summary>
@@ -126,6 +142,12 @@ internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redact
     /// <inheritdoc />
     public string? ReadLine(string prompt) => inner.ReadLine(Screen(prompt));
 
+    /// <inheritdoc />
+    public Task<string?> WaitLineAsync(CancellationToken cancellationToken) => inner.WaitLineAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public void DiscardTypedLines() => inner.DiscardTypedLines();
+
     /// <summary>Sweeps, then fuses: what is returned is safe to show.</summary>
     public string Screen(string text)
     {
@@ -143,8 +165,14 @@ internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redact
 }
 
 /// <summary>Writes to a <see cref="TextWriter"/>; the commands reach it through <see cref="GuardedConsole"/>.</summary>
-internal sealed class WriterConsole(TextWriter output, Func<string?> readLine) : IProbeConsole
+internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, TimeSpan? typedGrace = null) : IProbeConsole
 {
+    // A blocking read cannot be cancelled: the one in flight is kept, and whoever reads next takes its line.
+    private Task<string?>? _pending;
+
+    // How long a read may take to return a line that is already in the input. It is real time, spent on the real input only.
+    private readonly TimeSpan _typedGrace = typedGrace ?? TimeSpan.FromMilliseconds(100);
+
     /// <inheritdoc />
     public void WriteLine(string text) => output.WriteLine(text);
 
@@ -153,6 +181,38 @@ internal sealed class WriterConsole(TextWriter output, Func<string?> readLine) :
     {
         output.Write(prompt);
         output.Flush();
-        return readLine();
+        var pending = Interlocked.Exchange(ref _pending, null);
+        return pending is null ? readLine() : pending.GetAwaiter().GetResult();
     }
+
+    /// <inheritdoc />
+    public async Task<string?> WaitLineAsync(CancellationToken cancellationToken)
+    {
+        var pending = _pending ??= Read();
+        var line = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Only if it is still the one in flight: a discard may have moved on.
+        _ = Interlocked.CompareExchange(ref _pending, null, pending);
+        return line;
+    }
+
+    /// <inheritdoc />
+    public void DiscardTypedLines()
+    {
+        // A line typed while nothing was read waits in the input: only a read finds it. Read for as long as lines come at once, and
+        // keep the read that waits. The end of the input is not a line: it stays for the next read.
+        while (true)
+        {
+            var pending = _pending ??= Read();
+            if (!pending.Wait(_typedGrace) || pending.Result is null)
+            {
+                return;
+            }
+
+            _pending = null;
+        }
+    }
+
+    // A thread of its own: the read blocks for as long as nothing is typed.
+    private Task<string?> Read() =>
+        Task.Factory.StartNew(readLine, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 }

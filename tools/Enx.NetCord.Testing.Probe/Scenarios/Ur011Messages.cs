@@ -21,6 +21,9 @@ internal sealed class Ur011Messages : IProbeScenario
     // One byte over the 25 MiB of a request, with the JSON around it (UR-106, UR-159).
     private const int OversizedContentLength = 25 * 1024 * 1024;
 
+    // A file one byte over the 25 MiB of a request: over the limit of a file too.
+    private const int OversizedFileLength = OversizedContentLength + 1;
+
     /// <inheritdoc />
     public string Id => "UR-011";
 
@@ -44,7 +47,7 @@ internal sealed class Ur011Messages : IProbeScenario
             )
         );
         scenario.Deviation(
-            "steps 0.a to 0.d prepare what the procedure assumes: the DM with $Operator (who must have written to the bot), a message $M and a throwaway message in $CH1"
+            "steps 0.a to 0.e prepare what the procedure assumes: the DM with $Operator (who must have written to the bot), a message $M, a throwaway message and a message with two attachments in $CH1"
         );
         scenario.Deviation(
             "2.b: the message of more than 14 days is the snowflake 1 (an ID of 2015 that names no message): the tool cannot create an old message; the fake reads the age from the ID alone"
@@ -57,7 +60,7 @@ internal sealed class Ur011Messages : IProbeScenario
         );
         scenario.Deviation("4.a: the message of another user is the message of $Operator in the DM, not a message of $CH1");
         scenario.Deviation(
-            "4.c: not automated (an existing attachment needs a multipart upload); 4.d is added: keep an attachment the message does not have"
+            "4.c: the message of 0.e has two attachments and the edit lists the first only, so that an attachment kept because it is listed is told from a list that is ignored; 4.d is added: keep an attachment the message does not have"
         );
         scenario.Deviation(
             "7.j and 7.k are added: 7.i cannot tell which window `after` gives (only five messages follow its cursor); they ask for three messages far from the newest"
@@ -72,10 +75,10 @@ internal sealed class Ur011Messages : IProbeScenario
             "10.c to 10.e replace the edit with a number of the point, which Discord may convert: an object on a message that does not exist (10.c), then a number and an array on $M (10.d, 10.e)"
         );
         scenario.Deviation(
-            "12.a sends a JSON body of 25 MiB instead of the multipart file of UR-159 (the tool sends JSON only): the channel does not exist, so nothing can be created"
+            "12.b is the procedure of UR-159; 12.a is added and sends a JSON body of 25 MiB, which says how such a body is treated but proves nothing about an upload"
         );
         scenario.Deviation(
-            "12.a: a 404 on a JSON body does not prove the order for a multipart upload, so UR-159 stays open until 12.b (MP-04C). A refusal upstream may cut the connection during the upload: the step is then inconclusive with \"network error\", a hint of that refusal; an upload over 30 s is inconclusive with \"timeout\""
+            "12: the channel does not exist, so nothing can be created. A refusal upstream may cut the connection during the upload: the step is then inconclusive with \"network error\", a hint of that refusal; an upload longer than 30 s plus 1 s per MiB is inconclusive with \"timeout\""
         );
 
         // Step 0: what the procedure assumes.
@@ -113,6 +116,16 @@ internal sealed class Ur011Messages : IProbeScenario
             .Json($$"""{"content": "probe throwaway"}""")
             .Capture("id", out var throwaway)
             .Expect(Expect.Status(200).WithBody("id", Json.Present));
+
+        scenario
+            .Step("0.e", "send a message with two attachments in $CH1 (for 4.c)")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+            .Json($$"""{"content": "probe attachments"}""")
+            .Files(ProbeFile.Text("probe-kept.txt", "kept"), ProbeFile.Text("probe-removed.txt", "removed"))
+            .Capture("id", out var attached)
+            .Capture("attachments[0].id", out var kept)
+            .Capture("attachments[1].id", out var removed)
+            .Expect(Expect.Status(200).WithBody("attachments[0].id", Json.Present).WithBody("attachments[1].id", Json.Present));
 
         // Step 1: the invalid bodies of the creation, the codes of the fields.
         scenario
@@ -267,10 +280,18 @@ internal sealed class Ur011Messages : IProbeScenario
             .Expect(Expect.Status(400).Code(50006));
 
         scenario
-            .Step("4.c", "edit with attachments that keeps an existing attachment")
-            .NotAutomated(
-                "a message with an attachment needs a multipart upload, which the tool cannot send yet (UR-042, MP-04C); the fake keeps the attachment whose id is listed and drops the others"
-            );
+            .Step("4.c", "edit with attachments that lists the first of the two attachments of a message")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}/messages/{attached}")
+            .Json($$"""{"attachments": [{"id": {{kept}} }]}""")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("attachments[0].id", Json.Is(kept))
+                    .WithBody("attachments[1]", Json.Absent)
+                    .Or("the attachment the list omits is kept too", Expect.Status(200).WithBody("attachments[1].id", Json.Is(removed)))
+                    .Or("the listed attachment is refused", Expect.Status(400).Code(50035))
+            )
+            .Observe("file name of the attachment left", "attachments[0].filename");
 
         scenario
             .Step("4.d", "edit with attachments that names an attachment the message does not have")
@@ -670,8 +691,19 @@ internal sealed class Ur011Messages : IProbeScenario
             .Observe("error message", "message");
 
         scenario
-            .Step("12.b", "UR-159: the same with a multipart file of more than 25 MiB")
-            .NotAutomated("the point sends a multipart upload, which the tool cannot send yet (UR-042, MP-04C); 12.a sends a JSON body");
+            .Step("12.b", "UR-159: send a multipart file of more than 25 MiB to a channel that does not exist")
+            .Rest(HttpMethod.Post, $"/channels/{unknown}/messages")
+            .Json($$"""{"content": "probe oversized file"}""")
+            .Files(ProbeFile.Generated("probe-oversized.bin", OversizedFileLength))
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10003)
+                    .Or("size judged before the channel", Expect.Status(413).Code(40005))
+                    .Or("413 without the code of Discord (refused upstream)", Expect.Status(413))
+                    .Or("body judged before the channel", Expect.Status(400).Code(50035))
+            )
+            .Observe("error message", "message");
 
         // A message of the temporary channel: the procedure's "message of $CH1", sent in order so that step 7 can read them back.
         StepBuilder Send(string number, string title) =>

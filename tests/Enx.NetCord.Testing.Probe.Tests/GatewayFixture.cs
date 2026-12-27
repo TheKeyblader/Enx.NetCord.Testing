@@ -47,6 +47,18 @@ internal sealed class GatewayFixture
 
     public GatewaySession Session { get; }
 
+    /// <summary>What the runner says to the user: a test plays the gesture when it reads the instruction.</summary>
+    public Action<string> Say { get; set; } = _ => { };
+
+    /// <summary>What the user types while a human step waits; <see langword="null"/>: nothing.</summary>
+    public Func<CancellationToken, Task<string?>>? Typed { get; set; }
+
+    /// <summary>Drops the lines typed before a human step shows its instruction.</summary>
+    public Action? DiscardTyped { get; set; }
+
+    /// <summary>The NetCord REST client of the <c>NetCord</c> steps; <see langword="null"/>: the session has none.</summary>
+    public IProbeNetCordRest? NetCordRest { get; set; }
+
     /// <summary>A scenario runner over this runtime and a scripted REST transport.</summary>
     public ScenarioRunner Runner(Func<ProbeRestRequest, ProbeRestResponse>? rest = null, ScriptedTransport? transport = null)
     {
@@ -59,8 +71,10 @@ internal sealed class GatewayFixture
             Journal.Redactor,
             new InvalidResponseBudget(),
             Time,
-            _ => { },
-            Session
+            text => Say(text),
+            Session,
+            Typed is null ? null : new TypedInput(Typed, DiscardTyped),
+            NetCordRest
         );
     }
 

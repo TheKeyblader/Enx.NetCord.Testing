@@ -8,7 +8,8 @@ namespace Enx.NetCord.Testing.Probe.Gateways;
 /// <param name="Frame">The frame.</param>
 /// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry, the evidence of an expectation.</param>
 /// <param name="Dropped">True when the journal does not carry its payload (a guild or an account of a third party): it is never matched.</param>
-internal sealed record CapturedFrame(int Connection, int Shard, GatewayFrame Frame, long JournalSeq, bool Dropped);
+/// <param name="ReceivedAt">The timestamp of the clock of the run when it came in (the 3 s of an interaction count from it).</param>
+internal sealed record CapturedFrame(int Connection, int Shard, GatewayFrame Frame, long JournalSeq, bool Dropped, long ReceivedAt = 0);
 
 /// <summary>The end of a NetCord connection.</summary>
 /// <param name="Connection">The connection of the run.</param>
@@ -204,7 +205,9 @@ internal sealed class HandleCapture
     /// <summary>Records and journals a frame (<c>in</c> or <c>out</c>). An outgoing <c>IDENTIFY</c> is counted.</summary>
     public void OnFrame(int connection, int shard, string direction, string text)
     {
+        var receivedAt = Runtime.Time.GetTimestamp();
         var frame = GatewayFrame.Parse(text);
+        Runtime.RegisterSecrets(frame);
         var refused = direction == "out" && frame.Op == 2 && !Runtime.CountIdentify();
 
         // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the comparison and the capture must agree.
@@ -247,7 +250,7 @@ internal sealed class HandleCapture
 
         lock (_lock)
         {
-            _frames.Add(new CapturedFrame(connection, shard, frame, seq, dropped));
+            _frames.Add(new CapturedFrame(connection, shard, frame, seq, dropped, receivedAt));
             if (frame is { Op: 0, Type: "READY" })
             {
                 _readyShards.Add(shard);

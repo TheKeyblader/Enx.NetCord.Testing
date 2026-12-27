@@ -103,7 +103,7 @@ internal sealed partial class ScenarioBuilder
         var cleanup = new ProbeRequestSpec(HttpMethod.Delete, ProbeRoute.From("/channels/", reference), null, ProbeAuth.Bot, [], [], false);
         create.Route.Validate();
         cleanup.Route.Validate();
-        _setup.Add(new SetupResource("channel", reference, create, "id", cleanup));
+        _setup.Add(new SetupResource("channel", reference, create, "id", cleanup, $"#probe-{purpose}-<run>"));
         if (replaces is not null)
         {
             _replaces.Add(new Substitution(replaces, reference));
@@ -164,6 +164,71 @@ internal sealed partial class ScenarioBuilder
         cleanup.Route.Validate();
         _setup.Add(new SetupResource("message", reference, create, "id", cleanup));
         return reference;
+    }
+
+    /// <summary>
+    /// Creates a slash command <c>probe-…</c> of a configured guild before step 1, deletes it at cleanup (<c>sweep</c> finds it
+    /// otherwise) and declares the quota it consumes. <paramref name="options"/> is the JSON array of its options;
+    /// <paramref name="purpose"/> tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
+    /// </summary>
+    public Ref TempGuildCommand(Ref guild, string? purpose = null, string? options = null)
+    {
+        EnsureGuildAlias(guild);
+        if (purpose is not null && !Purpose().IsMatch(purpose))
+        {
+            throw new ScenarioException($"Purpose '{purpose}' must be lowercase letters, digits and hyphens.");
+        }
+
+        var name = purpose is null ? "probe-<run>" : $"probe-{purpose}-<run>";
+        if (_setup.Any(s => s.Display == "/" + name))
+        {
+            throw new ScenarioException($"Two commands are named {name}: give them different purposes.");
+        }
+
+        if (options is not null && (LiteralId().IsMatch(options) || !IsJsonArray(options)))
+        {
+            throw new ScenarioException("The options of a command are a JSON array without any literal ID.");
+        }
+
+        var body = $$"""{"name":"{{name}}","description":"Temporary command of the probe","type":1""";
+        body += options is null ? "}" : ",\"options\":" + options + "}";
+
+        var reference = new Ref(RefKind.Temporary, NextLabel("command"));
+        var create = new ProbeRequestSpec(
+            HttpMethod.Post,
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands"),
+            ProbeJson.FromLiteral(body),
+            ProbeAuth.Bot,
+            [],
+            [],
+            false
+        );
+        var cleanup = new ProbeRequestSpec(
+            HttpMethod.Delete,
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands/", reference),
+            null,
+            ProbeAuth.Bot,
+            [],
+            [],
+            false
+        );
+        create.Route.Validate();
+        cleanup.Route.Validate();
+        _setup.Add(new SetupResource("command", reference, create, "id", cleanup, "/" + name));
+        _costs.Add(Cost.Quota("application-command creates", 1, "200 per day per guild"));
+        return reference;
+    }
+
+    private static bool IsJsonArray(string text)
+    {
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonArray;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Declares a NetCord Gateway client behind the capturing transport. Nothing connects until a <c>Connect</c> step.</summary>
@@ -233,9 +298,24 @@ internal sealed partial class ScenarioBuilder
     /// <summary>Builds the immutable plan.</summary>
     internal ProbePlan Build(string id, string title)
     {
-        var steps = _builders.Select(b => b.Build()).ToList();
-        GatewayScope.Validate(steps);
+        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build())]);
         var requires = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var step in steps)
+        {
+            // Only the gesture of a configured account counts, so the account of a human step is a requirement.
+            if (step.Human is { Completion: not EnterCompletion } human)
+            {
+                var actor = "Users:" + human.Completion.Actor;
+                // Else the removal of the optional keys below would drop it, and the run would start without the account.
+                if (_optional.Contains(actor))
+                {
+                    throw new ScenarioException($"'{actor}' is asked both by a gesture, which requires it, and as an optional key.");
+                }
+
+                requires.Add(actor);
+            }
+        }
+
         foreach (var reference in AllReferences(steps))
         {
             if (reference.ConfigurationKey is { } key)
@@ -317,6 +397,14 @@ internal sealed partial class ScenarioBuilder
                 }
             }
 
+            if (step.Human is { } human)
+            {
+                foreach (var reference in human.Instruction.References.Concat(human.Completion.References()))
+                {
+                    yield return reference;
+                }
+            }
+
             if (step.Request is { } request)
             {
                 foreach (var reference in request.Route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value))
@@ -348,6 +436,9 @@ internal sealed partial class ScenarioBuilder
 
     [GeneratedRegex(@"^[a-z0-9-]+$")]
     private static partial Regex Purpose();
+
+    [GeneratedRegex(@"\d{15,}")]
+    private static partial Regex LiteralId();
 }
 
 /// <summary>Builds one step.</summary>
@@ -381,6 +472,10 @@ internal sealed partial class StepBuilder
     private RefList? _captureList;
     private string? _captureEachPath;
     private List<ProbeRequestSpec>? _cleanupEach;
+    private HumanSpec? _human;
+    private SecretRef? _waitSince;
+    private NetCordCall? _netCord;
+    private readonly List<ProbeFile> _files = new();
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -416,8 +511,30 @@ internal sealed partial class StepBuilder
         return this;
     }
 
-    /// <summary>A real, announced wait.</summary>
-    public StepBuilder Wait(TimeSpan duration, string reason)
+    /// <summary>
+    /// A request written by NetCord's own client, on a client of its own built over the tool's handler: the route shown by the plan is
+    /// enforced, the body is NetCord's. It takes an expectation, captures, observations and a cleanup like <see cref="Rest"/>, but no
+    /// body, header or series.
+    /// </summary>
+    public StepBuilder NetCord(NetCordCall call)
+    {
+        var response = (InteractionResponseCall)call;
+        Rest(HttpMethod.Post, $"/interactions/{response.Interaction}/{response.Token}/callback", ProbeAuth.None);
+        if (response.WithResponse)
+        {
+            Query("with_response", "True");
+        }
+
+        _netCord = call;
+        return this;
+    }
+
+    /// <summary>
+    /// A real, announced wait. With <paramref name="since"/>, it ends <paramref name="duration"/> after the interaction that carried that
+    /// token came in (the 15 minutes of a token), so that the time the other steps took counts; without that interaction, nothing is
+    /// waited.
+    /// </summary>
+    public StepBuilder Wait(TimeSpan duration, string reason, SecretRef? since = null)
     {
         SetTrigger(StepTrigger.Wait);
         if (duration <= TimeSpan.Zero)
@@ -425,8 +542,14 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a wait must be positive.");
         }
 
+        if (since is not null && since.DefinedAt >= _index)
+        {
+            throw new ScenarioException($"Step {Number} uses the secret {since.Label} before the step that captures it.");
+        }
+
         _wait = duration;
         _reason = reason;
+        _waitSince = since;
         return this;
     }
 
@@ -435,6 +558,29 @@ internal sealed partial class StepBuilder
     {
         SetTrigger(StepTrigger.NotAutomated);
         _reason = reason;
+        return this;
+    }
+
+    /// <summary>
+    /// Asks the user for a gesture and waits for the fact that shows it (ADR 0015 section 4), 5 minutes at the most unless told
+    /// otherwise; the user may skip it. The captures and observations of the step read the <c>d</c> of the dispatch that ends it.
+    /// A step that only had intended dispatches takes this trigger instead of <see cref="NotAutomated"/> and keeps them.
+    /// </summary>
+    public StepBuilder Human(ProbeText instruction, HumanCompletion completion, TimeSpan? timeout = null)
+    {
+        SetTrigger(StepTrigger.Human);
+        if (timeout is { } given && given <= TimeSpan.Zero)
+        {
+            throw new ScenarioException($"Step {Number}: a human step needs a positive delay.");
+        }
+
+        CheckDefined(instruction.References.Concat(completion.References()));
+        if (completion.Handle is { } handle)
+        {
+            CheckDeclared(handle);
+        }
+
+        _human = new HumanSpec(instruction, completion, timeout ?? HumanSpec.DefaultTimeout);
         return this;
     }
 
@@ -632,6 +778,21 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sends files with the request, as <c>multipart/form-data</c>: <c>files[n]</c>, and the <see cref="Json"/> body as
+    /// <c>payload_json</c>.
+    /// </summary>
+    public StepBuilder Files(params ProbeFile[] files)
+    {
+        if (files.Length is < 1 or > 10 || _files.Count > 0)
+        {
+            throw new ScenarioException($"Step {Number}: a request takes 1 to 10 files, declared once.");
+        }
+
+        _files.AddRange(files);
+        return this;
+    }
+
     /// <summary>A query parameter.</summary>
     public StepBuilder Query(string name, string value)
     {
@@ -761,7 +922,7 @@ internal sealed partial class StepBuilder
     {
         if (_trigger is null)
         {
-            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait, Connect, Disconnect, Raw or NotAutomated).");
+            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait, Connect, Disconnect, Raw, Human or NotAutomated).");
         }
 
         if (_dispatches is not null && _trigger == StepTrigger.Raw)
@@ -776,17 +937,34 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a disconnecting step cannot expect dispatches on the handle it closes.");
         }
 
-        if (
-            _trigger != StepTrigger.Rest
-            && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null)
-        )
+        if (_trigger != StepTrigger.Rest && (_expectation is not null || _body is not null || _rawBody is not null))
         {
-            throw new ScenarioException($"Step {Number}: only a Rest step takes a body, captures, observations or an expectation.");
+            throw new ScenarioException($"Step {Number}: only a Rest step takes a body or an expectation.");
+        }
+
+        if (_trigger is not (StepTrigger.Rest or StepTrigger.Human) && (_captures.Count > 0 || _observes.Count > 0))
+        {
+            throw new ScenarioException($"Step {Number}: only a Rest or a Human step takes captures or observations.");
+        }
+
+        if (_trigger == StepTrigger.Human && _human!.Completion is EnterCompletion && (_captures.Count > 0 || _observes.Count > 0))
+        {
+            throw new ScenarioException($"Step {Number}: a step ended by Enter has no dispatch to capture or observe.");
         }
 
         if (_body is not null && _rawBody is not null)
         {
             throw new ScenarioException($"Step {Number}: a step has a JSON body or a raw body, not both.");
+        }
+
+        if (_netCord is not null && (_body is not null || _rawBody is not null || _headers.Count > 0 || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: NetCord writes this request: no body, header or series.");
+        }
+
+        if (_files.Count > 0 && (_trigger != StepTrigger.Rest || _netCord is not null || _rawBody is not null || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: files go with a single Rest request and its JSON body.");
         }
 
         ProbeRequestSpec? request = null;
@@ -803,7 +981,10 @@ internal sealed partial class StepBuilder
                 _keepAllowedMentions,
                 _rawBody,
                 [.. _refQuery]
-            );
+            )
+            {
+                Files = [.. _files],
+            };
             if (_times > 0)
             {
                 if (_captures.Count > 0 || _cleanup is not null)
@@ -859,7 +1040,10 @@ internal sealed partial class StepBuilder
             _exchange,
             _dispatches,
             series,
-            _precondition
+            _precondition,
+            _human,
+            _waitSince,
+            _netCord
         );
     }
 

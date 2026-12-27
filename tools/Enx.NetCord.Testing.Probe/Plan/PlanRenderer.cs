@@ -114,10 +114,18 @@ internal static partial class PlanRenderer
         {
             case StepTrigger.Rest:
                 lines.Add($"{head} {RenderRequest(step.Request!)}{SeriesSuffix(step)}");
+                if (step.NetCord is { } call)
+                {
+                    lines.Add($"{Indent}via NetCord {call.Describe()}");
+                }
+
                 break;
             case StepTrigger.Wait:
+                var length = step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
                 lines.Add(
-                    $"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})"
+                    step.WaitSince is { } since
+                        ? $"{head} wait until {length} s after the interaction of {since.Label} ({step.Reason})"
+                        : $"{head} wait {length} s ({step.Reason})"
                 );
                 break;
             case StepTrigger.Connect:
@@ -133,6 +141,10 @@ internal static partial class PlanRenderer
                     lines.Add($"{Indent}  {RenderAction(action)}");
                 }
 
+                break;
+            case StepTrigger.Human:
+                lines.Add($"{head} HUMAN \"{step.Human!.Instruction.RenderForPlan()}\"");
+                lines.Add($"{Indent}{HumanText(step.Human)}");
                 break;
             default:
                 lines.Add($"{head} NOT AUTOMATED: {step.Reason}");
@@ -186,6 +198,15 @@ internal static partial class PlanRenderer
         }
     }
 
+    private static string HumanText(HumanSpec human) =>
+        "ends on "
+        + (
+            human.Completion is EnterCompletion
+                ? "Enter"
+                : $"{human.Completion.Describe()}{(human.Completion.Channel is { } channel ? $" in {channel.Label}" : string.Empty)} by {human.Completion.Actor} on {human.Completion.Handle!.Label}"
+        )
+        + $", {human.Timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s at the most (skip: type skip)";
+
     private static string SeriesSuffix(ProbeStep step) =>
         step.Series is { } series
             ? series.PerItem is { Count: > 0 } per
@@ -202,6 +223,7 @@ internal static partial class PlanRenderer
             RawAction.Collect collect =>
                 $"collect {collect.Name} for {collect.Duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s",
             RawAction.CaptureFromLast capture => $"capture {capture.Path} -> {capture.Target.Label}",
+            RawAction.CaptureSecretFromLast secret => $"capture {secret.Path} -> {secret.Target.Label}",
             RawAction.Abort => "abort (no closing handshake)",
             RawAction.CloseClient close => $"close {close.Code.ToString(CultureInfo.InvariantCulture)} from the client",
             _ => action.GetType().Name,
@@ -308,6 +330,11 @@ internal static partial class PlanRenderer
             text += "  raw " + Abbreviate(JsonSerializer.Serialize(raw, CompactOptions));
         }
 
+        for (var i = 0; i < request.Files.Count; i++)
+        {
+            text += $"  [files[{i.ToString(CultureInfo.InvariantCulture)}]: {request.Files[i].Describe()}]";
+        }
+
         if (request.Auth != ProbeAuth.Bot)
         {
             text += $"  [auth {request.Auth.ToString().ToLowerInvariant()}]";
@@ -355,7 +382,10 @@ internal static partial class RequestDefaults
         var target = root;
         if (template.EndsWith("/callback", StringComparison.Ordinal))
         {
-            if (root["data"] is not JsonObject data)
+            // Only the callbacks that create or edit a message (4, 7): in a defer, a modal or autocomplete choices, the field would be
+            // added to something the step is about.
+            var message = root["type"] is JsonValue kind && kind.TryGetValue<int>(out var type) && type is 4 or 7;
+            if (!message || root["data"] is not JsonObject data)
             {
                 return body;
             }

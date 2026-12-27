@@ -27,7 +27,11 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
                 message.Headers.TryAddWithoutValidation(name, value);
             }
 
-            if (request.Body is not null)
+            if (request.Files.Count > 0)
+            {
+                message.Content = Multipart(request);
+            }
+            else if (request.Body is not null)
             {
                 message.Content = new StringContent(request.Body, Encoding.UTF8, "application/json");
             }
@@ -58,5 +62,25 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
             outcome.RateLimitExhausted ? $"still a 429 after {outcome.Attempts} attempts" : null,
             outcome.JournalSeq
         );
+    }
+
+    // payload_json, then files[n]: the form Discord documents and NetCord sends.
+    private static MultipartFormDataContent Multipart(ProbeRestRequest request)
+    {
+        var form = new MultipartFormDataContent();
+        if (request.Body is not null)
+        {
+            form.Add(new StringContent(request.Body, Encoding.UTF8, "application/json"), "payload_json");
+        }
+
+        for (var i = 0; i < request.Files.Count; i++)
+        {
+            var file = request.Files[i];
+            var part = new ByteArrayContent(file.Bytes());
+            part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+            form.Add(part, $"files[{i}]", file.Name);
+        }
+
+        return form;
     }
 }
