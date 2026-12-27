@@ -589,7 +589,6 @@ internal sealed partial class FakeDiscordState
             var snapshot = Snapshot(message, channel.GuildId);
             _messages.Remove(messageId);
             channel.MessageIds.Remove(messageId);
-            RefreshLastPinTimestamp(channel);
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channelId, messageId));
             return snapshot;
         }
@@ -640,7 +639,6 @@ internal sealed partial class FakeDiscordState
 
             if (!deleted.IsEmpty)
             {
-                RefreshLastPinTimestamp(channel);
                 Publish(new MessagesBulkDeleted(NextChangeNumber(), channel.GuildId, channel.Id, deleted));
             }
 

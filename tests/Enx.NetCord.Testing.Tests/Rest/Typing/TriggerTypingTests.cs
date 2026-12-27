@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Enx.NetCord.Testing.State;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
@@ -92,14 +94,59 @@ public sealed class TriggerTypingTests
         Assert.Empty(Drain(subscription));
     }
 
+    [Fact]
+    [Parity("POST /channels/{channel_id}/typing")]
+    public async Task TriggerTypingAsync_Category_Returns204AndPublishesNothing()
+    {
+        // UR-141 (observed 2026-12-27): 204 without a TYPING_START, while the text channel of the same guild gets one.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var category = guild.Category("quiet");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.TriggerTypingAsync(category.Id, cancellationToken: Ct);
+        await rest.TriggerTypingAsync(general.Id, cancellationToken: Ct);
+
+        Assert.Equal(general.Id, Assert.IsType<TypingStarted>(Assert.Single(Drain(subscription))).ChannelId);
+        Assert.All(discord.Recorded.Requests, request => Assert.Equal(HttpStatusCode.NoContent, request.StatusCode));
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/typing")]
+    [Parity("TYPING_START")]
+    public async Task TriggerTypingAsync_CategoryThenTextChannel_GatewayClientReceivesTheTextChannelOnly()
+    {
+        // UR-141: the text channel after the category shows the client was listening.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var category = guild.Category("quiet");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageTyping });
+        var typing = new ConcurrentQueue<TypingStartEventArgs>();
+        client.TypingStart += args =>
+        {
+            typing.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.TriggerTypingAsync(category.Id, cancellationToken: Ct);
+        await client.Rest.TriggerTypingAsync(general.Id, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(general.Id, Assert.Single(typing).ChannelId);
+    }
+
     [Theory]
-    [InlineData(ChannelKind.GuildCategory)]
     [InlineData(ChannelKind.GuildForum)]
     [InlineData(ChannelKind.GuildMedia)]
     [Parity("POST /channels/{channel_id}/typing")]
-    public async Task TriggerTypingAsync_ChannelWithoutChat_Returns204AndPublishesTypingStarted(object kind)
+    public async Task TriggerTypingAsync_ForumOrMedia_Returns204AndPublishesTypingStarted(object kind)
     {
-        // UR-017 (observed 2026-12-06): 204 on a category and a forum (media by extrapolation). The fact is a hypothesis.
+        // UR-017 and UR-141: 204 and a TYPING_START on a forum (media by extrapolation).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var channel = discord
