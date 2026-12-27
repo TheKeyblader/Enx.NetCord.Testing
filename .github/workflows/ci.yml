@@ -23,11 +23,17 @@ jobs:
           dotnet-version: 10.0.x
       - name: Restore
         run: dotnet restore
+      - name: Restore local tools
+        run: dotnet tool restore
       - name: Build (Release)
         run: dotnet build -c Release --no-restore
       - name: Test (Release)
         run: dotnet test -c Release --no-build --no-restore
-      - name: Check formatting
-        run: dotnet format --verify-no-changes --no-restore
+      - name: Check layout (CSharpier)
+        run: dotnet csharpier check .
+      - name: Check code style
+        run: dotnet format style --verify-no-changes --no-restore
+      - name: Check analyzers
+        run: dotnet format analyzers --verify-no-changes --no-restore
       - name: Pack (Release)
         run: dotnet pack -c Release --no-build --no-restore
