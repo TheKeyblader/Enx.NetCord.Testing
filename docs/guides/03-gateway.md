@@ -183,9 +183,12 @@ Assert.Equal(UserStatusType.Online, updated.Platform[Platform.Mobile]);
   seules sessions qui ont l'intent. Poser la même présence ne produit rien, et rien n'expire.
 - `GUILD_CREATE` porte les présences non hors ligne des membres qu'il liste : sans l'intent, ceux qui sont
   en vocal. Un `GUILD_MEMBERS_CHUNK` les porte si la demande a `Presences = true` et la session l'intent.
-- L'arrivée ou le départ d'un membre en ligne ne produit pas de `PRESENCE_UPDATE`.
+- L'arrivée ou le départ d'un membre en ligne ne produit pas de `PRESENCE_UPDATE` (à confirmer).
 - Sont refusés (`ArgumentException`) : le bot lui-même, le statut `Invisible` (utilisez `Offline`), et
-  des activités ou des plateformes pour un utilisateur hors ligne.
+  des activités ou des plateformes pour un utilisateur hors ligne. Un utilisateur inconnu du fake lève
+  `InvalidOperationException`.
+- Limites : `presence.User` ne porte que l'`Id` (`Username` est donc nul). Ne sont pas modélisés : le Rich
+  Presence (images, durée, groupe), l'emoji d'une activité et un statut différent par plateforme.
 
 ## Intents
 
@@ -508,7 +511,9 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
   planifiés, auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
 - Invitations : `INVITE_CREATE` et `INVITE_DELETE` (intent `GuildInvites`) suivent la création et la
-  suppression par REST, suppression du salon comprise. L'expiration d'une invitation n'envoie rien.
+  suppression par REST, suppression du salon comprise. Une invitation réutilisée (même salon, mêmes
+  réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
+  à l'expiration et à la suppression du salon reste à confirmer ([parité](../parity/gateway.md)).
 - Aucune limite de débit Gateway ni expiration de session dans le temps.
 - Un client construit par `NetCord.Hosting` n'est pas encore branché (Hosting non livré).
 
