@@ -194,9 +194,19 @@ internal static class MessageComponents
     /// <param name="components">The array as sent or as normalized.</param>
     /// <returns>The total number of characters; a text display whose <c>content</c> is not a string counts for none.</returns>
     internal static int TextLengthOf(JsonElement components) =>
+        TextDisplayContents(components).Sum(content => content.EnumerateRunes().Count());
+
+    /// <summary>
+    /// Reads the <c>content</c> of every text display of a component array, at any depth (containers, sections), in document order. A text
+    /// display whose <c>content</c> is not a string is left out.
+    /// </summary>
+    /// <param name="components">The array as sent or as normalized.</param>
+    /// <returns>One string per text display.</returns>
+    internal static IEnumerable<string> TextDisplayContents(JsonElement components) =>
         Enumerate(components)
             .Where(component => TypeOf(component) == TextDisplay)
-            .Sum(component => ReadString(component, "content") is { } content ? content.EnumerateRunes().Count() : 0);
+            .Select(component => ReadString(component, "content"))
+            .OfType<string>();
 
     /// <summary>
     /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
