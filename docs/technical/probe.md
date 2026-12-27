@@ -883,7 +883,8 @@ UR-010 0.e attend encore le 201 du fake, avec le refus observé en alternative (
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation ou
 l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
-dit qu'elle est juste. À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
+dit qu'elle est juste pour une extrapolation (UR-001 9), mais contredit une observation datée
+pour les lignes « (observé) ». À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
 
 Deux écarts du **point lui-même** avec le fake, écrits chacun dans le sens de ce que le point dit du
 fake. UR-009 6.b : le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
