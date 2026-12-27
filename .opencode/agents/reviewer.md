@@ -170,20 +170,29 @@ Pour ne pas être refusé :
      `list`/`plan`/`report` ne construit de source de configuration ou de transport réel ;
      aucun code ne lit, n'écrit ni ne transmet un jeton hors de la fabrique et du registre de
      masquage ; hôte figé ; aucun ID littéral ;
-   - tout changement du fichier de la fabrique des transports, du masquage, du test
-     d'architecture de l'outil ou des gardes de `Rest/` (`GuardExceptions.cs`,
-     `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`, `GuardPayload.cs`,
-     `MessageRoutes.cs`) et de leurs tests (`GuardExceptionTests.cs`, contrôles de cible de
-     `ProbeHttpHandlerTests.cs`) est relu **ligne à ligne** et cité dans le verdict
-     (`[BLOCKER]` en cas de doute). Pour les gardes, vérifie que :
+   - tout changement de ce qui suit est relu **ligne à ligne** et cité dans le verdict
+     (`[BLOCKER]` en cas de doute) :
+     - **Fichiers** : fabrique des transports, masquage ; dans `Rest/`, `ProbeHttpHandler.cs`
+       (point de sortie, hôte figé), `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`,
+       `SideEffectRoutes.cs`, `GuardPayload.cs`, `MessageRoutes.cs` ; ailleurs, seulement
+       `GatewayHostPolicy` (`GatewayRuntime.cs`), `RefusingRestRequestHandler`
+       (`NetCordGuards.cs`) et tout appel ajouté, retiré ou déplacé à `GuardExceptions.Allows`
+       (`ScenarioBuilder.CheckGuards`), `KnowBot`, `BeginScenario`, `AllowCreated`,
+       `AllowCaptured`, `TrustTemporaryChannel` ou au constructeur de `SendExemption` ;
+     - **Tests** : test d'architecture de l'outil, `GuardExceptionTests`, contrôles d'hôte et de
+       cible de `ProbeHttpHandlerTests`, contrôles d'hôte de `GatewayCaptureTests` et de
+       `RawGatewayTests`, `NetCordGuardsTests` ;
+   - pour ces gardes, vérifie que :
      - une exception nouvelle ou élargie est prévue par l'ADR 0015 ou un amendement (15F : liste
        fermée) et liée à une étape nommée (scénario, étape, nature) ; le littéral de
        `Table_IsExactlyTheOneOfTheAmendment` se relit avec la table ;
      - un test de refus existe pour elle : rien ne part hors de son étape, de sa route ou de ses
        comptes ;
-     - sans raison écrite dans `docs/technical/probe.md`, rien ne sort de la garde : ni route ou
-       champ à effet de bord (retiré ou rendu conditionnel), ni route de message, ni forme de
-       mention (utilisateur, rôle, `@everyone`/`@here`, réponse, modification) ;
+     - aucune route de message, forme de mention (utilisateur, rôle, `@everyone`/`@here`, réponse,
+       modification), notification de stage ni règle de comptes (ban, expulsion, sanction, DM,
+       guildes de la liste blanche) n'est assouplie sans amendement de l'ADR 0015 ;
+     - aucune route ni aucun champ à effet de bord n'est retiré ou rendu conditionnel sans raison
+       écrite dans `docs/technical/probe.md` ;
      - aucun test de refus n'est supprimé ou affaibli pour faire passer un scénario ;
    - ne lance jamais `run`, `sweep`, `doctor` ni `configure`.
 
