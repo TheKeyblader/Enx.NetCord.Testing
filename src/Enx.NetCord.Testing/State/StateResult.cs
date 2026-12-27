@@ -13,7 +13,7 @@ internal enum StateFailureKind
     UnknownMessage,
     MemberAlreadyExists,
 
-    /// <summary>The role cannot be deleted or moved: it is the guild's <c>@everyone</c> role (M1-REST-08): 400 <c>50028</c> (status is a hypothesis).</summary>
+    /// <summary>The role cannot be deleted: it is the guild's <c>@everyone</c> role (M1-REST-08): 400 <c>50028</c>.</summary>
     InvalidRole,
 
     /// <summary>

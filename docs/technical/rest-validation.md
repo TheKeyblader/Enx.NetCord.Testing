@@ -709,7 +709,7 @@ Champs de `POST …/roles` et de `PATCH …/roles/{role_id}` (mêmes lecteurs, p
 | Champ | Règle |
 | --- | --- |
 | `name` | chaîne de 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `new role` par défaut à la création ; `null` = inchangé au `PATCH` |
-| `permissions` | chaîne **ou** entier, 64 bits non signé ; sinon `BIGINT_TYPE_COERCE` « Value "x" is not int64. » (hypothèse : UR-024) ; absent à la création = les permissions d'`@everyone` |
+| `permissions` | chaîne **ou** entier, 64 bits non signé ; sinon `NUMBER_TYPE_COERCE` « Value "x" is not int. » (observé pour `"abc"`, avant la recherche du rôle, UR-024 ; valeur négative, trop grande ou non textuelle : extrapolation) ; absent à la création = les permissions d'`@everyone` |
 | `color` | entier de 0 à 16777215 (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) |
 | `colors` | objet (`MODEL_TYPE_CONVERT` sinon) dont `primary_color`, `secondary_color`, `tertiary_color` valent 0 à 16777215, erreurs à `colors.primary_color`… ; une `tertiary_color` **force le style holographique** documenté (11127295, 16759788, 16761760) ; il remplace `color` |
 | `hoist`, `mentionable` | booléens du corps |
@@ -727,13 +727,15 @@ be of type array. » sinon), puis une `errors.Scope("<indice>")` par élément (
 | Route | Phase 2, dans l'ordre |
 | --- | --- |
 | `GET …/roles` | accès à la guilde |
-| `POST …/roles` | accès ; `MaxGuildRoles` (400 `30005` « Maximum number of guild roles reached (250) »), contrôlé **avant** l'allocation d'un ID |
+| `POST …/roles` | accès ; `MaxGuildRoles` (400 `30005` « Maximum number of server roles reached (250) », observé), contrôlé **avant** l'allocation d'un ID |
 | `GET`, `PATCH …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
 | `DELETE …/roles/{role_id}` | accès ; `UnknownRole` ; `InvalidRole` (400 `50028`) pour `@everyone` |
-| `PATCH …/roles` | accès ; **par entrée** : `UnknownRole`, puis `InvalidRole` pour `@everyone` déplacé ; rien n'est écrit en cas de refus |
+| `PATCH …/roles` | accès ; **par entrée** : `UnknownRole` ; rien n'est écrit en cas de refus. `@everyone` déplacé n'est pas un refus : l'entrée est ignorée (observé) |
 
 La réponse de `POST` est 200 (la spec ne liste pas de 201) ; celle de `DELETE`, 204 ; celle du `PATCH …/roles`, la
-liste de tous les rôles. Statut 400 de `30005` et de `50028` : hypothèses (UR-024).
+liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024). Discord répond aussi **400**
+`50013` à un lot qui touche un rôle au-dessus de celui du bot (observé) : la hiérarchie n'est pas modélisée
+(M4-REST-05).
 
 ## Bans de guilde
 

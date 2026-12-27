@@ -152,7 +152,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   `ScriptedGenerator.Calls`).
 - **Un seul rendu de rôle** : `RoleWire.ToRole` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
   « Écrire »), jamais une reconstruction dans une autre famille. `PATCH …/roles` suit le patron du lot de
-  positions des salons ; positions stockées, **jamais** de renumérotation.
+  positions des salons ; positions stockées, **jamais** de renumérotation. Un rôle créé par le bot prend la
+  position **1** (plusieurs rôles la partagent) ; le seed empile (`max + 1`) : un test qui veut une
+  hiérarchie la sème avec `guild.Role`, dans l'ordre.
 - **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un seul fait
   `RoleDeleted`, **pas** de `MemberUpdated`. Champs, ordre des refus et messages des rôles et des membres :
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».

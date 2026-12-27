@@ -155,18 +155,19 @@ public sealed class RolesConformanceTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/roles")]
-    [Parity("50028")]
-    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_Returns50028WithTheDiscordErrorEnvelope()
+    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_ReturnsTheRolesUnchanged()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(guild.Id) { Position = 3 }], cancellationToken: Ct)
+        var roles = await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(guild.Id) { Position = 3 }],
+            cancellationToken: Ct
         );
 
-        Assert.Equal((HttpStatusCode.BadRequest, 50028), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(0, Assert.Single(roles).RawPosition);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/roles");
     }
 

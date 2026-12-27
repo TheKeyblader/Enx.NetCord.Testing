@@ -90,27 +90,25 @@ public sealed class PositionsAndDeleteRoleTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/roles")]
-    [Parity("50028")]
-    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_Returns50028AndWritesNothing()
+    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_IsAcceptedAndLeavesItAtZero()
     {
+        // Observed on Discord (UR-024, 1): 200, @everyone stays at 0. Discord also renumbered the other roles (seen once, not modeled);
+        // applying the other entries of the batch is an extrapolation.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var first = guild.Role("First");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildRolePositionsAsync(
-                guild.Id,
-                [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }],
-                cancellationToken: Ct
-            )
+        var roles = await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }],
+            cancellationToken: Ct
         );
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50028);
-        Assert.Equal(1, discord.State.FindRole(first)!.Position);
+        Assert.Equal([0, 9], roles.Select(r => r.RawPosition));
         Assert.Equal(0, discord.State.FindRole(guild.Id)!.Position);
-        Assert.Empty(Drain(subscription));
+        Assert.Equal(first, Assert.IsType<RoleUpdated>(Assert.Single(Drain(subscription))).Role.Id);
     }
 
     [Fact]

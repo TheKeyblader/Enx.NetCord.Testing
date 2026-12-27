@@ -255,8 +255,8 @@ public sealed class ModifyRoleTests
     [Parity("PATCH /guilds/{guild_id}/roles/{role_id}")]
     [Parity("50035")]
     [InlineData("""{"name":""}""", "name", "BASE_TYPE_BAD_LENGTH")]
-    [InlineData("""{"permissions":"abc"}""", "permissions", "BIGINT_TYPE_COERCE")]
-    [InlineData("""{"permissions":true}""", "permissions", "BIGINT_TYPE_COERCE")]
+    [InlineData("""{"permissions":"abc"}""", "permissions", "NUMBER_TYPE_COERCE")] // Observed on Discord (UR-024, 6).
+    [InlineData("""{"permissions":true}""", "permissions", "NUMBER_TYPE_COERCE")] // Extrapolated.
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"icon":5}""", "icon", "BASE_TYPE_BAD_TYPE")]
@@ -277,6 +277,24 @@ public sealed class ModifyRoleTests
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
         Assert.Equal("Moderators", discord.State.FindRole(moderators)!.Name);
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/roles/{role_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_UnreadablePermissionsOnAnUnknownRole_ReturnsTheFormErrorBeforeTheLookup()
+    {
+        // Observed on Discord (UR-024, 6): the form is judged before the role is searched, with this exact message.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"permissions":"abc"}"""), $"/guilds/{guild.Id}/roles/1", cancellationToken: Ct)
+        );
+
+        var error = Assert.Single(FieldErrors(exception, "permissions"));
+        Assert.Equal(("NUMBER_TYPE_COERCE", "Value \"abc\" is not int."), (error.Code, error.Message));
     }
 
     [Fact]

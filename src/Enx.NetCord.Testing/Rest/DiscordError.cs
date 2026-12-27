@@ -481,18 +481,18 @@ internal sealed class DiscordError
     public static DiscordError UnknownRole() => new(HttpStatusCode.NotFound, 10011, "Unknown Role");
 
     /// <summary>
-    /// 400 with code 50028: the role cannot be deleted or moved (<c>@everyone</c>). The code and message are documented; the status is not
-    /// (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50028: the role cannot be deleted (<c>@everyone</c>). The code and message are documented; the status is observed
+    /// (UR-024).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidRole() => new(HttpStatusCode.BadRequest, 50028, "Invalid Role");
 
     /// <summary>
-    /// 400 with code 30005: the guild already has 250 roles. The code and message are documented (<c>opcodes-and-status-codes.mdx</c>); the
-    /// HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 30005: the guild already has 250 roles. The code is documented (<c>opcodes-and-status-codes.mdx</c>); the status and the
+    /// message, which says "server roles" where the docs say "guild roles", are observed (UR-024).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)");
+    public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of server roles reached (250)");
 
     /// <summary>404 with code 10026: the user is not banned from the guild. The code is documented; the use for a user who is not banned is the documented "404 not found if the ban cannot be found".</summary>
     /// <returns>The error.</returns>
