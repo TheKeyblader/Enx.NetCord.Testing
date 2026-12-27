@@ -1,14 +1,16 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-009, lot B: the positions and the listing of the channels of a guild (ADR 0013, § 4). The expectation of a step is the
-/// hypothesis of the point, which the fake follows: no neighbour is renumbered, a move keeps the position, a batch of
-/// <c>PATCH /guilds/{guild_id}/channels</c> is validated whole and applied in one commit with a <c>CHANNEL_UPDATE</c> per channel that
-/// really changed, and only one channel may change its parent (40009). The procedure assumes a new guild, which <c>$G1</c> is not: the
-/// positions the run reads depend on the channels $G1 already has, so the default positions are observed (1, 2, 4), not compared.
+/// UR-009, lot B: the positions and the listing of the channels of a guild (ADR 0013, § 4). The main expectation of a step is what
+/// Discord answered on 2026-12-10 (the "Réponse" of the point, two runs): no neighbour is renumbered, a move keeps the position and
+/// publishes the channel and then its new category, two entries with a <c>parent_id</c> in one batch are 400 <c>40009</c> even when
+/// one keeps its parent, an unknown channel is ignored and an entry without an ID is a 500. The named alternative "(current fake,
+/// before …)" is what the fake answers until PAR-REST-02B and M3-03C. The procedure assumes a new guild, which <c>$G1</c> is not:
+/// the positions the run reads depend on the channels $G1 already has, so the default positions are observed, not compared.
 /// </summary>
 internal sealed class Ur009Positions : IProbeScenario
 {
@@ -27,7 +29,7 @@ internal sealed class Ur009Positions : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "creates, then deletes, five channels of $G1: two text channels, a voice channel and two categories; the batches of steps 5 and 6 move them between the categories; if Discord renumbers the neighbours of a moved channel (the alternative of 3.a), the positions of the channels $G1 already had stay changed, and the tool cannot put them back"
+                "creates, then deletes, five channels of $G1: two text channels, a voice channel and two categories; the batches of steps 5 and 6 may move them between the categories; if Discord renumbers the neighbours of a moved channel (the alternative of 3.a), the positions of the channels $G1 already had stay changed, and the tool cannot put them back; a partial rerun (--steps) needs 0, and 4 before 5 (5.a needs $T1 already in the category)"
             ),
             Cost.Quota("channels-create", 5, "no documented limit: Discord may rate-limit the creation of channels in a guild")
         );
@@ -40,12 +42,15 @@ internal sealed class Ur009Positions : IProbeScenario
         scenario.Deviation(
             "2 and 3: the listing is the whole guild: its order is read by the analysis from the observation; 3.b reads $T1 and the dispatches of the window of 3.a stay on the channels of the run (a neighbour of $G1 that would be renumbered is not looked at)"
         );
-        scenario.Deviation("5.d is added: it reads $T1 after the refused batch of 5.b, which must have changed nothing");
         scenario.Deviation(
-            "6.b: the point expects 400 40009 (the channel cited twice counts once, with two parents), but the fake counts the channels, not the entries (a channel cited twice with two parents is one change), and applies the last parent: its answer is 204 and the 40009 of the point is the named alternative"
+            "3.c is added: after 3.a, $T2 has position 0, so a smaller position than $T1 but a larger ID: the analysis reads whether the listing has $T2 before $T1 (by position) or after (by ID); at 2 every channel of $G1 had the same position"
         );
         scenario.Deviation(
-            "a partial rerun (--steps) must include 0 (the connection and the four channels): --steps 0,3 and not --steps 3"
+            "4: the point says nothing of the category: the two CHANNEL_UPDATE observed (the channel, then its new category) are expected"
+        );
+        scenario.Deviation("5.d is added: it reads $T1 after the refused batch of 5.b, which must have changed nothing");
+        scenario.Deviation(
+            "5.a, 5.c and 6.a: the point expects 204, 404 10003 and 400 50035; the main expectation is what was observed (400 40009, 204 and a 500), the answer of the fake is the named alternative (on purpose for 6.a)"
         );
 
         scenario.Step("0.connect", "connect the bot (GUILDS)").Connect(bot);
@@ -125,39 +130,73 @@ internal sealed class Ur009Positions : IProbeScenario
             .Expect(Expect.Status(200).WithBody("id", Json.Is(t1)))
             .Observe("position of the first text channel after 3.a", "position");
 
+        scenario
+            .Step("3.c", "list the channels again: the order by position and the order by ID now differ")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/channels")
+            .Expect(Expect.Status(200).WithBody("[0].id", Json.Present))
+            .Observe("listing of the channels after 3.a", "$");
+
         // Step 4: a move under a category keeps the position.
         scenario
             .Step("4", "PATCH the first text channel with the category as its parent")
             .Rest(HttpMethod.Patch, $"/channels/{t1}")
             .Json($$"""{"parent_id": {{category}} }""")
             .Expect(Expect.Status(200).WithBody("id", Json.Is(t1)).WithBody("parent_id", Json.Is(category)))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(t1, t2, voice, category, category2)
+                    .InOrder(Updated(t1).Where("parent_id", Json.Is(category)), Updated(category))
+                    .Never(Updated(t2), Updated(voice), Updated(category2))
+                    .Or(
+                        CurrentFakeUntil("only the moved channel is published", "M3-03C"),
+                        other => other.InOrder(Updated(t1).Where("parent_id", Json.Is(category))).Never(Updated(category))
+                    )
+            )
             .Observe("position of the first text channel after the move", "position");
 
         // Step 5: how many channels change their parent in one batch.
         scenario
-            .Step("5.a", "batch of two entries, only the second changes its parent")
+            .Step("5.a", "batch of two entries with a parent_id, only the second changes its parent")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/channels")
             .Json($$"""[{"id": {{t1}}, "parent_id": {{category}} }, {"id": {{t2}}, "parent_id": {{category}} }]""")
-            .Expect(Expect.Status(204))
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(40009)
+                    .Or(
+                        CurrentFakeUntil("accepted: the entry that keeps its parent does not count", "PAR-REST-02B"),
+                        Expect.Status(204)
+                    )
+            )
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(t1, t2, voice, category, category2)
-                    .InOrder(Updated(t2).Where("parent_id", Json.Is(category)))
-                    .Never(Updated(t1), Updated(voice))
-            );
+                    .Never("CHANNEL_UPDATE")
+                    .Or(
+                        CurrentFakeUntil("the second channel is moved", "PAR-REST-02B"),
+                        other => other.InOrder(Updated(t2).Where("parent_id", Json.Is(category))).Never(Updated(t1), Updated(voice))
+                    )
+            )
+            .Observe("error message", "message");
 
         scenario
             .Step("5.b", "batch of two entries that both change their parent")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/channels")
             .Json($$"""[{"id": {{voice}}, "parent_id": {{category}} }, {"id": {{t1}}, "parent_id": null}]""")
             .Expect(Expect.Status(400).Code(40009).Or("accepted", Expect.Status(204)))
+            .ExpectDispatches(bot, window => window.Scope(t1, t2, voice, category, category2).Never("CHANNEL_UPDATE"))
             .Observe("error message", "message");
 
         scenario
             .Step("5.c", "batch with a channel that does not exist")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/channels")
             .Json($$"""[{"id": {{unknown}}, "position": 0}]""")
-            .Expect(Expect.Status(404).Code(10003).Or("a form error", Expect.Status(400).Code(50035)))
+            .Expect(
+                Expect
+                    .Status(204)
+                    .Or(CurrentFakeUntil("the unknown channel is refused", "PAR-REST-02B"), Expect.Status(404).Code(10003))
+                    .Or("a form error", Expect.Status(400).Code(50035))
+            )
             .Observe("error message", "message");
 
         scenario
@@ -172,9 +211,12 @@ internal sealed class Ur009Positions : IProbeScenario
             .Json($$"""[{"position": 1}]""")
             .Expect(
                 Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("0.id", "BASE_TYPE_REQUIRED")
+                    .Status(500)
+                    .Code(0)
+                    .Or(
+                        "refused as a required field (the fake, on purpose: PAR-REST-02B)",
+                        Expect.Status(400).Code(50035).FieldError("0.id", "BASE_TYPE_REQUIRED")
+                    )
                     .Or("the entry is another kind of error", Expect.Status(400).Code(50035).FieldErrorPresent("0.id"))
             )
             .Observe("errors tree", "errors");
@@ -183,9 +225,20 @@ internal sealed class Ur009Positions : IProbeScenario
             .Step("6.b", "the same channel twice, with two parents that are not its own")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/channels")
             .Json($$"""[{"id": {{t1}}, "parent_id": {{category2}} }, {"id": {{t1}}, "parent_id": null}]""")
-            .Expect(Expect.Status(204).Or("two parents count as two changes (the text of the point)", Expect.Status(400).Code(40009)))
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(40009)
+                    .Or(CurrentFakeUntil("the channel cited twice counts once", "PAR-REST-02B"), Expect.Status(204))
+            )
             .ExpectDispatches(bot, window =>
-                window.Scope(t1, t2, voice, category, category2).InOrder(Updated(t1)).Never(Updated(t2), Updated(voice))
+                window
+                    .Scope(t1, t2, voice, category, category2)
+                    .Never("CHANNEL_UPDATE")
+                    .Or(
+                        CurrentFakeUntil("the last parent is applied", "PAR-REST-02B"),
+                        other => other.InOrder(Updated(t1)).Never(Updated(t2), Updated(voice))
+                    )
             );
 
         scenario

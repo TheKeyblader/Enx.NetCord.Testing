@@ -746,7 +746,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | aucun inattendu : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
-| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
+| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0`, et `4` avant `5` |
 | UR-010 | 4 (le bot ne crée pas de salon media, refus de 0.e, même dans la `$G1` actuelle). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | 0.e (alternative « a bot cannot create a media channel (observed, UR-010) ») ; 1.b si la guilde a NEWS. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») |
 | UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
 | UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
@@ -876,6 +876,10 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-003 2.a | 400 `50033` (observé) | 404 `10013` | PAR-REST-01A |
 | UR-003 2.c | 400 `50007`, aucun salon (observé) | 200, DM créé (refermé à la fin) | PAR-REST-01A |
 | UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
+| UR-009 4 | deux `CHANNEL_UPDATE`, le salon puis sa nouvelle catégorie (observé) | un seul, le salon | M3-03C |
+| UR-009 5.a, 6.b | 400 `40009` (observé) | 204 | PAR-REST-02B |
+| UR-009 5.c | 204, ID inconnu ignoré (observé) | 404 `10003` | PAR-REST-02B |
+| UR-009 6.a | 500 code 0 (observé) | 400 `50035` `BASE_TYPE_REQUIRED` | aucune : divergence volontaire |
 | UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
 | UR-004 24.g, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | aucune |
 
@@ -884,11 +888,6 @@ UR-010 0.e attend encore le 201 du fake, avec le refus observé en alternative (
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation ou
 l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
 dit qu'elle est juste. À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
-
-Un écart du **point lui-même** avec le fake reste écrit dans le sens de ce que le point dit du
-fake : UR-009 6.b. Le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
-fake compte les salons, non les entrées, et rend 204 ; l'attendu principal est le fake (204), le texte
-du point est l'alternative nommée.
 
 ## Hypothèses et observations
 

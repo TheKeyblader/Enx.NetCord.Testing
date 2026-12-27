@@ -355,17 +355,62 @@ public sealed partial class Mp02AScenarioTests
         Assert.NotEqual(sameChannel[0]!["parent_id"]?.GetValue<string>(), sameChannel[1]!["parent_id"]?.GetValue<string>());
     }
 
-    [Fact]
-    public async Task Ur009_ACitedTwiceChannelWithTwoParents_IsAccepted_AndTheText40009OfThePointIsANamedAlternative()
+    [Theory]
+    [InlineData("5.a", 204, "accepted: the entry that keeps its parent does not count (current fake, before PAR-REST-02B)")]
+    [InlineData("6.b", 204, "the channel cited twice counts once (current fake, before PAR-REST-02B)")]
+    public async Task Ur009_TheObserved40009IsTheExpectation_AndTheAcceptanceOfTheFakeIsNamed(string step, int status, string label)
     {
-        var (accepted, _) = await RunAsync("UR-009");
+        var (observed, _) = await RunAsync("UR-009");
+        var (accepted, _) = await RunAsync("UR-009", replica => replica.Overrides[step] = Replies.Empty(status));
+
+        Assert.Equal("match", observed.Verdicts()[step]);
+        Assert.Equal("mismatch", accepted.Verdicts()[step]);
+        Assert.Equal(label, accepted.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur009_AnUnknownChannelIsIgnored_AndThe404OfTheFakeIsNamed()
+    {
+        var (harness, _) = await RunAsync("UR-009", replica => replica.Overrides["5.c"] = Error(404, 10003, "Unknown Channel"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["5.c"]);
+        Assert.Equal("the unknown channel is refused (current fake, before PAR-REST-02B)", harness.AlternativeOf("5.c"));
+    }
+
+    [Fact]
+    public async Task Ur009_TheEntryWithoutAnId_ExpectsThe500OfDiscord_AndTheRefusalOfTheFakeIsNamed()
+    {
+        var (observed, _) = await RunAsync("UR-009");
         var (refused, _) = await RunAsync("UR-009", replica =>
-            replica.Overrides["6.b"] = Error(400, 40009, "Only one channel can have a parent_id modified at a time")
+            replica.Overrides["6.a"] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"0":{"id":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"x"}]}}}}"""
+            )
         );
 
-        Assert.Equal("match", accepted.Verdicts()["6.b"]);
-        Assert.Equal("mismatch", refused.Verdicts()["6.b"]);
-        Assert.Equal("two parents count as two changes (the text of the point)", refused.AlternativeOf("6.b"));
+        Assert.Equal("match", observed.Verdicts()["4"]);
+        Assert.Equal("match", observed.Verdicts()["6.a"]);
+        Assert.Equal("refused as a required field (the fake, on purpose: PAR-REST-02B)", refused.AlternativeOf("6.a"));
+    }
+
+    [Fact]
+    public void Ur009_TheMoveUnderACategoryExpectsTheChannelThenTheCategory_AndOneUpdateIsTheCurrentFake()
+    {
+        var window = PlanOf("UR-009").Steps.Single(s => s.Number == "4").Dispatches!.Expectation;
+
+        Assert.Equal(["CHANNEL_UPDATE", "CHANNEL_UPDATE"], window.Ordered.Select(m => m.Name));
+        Assert.Equal("only the moved channel is published (current fake, before M3-03C)", Assert.Single(window.Alternatives).Label);
+    }
+
+    [Fact]
+    public void Ur009_TheListingIsReadAgainAfterTheMove_WhenPositionAndIdOrderDiffer()
+    {
+        var steps = PlanOf("UR-009").Steps.ToList();
+        var listing = steps.FindIndex(s => s.Number == "3.c");
+
+        Assert.True(listing > steps.FindIndex(s => s.Number == "3.a"));
+        Assert.True(listing < steps.FindIndex(s => s.Number == "4"));
+        Assert.Contains(steps[listing].Observes, o => o.Path == "$");
     }
 
     [Fact]
