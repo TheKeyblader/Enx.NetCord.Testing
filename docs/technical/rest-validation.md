@@ -426,7 +426,8 @@ contre le nouveau type.
 | `InvalidChannelUserLimit`, avec `Limit` | 400 `50035`, `user_limit` : `NUMBER_TYPE_MAX` « int value should be less than or equal to 99. » (10000 en stage) | observé sur un salon vocal (UR-010) ; stage : extrapolation |
 
 Tout `PATCH` accepté d'un salon de guilde publie un `ChannelUpdated`, avec ou sans changement (observé,
-UR-010) ; un DM n'en publie pas, un group DM seulement quand `name` ou `icon` change (non observé).
+UR-010), suivi de celui de la catégorie quand le salon y est déplacé (observé, UR-009) ; un DM n'en publie pas,
+un group DM seulement quand `name` ou `icon` change (non observé).
 
 ## `type` d'un salon de guilde
 
@@ -1302,7 +1303,7 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 | Lot | Hypothèses | Point |
 | --- | --- | --- |
 | A — hiérarchie | **observé le 2026-12-06**, plus d'hypothèse : codes de champ et messages des refus de parent (tableau de `parent_id`) ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
-| B — positions | **observé le 2026-12-10** : position « 1 + max du groupe » ; pas de renumérotation des voisins ; position inchangée par un déplacement ; listing par ID ; `40009` dès que deux entrées portent `parent_id` ; ID inconnu ignoré (204). Restent : position du premier salon d'une guilde neuve ; ordre des `CHANNEL_UPDATE` du lot de positions ; second `CHANNEL_UPDATE` (catégorie parente) d'un déplacement, non modélisé (M3-03C) | UR-009 |
+| B — positions | **observé le 2026-12-10** : position « 1 + max du groupe » ; pas de renumérotation des voisins ; position inchangée par un déplacement ; listing par ID ; `40009` dès que deux entrées portent `parent_id` ; ID inconnu ignoré (204). Restent : position du premier salon d'une guilde neuve ; ordre des `CHANNEL_UPDATE` du lot de positions. Le second `CHANNEL_UPDATE` (catégorie parente) d'un déplacement par `PATCH /channels` est observé et reproduit ; restent l'ancienne catégorie, la sortie d'une catégorie, le `parent_id` inchangé, le lot et la création sous une catégorie (aucun fait de catégorie, [`state.md`](state.md)) | UR-009 |
 | C — types | **observé le 2026-12-10**, plus d'hypothèse : la conversion vers les annonces garde le slowmode ; un salon d'annonces prend `rate_limit_per_user` et n'a `default_thread_rate_limit_per_user` qu'une fois posé ; refus de `topic`, `bitrate`, `user_limit` et `default_tag_setting` ; bitrate par défaut 64000 ; tout `PATCH` accepté est annoncé. Restent : conversion appliquée avant les autres champs ; `topic` sur un salon vocal avec une autre valeur, sur un stage et à la création ; statut HTTP de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; les autres champs hors de leur famille validés puis ignorés. La création des types 5, 13 et 16 suit les fonctionnalités de la guilde | UR-010 |
 
 Par REST, « slowmode gardé » et « conversion avant les autres champs » se voient pour 5 → 0 dans toute guilde,

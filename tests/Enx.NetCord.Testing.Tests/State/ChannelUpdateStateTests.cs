@@ -17,8 +17,99 @@ public sealed class ChannelUpdateStateTests
         state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, kind, name, ParentId: parentId)).Value;
 
     [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
+    public void UpdateChannel_MoveIntoACategory_PublishesTheChannelThenTheCategory()
+    {
+        // UR-009 (observed): two CHANNEL_UPDATE, the moved channel then the category it moved into.
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        var general = Create(state, guild.Id, ChannelKind.GuildText, "general");
+        using var subscription = state.SubscribeGateway();
+
+        state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, ChangeParent: true, ParentId: lobby.Id));
+
+        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        Assert.Equal([general.Id, lobby.Id], changes.Select(c => c.Channel.Id));
+        Assert.Equal(changes[0].Number + 1, changes[1].Number);
+        Assert.Equal(lobby.Id, changes[0].Channel.ParentId);
+        Assert.Equal(lobby, changes[1].Channel);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
+    public void UpdateChannel_MoveFromACategoryToAnother_PublishesNothingForTheOldOne()
+    {
+        // UR-009 only observed a move into a category: the fake publishes no fact for the one left.
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        var archive = Create(state, guild.Id, ChannelKind.GuildCategory, "archive");
+        var general = Create(state, guild.Id, ChannelKind.GuildText, "general", lobby.Id);
+        using var subscription = state.SubscribeGateway();
+
+        state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, ChangeParent: true, ParentId: archive.Id));
+
+        Assert.Equal([general.Id, archive.Id], Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id));
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
+    public void UpdateChannel_CurrentParentSentAgain_PublishesNothingForTheCategory()
+    {
+        // UR-009 did not observe this case: only the channel is announced (UR-010).
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        var general = Create(state, guild.Id, ChannelKind.GuildText, "general", lobby.Id);
+        using var subscription = state.SubscribeGateway();
+
+        state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, ChangeParent: true, ParentId: lobby.Id));
+
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
+    public void CreateGuildChannel_UnderACategory_PublishesNothingForTheCategory()
+    {
+        // UR-009 did not observe a creation under a category.
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        using var subscription = state.SubscribeGateway();
+
+        var general = Create(state, guild.Id, ChannelKind.GuildText, "general", lobby.Id);
+
+        Assert.Equal(general.Id, Assert.IsType<ChannelCreated>(Assert.Single(Drain(subscription))).Channel.Id);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    public void UpdateChannelPositions_MoveIntoACategory_PublishesNothingForTheCategory()
+    {
+        // UR-009 did not observe the dispatches of a batch that moves a channel.
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        var general = Create(state, guild.Id, ChannelKind.GuildText, "general");
+        using var subscription = state.SubscribeGateway();
+
+        state.UpdateChannelPositions(
+            StateCaller.Fixture,
+            guild.Id,
+            [new ChannelPlacement(general.Id, Position: null, Parent: Change<ulong?>.To(lobby.Id))]
+        );
+
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
     public void UpdateChannel_ChangeParentWithoutAnId_LeavesTheCategoryAndPublishesOneUpdate()
     {
+        // UR-009 did not observe a channel leaving its category: no fact for the category left.
         var (state, guild) = NewGuild();
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
         var general = Create(state, guild.Id, ChannelKind.GuildText, "general", lobby.Id);

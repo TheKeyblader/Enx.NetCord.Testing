@@ -186,6 +186,9 @@ internal sealed partial class FakeDiscordState
     /// Applies a partial update to a guild channel (ADR 0013). Every accepted update of a guild channel publishes one
     /// <see cref="ChannelUpdated"/>, even when no value differs (observed, UR-010); a group DM publishes one only when its name or icon
     /// changes, and a DM channel has nothing to update: it is returned as it is, with no change.
+    /// An update that moves a channel into a category (another one than its current parent) publishes, in the same commit and right after
+    /// the <see cref="ChannelUpdated"/> of the channel, a second one for that category, unchanged (observed, UR-009). Nothing is published
+    /// for the category the channel leaves, when it leaves its category for none, or when the current parent is sent again (not observed).
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
     /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, ADR 0018; a channel that
     /// never converts refuses any other type),
@@ -218,6 +221,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var publish = false;
+            ChannelEntity? joinedCategory = null;
             if (channel.GuildId is { } guildId)
             {
                 var guild = _guilds[guildId];
@@ -293,6 +297,7 @@ internal sealed partial class FakeDiscordState
                 if (moveParent)
                 {
                     channel.ParentId = input.ParentId;
+                    joinedCategory = input.ParentId is { } categoryId ? _channels[categoryId] : null;
                 }
 
                 if (input.Name is { } name)
@@ -376,6 +381,12 @@ internal sealed partial class FakeDiscordState
             if (publish)
             {
                 Publish(new ChannelUpdated(NextChangeNumber(), snapshot));
+            }
+
+            // Discord announces the category a channel moves into, after the channel (observed, UR-009).
+            if (joinedCategory is not null)
+            {
+                Publish(new ChannelUpdated(NextChangeNumber(), joinedCategory.ToSnapshot()));
             }
 
             return snapshot;

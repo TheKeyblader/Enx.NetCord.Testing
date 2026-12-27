@@ -725,6 +725,17 @@ Elle garde `RateLimitPerUser` (observé, UR-010). Toute mise à jour acceptée d
 publie **un** `ChannelUpdated`, qu'une valeur change ou non (observé, UR-010) : type courant, parent
 courant, `null` sur un salon sans parent ou corps vide compris.
 
+Quand la mise à jour déplace le salon **dans une catégorie** (un parent différent du parent courant),
+le même commit publie, juste après le fait du salon, un second `ChannelUpdated` : celui de la nouvelle
+catégorie, inchangée (observé deux fois, UR-009). Non observés, donc sans fait de catégorie :
+
+- la catégorie que le salon quitte, qu'il en rejoigne une autre ou aucune (`parent_id: null`) ;
+- un `parent_id` égal au parent courant ;
+- le lot `UpdateChannelPositions`, qui ne publie que les salons dont la place change ;
+- la création sous une catégorie (`CreateGuildChannel`).
+
+La suppression d'une catégorie suit ses propres règles (`DeleteChannel`).
+
 Un DM est rendu tel quel, sans fait. Un group DM ne prend que `name` (vide = effacé) et `icon`
 (ADR 0014), et ne publie un `ChannelUpdated` que si l'un d'eux change (non observé).
 
@@ -823,7 +834,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | Mutation | Faits, dans l'ordre |
 | --- | --- |
 | création (seed ou `POST`) | `ChannelCreated` |
-| `UpdateChannel` | salon de guilde : toujours un `ChannelUpdated` ; group DM : si une valeur change ; DM : aucun |
+| `UpdateChannel` | salon de guilde : toujours un `ChannelUpdated`, suivi de celui de la catégorie quand le salon y est déplacé ; group DM : si une valeur change ; DM : aucun |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
 | suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
@@ -833,6 +844,8 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
   `CHANNEL_UPDATE`.
 - Modifier une catégorie ne change rien chez ses enfants (`channel.mdx` n'annonce un
   `CHANNEL_UPDATE` que pour un enfant qui change) : aucun fait pour eux avant M4-REST-05.
+- Le fait d'une catégorie qui reçoit un salon porte son instantané courant : la catégorie ne change
+  pas, ses enfants ne sont lus que par leur `ParentId`.
 
 Leur traduction en dispatchs : ADR 0013, § 7, et [`gateway.md`](gateway.md).
 
@@ -2753,7 +2766,6 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
-| M3-03C | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
