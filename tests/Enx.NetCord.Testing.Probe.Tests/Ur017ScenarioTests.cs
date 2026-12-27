@@ -129,6 +129,53 @@ public sealed class Ur017ScenarioTests
         Assert.Equal("no dispatch " + Former, silent.Alternative);
     }
 
+    [Fact]
+    public void Evaluate_UnpinningC_IgnoresTheLateCreationOfCButNotASystemMessage()
+    {
+        var created = """{"id":"33","channel_id":"30","type":0}""";
+        var update = """{"id":"33","channel_id":"30","pinned":false}""";
+        var pins = """{"channel_id":"30","last_pin_timestamp":null}""";
+
+        var observed = Evaluate("6.p", ("MESSAGE_CREATE", created), ("MESSAGE_UPDATE", update), ("CHANNEL_PINS_UPDATE", pins));
+        var system = Evaluate(
+            "6.p",
+            ("MESSAGE_UPDATE", update),
+            ("CHANNEL_PINS_UPDATE", pins),
+            ("MESSAGE_CREATE", """{"id":"34","channel_id":"30","type":6}""")
+        );
+        var dated = Evaluate(
+            "6.p",
+            ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"30","last_pin_timestamp":"{{AfterA}}"}"""),
+            ("MESSAGE_UPDATE", update)
+        );
+
+        Assert.Equal(Verdict.Match, observed.Verdict);
+        Assert.Equal((Verdict.Mismatch, null), (system.Verdict, system.Alternative));
+        Assert.Equal("CHANNEL_PINS_UPDATE comes first, with a date", dated.Alternative);
+    }
+
+    [Theory]
+    [InlineData("2.c")]
+    [InlineData("6.c")]
+    [InlineData("6.g")]
+    [InlineData("6.o")]
+    public void Plan_AStepThatDispatchesBeforeAWindowThatCouldSeeIt_HasItsOwnWindow(string step)
+    {
+        Assert.NotNull(Step(step).Dispatches);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task RunAsync_TheDateOfTheDeletedPinIsKept_NamesTheAlternative()
+    {
+        var (harness, replica) = Replica();
+        replica.Overrides["6.h"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{PinnedB}}"}""");
+        replica.Overrides["6.l"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{PinnedB}}"}""");
+
+        await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(RestSteps), TestContext.Current.CancellationToken);
+
+        Assert.Equal("the date of the deleted pin is kept", harness.AlternativeOf("6.l"));
+    }
+
     private static GatewayEvaluation Evaluate(string step, params (string Type, string Data)[] dispatches)
     {
         var ids = new Dictionary<Ref, string>
@@ -136,6 +183,8 @@ public sealed class Ur017ScenarioTests
             [Scenario.Setup[0].Reference] = "10",
             [Scenario.Setup[1].Reference] = "21",
             [Scenario.Setup[2].Reference] = "22",
+            [Step("6.a").Captures[0].Reference!] = "30",
+            [Step("6.o").Captures[0].Reference!] = "33",
         };
         var expectation = Step(step).Dispatches!.Expectation;
         var frames = dispatches

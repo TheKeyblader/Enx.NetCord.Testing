@@ -779,15 +779,21 @@ se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
 | `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, UR-143 ; salon à part, 3.b le remplirait | 1 salon |
 | `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
 
-3.b exige un `$CH1` sans pin : 2.d supprime le dernier, et les groupes 6 et 7 n'épinglent que dans
-leurs salons. Une relance `--steps 0,3` a besoin de `1.a` et `1.d` pour 3.c.
+3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
+n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a
+besoin du message système (`1.a`, `1.d`), et sans `2.a` `$M` reste épinglé, donc le 250ᵉ pin est
+refusé.
+
+Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g) et l'envoi de C avant le
+dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
+(`MESSAGE_CREATE` de type 6).
 
 **Lire 7.connect.** L'attendu ne dit que l'arrivée du `GUILD_CREATE` : aucune primitive ne choisit
 un élément d'un tableau. L'analyse lit, pour les salons `{never}`, `{unpinned}` et `{voice}` (IDs dans
-les entrées `resource`), la présence de la clé :
-`jq 'select(.kind=="gateway.frame" and .step=="7.connect" and .t=="GUILD_CREATE") | .payload.d.channels[] | select(.id==$id) | has("last_pin_timestamp")'`.
-Les dates de 6.h à 6.n et de 6.i se lisent dans le JSONL (`response_body`, chemins précis) : le
-résumé remplace une date capturée par son alias (`{afterA}`, `{pinnedB}`).
+les entrées `resource`), la valeur de la clé (`null`, une date, ou `"absent"`) :
+`jq --arg id <ID> 'select(.kind=="gateway.frame" and .step=="7.connect" and .t=="GUILD_CREATE") | .payload.d.channels[] | select(.id==$id) | if has("last_pin_timestamp") then .last_pin_timestamp else "absent" end' <journal.jsonl>`.
+Les dates de 6.d à 6.n se lisent dans le JSONL (`response_body`, chemins précis) : le résumé
+remplace une date capturée par son alias (`{afterA}`, `{afterB}`, `{pinnedB}`).
 
 UR-004 : les créations acceptées (12.a, 12.b, 12.d à 12.g, 16.b, 20.a à 20.d, 23, 24.c, 24.e, 24.g par
 `CaptureIfCreated` ; les salons vocaux de 11.a et 16.c et la catégorie de 24.a) et le DM de 4.a

@@ -291,6 +291,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».
+- **Un dispatch tardif tombe dans la fenêtre suivante** : une étape qui produit un dispatch et précède une
+  fenêtre dont un `Never` ou un ordre peut le voir porte sa **propre fenêtre** (un pin avant un « jamais de
+  `CHANNEL_PINS_UPDATE` », un envoi avant un « jamais de `MESSAGE_CREATE` »). Un `Never` vise aussi le
+  dispatch précis (`MESSAGE_CREATE` où `type = 6`), pas tout l'event. La fenêtre d'une étape ne peut pas citer
+  l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`).
 - **Étapes `0.x`** : ce que la procédure suppose (« un DM où l'opérateur a écrit », « un message `$M` du
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
