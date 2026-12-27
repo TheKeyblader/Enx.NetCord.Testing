@@ -741,7 +741,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
-| UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-001 | 7 (geste humain) ; 10.5 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.d à 2.f et 10 n'ont jamais été observés |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé montre `<profile avatar>`, le hash reste dans le JSONL |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
@@ -844,7 +844,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
-| UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x » et 5 l'en ferait partir, s'il y entrait en cours de run) | — |
+| UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x », 5 l'en ferait partir, 10.1 créerait un rôle et 10.5 pourrait bannir `$Second`, tous deux retirés à la fin, s'il y entrait en cours de run) | — |
 | UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
 | UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
@@ -868,8 +868,10 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 
 | Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
 | --- | --- | --- | --- |
-| UR-001 9.a, 9.b | 404 `10004` (E2) | 400 `50035` | PAR-ERR-03D |
-| UR-001 9.c | 403 `50001` (E2) | 400 `50035` | PAR-ERR-03D |
+| UR-001 2.b, 2.c | 404 `10004` (observé) | 403 `50001` | PAR-ERR-02A |
+| UR-001 4.b | 403 `50001` (observé) | 404 `10004` | PAR-ERR-02A |
+| UR-001 9.a, 9.b | 404 `10004` (observé) | 400 `50035` | PAR-ERR-03D |
+| UR-001 10.7 | `50035` sur `role_id` seul (hypothèse, amendement 05I) | `50035` sur `role_id` et `color` | PAR-ERR-03D |
 | UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
 | UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
 | UR-004 24.g, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | aucune |

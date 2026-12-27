@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -69,7 +70,7 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public void Plans_RequireTheKeysTheirStepsNeed_AndNothingElse()
     {
-        Assert.Equal(["ApplicationId", "Channels:CH2", "Guilds:G2"], PlanOf("UR-001").Requires);
+        Assert.Equal(["ApplicationId", "Channels:CH2", "Guilds:G1", "Guilds:G2"], PlanOf("UR-001").Requires);
         Assert.Equal(["Users:OtherBot"], PlanOf("UR-003").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-009").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-010").Requires);
@@ -166,9 +167,21 @@ public sealed partial class Mp02AScenarioTests
     // --- UR-001 -------------------------------------------------------------------------------------------------------
 
     [Theory]
+    [InlineData("2.b", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("2.c", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("4.b", 404, 10004, "the unknown guild is 404 (current fake, before PAR-ERR-02A)")]
+    [InlineData("9.c", 403, 50001, "the access is judged before the form")]
+    public async Task Ur001_TheObservedAnswerIsTheExpectation_AndTheOtherOneIsNamed(string step, int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides[step] = Error(status, code, "replica"));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
+    }
+
+    [Theory]
     [InlineData("9.a")]
     [InlineData("9.b")]
-    [InlineData("9.c")]
     public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheCurrentFake_AndTheAccessFirstIsTheExpectation(string step)
     {
         var (harness, _) = await RunAsync("UR-001", replica =>
@@ -199,6 +212,54 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal($"/users/@me/guilds/{Ids.G2}", harness.Request("5").Path);
         Assert.Equal($"/channels/{Ids.CH2}/messages", harness.Request("3.b").Path);
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "7");
+    }
+
+    [Fact]
+    public async Task Ur001_Step10_SendsTheSevenCasesOfUr132_AsThePointWritesThem()
+    {
+        var (harness, _) = await RunAsync("UR-001");
+
+        Assert.Equal("""{"color":"x"}""", harness.Request("10.1").Body);
+        Assert.Equal("{}", harness.Request("10.2").Body);
+        Assert.Equal("""[{"id":"x"}]""", harness.Request("10.3").Body);
+        Assert.Equal($"/guilds/{Ids.G2}/roles/1", harness.Request("10.4").Path);
+        Assert.Equal($"/guilds/{Ids.G2}/bans/{Ids.Second}", harness.Request("10.5").Path);
+        Assert.Equal([new KeyValuePair<string, string>("limit", "abc")], harness.Request("10.6a").Query);
+        Assert.Equal([new KeyValuePair<string, string>("with_counts", "x")], harness.Request("10.6b").Query);
+        Assert.Equal($"/guilds/{Ids.G1}/roles/abc", harness.Request("10.7").Path);
+    }
+
+    [Fact]
+    public async Task Ur001_Case7_TheBodyErrorsGatheredWithThePath_IsTheCurrentFake()
+    {
+        var (harness, _) = await RunAsync("UR-001", replica =>
+            replica.Overrides["10.7"] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"role_id":{"_errors":[{"code":"NUMBER_TYPE_COERCE","message":"x"}]},"color":{"_errors":[{"code":"NUMBER_TYPE_COERCE","message":"x"}]}}}"""
+            )
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["10.7"]);
+        Assert.Equal(
+            "the errors of the body are gathered with those of the path (current fake, before PAR-ERR-03D)",
+            harness.AlternativeOf("10.7")
+        );
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_WithoutTheSecondAccount_IsInconclusive_AndTheOtherStepsRun()
+    {
+        var configuration = ProbeConfiguration.FromPairs(
+            Ids.Configuration().Pairs.Where(p => p.Key != "Users:Second").Select(p => new KeyValuePair<string, string?>(p.Key, p.Value))
+        );
+        var replica = new PlanReplica(PlanOf("UR-001"), configuration);
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        await harness.Runner.RunAsync(PlanOf("UR-001"), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("inconclusive", harness.Verdicts()["10.5"]);
+        Assert.Equal("match", harness.Verdicts()["10.6a"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
     }
 
     // --- UR-003 -------------------------------------------------------------------------------------------------------

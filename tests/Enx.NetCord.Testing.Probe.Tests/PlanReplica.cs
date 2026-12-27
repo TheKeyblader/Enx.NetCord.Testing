@@ -82,13 +82,17 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             }
         }
 
-        foreach (var field in expectation.Fields)
+        foreach (var onField in expectation.Fields.GroupBy(f => f.Path))
         {
-            Set(
-                ref root,
-                "errors." + field.Path + "._errors[0]",
-                new JsonObject { ["code"] = field.Code ?? "REPLICA", ["message"] = field.Message ?? "replica" }
-            );
+            var index = 0;
+            foreach (var field in onField)
+            {
+                Set(
+                    ref root,
+                    $"errors.{field.Path}._errors[{index++}]",
+                    new JsonObject { ["code"] = field.Code ?? "REPLICA", ["message"] = field.Message ?? "replica" }
+                );
+            }
         }
 
         foreach (var body in expectation.Body)
