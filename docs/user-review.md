@@ -57,7 +57,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ## Ouverts
 
 > Les points validés le 2026-12-22 (UR-108, 116, 120, 122, 124, 130, 131, 134, 137, 138, 147, 148,
-> 149) sont encore à leur place dans cette section : leur champ « Statut » fait foi.
+> 149) et ceux que la sonde du 2026-12-27 a tranchés (UR-079, 083, 089, 092, 095, 133, 136, 141, 142,
+> 143, 160) sont encore à leur place dans cette section : leur champ « Statut » fait foi.
 
 ### UR-001 — Visibilité d'une guilde sans le bot (`test-manuel`)
 
@@ -385,6 +386,12 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   ordre), `日本` et ASCII seuls, emoji personnalisé existant d'une autre guilde, `type=-1`.
   Décisions associées : UR-070, UR-071, UR-072. Suites : M1-ADR-05H, PAR-ERR-05A, PAR-ERR-03C
   (ordre), M4-ADR-04A, MP-UR014B.
+  Observé le 2026-12-27 (sonde, `--steps 0,9,10,11`, plan `26081f18`) : emoji mal formé (`x`) sur
+  `GET …/{emoji}` et les trois `DELETE` ⇒ **400 `10014`** (404 dans le fake, UR-072) ; sur un
+  message inexistant ⇒ 404 `10008` pour les quatre (conforme) ; `日本`, `1` et `a` au `PUT` ⇒ 400
+  `10014` (conforme, UR-071) ; `?type=-1` ⇒ 400 `50035` `type` **`ENUM_TYPE_COERCE`** seul,
+  « Value "-1" is not a valid enum value. ». Reste 9.l (emoji personnalisé d'une autre guilde,
+  `Guilds:G5` non configuré, MP-RUN-08). Suites : PAR-ERR-05B.
 
 ### UR-017 — Pins et typing : idempotence, ordre des faits, codes (`test-manuel`)
 
@@ -437,6 +444,13 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Restent à observer : ordre du dépin (relance `--steps 0,1,2`), type 20 (MP-04B). Extrapolations
   retenues par le fake : media comme forum (pas de `50024`), clé `last_pin_timestamp` omise aussi
   pour un DM. Suites : PAR-REST-06A, M3-03 (forme de `CHANNEL_PINS_UPDATE`), MP-UR017B.
+  Observé le 2026-12-27 (sonde, `--steps 0,1,2` trois fois, `0,4`, `0,6`, plan `8368f71e`) : re-pin ⇒
+  204 sans dispatch (3/3), un seul message système. **L'ordre entre `MESSAGE_UPDATE` et
+  `CHANNEL_PINS_UPDATE` n'est pas stable** : avec le 2026-12-06, `MESSAGE_UPDATE` arrive en premier
+  8 fois sur 11 au pin, 2 sur 5 au dépin d'un message épinglé, 2 sur 5 au dépin d'un message non
+  épinglé. Le `MESSAGE_CREATE` système suit toujours les deux (9/9). Chaque ordre du fake a été
+  observé : il est gardé, sans qu'un bot doive en dépendre. Liste des pins : plus récent d'abord,
+  `before` exclusif. Reste le type 20 (MP-04B). Suites : PAR-REST-06B, PAR-GW-09, MP-UR017C.
 
 ### UR-019 — Membres de guilde : codes, statuts et ordre (`test-manuel`)
 
@@ -822,6 +836,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Restent ouverts (MP-UR039B) : 4004 seul, ordre jeton/intents, op 9 pour un jeton non chaîne vs
   jeton faux, étendue du 4010 sur un `shard` mal formé, op 9 tardif sur A. Décision associée :
   UR-073 (v9). Suites : M3-01C (amendement ADR 0009), PAR-GW-06, MP-UR039B.
+  Observé le 2026-12-27 (sonde, plan `0c08a8f6`, 17 `IDENTIFY`, voie brute) :
+  - jeton faux seul ⇒ **4004** ; jeton faux + intents `1 << 30`, shard valide ⇒ **4004** (le jeton
+    avant les intents) ; `token` `"x"` ⇒ 4004 ; `shard` `[0]`, `["0",1]`, `[0,"1"]` ⇒ 4010 ;
+  - connexion dépossédée : op 9 `d: false` non sollicité après environ 37 s (à la seconde
+    dépossession, deux op 9, après 6 s et 15 s ; cause inconnue, à ne pas modéliser) ; op 3 puis
+    heartbeat ⇒ **op 11, pas de 4003** ;
+  - une connexion liée qui reprend la session d'une autre ⇒ **`RESUMED`, pas de 4005** ;
+  - `seq` = 1.5 ⇒ **accepté** (rejeu puis `RESUMED`) ; `seq` = -1 ⇒ **op 9 `d: false`** ;
+  - `intents: "1"` ⇒ **`READY`** puis `GUILD_CREATE` ; `d` d'`IDENTIFY` = 1 ⇒ **op 9 `d: false`**.
+
+  L'étape 4.j (jeton faux sur une connexion liée) n'est pas probante : 4.i avait déjà déplacé la
+  session. Restent : ce cas, `seq` absent, l'ordre 4013/4014/4011, la forme du refus 4012, le sort de
+  la session abandonnée par un `RESUME`, op 4, 8, 31 et 43 sur une connexion dépossédée
+  (MP-UR039C). Suites : PAR-GW-08.
 
 ### UR-041 — Réponse initiale d'une interaction : codes, limites, `with_response` (`test-manuel`, complète UR-005)
 
@@ -1054,18 +1082,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** : `POST` deux fois le même nom ; `POST` d'un nom avec `-` ou une lettre accentuée ; `POST` avec `roles: ["1"]` ; `POST` d'une image de 300 Kio ; `POST` d'un WebP animé ; `GET /guilds/$G1/emojis/<id d'un emoji de G2>` ; si possible, un 51ᵉ emoji statique.
 - **Résultat attendu** : comme l'hypothèse.
 - **Si différent** : ajuster la validation (`rest-validation.md`), l'état et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-27 (sonde, plan `dcca548d`) : deux `POST` du même nom
+  ⇒ 201 et 201, listés dans l'ordre de création (conforme). Nom avec `-` ou `é` ⇒ 400 `50035`
+  `name` `STRING_TYPE_REGEX` « String value did not match validation regex. ». `roles: ["1"]` ⇒
+  **201**, rôle inconnu ignoré (`roles: []`). WebP animé ⇒ 201 **`animated: true`**. `user`
+  **absent** des réponses de `POST` et de `PATCH`, présent au `GET` unitaire et à la liste (le bot).
+  Emoji inexistant ou supprimé (`GET`, `DELETE`) ⇒ 404 `10014` ; `DELETE` ⇒ 204. Petit PNG complété
+  par des zéros jusqu'à 300 Kio ⇒ 201 (non probant pour la limite de taille). Restent : la limite de
+  256 Kio (MP-UR078B), l'emoji d'une autre guilde (`Guilds:G5`), `30008`/`30018`. Suites : M4-REST-04.
 
 ### UR-079 — Emojis d'application (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
 - **Concerne** : les cinq routes `/applications/{application_id}/emojis…`, `30008`, `50001`, `50035` ; tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests `EmojiStateTests`, `SeedEmojiTests` (état et seed, M4-REST-04A), routes à venir (M4-REST-04)
 - **Hypothèse / décision** : nom déjà pris (comparaison sensible à la casse) ⇒ 400 `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` ; 2001ᵉ ⇒ 400 `30008` ; `user` = le bot ; `application_id` d'une autre application ⇒ 403 `50001`.
 - **Procédure** : `POST` deux fois le même nom, puis le même nom avec une autre casse ; `GET` de la liste ; `GET /applications/<autre>/emojis`.
 - **Résultat attendu** : comme l'hypothèse.
 - **Si différent** : ajuster l'état, la validation et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `367ecd80`) : même nom deux fois ⇒ 400 `50035`
+  `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this
+  application. Applications can not have duplicate emoji names. », de même au `PATCH` vers un nom
+  pris ; autre casse ⇒ 201. Liste ⇒ `{"items":[…]}` avec `user` = le bot ; `user` présent au `GET`
+  unitaire, **absent** de la réponse du `POST`. `GET /applications/1/emojis` ⇒ **404 `10002`**
+  « Unknown Application » ; application d'un autre bot ⇒ **403 `20012`** « You are not authorized to
+  perform this action on this application ». `DELETE` ⇒ 204, puis `GET` et `DELETE` ⇒ 404 `10014`.
+  `30008` au 2001ᵉ non testé, reste une hypothèse. Suites : M4-REST-04.
 
 ### UR-080 — Stickers de guilde (`test-manuel`)
 
@@ -1076,7 +1118,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`.
 - **Résultat attendu** : comme l'hypothèse.
 - **Si différent** : ajuster l'état, la validation et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-27 (sonde, lectures seules, plan `be15e8e3`) : liste
+  d'une guilde sans sticker ⇒ 200 `[]` ; sticker inexistant, par `GET /stickers/{id}` comme par
+  `GET /guilds/$G1/stickers/{id}` ⇒ 404 `10060` « Unknown sticker » (« s » minuscule). Les créations,
+  les limites et le sticker d'une guilde sans le bot restent à observer (MP-01M).
 
 ### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
 
@@ -1091,14 +1136,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-083 — `large_threshold` hors de 50–250 dans `IDENTIFY` (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : M3-02 ; [ADR 0009](adr/0009-gateway-fake.md) § 5 ; [`gateway.md`](technical/gateway.md) « Hypothèses et observations »
 - **Concerne** : `op 2`, `GUILD_CREATE` (`large`) de `docs/parity/gateway.md` ; `GuildCreateTests.Identify_LargeThresholdOutOfRange_IsClampedTo50To250`
 - **Hypothèse / décision** : le fake lit `large_threshold` dans `IDENTIFY` (50 par défaut) et ramène une valeur hors de 50–250 dans cet intervalle, sans fermer la connexion ; `large` = `member_count > large_threshold`. Les docs donnent l'intervalle, pas le sort d'une valeur hors bornes.
 - **Procédure** : connexion brute, `IDENTIFY` avec `large_threshold: 1`, puis une autre avec `300` ; journaliser le close éventuel et `large` du `GUILD_CREATE` d'une guilde de quelques membres.
 - **Résultat attendu** : session acceptée, `large` conforme à une valeur ramenée (50 ou 250).
 - **Si différent** : refus (4001/4002 ?) ou valeur ignorée ⇒ aligner `FakeGatewayServer.Identify`, le test et la note `op 2`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `0c08a8f6`) : `large_threshold` 1 puis 300 ⇒ `READY`, aucun close ; `large: false` sur une guilde de 16 membres, donc la valeur 1 n'est pas appliquée telle quelle. Conforme au fake (« ramené à 50 » et « ignoré, donc 50 » ne se distinguent pas). Suites : notes, PAR-GW-08.
 
 ### UR-084 — `members` et `channels` du `GUILD_CREATE` (`test-manuel`)
 
@@ -1153,14 +1198,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-089 — Le bot reçoit-il ses propres `TYPING_START` et réactions ? (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : M3-03A (`feat/M3-03A`, `2a12032`)
 - **Concerne** : `TYPING_START`, `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` (`gateway.md`) ; `tests/Enx.NetCord.Testing.Tests/Gateway/ReactionDispatchTests`, `MessageDispatchTests` (typing)
 - **Hypothèse / décision** : oui, comme pour ses propres messages : le fake dispatche au bot les faits qu'il a lui-même produits par REST (`POST /channels/{id}/typing`, `PUT …/reactions/{emoji}/@me`).
 - **Procédure** : bot connecté avec `GUILD_MESSAGE_TYPING` et `GUILD_MESSAGE_REACTIONS` ; `POST /channels/$CH1/typing`, puis `PUT /channels/$CH1/messages/<id>/reactions/%F0%9F%91%8D/@me`, puis `DELETE` de la même réaction ; noter les dispatchs reçus dans les 10 s.
 - **Résultat attendu** : `TYPING_START` (avec `member`), `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` reçus par le bot.
 - **Si différent** : ne pas dispatcher au bot ses propres gestes (filtre par auteur dans la traduction), tests et notes de `gateway.md` citant UR-089.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `bae661d5`, et UR-017 4.0) : oui. Le bot reçoit son `TYPING_START` (avec `member`), son `MESSAGE_REACTION_ADD` (avec `member` et `message_author_id`) et son `MESSAGE_REACTION_REMOVE` (conforme). Hors question : le `MESSAGE_REACTION_ADD` d'une réaction normale **n'a pas de `burst_colors`**, alors que le fake écrit `[]` ; avec Discord, `BurstColors` de NetCord vaut donc `null`. Suites : PAR-GW-09.
 
 ### UR-091 — Composants : `id` attribués, champs renvoyés, callbacks 4 et 7 (`test-manuel`)
 
@@ -1175,25 +1220,25 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-092 — `GUILD_UPDATE` porte-t-il `guild_id` ? (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : M3-03B (`feat/M3-03B`, `7ba75c4`)
 - **Concerne** : `GUILD_UPDATE` (`gateway.md`) ; `GuildDispatchTests.ModifyGuild_RawShape_IsTheGuildObjectOfTheRestRoute`
 - **Hypothèse / décision** : le fake ajoute `guild_id` (égal à `id`) à l'objet guilde de `GUILD_UPDATE` : les docs ne le listent pas, mais NetCord le lit pour retrouver la guilde et, sans lui, avale l'erreur (handler jamais appelé, cache inchangé).
 - **Procédure** : bot connecté avec `GUILDS` ; `PATCH /guilds/$G1` `{"description":"x"}` ; relever le `d` brut du `GUILD_UPDATE`.
 - **Résultat attendu** : `guild_id` présent et égal à `id`.
 - **Si différent** : retirer le champ du fake, signaler à NetCord que `GUILD_UPDATE` est perdu (tâche `PAR-SEAM-*`), tests et note citant UR-092.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `5acd2f38`) : le `d` brut de `GUILD_UPDATE` porte `guild_id`, égal à `id` (conforme). La description de `$G1` a été rendue. Suites : notes, PAR-GW-09.
 
 ### UR-095 — `IDENTIFY` : `token` absent ou `null` traité comme un `token` non chaîne (`décision`, `test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 4 ; livré par PAR-GW-06, `docs/technical/gateway.md`, « Hypothèses et observations »
 - **Concerne** : `gateway.md` `op 2`, `op 9`, `4001`, `4004` ; `FakeGatewayServer.Identify` ; tests de PAR-GW-06
 - **Hypothèse / décision** : la sonde n'a essayé qu'un `token` nombre (UR-039, point 12 : op 9 `d: false`, connexion ouverte). Le fake étend cette réponse à tout `token` qui n'est pas une chaîne, absent ou `null` compris, à la place du 4001 actuel. Alternative : garder 4001 pour un `token` absent ou `null` jusqu'à observation.
 - **Procédure** : sonde `UR-039`, étapes 12.g (`IDENTIFY` sans `token`) et 12.h (`"token": null`), sur des connexions isolées.
 - **Résultat attendu** : op 9 `d: false`, connexion ouverte, dans les deux cas.
 - **Si différent** : 4001 (ou le code observé) pour ces cas, tests et note de `gateway.md` citant UR-095.
-- **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-18 : op 9 `d: false` pour un `token` absent ou `null`, dès PAR-GW-06. Reste l'observation (MP-UR039B, puis MP-RUN-04) ; le point se ferme avec elle.
+- **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-18 : op 9 `d: false` pour un `token` absent ou `null`, dès PAR-GW-06. Observé le 2026-12-27 (sonde, plan `0c08a8f6`) : `IDENTIFY` sans `token`, puis avec `"token": null` ⇒ op 9 `d: false`, connexion ouverte (heartbeat suivant ⇒ op 11) : conforme. Suites : notes, PAR-GW-08.
 
 ### UR-098 — Codes de champ des refus de structure des composants (`test-manuel`)
 
@@ -1571,14 +1616,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-133 — Gateway : message binaire sur une connexion `encoding=json` (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-GW-06 ; scénario de sonde : MP-UR039B
 - **Concerne** : `gateway.md` `4002` ; `docs/technical/gateway.md` ; test `Message_Binary_ClosesWith4002`
 - **Hypothèse / décision** : une frame binaire ferme la connexion en 4002, même si son contenu est du JSON valide (ni documenté, ni essayé).
 - **Procédure** : ouvrir `?v=10&encoding=json` en brut, lire `HELLO`, envoyer `{"op":1,"d":null}` dans une frame binaire.
 - **Résultat attendu (fake)** : close 4002.
 - **Si différent** : traiter le message binaire comme du texte dans `FakeGatewayServer.Decode`, corriger le test, la note de `4002` et `docs/technical/gateway.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `0c08a8f6`) : `{"op":1,"d":null}` en message binaire ⇒ **op 11**, pas de 4002 : le message est lu comme du texte. Binaire au JSON invalide et `IDENTIFY` binaire non essayés (même lecture, par extrapolation). Suites : PAR-GW-08.
 
 ### UR-134 — Forme de `guild.InstallApplication()` (`décision`)
 
@@ -1619,14 +1664,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-136 — Gateway : op 9 non sollicité, close 1000 ou 1001 du serveur (`test-manuel`, étend UR-039)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde pour (1) ; (2) reste une hypothèse
 - **Origine** : M3-05, ADR 0009 § 3 et § 8
 - **Concerne** : `gateway.md` `op 9`, `INVALID_SESSION` ; tests `GatewayCommandTests` ; `docs/technical/gateway.md`, « Commandes de test »
 - **Hypothèse / décision** : (1) après un op 9 que le client n'a pas provoqué par un `RESUME`, la connexion reste ouverte et accepte un `IDENTIFY`, ou un `RESUME` si `d` est vrai. C'est ce que fait NetCord ; les docs disent de se reconnecter, sans exclure la même connexion. (2) Un close 1000, 1001 ou d'un autre code non documenté **venant du serveur** laisse la session reprenable ; les docs ne traitent que le close du client.
 - **Procédure** : (1) refaire le point 4 d'UR-039 (`RESUME` d'une session liée à une connexion A depuis une connexion B) ; A a reçu un op 9 `d: false` après environ 38 s : envoyer alors un `IDENTIFY` valide sur A. Le cas `d: true` et le point (2) ne se provoquent pas à volonté : les relever si un journal de sonde en montre un.
 - **Résultat attendu (fake)** : (1) `READY` sur A, sans close ; (2) `RESUME` accepté, `RESUMED`.
 - **Si différent** : `InvalidateSession` et `FateOf` (`Gateway/FakeGatewayServer.cs`), tests citant UR-136, `gateway.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `0c08a8f6`) : (1) après l'op 9 `d: false` non sollicité sur A, un `IDENTIFY` sur la même connexion ⇒ `READY`, sans close (conforme). `d: true` et (2) ne se provoquent pas : ils restent des hypothèses, sans relance prévue. Suites : notes, PAR-GW-08.
 
 ### UR-137 — `Disconnect` refuse un code de fermeture hors de 1000 à 4999 (`décision`)
 
@@ -1686,33 +1731,33 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** (G1, `$CH1`, un message `$M` du bot) : (1) `PUT /channels/$CH1/messages/$M/reactions/%E2%84%B9%EF%B8%8F/@me`, puis `%E2%84%B9` ; (2) `PUT …/reactions/%E2%82%AC/@me` ; (3) `PUT …/reactions/%F0%9F%91%8D/@me`, puis `DELETE …/reactions/%F0%9F%91%8D/1` ; (4) facultatif, compte Nitro requis : un message portant 20 emojis dont une super réaction, puis un 21ᵉ emoji posé par le bot.
 - **Résultat attendu** : (1) 204 ; (2) 400 `10014` sur Discord, 204 dans le fake ; (3) 204 ; (4) 403 `30010`.
 - **Si différent** : `ReactionEmoji.TryParse`, `FakeDiscordState.Reactions.cs`, notes de parité et tests citant UR-140.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-27 (sonde, plan `26081f18`) : (1) `ℹ️` et `ℹ` ⇒ 204 ; (2) `€` ⇒ 400 `10014` (le fake l'accepte à tort) ; (3) `DELETE …/👍/1` ⇒ 204 ; (4) non joué (Nitro requis), facultatif. Suites : PAR-ERR-05B (refus de la catégorie Unicode Sc).
 
 ### UR-141 — `TYPING_START` sur un salon sans discussion (`test-manuel`, complète UR-017)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-REST-06A
 - **Concerne** : `rest.md` `POST /channels/{channel_id}/typing` ; `gateway.md` `TYPING_START` ; tests `TriggerTypingTests`
 - **Hypothèse / décision** : le typing sur une catégorie, un forum ou un salon media répond 204 (observé pour les deux premiers, UR-017) **et** émet `TYPING_START` comme dans un salon texte. Seule la réponse a été observée.
 - **Procédure** : bot connecté avec `GUILDS` et `GUILD_MESSAGE_TYPING`, journal brut ; `POST /channels/$CH1/typing` (contrôle : le bot reçoit-il ses propres `TYPING_START`, UR-089), puis `POST /channels/$CAT/typing` et `POST /channels/$FORUM/typing`.
 - **Résultat attendu (fake)** : 204 et un `TYPING_START` à chaque fois. Si le contrôle ne donne rien, le point n'est pas concluant.
 - **Si différent** : ne plus publier `TypingStarted` pour ces types (`FakeDiscordState.Typing.cs`), tests citant UR-141, notes de parité.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `8368f71e`) : typing sur une **catégorie** ⇒ 204 **sans `TYPING_START`** (une observation, 5 s d'attente) ; sur un **forum** ⇒ 204 avec `TYPING_START` (avec `member`) ; contrôle sur un salon texte reçu. Salon media non testé, traité comme un forum. Suites : PAR-REST-06B.
 
 ### UR-142 — `last_pin_timestamp` nul dans les objets salon de la Gateway (`test-manuel`, complète UR-017)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-REST-06A
 - **Concerne** : `rest.md` `GET /channels/{channel_id}` ; `gateway.md` `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `MESSAGE_UPDATE` ; tests `PinDispatchTests`, `UnpinMessageTests`
 - **Hypothèse / décision** : la clé est omise d'un objet salon sans pin, en REST (observé pour un salon texte, UR-017) comme dans les events de la Gateway et pour un DM (extrapolé). `channel.mdx` dit qu'elle « may be `null` in events such as `GUILD_CREATE` » : Discord pourrait donc l'y écrire `null`. `CHANNEL_PINS_UPDATE` écrit toujours `null` (observé).
 - **Procédure** : bot connecté avec `GUILDS`, `GUILD_MESSAGES`, journal brut. (1) Relever dans `GUILD_CREATE` un salon texte jamais épinglé, un salon texte entièrement dépinglé et un salon vocal. (2) `PATCH` de chacun, relever `CHANNEL_UPDATE`. (3) `GET /channels/{id}` d'un DM et d'un salon vocal sans pin. (4) Au pin puis au dépin d'un message jamais édité, relever `edited_timestamp` dans `MESSAGE_UPDATE`.
 - **Résultat attendu (fake)** : (1) à (3) clé absente ; (4) `edited_timestamp` inchangé (`null`).
 - **Si différent** : DTO de salon de la Gateway à distinguer du DTO REST (`Serialization/ChannelResponses.cs`, `Gateway/Dispatch/`), tests citant UR-142, notes de parité.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `8368f71e`) : dans `GUILD_CREATE`, clé absente d'un salon texte jamais épinglé et d'un salon vocal, mais **`null` sur un salon texte épinglé puis entièrement dépinglé** (une observation) ; dans `CHANNEL_UPDATE`, absente des trois. `GET` d'un DM et d'un salon vocal sans pin : absente. `edited_timestamp` reste `null` au pin et au dépin. Suites : PAR-GW-09.
 
 ### UR-143 — `last_pin_timestamp` après la suppression d'un message épinglé (`test-manuel`, complète UR-017)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-REST-06A (relecture)
 - **Concerne** : `rest.md` `GET /channels/{channel_id}` ; `docs/technical/state.md` ; tests `PinMessageTests`, `InteractionWebhookRouteTests`
 - **Hypothèse / décision** : après la suppression d'un message épinglé (simple, en masse, purge d'un ban, route à jeton), `last_pin_timestamp` suit les pins restants et la clé disparaît s'il n'en reste aucun. Aucun `CHANNEL_PINS_UPDATE` n'est émis (observé pour la suppression simple, UR-017 ; documenté pour les autres). Autre issue possible : Discord garde la date du pin supprimé.
@@ -1723,7 +1768,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Envoyer C sans l'épingler, puis `DELETE /channels/{id}/messages/pins/{C}` et relever `CHANNEL_PINS_UPDATE`.
 - **Résultat attendu (fake)** : (2) `MESSAGE_DELETE` seul, date du pin de A ; (3) clé absente ; (4) `last_pin_timestamp: null`.
 - **Si différent** : retirer le recalcul des chemins de suppression, tests citant UR-143, `state.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `8368f71e`) : supprimer un message épinglé émet `MESSAGE_DELETE` seul et **ne recalcule pas** `last_pin_timestamp` : après la suppression de B, `GET` rend encore la date de B, et toujours après celle de A (dernier pin). Le dépin d'un message jamais épinglé émet ensuite `CHANNEL_PINS_UPDATE` avec `null`. Suppression en masse, purge d'un ban et route à jeton : par extrapolation. Suites : PAR-REST-06B, MP-UR017C (relire le salon après ce dépin).
 
 ### UR-144 — Commandes Gateway du bot : op 3, op 4, op 8 (`test-manuel`)
 
@@ -1890,7 +1935,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   2. Épingler `$M1` ; répondre au message système type 6 produit : relever statut, `code`, arbre `errors`.
 - **Résultat attendu** : 1 ⇒ `mentions` contient le bot ; 2 ⇒ 200 (hypothèse du fake) ou 400 `50035`.
 - **Si différent** : corriger l'opération de création de message (route et seed), `errors.md`, tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-27 (sonde, plan `f13a5ca2`) : 1 avec `allowed_mentions {"parse": []}` ⇒ 200, type 19, `mentions` vide ; la réponse avec notification n'est pas jouée (MP-ADR-15G). 2 ⇒ **400 `50035`**, `message_reference` `REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE` « Cannot reply to a system message » (message de pin, type 6), ce que dit aussi `message.mdx`. Suites : PAR-REST-14.
 
 ### UR-154 — `Gateway.Dispatch` : sessions en reconnexion et refus (`décision`)
 
@@ -1977,14 +2022,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-160 — Plusieurs erreurs de chemin et de query dans une requête (`test-manuel`, complète UR-011 et UR-014)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`)
 - **Concerne** : `50035` (`errors.md`) ; `ChannelRouteRefusalOrderTests.GetReactions_MalformedMessageIdAndInvalidQuery_ReturnsBothInOneError`
 - **Hypothèse / décision** : les erreurs de chemin et de query sont réunies dans un seul `50035`, sans celles du corps ; une erreur de conversion masque les erreurs de bornes (UR-074).
 - **Procédure** : `GET /channels/$CH1/messages/abc/reactions/%F0%9F%91%8D?limit=abc`, puis la même avec `limit=0`.
 - **Résultat attendu** : 400 `50035` avec `errors.message_id` et `errors.limit`, puis `errors.message_id` seul.
 - **Si différent** : ajuster `ReadRouteForm`, les tests et `rest-pipeline.md` (citer UR-160).
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `26081f18`, une seule route) : `limit=abc` comme `limit=0` ⇒ 400 `50035` avec `errors.message_id` **seul** : l'erreur du chemin est rendue sans celles de la query. Suites : PAR-ERR-03J.
 
 ### UR-161 — Ping d'une réponse après édition du message (`test-manuel`)
 
@@ -2242,6 +2287,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   et le § 4 de l'ADR 0013.
 - **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `07bf8ff6`, guilde non neuve, 5 salons nettoyés) : 1 ⇒ position par défaut « 1 + max du groupe » (texte, voix/stage, catégories) observée ; guilde vide non observée. 2 ⇒ listing par ID croissant (non discriminant : anciens salons tous à 0). 3 ⇒ `PATCH {"position":0}` ⇒ un seul `CHANNEL_UPDATE`, aucune renumérotation. 4 ⇒ déplacement sous une catégorie : position inchangée, **deux** `CHANNEL_UPDATE` (le salon et la catégorie parente ; une observation). 5 ⇒ **400 `40009`** dès que deux entrées portent `parent_id`, même si l'une garde son parent courant (le fake compte à tort les seuls changements) ; deux changements réels ⇒ 400 `40009`, rien d'écrit ; `[{"id":"1","position":0}]` ⇒ **204** (ID inconnu ignoré, pas `10003`). 6 ⇒ sans `id` ⇒ **500** code 0 (une tentative, à rejouer) ; même `id` deux fois avec deux parents ⇒ **400 `40009`** (le texte d'origine du point était juste, la correction MP-02A est annulée) ; `[]` ⇒ 204 sans `CHANNEL_UPDATE`. Suite : PAR-REST-02B.
   _Complément_ — Observé le 2026-12-10 (sonde, 2ᵉ lancement, outil `1.0.0+b99e056`, plan `07bf8ff6`, run complet, `$G1` devenue Community avec `NEWS`) : **tout se reproduit à l'identique**, avec et sans fonctionnalités : positions « 1 + max du groupe » (un salon d'annonces de plus dans le groupe texte ne change rien) ; 3 un seul `CHANNEL_UPDATE` ; 4 **deux `CHANNEL_UPDATE` reproduits** (le salon déplacé, puis la catégorie parente) ; 5 et 6.b ⇒ 400 `40009` ; ID inconnu ⇒ 204 ; **6.a sans `id` ⇒ 500 reproduit** (`{"message":"500: Internal Server Error","code":0}`, 2 essais sur 2, sans en-têtes de quota) ; `PATCH /guilds/{id}/channels` dans un bucket de 5 requêtes par 10 s, les 400 et le 500 comptent. Non observés : guilde neuve (position du premier salon), tri discriminant du listing (MP-UR001B).
+  _Complément_ — Observé le 2026-12-27 (sonde, `--steps 0,1,3`, plan `98a9031a`) : après `{"position":0}` sur un salon récent, le listing reste **par ID croissant**, pas par position (tri discriminant). Positions des salons existants inchangées. Reste la guilde neuve.
 
 ### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
 
@@ -2457,6 +2503,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      `GUILD_MESSAGES` (conforme).
   Extrapolation à confirmer par UR-009/UR-010 : `CHANNEL_PARENT_INVALID_PARENT` à la création
   sous un parent et au `PATCH` de positions. Suites : PAR-REST-02A, MP-UR008B.
+  Le code du 2 est reproduit le 2026-12-27 (sonde, `--steps 0,2`, plan `29f3191e`).
 
 ### UR-069 — Sonde, voie brute : un payload écarté du journal peut y entrer par une attente (`info`)
 
