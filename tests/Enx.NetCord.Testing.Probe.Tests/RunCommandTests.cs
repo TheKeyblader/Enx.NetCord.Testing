@@ -110,6 +110,62 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_ProfileScalarsReadByPath_AreMaskedInTheSummaryAndTheConsoleButNotInTheJournal()
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-903", s =>
+            s.Step("1", "read the current user")
+                .Rest(HttpMethod.Get, $"/users/@me/profile-probe")
+                .Expect(
+                    Expect
+                        .Status(200)
+                        .WithBody("avatar", Json.AbsentOrNull)
+                        .WithBody("discriminator", Json.Is("0"))
+                        .WithBody("global_name", Json.Null)
+                        .Or("renamed", Expect.Status(200).WithBody("user.username", Json.Is("someone")))
+                )
+                .Observe("email", "email")
+                .Observe("display name", "global_name")
+                .Observe("verified", "verified")
+        );
+        const string body =
+            """{"avatar":"a_0123456789abcdef","discriminator":"4821","global_name":"Zz Display","email":"zz@example.org","verified":true,"user":{"username":"zz_login"}}""";
+        var (services, console, _, _) = Create(
+            directory.Path,
+            request => request.Path == "/users/@me/profile-probe" ? Replies.Json(200, body) : Preflight(request),
+            scenarios: [scenario],
+            answers: "y"
+        );
+
+        var code = await ProbeApp.RunAsync(["run", "UR-903"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
+        var journal = File.ReadAllText(journalPath);
+        var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
+        foreach (var value in new[] { "a_0123456789abcdef", "4821", "Zz Display", "zz@example.org", "zz_login" })
+        {
+            Assert.Contains(value, journal);
+            Assert.DoesNotContain(value, summary);
+            Assert.DoesNotContain(value, console.Text);
+        }
+
+        Assert.Contains("body avatar: <profile avatar> instead of", console.Text);
+        Assert.Contains("discriminator = <profile discriminator>", summary);
+        Assert.Contains("email: `\"<profile email>\"`", summary.Replace("\\u003C", "<").Replace("\\u003E", ">"));
+        Assert.Contains("verified: `true`", summary);
+    }
+
+    [Theory]
+    [InlineData("discriminator = \"0\", global_name = null, avatar = absent")]
+    [InlineData("400, code 50035, errors.nick: BASE_TYPE_BAD_TYPE \"Could not interpret \\\"123\\\" as string.\"")]
+    [InlineData("name = \"probe-channel\", type = 0")]
+    public void ScrubText_ValuesThatIdentifyNobody_AreKept(string line)
+    {
+        Assert.Equal(line, new Journal.UserScrubber().ScrubText(line));
+    }
+
+    [Fact]
     public async Task RunAsync_Declined_IsRefusedBeforeAnyScenarioRequest()
     {
         using var directory = new TempDirectory();

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Enx.NetCord.Testing.Probe.Journal;
 
@@ -22,7 +23,7 @@ namespace Enx.NetCord.Testing.Probe.Journal;
 /// with the fields Discord adds to a user. What the analysis compares (the shape of the channel, <c>type</c>, the absence of
 /// <c>name</c>, the number of <c>recipients</c> and who they are) stays visible.
 /// </remarks>
-internal sealed class UserScrubber
+internal sealed partial class UserScrubber
 {
     private readonly Dictionary<string, string> _aliasById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _anonymous = new(StringComparer.Ordinal);
@@ -143,6 +144,7 @@ internal sealed class UserScrubber
     /// </summary>
     public string ScrubText(string text)
     {
+        text = ScrubProfilePaths(text);
         if (text.IndexOf('{', StringComparison.Ordinal) < 0 && text.IndexOf('[', StringComparison.Ordinal) < 0)
         {
             return text;
@@ -172,6 +174,56 @@ internal sealed class UserScrubber
 
         return changed ? result.ToString() : text;
     }
+
+    /// <summary>
+    /// The value to show for a scalar read on <paramref name="path"/> (<c>avatar</c>, <c>recipients[0].username</c>): the field
+    /// name alone when it is part of an account's profile. <see langword="null"/> means the value is kept: the path is not a
+    /// profile field, the value is not a string or a number, or it identifies nobody (<c>absent</c>, the discriminator <c>0</c>).
+    /// </summary>
+    public static string? ProfileMask(string path, JsonNode? value)
+    {
+        var leaf = ProfilePath().Match(path);
+        if (!leaf.Success || value is not JsonValue scalar)
+        {
+            return null;
+        }
+
+        var text = scalar.GetValueKind() == JsonValueKind.String ? scalar.GetValue<string>() : scalar.ToJsonString();
+        var harmless =
+            scalar.GetValueKind() is not (JsonValueKind.String or JsonValueKind.Number)
+            || text is "absent" or ""
+            || (leaf.Groups["leaf"].Value == "discriminator" && text == "0");
+        return harmless ? null : "<profile " + leaf.Groups["leaf"].Value + ">";
+    }
+
+    /// <summary>
+    /// Masks the profile values that a line quotes by their path, in the two forms the evaluator writes: the observation
+    /// (<c>avatar = "…"</c>) and the reason of a mismatch (<c>body avatar: "…" instead of …</c>).
+    /// </summary>
+    private static string ScrubProfilePaths(string text) =>
+        QuotedProfileValue()
+            .Replace(
+                text,
+                match =>
+                {
+                    var value = JsonNode.Parse(match.Groups["value"].Value);
+                    return ProfileMask(match.Groups["path"].Value, value) is { } mask
+                        ? match.Groups["before"].Value + match.Groups["path"].Value + match.Groups["separator"].Value + mask
+                        : match.Value;
+                }
+            );
+
+    private const string ProfileFields = "username|global_name|discriminator|avatar|banner|accent_color|email|nick|display_name";
+
+    [GeneratedRegex(@"(?:^|\.)(?<leaf>" + ProfileFields + @")$")]
+    private static partial Regex ProfilePath();
+
+    [GeneratedRegex(
+        @"(?<before>^|, |body )(?<path>(?:[A-Za-z0-9_\[\]]+\.)*(?:"
+            + ProfileFields
+            + @"))(?<separator> = |: )(?<value>""(?:[^""\\]|\\.)*""|-?\d+(?![\w.]))"
+    )]
+    private static partial Regex QuotedProfileValue();
 
     private bool TryScrubSegment(string segment, out string scrubbed)
     {
