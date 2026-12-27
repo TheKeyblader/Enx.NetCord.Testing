@@ -432,9 +432,9 @@ texte, et sans texte seule la remise à `null` existe. L'étape 1 vise l'ID de g
 
 Limites d'UR-092 :
 
-- Après un timeout ou un 5xx de l'étape 1, la console demande de la défaire par
-  `{"description":null}` (« Restes signalés »). Si 0.a a lu un texte, **ignorer ce geste** (il
-  effacerait le texte que le nettoyage de 0.a rend) et vérifier la description.
+- Après un timeout ou un 5xx de l'étape 1, le nettoyage de 0.a, qui écrit le même champ, couvre le
+  doute (« Restes signalés ») ; sans texte lu en 0.a, la console demande de la défaire par
+  `{"description":null}`.
 - Après un arrêt brutal, un timeout ou un nettoyage refusé, la description peut rester à la valeur
   du run ; `sweep` ne la retrouve pas.
 - Le texte capturé devient un alias substitué partout dans le résumé `.md` : court ou courant, il le
@@ -637,9 +637,10 @@ remplissage. **Exception** : le corps d'UR-078 4 dépasse 256 Kio et `BodySaniti
 avant de remplacer l'image ; le début de son base64 (surtout du remplissage) reste au journal.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
-tout si le nettoyage inscrit par une autre étape envoie cette même requête (le timeout retiré
-après chaque étape 6 d'UR-019, par exemple) ; si ce nettoyage échoue, c'est son geste qui est
-listé.
+tout si un nettoyage inscrit la couvre (`ScenarioRunner.Covers`) : la même requête (le timeout retiré
+après chaque étape 6 d'UR-019, par exemple), ou la même méthode et la même route avec un corps qui
+écrit tous les champs du sien (la description rendue par 0.a d'UR-092 couvre sa remise à `null`). Si ce
+nettoyage échoue, c'est son geste qui est listé.
 
 Étape `Human` (`HumanStepRunner.RunAsync`) : la marque de la capture du handle est prise avant la
 consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch

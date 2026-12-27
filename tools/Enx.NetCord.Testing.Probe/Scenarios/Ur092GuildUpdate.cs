@@ -36,9 +36,6 @@ internal sealed class Ur092GuildUpdate : IProbeScenario
             "1: the expectation only says that the answer has a description, it cannot compare with the value of the run: read \"description after the PATCH\" against \"description before the run\". \"no GUILD_UPDATE\" proves nothing if the PATCH changed nothing"
         );
         scenario.Deviation(
-            "1: after a timeout or a 5xx, the tool asks to undo step 1 with {\"description\":null}: when 0.a read a text, ignore that gesture (it would erase the text the cleanup of 0.a gives back) and check the description"
-        );
-        scenario.Deviation(
             "0.a: the captured text is replaced by its alias everywhere in the .md summary; when it is short or common, the summary is garbled and the analysis reads the JSONL"
         );
 

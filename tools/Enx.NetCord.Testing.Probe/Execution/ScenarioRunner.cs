@@ -150,12 +150,14 @@ internal sealed class ScenarioRunner(
             abort ??= leaked;
         }
 
-        // A doubtful effect that a registered cleanup undoes anyway is not a leftover, and the same one is listed once.
-        var covered = cleanup.Select(item => UndoKey(item.Request)).ToHashSet(StringComparer.Ordinal);
+        // A doubtful effect that a registered cleanup undoes anyway is not a leftover, and the same one is listed once. The cleanups
+        // run after every step, so one that restores the same target comes later than the doubt (its own failure lists its gesture).
         failures =
         [
             .. failures,
-            .. lost.Where(effect => !covered.Contains(effect.Undo)).DistinctBy(effect => effect.Undo).Select(effect => effect.Gesture),
+            .. lost.Where(effect => !cleanup.Any(item => Covers(item.Request, effect.Undo)))
+                .DistinctBy(effect => UndoKey(effect.Undo))
+                .Select(effect => effect.Gesture),
         ];
 
         var counts = new Dictionary<string, int>
@@ -1237,9 +1239,19 @@ internal sealed class ScenarioRunner(
     }
 
     /// <summary>A change the run cannot be sure of: the request that would undo it, and what to tell the user.</summary>
-    private sealed record LostEffect(string Undo, string Gesture);
+    private sealed record LostEffect(ProbeRequestSpec Undo, string Gesture);
 
     private static string UndoKey(ProbeRequestSpec undo) => $"{undo.Method.Method} {undo.Route.Render()} {undo.Body?.RenderForPlan()}";
+
+    // The same request, or one on the same route that writes every field the undo writes: the text of a description given back
+    // covers "set it to null", but a name given back says nothing about a description.
+    private static bool Covers(ProbeRequestSpec restore, ProbeRequestSpec undo) =>
+        UndoKey(restore) == UndoKey(undo)
+        || restore.Method == undo.Method
+            && restore.Route.Render() == undo.Route.Render()
+            && restore.Body?.ParseForPlan() is JsonObject written
+            && undo.Body?.ParseForPlan() is JsonObject { Count: > 0 } wanted
+            && wanted.All(field => written.ContainsKey(field.Key));
 
     /// <summary>
     /// Why a response leaves a doubt about what its request did, or <see langword="null"/>: no response at all, or a server
@@ -1278,7 +1290,7 @@ internal sealed class ScenarioRunner(
             ? "run `sweep` to remove it"
             : $"`sweep` cannot find it: check by hand what POST {resource.Create.Route.Render()} created and delete it "
                 + "(nothing to do if the run deleted that channel)";
-        return new(UndoKey(resource.Cleanup), $"{what}{name} was cut short ({cause}) and may have succeeded: {gesture}");
+        return new(resource.Cleanup, $"{what}{name} was cut short ({cause}) and may have succeeded: {gesture}");
     }
 
     /// <summary>The leftover of a request that may have changed something without the run knowing: what to check by hand.</summary>
@@ -1288,7 +1300,7 @@ internal sealed class ScenarioRunner(
             ? "run `sweep` to remove what it created (a channel, role or guild command named probe-…)"
             : $"`sweep` cannot find it: check by hand what \"{step.Title}\" did, and undo it "
                 + $"({undo.Method.Method} {undo.Route.Render()}{CleanupBody(undo, state)})";
-        return new(UndoKey(undo), $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");
+        return new(undo, $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");
     }
 
     /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>

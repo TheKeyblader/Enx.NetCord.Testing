@@ -192,6 +192,51 @@ public sealed class LeftoverTests
         Assert.Empty(outcome.CleanupFailures);
     }
 
+    // UR-092: step 1 reads the text and registers giving it back, step 2 changes it and would empty it; only step 2 gets no answer.
+    [Theory]
+    [InlineData("description", false)]
+    [InlineData("name", true)]
+    public async Task RunAsync_DoubtfulChange_IsCoveredByARestorationOfTheSameFieldsOnly(string restored, bool leftover)
+    {
+        var (outcome, _, journal) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                var read = s.Step("1", "read, to put it back")
+                    .Rest(HttpMethod.Get, $"/guilds/{guild}")
+                    .Capture("description", out var original);
+                if (restored == "name")
+                {
+                    read.Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"name": {{original}} }""");
+                }
+                else
+                {
+                    read.Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"description": {{original}} }""");
+                }
+
+                s.Step("2", "change the description")
+                    .Rest(HttpMethod.Patch, $"/guilds/{guild}")
+                    .Json($$"""{"description": "probe-x"}""")
+                    .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"description": null}""");
+            },
+            request =>
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    return StubHandler.Reply(HttpStatusCode.OK, """{"description":"before"}""");
+                }
+
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return body.Contains("probe-x", StringComparison.Ordinal)
+                    ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}")
+                    : Ok();
+            }
+        );
+
+        Assert.Equal("restored", Assert.Single(journal.Of("cleanup"))["outcome"]!.GetValue<string>());
+        Assert.Equal(leftover ? 1 : 0, outcome.CleanupFailures.Count);
+    }
+
     [Fact]
     public async Task RunAsync_ServerErrorThatTheStepExpects_LeavesNoLeftover()
     {
