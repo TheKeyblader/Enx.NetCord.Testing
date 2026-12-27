@@ -18,6 +18,7 @@ public sealed class GatewayCloseCodeTests
     [Fact, Parity("4004")]
     public async Task Identify_WrongToken_ClosesWith4004AndDoesNotReconnect()
     {
+        // Observed (UR-039, step 1.d).
         await using var discord = FakeDiscord.Create();
         using var client = new GatewayClient(
             new BotToken("OTk5.wrong.token"),
@@ -219,24 +220,35 @@ public sealed class GatewayCloseCodeTests
         Assert.Equal("Decode error", args.CloseStatusDescription);
     }
 
-    [Fact, Parity("4002")]
-    public async Task Message_Binary_ClosesWith4002()
+    [Fact, Parity("4002"), Parity("op 1")]
+    public async Task Message_Binary_IsReadLikeAText()
     {
-        // Hypothesis to confirm (UR-133): neither documented nor tried on a connection with encoding=json.
+        // Observed (UR-133; UR-039, step 14): a binary heartbeat receives op 11, not 4002.
         await using var discord = FakeDiscord.Create();
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.SendMessageAsync(
-            """{"op":1,"d":1}"""u8.ToArray(),
+            """{"op":1,"d":null}"""u8.ToArray(),
             new WebSocketMessageProperties { MessageType = WebSocketMessageType.Binary },
             Ct
         );
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        Assert.Equal(4002, (int?)(await disconnected.Task.WaitAsync(Ct)).CloseStatus);
+        Assert.Equal([10, 2, 0, 1, 11], discord.GatewayServer.Frames.Snapshot().Select(f => f.Opcode));
+    }
+
+    [Fact, Parity("4002")]
+    public async Task Message_BinaryWithInvalidJson_ClosesWith4002()
+    {
+        // Extrapolated from UR-133: read like a text, so refused like one.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+
+        await connection.SendAsync("{not json"u8.ToArray(), WebSocketMessageType.Binary, WebSocketMessageFlags.EndOfMessage, Ct);
+
+        Assert.Equal(4002, await GatewayTestSupport.ReceiveCloseAsync(connection));
     }
 
     [Fact, Parity("4002")]

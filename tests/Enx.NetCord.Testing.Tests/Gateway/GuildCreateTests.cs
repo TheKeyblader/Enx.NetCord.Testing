@@ -471,10 +471,10 @@ public sealed class GuildCreateTests
         Assert.Equal(2, first.SequenceNumber);
     }
 
-    [Fact]
+    [Fact, Parity("op 2")]
     public async Task Identify_LargeThresholdBelow50_IsClampedTo50()
     {
-        // Hypothesis to confirm (UR-083): an integer below 50 is clamped rather than refused.
+        // Observed (UR-083; UR-039, step 15.a): 1 is accepted, and not used as sent.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var connection = await GatewayTestSupport.OpenAsync(discord);
@@ -495,10 +495,10 @@ public sealed class GuildCreateTests
         );
     }
 
-    [Fact]
+    [Fact, Parity("op 2")]
     public async Task Identify_LargeThresholdAbove250_IsClampedTo250()
     {
-        // Hypothesis to confirm (UR-083): an integer above 250 is clamped rather than refused.
+        // Observed (UR-083; UR-039, step 15.b): 300 is accepted. That it counts as 250 is extrapolated.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Big");
         for (var i = 0; i < 249; i++)
