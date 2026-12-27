@@ -227,9 +227,7 @@ public sealed class LeftoverTests
                 }
 
                 var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-                return body.Contains("probe-x", StringComparison.Ordinal)
-                    ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}")
-                    : Ok();
+                return body.Contains("probe-x", StringComparison.Ordinal) ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}") : Ok();
             }
         );
 

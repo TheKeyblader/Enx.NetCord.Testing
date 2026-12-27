@@ -110,8 +110,7 @@ internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletio
     public override string Describe() => Matcher.Describe();
 
     /// <inheritdoc />
-    public override IEnumerable<Ref> References() =>
-        base.References().Concat(Matcher.Conditions.SelectMany(c => c.Value.References));
+    public override IEnumerable<Ref> References() => base.References().Concat(Matcher.Conditions.SelectMany(c => c.Value.References));
 }
 
 /// <summary>The interaction types Discord sends for a gesture (the values of <c>d.type</c>).</summary>
