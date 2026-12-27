@@ -5,7 +5,10 @@ using System.Text.Unicode;
 
 namespace Enx.NetCord.Testing.Rest;
 
-/// <summary>The only parser of the JSON of a request: the routes, the refusal notes and the journal all read through it.</summary>
+/// <summary>
+/// The only parser of the JSON that crosses the transport: the routes and the refusal notes read the request bodies through it, the journal
+/// the request and the response bodies.
+/// </summary>
 /// <remarks>
 /// <see cref="JsonDocument"/> accepts strings it cannot give back: bytes that are not UTF-8, and an escaped surrogate without its pair. Reading
 /// one later (<see cref="JsonElement.GetString"/>, a property lookup, <see cref="JsonElement.GetRawText"/>) throws an

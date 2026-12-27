@@ -25,7 +25,7 @@
 | `RestRoutes` | `RestRoutes.cs` | la liste des liaisons de toutes les familles (`Routes/<Domaine>/<Domaine>Routes.Bindings`) |
 | `RestCaller`, `IRestIdentityResolver`, `BotIdentityResolver` | `RestCaller.cs` | identité de l'appelant |
 | `FakeRestRequest`, `RestRequestBody`, `RestMultipart` | fichiers du même nom | requête détachée remise au validateur et au handler |
-| `RestJson` | `Rest/RestJson.cs` | seul analyseur du JSON d'une requête (routes, mémoire des refus, journal) |
+| `RestJson` | `Rest/RestJson.cs` | seul analyseur du JSON qui traverse le transport : corps de requête (routes, mémoire des refus), corps de requête et de réponse (journal) |
 | `RestRequestValidator`, `RestValidation` | `RestValidation.cs` | validateur d'une opération et son résultat |
 | `RestResult`, `FakeRestResponse` | fichiers du même nom | résultat d'un handler, réponse avant matérialisation |
 | `DiscordError` | `DiscordError.cs` | catalogue des erreurs Discord |

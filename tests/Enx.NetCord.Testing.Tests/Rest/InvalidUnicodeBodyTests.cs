@@ -61,6 +61,8 @@ public sealed class InvalidUnicodeBodyTests
     [InlineData("{\"content\":\"a\\udc00b\"}")] // a lone low surrogate
     [InlineData("{\"content\":\"\\ud800\\u0041\"}")] // a high surrogate followed by another character
     [InlineData("{\"content\":\"\\ud800\\ud800\"}")] // two high surrogates
+    [InlineData("{\"content\":\"\\\\\\ud800\"}")] // an escaped backslash, then a real lone surrogate
+    [InlineData("{\"content\":\"\\ud800\\n\"}")] // a high surrogate followed by a two byte escape
     [InlineData("{\"content\":\"hi\",\"embeds\":[{\"title\":\"\\uDFFF\"}]}")] // nested, upper case
     [InlineData("{\"\\ud800\":1}")] // in a property name
     [InlineData("{\"content\":\"hi\",\"\\ud800ontent\":1}")] // a property name that a lookup would have to decode
@@ -128,6 +130,7 @@ public sealed class InvalidUnicodeBodyTests
 
         AssertInvalidJson(exception);
         Assert.Null(Assert.Single(discord.Recorded.Requests).RequestBody);
+        Assert.Empty(await rest.GetMessagesAsync(channel.Id).ToListAsync(Ct));
     }
 
     [Fact]
@@ -162,6 +165,28 @@ public sealed class InvalidUnicodeBodyTests
         var exception = await SendRefusedAsync(rest, HttpMethod.Post, Content(Bytes(latin1)), $"/guilds/{guild.Id}/roles");
 
         AssertInvalidJson(exception);
+        // Only @everyone, which has the ID of the guild.
+        Assert.Equal(guild.Id, Assert.Single(await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct)).Id);
+    }
+
+    // The channel of the route is resolved before the body is read, as for any malformed body.
+    [Fact]
+    [Parity("10003")]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task SendMessage_BodyThatIsNotUnicodeTextToAnUnknownChannel_Returns10003()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRefusedAsync(
+            rest,
+            HttpMethod.Post,
+            Content(Bytes("{\"content\":\"a\u00FF\"}")),
+            $"/channels/{1UL}/messages"
+        );
+
+        Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
+        Assert.Equal(10003, exception.Error!.Code);
     }
 
     [Theory]
