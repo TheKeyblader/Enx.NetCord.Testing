@@ -144,11 +144,27 @@ public sealed class Ur011ScenarioTests
         };
     }
 
-    private static async Task<ScenarioHarness> RunAsync(Func<ProbeRestRequest, ProbeRestResponse> script, params string[] steps)
+    // Step 12 sends bodies over 25 MiB, which every build of the plan and every run (its hash) pay for, whatever the steps selected: the
+    // plan is built once, and the tests that are not about step 12 play it without that step.
+    private static readonly ProbePlan Whole = ScenarioPlans.Build(new Ur011Messages());
+
+    private static readonly ProbePlan WithoutStep12 = Whole with
+    {
+        Steps = [.. Whole.Steps.Where(s => !s.Number.StartsWith("12.", StringComparison.Ordinal))],
+    };
+
+    private static Task<ScenarioHarness> RunAsync(Func<ProbeRestRequest, ProbeRestResponse> script, params string[] steps) =>
+        RunAsync(WithoutStep12, script, steps);
+
+    private static async Task<ScenarioHarness> RunAsync(
+        ProbePlan plan,
+        Func<ProbeRestRequest, ProbeRestResponse> script,
+        params string[] steps
+    )
     {
         var harness = ScenarioHarness.Create(script);
         var outcome = await harness.Runner.RunAsync(
-            ScenarioPlans.Build(new Ur011Messages()),
+            plan,
             ScenarioHarness.Settings(steps.Length == 0 ? null : steps),
             TestContext.Current.CancellationToken
         );
@@ -163,12 +179,12 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public async Task RunAsync_Ur011AgainstAConformingDiscord_EveryStepMatchesButTheOnesNotAutomated()
     {
-        var harness = await RunAsync(Conforming);
+        var harness = await RunAsync(Whole, Conforming);
 
         var verdicts = harness.Verdicts();
         Assert.All(NotAutomated, step => Assert.Equal("inconclusive", verdicts[step]));
         Assert.All(verdicts.Where(v => !NotAutomated.Contains(v.Key)), v => Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}"));
-        Assert.Equal(ScenarioPlans.Build(new Ur011Messages()).Steps.Count, verdicts.Count);
+        Assert.Equal(Whole.Steps.Count, verdicts.Count);
 
         // Reverse order of creation; the temporary channel goes last, and the refused media channel leaves nothing to delete.
         Assert.Equal(
@@ -244,7 +260,7 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public async Task RunAsync_Ur011Step12_SendsMoreThan25MiBThatThePlanAbbreviatesAndTheJournalTruncates()
     {
-        var harness = await RunAsync(Conforming, "12");
+        var harness = await RunAsync(Whole, Conforming, "12");
 
         var body = harness.Request("12.a").Body!;
         Assert.Equal(26_214_446, System.Text.Encoding.UTF8.GetByteCount(body));
@@ -255,7 +271,7 @@ public sealed class Ur011ScenarioTests
         Assert.Equal(body.Length, journaled["length"]!.GetValue<int>());
         Assert.Equal(1024, journaled["head"]!.GetValue<string>().Length);
 
-        var rendered = PlanRenderer.Render(ScenarioPlans.Build(new Ur011Messages()));
+        var rendered = PlanRenderer.Render(Whole);
         Assert.Contains("<'a' x 26214400>", rendered);
         Assert.True(rendered.Length < 40_000, $"{rendered.Length} characters");
     }
@@ -266,6 +282,7 @@ public sealed class Ur011ScenarioTests
     public async Task RunAsync_Ur011_WhenDiscordJudgesTheSizeFirst_Step12IsAMismatchThatNamesIt(string step)
     {
         var harness = await RunAsync(
+            Whole,
             request => request.Step == step ? Error(413, 40005, "Request entity too large") : Conforming(request),
             "12"
         );
@@ -302,7 +319,6 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public async Task Ur011Step12b_ThroughTheRealHandler_SendsTheWholeFileAndJournalsOnlyItsNameAndSize()
     {
-        var plan = ScenarioPlans.Build(new Ur011Messages());
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var journal = new MemoryJournal(time: time);
         var configuration = Ids.Configuration();
@@ -325,7 +341,7 @@ public sealed class Ur011ScenarioTests
             };
         });
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
-        var step = plan.Steps.Single(s => s.Number == "12.b");
+        var step = Whole.Steps.Single(s => s.Number == "12.b");
         var request = Execution.RequestFactory.Build(
             step.Request!,
             step.Number,
@@ -432,18 +448,16 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public void Plan_Ur011_AsksForTheOperatorAndG1ButNoOptionalKey_AndHasNoLiteralId()
     {
-        var plan = ScenarioPlans.Build(new Ur011Messages());
-
-        Assert.Equal(["Channels:CH2", "Guilds:G1", "Users:Operator"], plan.Requires);
-        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
-        Assert.Equal(NotAutomated, plan.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
-        Assert.DoesNotMatch(@"\d{15,}", PlanRenderer.Render(plan));
+        Assert.Equal(["Channels:CH2", "Guilds:G1", "Users:Operator"], Whole.Requires);
+        Assert.Contains(Whole.DeclaredCosts, c => c is DestructiveCost);
+        Assert.Equal(NotAutomated, Whole.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
+        Assert.DoesNotMatch(@"\d{15,}", PlanRenderer.Render(Whole));
     }
 
     [Fact]
     public void Plan_Ur011_TheBulkDeleteOfTheDmNamesTheForeignMessageAndThePartialRerunIsRecalled()
     {
-        var plan = ScenarioPlans.Build(new Ur011Messages());
+        var plan = WithoutStep12;
 
         Assert.Contains(plan.Steps.Single(s => s.Number == "2.c").Expectation!.Alternatives, a =>
             a.Label == "foreign message refused" && a.Expectation.Status == 400
