@@ -1101,7 +1101,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
 | UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
-| UR-011 | 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 4.c, 7.j, 7.k, 10.c à 10.e, 11, 12.a et 12.b n'ont jamais été observés |
+| UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu, jamais observé ; avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
@@ -1223,6 +1223,18 @@ fenêtres de `after` (curseur éloigné, `limit=3`) ; 11 déroule UR-129 ; 12.a 
 de 26 214 446 octets (25 Mio de `content` et l'enveloppe) à côté de 12.b. UR-160 est aux étapes
 11.a et 11.b d'UR-014.
 
+**Garde de 0.b.** 2.c, 4.a et 6 suppriment en masse, modifient et suppriment « le message de
+l'autre partie » : 0.b ne le capture (`CaptureIfMatched`) que si son auteur est `$Operator`. DM
+vide ou dernier message du bot : 0.b est `mismatch` (alternative qui le dit), les trois étapes sont
+`inconclusive` et rien de destructeur ne part.
+
+**Alignement du 2026-12-27.** 3 et 10 à 11 attendent le fake d'après PAR-ERR-04B et PAR-ERR-04D
+(`FormerFake` pour l'ancien). 10.c édite un message inexistant avec `[]`, que Discord ne convertit
+pas : `STRING_TYPE_CONVERT` dit que le corps est jugé avant le message, `10008` l'inverse. 10.f
+(`{}`) n'a jamais été observé. **Lire 11.d et 11.e** : le doublon `enforce_nonce` ne doit produire
+qu'un `MESSAGE_CREATE`, lu sur le handle `bot` de 11.connect ; les fenêtres reconnaissent le
+message à son `content` (« probe enforce nonce »), que seuls ces deux envois portent.
+
 **Lire 4.c.** L'édition ne liste que la première des deux pièces jointes de 0.e : l'attendu (le
 fake) est la première gardée et la seconde retirée. L'alternative « the attachment the list omits
 is kept too » dit que la liste ne retire rien.
@@ -1236,8 +1248,8 @@ l'envoi : l'étape est alors `inconclusive` avec la raison `network error: …`
 (`HandlerRestTransport`), indice de ce refus. Un envoi plus long qu'`AttemptTimeout` (30 s) plus
 1 s par Mio de corps (55 s ici) la rend `inconclusive` avec `timeout: …`.
 
-Relances ciblées : `--steps 0,4.c,7,10` (UR-011, ce que la première exécution laissait ouvert ;
-4.c seule : `--steps 0.e,4.c`), `--steps 11` (UR-129), `--steps 12` (UR-159 ; 12.b seule :
+Relances ciblées : `--steps 0,10` (UR-011, 10.c et 10.f ; `0.b` ne sert pas à ces étapes mais
+`0` prépare `$M`), `--steps 11` (UR-129 et UR-011D, autonome : 1 `IDENTIFY`), `--steps 12` (UR-159 ; 12.b seule :
 `--steps 12.b`) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140), `--steps 11` (UR-160) ;
 `--steps 2,10,11` (UR-001 : sous-ressources non observées et UR-132), `--steps 0,1,3` (UR-009,
 tri du listing), `--steps 0,4,6` (UR-010 avec `Channels:Media` : salon media et secondes
@@ -1584,7 +1596,6 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-010 6.a, 6.c | slowmode appliqué aux annonces ; un `CHANNEL_UPDATE` par `PATCH` accepté (observé) | champ ignoré, aucun dispatch | PAR-REST-02C |
 | UR-010 6.b, 6.d | 400 `CHANNEL_TOPIC_INVALID` (une valeur observée ; 6.d : hypothèse) | 200, `topic` ignoré | PAR-REST-02C |
 | UR-010 7.h | `ENUM_TYPE_COERCE` (observé) | `BASE_TYPE_CHOICES` | PAR-REST-02C |
-| UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 | UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
 | UR-004 24.g, UR-010 0.e, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | UR-010 : M4-ADR-10 |

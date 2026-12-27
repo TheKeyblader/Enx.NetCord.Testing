@@ -122,9 +122,7 @@ public sealed class Ur017ScenarioTests
         var date = step == "2.a" ? "null" : $"\"{AfterA}\"";
         var message = ("MESSAGE_UPDATE", $$"""{"id":"{{id}}","channel_id":"10","pinned":{{(pinned ? "true" : "false")}}}""");
         var pins = ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":{{date}}}""");
-        (string, string)[] system = pinned
-            ? [("MESSAGE_CREATE", SystemMessageOf(id))]
-            : [];
+        (string, string)[] system = pinned ? [("MESSAGE_CREATE", SystemMessageOf(id))] : [];
 
         var updateFirst = Evaluate(step, [message, pins, .. system]);
         var pinsFirst = Evaluate(step, [pins, message, .. system]);

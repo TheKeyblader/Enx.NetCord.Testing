@@ -249,18 +249,11 @@ internal sealed class Ur017Pins : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{category}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(4)));
 
-        ListPinsAndType(
-            scenario,
-            bot,
-            category,
-            "4.b",
-            "4.c",
-            "category",
-            window =>
-                window
-                    .Scope(category)
-                    .Never("TYPING_START")
-                    .Or(Former06B("TYPING_START in a category"), other => other.InOrder(Typing(scenario, category)))
+        ListPinsAndType(scenario, bot, category, "4.b", "4.c", "category", window =>
+            window
+                .Scope(category)
+                .Never("TYPING_START")
+                .Or(Former06B("TYPING_START in a category"), other => other.InOrder(Typing(scenario, category)))
         );
 
         scenario
@@ -271,18 +264,8 @@ internal sealed class Ur017Pins : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{forum}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
 
-        ListPinsAndType(
-            scenario,
-            bot,
-            forum,
-            "4.e",
-            "4.f",
-            "forum",
-            window =>
-                window
-                    .Scope(forum)
-                    .InOrder(Typing(scenario, forum))
-                    .Or("no TYPING_START in a forum", other => other.Never("TYPING_START"))
+        ListPinsAndType(scenario, bot, forum, "4.e", "4.f", "forum", window =>
+            window.Scope(forum).InOrder(Typing(scenario, forum)).Or("no TYPING_START in a forum", other => other.Never("TYPING_START"))
         );
     }
 
@@ -407,10 +390,7 @@ internal sealed class Ur017Pins : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("last_pin_timestamp", Json.Is(afterB))
-                    .Or(
-                        Former06B("the date of the pin of A again"),
-                        Expect.Status(200).WithBody("last_pin_timestamp", Json.Is(afterA))
-                    )
+                    .Or(Former06B("the date of the pin of A again"), Expect.Status(200).WithBody("last_pin_timestamp", Json.Is(afterA)))
                     .Or("another date is kept", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
                     .Or("the key is gone with a pin left", Expect.Status(200).WithBody("last_pin_timestamp", Json.Absent))
             )

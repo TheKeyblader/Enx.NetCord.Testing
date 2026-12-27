@@ -132,14 +132,17 @@ public sealed class Ur011ScenarioTests
             "9.m" => Error(400, 40033, "This message has already been crossposted."),
             "9.n" => Error(404, 10008, "Unknown Message"),
             "10.b" => Form(("limit", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")),
-            "10.c" or "10.d" or "10.e" => Form(("content", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")),
-            "11.a" => Form(("embeds.0.url", "URL_TYPE_INVALID_SCHEME", "Scheme \"ftp\" is not supported.")),
-            "11.b" => Form(
-                ("embeds.0.image.url", "URL_TYPE_INVALID_SCHEME", Scheme),
-                ("embeds.0.image.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")
+            "10.c" or "10.e" => Form(("content", "STRING_TYPE_CONVERT", "Could not interpret \"[]\" as string.")),
+            "10.d" => Replies.Json(200, $$"""{"id":"{{Message}}","content":"123"}"""),
+            "10.f" => Form(("content", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")),
+            "11.a" => Form(
+                ("embeds.0.url", "URL_TYPE_INVALID_SCHEME", "Scheme \"ftp\" is not supported."),
+                ("embeds.0.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")
             ),
+            "11.b" => Form(("embeds.0.image.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")),
             "11.c" => Replies.Json(200, $$"""{"id":"{{Sf(30)}}","nonce":"123"}"""),
-            "11.d" or "11.e" => Replies.Json(200, $$"""{"id":"{{Enforced}}","nonce":456}"""),
+            "11.d" => Replies.Json(200, $$"""{"id":"{{Enforced}}","nonce":456}"""),
+            "11.e" => Replies.Json(200, $$"""{"id":"{{Enforced}}","nonce":"456"}"""),
             _ => Error(500, 0, "the replica has no answer for step " + request.Step),
         };
     }
@@ -148,9 +151,20 @@ public sealed class Ur011ScenarioTests
     // plan is built once, and the tests that are not about step 12 play it without that step.
     private static readonly ProbePlan Whole = ScenarioPlans.Build(new Ur011Messages());
 
-    private static readonly ProbePlan WithoutStep12 = Whole with
+    // The REST harness has no Gateway: the connection of step 11 and its windows are left out, and played by their own tests.
+    private static readonly ProbePlan RestOnly = Whole with
     {
-        Steps = [.. Whole.Steps.Where(s => !s.Number.StartsWith("12.", StringComparison.Ordinal))],
+        Steps =
+        [
+            .. Whole
+                .Steps.Where(s => s.Trigger is not (StepTrigger.Connect or StepTrigger.Disconnect))
+                .Select(s => s with { Dispatches = null }),
+        ],
+    };
+
+    private static readonly ProbePlan WithoutStep12 = RestOnly with
+    {
+        Steps = [.. RestOnly.Steps.Where(s => !s.Number.StartsWith("12.", StringComparison.Ordinal))],
     };
 
     private static Task<ScenarioHarness> RunAsync(Func<ProbeRestRequest, ProbeRestResponse> script, params string[] steps) =>
@@ -179,12 +193,12 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public async Task RunAsync_Ur011AgainstAConformingDiscord_EveryStepMatchesButTheOnesNotAutomated()
     {
-        var harness = await RunAsync(Whole, Conforming);
+        var harness = await RunAsync(RestOnly, Conforming);
 
         var verdicts = harness.Verdicts();
         Assert.All(NotAutomated, step => Assert.Equal("inconclusive", verdicts[step]));
         Assert.All(verdicts.Where(v => !NotAutomated.Contains(v.Key)), v => Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}"));
-        Assert.Equal(Whole.Steps.Count, verdicts.Count);
+        Assert.Equal(RestOnly.Steps.Count, verdicts.Count);
 
         // Reverse order of creation; the temporary channel goes last, and the refused media channel leaves nothing to delete.
         Assert.Equal(
@@ -228,12 +242,14 @@ public sealed class Ur011ScenarioTests
     {
         var harness = await RunAsync(Conforming, "0", "10");
 
-        Assert.Equal("""{"content":{}}""", harness.Request("10.c").Body);
+        Assert.Equal("""{"content":[]}""", harness.Request("10.c").Body);
         Assert.Equal("""{"content":123}""", harness.Request("10.d").Body);
         Assert.Equal("""{"content":[]}""", harness.Request("10.e").Body);
+        Assert.Equal("""{"content":{}}""", harness.Request("10.f").Body);
         Assert.EndsWith("/messages/1", harness.Request("10.c").Path, StringComparison.Ordinal);
-        Assert.EndsWith($"/messages/{Message}", harness.Request("10.d").Path, StringComparison.Ordinal);
-        Assert.EndsWith($"/messages/{Message}", harness.Request("10.e").Path, StringComparison.Ordinal);
+        Assert.All(["10.d", "10.e", "10.f"], step =>
+            Assert.EndsWith($"/messages/{Message}", harness.Request(step).Path, StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -380,6 +396,58 @@ public sealed class Ur011ScenarioTests
         );
     }
 
+    // 2.c, 4.a and 6 bulk delete, edit and delete "the message of the other party": on a message of the bot they would really act.
+    [Fact]
+    public async Task RunAsync_Ur011WhenTheNewestDmMessageIsNotTheOperators_NothingDestructiveIsSentOnIt()
+    {
+        var harness = await RunAsync(request =>
+            request.Step == "0.b" ? Replies.Json(200, $$"""[{"id":"{{Theirs}}","author":{"id":"{{Ids.Bot}}"} }]""") : Conforming(request)
+        );
+
+        var verdicts = harness.Verdicts();
+        Assert.Equal("the newest message is the bot's: write to the bot from the operator account", harness.AlternativeOf("0.b"));
+        Assert.All(["2.c", "4.a", "6"], step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "2.c" or "4.a" or "6");
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains(Theirs, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, "match", null)]
+    [InlineData(true, "mismatch", "a second MESSAGE_CREATE")]
+    public async Task RunAsync_Ur011Step11_ExpectsOneMessageCreateForTheEnforcedNonce(bool duplicated, string verdict, string? alternative)
+    {
+        var fixture = new GatewayFixture();
+        ScriptedWebSocketConnection? server = null;
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
+        var sequence = 10;
+
+        var outcome = await fixture.RunAsync(
+            Whole,
+            request =>
+            {
+                if (request.Step == "11.d" || (duplicated && request.Step == "11.e"))
+                {
+                    server!.Push(
+                        Wire.Dispatch(
+                            "MESSAGE_CREATE",
+                            sequence++,
+                            $$"""{"id":"{{Enforced}}","channel_id":"{{Ids.TempChannel}}","guild_id":"{{Ids.G1}}","type":0,"content":"probe enforce nonce","author":{"id":"{{Ids.Bot}}"} }"""
+                        )
+                    );
+                }
+
+                return Conforming(request);
+            },
+            steps: ["11"]
+        );
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Equal("match", fixture.Verdicts()["11.d"]);
+        Assert.Equal(verdict, fixture.Verdicts()["11.e"]);
+        var expectation = fixture.Expectations("11.e").SingleOrDefault(x => x["verdict"]!.GetValue<string>() == "mismatch");
+        Assert.Equal(alternative, expectation?["alternative"]?.GetValue<string>());
+    }
+
     [Fact]
     public async Task RunAsync_Ur011InAGuildWithoutCommunityNorNews_TheChannelsItRefusesLeaveTheirStepsInconclusiveAndNothingToDelete()
     {
@@ -412,10 +480,16 @@ public sealed class Ur011ScenarioTests
 
     [Theory]
     [InlineData("1.c", "error on allowed_mentions.users (the fake before PAR-ERR-04A)")]
-    [InlineData("3", "refused as a channel type (current fake, before PAR-ERR-04B)")]
+    [InlineData("3", "refused as a channel type (the fake before PAR-ERR-04B)")]
     [InlineData("5", "structure checked first (the fake before PAR-ERR-03C)")]
     [InlineData("9.f", "the forum code of the docs (the fake before PAR-ERR-04A)")]
     [InlineData("10.b", "channel looked up first (the fake before PAR-ERR-03C)")]
+    [InlineData("10.c", "the type error of an array (the fake before PAR-ERR-04D)")]
+    [InlineData("10.d", "the number is refused (the fake before PAR-ERR-04D)")]
+    [InlineData("10.e", "the type error of an array (the fake before PAR-ERR-04D)")]
+    [InlineData("11.a", "the scheme error alone (the fake before PAR-ERR-04D)")]
+    [InlineData("11.b", "the scheme error then the URL error (the fake before PAR-ERR-04D)")]
+    [InlineData("11.e", "the nonce of the first send comes back (the fake before PAR-ERR-04D)")]
     public async Task RunAsync_Ur011_AnOldAnswerIsAMismatchThatNamesItsFake(string step, string alternative)
     {
         var old = step switch
@@ -424,6 +498,13 @@ public sealed class Ur011ScenarioTests
             "3" => Error(400, 50024, "Cannot execute action on this channel type"),
             "5" => Error(400, 50006, "Cannot send an empty message"),
             "9.f" => Error(400, 40058, "Cannot send a message in a forum channel"),
+            "10.c" or "10.d" or "10.e" => Form(("content", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")),
+            "11.a" => Form(("embeds.0.url", "URL_TYPE_INVALID_SCHEME", "Scheme \"ftp\" is not supported.")),
+            "11.b" => Form(
+                ("embeds.0.image.url", "URL_TYPE_INVALID_SCHEME", Scheme),
+                ("embeds.0.image.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")
+            ),
+            "11.e" => Replies.Json(200, $$"""{"id":"{{Enforced}}","nonce":456}"""),
             _ => Error(404, 10003, "Unknown Channel"),
         };
 
