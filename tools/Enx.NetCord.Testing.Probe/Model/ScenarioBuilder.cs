@@ -137,6 +137,71 @@ internal sealed partial class ScenarioBuilder
         return reference;
     }
 
+    /// <summary>
+    /// Creates a slash command <c>probe-…</c> of a configured guild before step 1, deletes it at cleanup (<c>sweep</c> finds it
+    /// otherwise) and declares the quota it consumes. <paramref name="options"/> is the JSON array of its options;
+    /// <paramref name="purpose"/> tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
+    /// </summary>
+    public Ref TempGuildCommand(Ref guild, string? purpose = null, string? options = null)
+    {
+        EnsureGuildAlias(guild);
+        if (purpose is not null && !Purpose().IsMatch(purpose))
+        {
+            throw new ScenarioException($"Purpose '{purpose}' must be lowercase letters, digits and hyphens.");
+        }
+
+        var name = purpose is null ? "probe-<run>" : $"probe-{purpose}-<run>";
+        if (_setup.Any(s => s.Display == "/" + name))
+        {
+            throw new ScenarioException($"Two commands are named {name}: give them different purposes.");
+        }
+
+        if (options is not null && (LiteralId().IsMatch(options) || !IsJsonArray(options)))
+        {
+            throw new ScenarioException("The options of a command are a JSON array without any literal ID.");
+        }
+
+        var body = $$"""{"name":"{{name}}","description":"Temporary command of the probe","type":1""";
+        body += options is null ? "}" : ",\"options\":" + options + "}";
+
+        var reference = new Ref(RefKind.Temporary, NextLabel("command"));
+        var create = new ProbeRequestSpec(
+            HttpMethod.Post,
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands"),
+            ProbeJson.FromLiteral(body),
+            ProbeAuth.Bot,
+            [],
+            [],
+            false
+        );
+        var cleanup = new ProbeRequestSpec(
+            HttpMethod.Delete,
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands/", reference),
+            null,
+            ProbeAuth.Bot,
+            [],
+            [],
+            false
+        );
+        create.Route.Validate();
+        cleanup.Route.Validate();
+        _setup.Add(new SetupResource("command", reference, create, "id", cleanup, "/" + name));
+        _costs.Add(Cost.Quota("application-command creates", 1, "200 per day per guild"));
+        return reference;
+    }
+
+    private static bool IsJsonArray(string text)
+    {
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonArray;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Declares a NetCord Gateway client behind the capturing transport. Nothing connects until a <c>Connect</c> step.</summary>
     public GatewayHandle Gateway(string label, GatewayIntents intents, int shards = 1)
     {
@@ -334,6 +399,9 @@ internal sealed partial class ScenarioBuilder
 
     [GeneratedRegex(@"^[a-z0-9-]+$")]
     private static partial Regex Purpose();
+
+    [GeneratedRegex(@"\d{15,}")]
+    private static partial Regex LiteralId();
 }
 
 /// <summary>Builds one step.</summary>

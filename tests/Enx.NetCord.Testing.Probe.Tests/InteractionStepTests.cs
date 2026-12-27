@@ -165,14 +165,11 @@ public sealed class InteractionStepTests
             var raw = s.RawGateway("A");
             SecretRef? token = null;
             s.Step("1", "a raw interaction")
-                .Raw(
-                    raw,
-                    e =>
-                    {
-                        e.Open().ExpectOp(10).ExpectDispatch("INTERACTION_CREATE").CaptureSecret("d.token", "interaction-token", out var t);
-                        token = t;
-                    }
-                );
+                .Raw(raw, e =>
+                {
+                    e.Open().ExpectOp(10).ExpectDispatch("INTERACTION_CREATE").CaptureSecret("d.token", "interaction-token", out var t);
+                    token = t;
+                });
             s.Step("2", "answer").Rest(HttpMethod.Get, $"/webhooks/{s.Application}/{token!}/messages/@original").Expect(Expect.Status(200));
         });
         var transport = new ScriptedTransport(_ => Replies.Json(200, "{}"));
@@ -181,6 +178,83 @@ public sealed class InteractionStepTests
 
         Assert.EndsWith($"/{Token}/messages/@original", transport.Requests.Single().Path, StringComparison.Ordinal);
         AssertNoToken(fixture, []);
+    }
+
+    private const string CommandId = "1500000000000000888";
+
+    private static string Use(int sequence, int type, string commandId) =>
+        Wire.Dispatch(
+            "INTERACTION_CREATE",
+            sequence,
+            new JsonObject
+            {
+                ["id"] = InteractionId,
+                ["type"] = type,
+                ["token"] = Token,
+                ["guild_id"] = Ids.G1,
+                ["channel_id"] = Ids.CH1,
+                ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+                ["data"] = new JsonObject { ["id"] = commandId },
+            }.ToJsonString()
+        );
+
+    private static ProbePlan CommandPlan() =>
+        GatewayFixture.Plan(s =>
+        {
+            var command = s.TempGuildCommand(s.Guild("G1"), options: """[{"type":3,"name":"text","description":"Text"}]""");
+            var bot = s.Gateway("bot", GatewayIntents.Guilds);
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("1", "the command").Human($"Run {command}", HumanCompletion.Command(command));
+        });
+
+    [Fact]
+    public async Task TempGuildCommand_Run_IsCreatedNamedInTheInstructionUsedAndDeleted()
+    {
+        var said = new List<string>();
+        // An autocomplete of the same command and another command do not end a step that waits for its use.
+        var fixture = Fixture(said, Use(10, 4, CommandId), Use(11, 2, InteractionId), Use(12, 2, CommandId));
+        var transport = new ScriptedTransport(request =>
+            request.Method == HttpMethod.Post ? Replies.Json(201, $$"""{"id":"{{CommandId}}"}""") : Replies.Empty(204)
+        );
+
+        var outcome = await fixture.RunAsync(CommandPlan(), transport: transport);
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Equal("observed", fixture.Verdicts()["1"]);
+        Assert.Equal($"/applications/{Ids.App}/guilds/{Ids.G1}/commands", transport.Requests[0].Path);
+        Assert.Contains("\"name\":\"probe-", transport.Requests[0].Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("<run>", transport.Requests[0].Body, StringComparison.Ordinal);
+        Assert.Equal(HttpMethod.Delete, transport.Requests[^1].Method);
+        Assert.Equal($"/applications/{Ids.App}/guilds/{Ids.G1}/commands/{CommandId}", transport.Requests[^1].Path);
+        Assert.Contains(said, line => line.StartsWith("ACTION", StringComparison.Ordinal) && line.Contains("Run /probe-", StringComparison.Ordinal));
+        AssertNoToken(fixture, said);
+    }
+
+    [Fact]
+    public void TempGuildCommand_Plan_ShowsItsLabelAndItsQuota()
+    {
+        var plan = CommandPlan();
+        var text = PlanRenderer.Render(plan);
+
+        Assert.Contains("HUMAN \"Run {command}\"", text, StringComparison.Ordinal);
+        Assert.Contains("ends on slash command {command} by Operator on bot", text, StringComparison.Ordinal);
+        Assert.Contains("application-command creates: 1 (200 per day per guild)", text, StringComparison.Ordinal);
+        Assert.Contains("ApplicationId", plan.Requires);
+        Assert.Contains("Guilds:G1", plan.Requires);
+    }
+
+    [Fact]
+    public void TempGuildCommand_SameNameTwiceOrBadOptions_IsAPlanError()
+    {
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s =>
+            {
+                s.TempGuildCommand(s.Guild("G1"));
+                s.TempGuildCommand(s.Guild("G1"));
+            })
+        );
+        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.TempGuildCommand(s.Guild("G1"), options: "{}")));
     }
 
     [Fact]

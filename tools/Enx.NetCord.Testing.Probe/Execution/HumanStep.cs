@@ -181,7 +181,10 @@ internal sealed class HumanStepRunner(
 
     private static bool IsInteraction(InteractionCompletion wanted, GatewayFrame frame, RunState state)
     {
-        if (frame is not { Op: 0, Type: "INTERACTION_CREATE", Data: JsonObject data } || data["type"]?.ToString() != ((int)wanted.Kind).ToString(CultureInfo.InvariantCulture))
+        if (
+            frame is not { Op: 0, Type: "INTERACTION_CREATE", Data: JsonObject data }
+            || data["type"]?.ToString() != ((int)wanted.Kind).ToString(CultureInfo.InvariantCulture)
+        )
         {
             return false;
         }
