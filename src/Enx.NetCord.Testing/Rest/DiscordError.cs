@@ -188,7 +188,11 @@ internal sealed class DiscordError
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError MaxAnimatedEmojisReached() =>
-        new(HttpStatusCode.BadRequest, 30018, "Maximum number of animated emojis reached (50)");
+        new(
+            HttpStatusCode.BadRequest,
+            30018,
+            $"Maximum number of animated emojis reached ({FakeDiscordState.MaxAnimatedEmojisPerGuild.ToString(CultureInfo.InvariantCulture)})"
+        );
 
     /// <summary>404 with code 10060: no such sticker (observed, UR-080).</summary>
     /// <returns>The error.</returns>
@@ -203,7 +207,12 @@ internal sealed class DiscordError
     /// (UR-080).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxStickersReached() => new(HttpStatusCode.BadRequest, 30039, "Maximum number of stickers reached (5)");
+    public static DiscordError MaxStickersReached() =>
+        new(
+            HttpStatusCode.BadRequest,
+            30039,
+            $"Maximum number of stickers reached ({FakeDiscordState.MaxStickersPerGuild.ToString(CultureInfo.InvariantCulture)})"
+        );
 
     /// <summary>
     /// 400 with code 50046: the uploaded file is refused (a sticker of a type that is none of PNG, GIF and Lottie, or a Lottie in a guild

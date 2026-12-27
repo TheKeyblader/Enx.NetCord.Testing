@@ -191,7 +191,7 @@ internal static class SeedGuard
             );
         }
 
-        ValidateLength(tags, StickerRules.MinTagsLength, StickerRules.MaxTagsLength, nameof(options), "The tags of a sticker");
+        ValidateLength(tags, StickerRules.MinTagsLength, StickerRules.MaxTagsLength, nameof(options), "The tag list of a sticker");
         if (!Enum.IsDefined(options.Format))
         {
             throw new ArgumentOutOfRangeException(nameof(options), options.Format, "This is not a sticker format.");

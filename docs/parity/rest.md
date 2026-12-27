@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **4** · 🟡 **99** · ⬜ **93** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **100** · ⬜ **93** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -519,7 +519,7 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/sticker-packs` | list_sticker_packs | `GetStickerPacksAsync` | 🟡 | ✅ | M4-REST-04 : `{"sticker_packs":[]}`, lisible sans jeton (spec). **Manque** : aucun catalogue de stickers standards (ADR 0017, § 7) |
-| GET | `/sticker-packs/{pack_id}` | get_sticker_pack | `GetStickerPackAsync` | 🟡 | ✅ | M4-REST-04 : tout ID ⇒ 404 `10061` « Unknown sticker pack ». **Manque** : aucun catalogue (ADR 0017, § 7) |
+| GET | `/sticker-packs/{pack_id}` | get_sticker_pack | `GetStickerPackAsync` | 🟡 | ✅ | M4-REST-04 : tout ID ⇒ 404 `10061` « Unknown sticker pack » (code et message documentés, statut 404 supposé, UR-080). **Manque** : aucun catalogue (ADR 0017, § 7) |
 
 ## /stickers
 

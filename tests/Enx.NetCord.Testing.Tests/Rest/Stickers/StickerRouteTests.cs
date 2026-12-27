@@ -176,6 +176,71 @@ public sealed class StickerRouteTests
 
     [Fact]
     [Parity(Create)]
+    [Parity("50109")]
+    public async Task SendRequest_UnreadableMultipart_Returns50109()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        var body = new ByteArrayContent("no delimiter line"u8.ToArray());
+        body.Headers.ContentType = new MediaTypeHeaderValue("multipart/form-data");
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/guilds/{guild.Id}/stickers", cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50109);
+        Assert.Empty(discord.State.ListGuildStickers(StateCaller.Fixture, guild.Id).Value);
+    }
+
+    [Theory]
+    [Parity(Create)]
+    [InlineData("signature-cut")]
+    [InlineData("chunk-header-cut")]
+    [InlineData("chunk-length-past-the-end")]
+    [InlineData("chunk-length-maximal")]
+    public async Task CreateGuildStickerAsync_PngThatCannotBeRead_IsAStillPng(string file)
+    {
+        // The `acTL` that follows a broken chunk is never reached.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        var bytes = PngOf("IHDR", "acTL");
+        bytes = file switch
+        {
+            "signature-cut" => bytes[..4],
+            "chunk-header-cut" => bytes[..14],
+            "chunk-length-past-the-end" => WithFirstChunkLength(bytes, 1000),
+            _ => WithFirstChunkLength(bytes, uint.MaxValue),
+        };
+
+        var created = await rest.CreateGuildStickerAsync(guild.Id, Sticker("wave", bytes, StickerFormat.Png), cancellationToken: Ct);
+
+        Assert.Equal(StickerFormat.Png, created.Format);
+    }
+
+    [Theory]
+    [Parity(Create)]
+    [Parity("50035")]
+    [InlineData(1)]
+    [InlineData(101)]
+    public async Task CreateGuildStickerAsync_DescriptionOutOfBounds_Returns50035(int length)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        var attachment = new AttachmentProperties("wave", new MemoryStream(Png)) { Description = new string('a', length) };
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildStickerAsync(guild.Id, new(attachment, StickerFormat.Png, ["hello"]), cancellationToken: Ct)
+        );
+
+        Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "description")).Code);
+        Assert.Empty(discord.State.ListGuildStickers(StateCaller.Fixture, guild.Id).Value);
+    }
+
+    [Fact]
+    [Parity(Create)]
     [Parity("30039")]
     public async Task CreateGuildStickerAsync_FiveStickers_RefusesTheSixthOfTheBot()
     {
@@ -383,6 +448,12 @@ public sealed class StickerRouteTests
         }
 
         return bytes;
+    }
+
+    private static byte[] WithFirstChunkLength(byte[] png, uint length)
+    {
+        BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(8), length);
+        return png;
     }
 
     private static MultipartFormDataContent Form(string name, string tags, string contentType, byte[] file)

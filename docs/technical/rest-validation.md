@@ -1255,6 +1255,7 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 | `10060` « Unknown sticker » aux deux `GET` ; liste vide `[]` | observé le 2026-12-27 | UR-080 |
 | jeu de caractères exact d'un nom ; rôle inconnu ignoré au `PATCH` ; 256 Kio et son code ; `30008`/`30018` | hypothèse | UR-078 |
 | `10002` sur les autres routes d'application ; `user` absent du `PATCH` d'application ; `30008` au 2001ᵉ | extrapolé ou hypothèse | UR-079 |
+| routes d'application : `50035` du corps avant `10002` (« Ordre ») | hypothèse | UR-079 |
 | format lu dans le fichier, `description` vide, 512 Kio, `50046`, `30039`, `user` rendu au `POST` et au `PATCH`, `GET /stickers/{id}` sans adhésion | hypothèse | UR-080 |
 
 ## Observé, extrapolé, à confirmer

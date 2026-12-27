@@ -2183,6 +2183,7 @@ et ses amendements, ADR 0013 et 0014.
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, emoji personnalisé d'une nouvelle réaction inconnu, 20 emojis |
 | `SeededGuild.Emoji`, `DiscordSeed.ApplicationEmoji` | `CreateGuildEmoji`, `CreateApplicationEmoji` | `GuildEmojisUpdated`, `ApplicationEmojisUpdated` | voir « Seed des emojis et stickers » |
+| `SeededGuild.Sticker` | `CreateGuildSticker` | `GuildStickersUpdated` | voir « Seed des emojis et stickers » |
 | `Pin(messageId, userId)` | `PinMessage` | `MessageEdited`, `ChannelPinsUpdated`, `MessageCreated` (type 6) | message ou utilisateur inconnu, type qui ne s'épingle pas, 250 pins, participant d'un salon privé |
 | `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
 | `EditMessage(messageId, content)` | `EditMessage` | `MessageEdited`, à chaque appel | message inconnu, message qui resterait vide, contenu donné à un message Components V2 |
@@ -2214,6 +2215,10 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | nom d'emoji avec un autre caractère (`ArgumentException`) | « '{name}' is not an emoji name: only A-Z, a-z, 0-9 and _ are allowed. » |
 | rôles ou `Available` faux sur un emoji d'application (`ArgumentException`) | « An application emoji has no roles. », « An application emoji is always available. » |
 | 2001ᵉ emoji d'application, nom déjà pris | « The application already has 2000 emojis. », « Another emoji of the application already has this name. » |
+| nom de sticker de longueur hors 2-30 (`ArgumentOutOfRangeException`) | « A sticker name is between 2 and 30 characters long. » |
+| description de sticker non vide hors 2-100 (`ArgumentOutOfRangeException`) | « A sticker description that is not empty is between 2 and 100 characters long. » |
+| tags de sticker hors 1-200 (`ArgumentOutOfRangeException`) | « The tag list of a sticker is between 1 and 200 characters long. » |
+| format de sticker hors de l'énumération (`ArgumentOutOfRangeException`) | « This is not a sticker format. » |
 | message système épinglé ou supprimé | « Message {id} is a system message: this action does not apply to it. » |
 | édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » |
 | contenu donné à un message Components V2 | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » |
