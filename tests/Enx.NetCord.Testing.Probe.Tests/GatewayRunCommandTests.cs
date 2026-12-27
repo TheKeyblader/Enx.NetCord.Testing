@@ -111,7 +111,7 @@ public sealed class GatewayRunCommandTests
         var code = await ProbeApp.RunAsync(["run", "UR-039"], services, TestContext.Current.CancellationToken);
 
         Assert.Equal(ExitCodes.Refused, code);
-        Assert.Contains("60 IDENTIFY left today and the plan sends 15", console.Text, StringComparison.Ordinal);
+        Assert.Contains("60 IDENTIFY left today and the plan sends 27", console.Text, StringComparison.Ordinal);
         Assert.Empty(gateway.Sockets);
         Assert.Empty(gateway.Specs);
     }

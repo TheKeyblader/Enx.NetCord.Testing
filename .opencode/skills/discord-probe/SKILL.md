@@ -263,7 +263,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;
   `Frames.Resume(token, session, SeqSpec.Literal(n) | SeqSpec.LastOf(connexion, +1000))` ; `intents: null`
-  omet le champ de l'`IDENTIFY`.
+  omet le champ de l'`IDENTIFY` ; `.With(champ, json)` remplace ou ajoute un champ (`IDENTIFY`, `RESUME`),
+  `.Without(champ)` l'omet (`IDENTIFY`) ; `Frames.Binary(frame)` l'envoie en message binaire (journal en texte,
+  donc masqué). Un silence a des alternatives (`Frame.Quiet(d).Or("…", Frame.Op(9))`). Pendant un échange l'outil
+  ne bat pas : pour observer plus longtemps que l'intervalle, une étape `Wait` puis un `Quiet` court.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».

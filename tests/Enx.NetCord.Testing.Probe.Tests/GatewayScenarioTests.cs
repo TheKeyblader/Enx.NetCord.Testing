@@ -30,19 +30,20 @@ public sealed partial class GatewayScenarioTests
     }
 
     [Fact]
-    public void Ur039_IsRawOnly_NeedsNoConfigurationAndSendsFifteenIdentify()
+    public void Ur039_IsRawOnly_NeedsNoConfigurationAndSendsTwentySevenIdentify()
     {
         var plan = PlanOf("UR-039");
 
         Assert.Empty(plan.Requires);
         Assert.Empty(plan.Gateways);
-        Assert.Equal(23, plan.RawGateways.Count);
-        Assert.All(plan.Steps, step => Assert.Equal(StepTrigger.Raw, step.Trigger));
+        Assert.Equal(38, plan.RawGateways.Count);
+        Assert.All(plan.Steps, step => Assert.Equal(step.Number == "4.d" ? StepTrigger.Wait : StepTrigger.Raw, step.Trigger));
         var cost = CostAnalyzer.Analyze(plan);
-        Assert.Equal(15, cost.Identify);
+        Assert.Equal(27, cost.Identify);
         Assert.True(cost.RequiresTypedConfirmation);
-        Assert.Equal(14 * 5.5, cost.Waits.TotalSeconds - 5, 0.01);
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("15", StringComparison.Ordinal));
+        // 26 spacings, the two silences of 3 s and the 60 s during which the dispossessed connection stays open.
+        Assert.Equal((26 * 5.5) + 6 + 60, cost.Waits.TotalSeconds, 0.01);
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("27", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -55,12 +56,21 @@ public sealed partial class GatewayScenarioTests
                 "1.a",
                 "1.b",
                 "1.c",
+                "1.d",
+                "1.e",
                 "2",
                 "3.a",
                 "3.b",
                 "4.a",
                 "4.b",
                 "4.c",
+                "4.d",
+                "4.e",
+                "4.f",
+                "4.g",
+                "4.h",
+                "4.i",
+                "4.j",
                 "5.a",
                 "5.b",
                 "6.a",
@@ -68,6 +78,8 @@ public sealed partial class GatewayScenarioTests
                 "6.c",
                 "7.a",
                 "7.b",
+                "7.c",
+                "7.d",
                 "8.a",
                 "8.b",
                 "9.a",
@@ -77,7 +89,17 @@ public sealed partial class GatewayScenarioTests
                 "11.b",
                 "12.a",
                 "12.b",
+                "12.c",
+                "12.d",
+                "12.e",
+                "12.f",
+                "12.g",
+                "12.h",
+                "12.i",
                 "13",
+                "14",
+                "15.a",
+                "15.b",
             ],
             numbers
         );
@@ -87,7 +109,14 @@ public sealed partial class GatewayScenarioTests
         Assert.Contains("send RESUME(token bot, session {session7}, seq last s of M + 1000)", text, StringComparison.Ordinal);
         Assert.Contains("send text {\"d\":null}", text, StringComparison.Ordinal);
         Assert.Contains("open ?v=9&encoding=json", text, StringComparison.Ordinal);
-        Assert.Contains("expect close 4004 or \"shard checked first\": close 4010", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "expect close 4010 or \"token checked first (the fake before PAR-GW-06)\": close 4004",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("send IDENTIFY(no token, intents 1, no shard)", text, StringComparison.Ordinal);
+        Assert.Contains("send RESUME(token bot, session {session7}, seq last s of M, seq := 1.5)", text, StringComparison.Ordinal);
+        Assert.Contains("send binary HEARTBEAT(null)", text, StringComparison.Ordinal);
     }
 
     [Fact]

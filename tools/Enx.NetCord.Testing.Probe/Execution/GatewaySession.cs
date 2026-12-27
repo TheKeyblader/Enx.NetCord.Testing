@@ -338,7 +338,8 @@ internal sealed class GatewaySession
 
                         try
                         {
-                            await connection.SendAsync(RenderFrame(send.Frame, state), cancellationToken).ConfigureAwait(false);
+                            var (frame, binary) = send.Frame is BinaryFrame wrapped ? (wrapped.Inner, true) : (send.Frame, false);
+                            await connection.SendAsync(RenderFrame(frame, state), binary, cancellationToken).ConfigureAwait(false);
                         }
                         catch (UnresolvedException exception)
                         {
@@ -676,23 +677,29 @@ internal sealed class GatewaySession
 
         if (expectation.Kind == FrameKind.Quiet)
         {
-            var quiet = received is null;
+            // Something arrived: it is a mismatch whatever it is, and a named alternative of the silence may say what it is.
+            var broken = received is null ? null : FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference));
+            var why =
+                broken is null ? null
+                : broken.Alternative is null ? $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s"
+                : broken.Reason;
+            var verdict = broken is null ? Verdict.Match : Verdict.Mismatch;
             WriteExpectation(
                 step,
                 expectation,
-                (quiet ? "nothing" : DescribeEvent(received!)) + skippedText,
-                quiet ? Verdict.Match : Verdict.Mismatch,
-                null,
-                quiet ? null : $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s",
-                received is null ? [] : [received.JournalSeq],
+                (received is null ? "nothing" : DescribeEvent(received)) + skippedText,
+                verdict,
+                broken?.Alternative,
+                why,
+                broken?.Evidence ?? [],
                 new JsonObject { ["expected"] = expectation.Describe() },
-                new JsonObject(),
+                broken?.Observed ?? new JsonObject(),
                 skipped
             );
-            verdicts.Add(quiet ? Verdict.Match : Verdict.Mismatch);
-            if (!quiet)
+            verdicts.Add(verdict);
+            if (why is not null)
             {
-                setReason($"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s");
+                setReason(why);
             }
 
             return received is RawEvent.Frame quietFrame ? quietFrame : last;
@@ -835,15 +842,19 @@ internal sealed class GatewaySession
         switch (frame)
         {
             case IdentifyFrame identify:
-                var data = new JsonObject
+                var data = new JsonObject();
+
+                // The token is read only when the frame sends it: a replaced or omitted one needs none.
+                if (!identify.Omitted.Contains("token") && !identify.Overrides.Any(o => o.Key == "token"))
                 {
-                    ["token"] = Token(identify.Token),
-                    ["properties"] = new JsonObject
-                    {
-                        ["os"] = "linux",
-                        ["browser"] = "probe",
-                        ["device"] = "probe",
-                    },
+                    data["token"] = Token(identify.Token);
+                }
+
+                data["properties"] = new JsonObject
+                {
+                    ["os"] = "linux",
+                    ["browser"] = "probe",
+                    ["device"] = "probe",
                 };
                 if (identify.Intents is { } intents)
                 {
@@ -860,18 +871,25 @@ internal sealed class GatewaySession
                     data[field] = JsonNode.Parse(json);
                 }
 
+                foreach (var field in identify.Omitted)
+                {
+                    data.Remove(field);
+                }
+
                 return new JsonObject { ["op"] = 2, ["d"] = data }.ToJsonString();
             case ResumeFrame resume:
-                return new JsonObject
+                var resumed = new JsonObject
                 {
-                    ["op"] = 6,
-                    ["d"] = new JsonObject
-                    {
-                        ["token"] = Token(resume.Token),
-                        ["session_id"] = state.Resolve(resume.Session),
-                        ["seq"] = Seq(resume.Seq),
-                    },
-                }.ToJsonString();
+                    ["token"] = Token(resume.Token),
+                    ["session_id"] = state.Resolve(resume.Session),
+                    ["seq"] = Seq(resume.Seq),
+                };
+                foreach (var (field, json) in resume.Overrides)
+                {
+                    resumed[field] = JsonNode.Parse(json);
+                }
+
+                return new JsonObject { ["op"] = 6, ["d"] = resumed }.ToJsonString();
             case HeartbeatFrame heartbeat:
                 return new JsonObject { ["op"] = 1, ["d"] = heartbeat.Seq is { } seq ? Seq(seq) : null }.ToJsonString();
             case OpFrame op:

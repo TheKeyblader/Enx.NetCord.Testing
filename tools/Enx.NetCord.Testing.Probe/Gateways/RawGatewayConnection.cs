@@ -117,7 +117,13 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
     }
 
     /// <summary>Sends a frame and journals it. An <c>IDENTIFY</c> waits for its spacing, is counted, and is refused when the budget is spent.</summary>
-    public async Task SendAsync(string text, CancellationToken cancellationToken)
+    public Task SendAsync(string text, CancellationToken cancellationToken) => SendAsync(text, binary: false, cancellationToken);
+
+    /// <summary>
+    /// The same, in a binary message or a text one. The journal entry carries the text either way (never an encoding of the bytes), so
+    /// the masking of the journal reads it, and says <c>binary</c>.
+    /// </summary>
+    public async Task SendAsync(string text, bool binary, CancellationToken cancellationToken)
     {
         var frame = GatewayFrame.Parse(text);
         if (frame.Op == 2)
@@ -139,9 +145,12 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             0,
             "raw",
             "out",
-            frame
+            frame,
+            binary: binary
         );
-        await _socket.SendTextAsync(text, cancellationToken).ConfigureAwait(false);
+        await (binary ? _socket.SendBinaryAsync(text, cancellationToken) : _socket.SendTextAsync(text, cancellationToken)).ConfigureAwait(
+            false
+        );
     }
 
     /// <summary>The next event of the connection, or <see langword="null"/> after <paramref name="timeout"/> (or when it is over and nothing is left).</summary>

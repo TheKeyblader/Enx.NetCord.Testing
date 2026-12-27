@@ -238,15 +238,14 @@ internal sealed class LiveSession : IProbeSession
 
         public Task OpenAsync(Uri uri, CancellationToken cancellationToken) => _socket.ConnectAsync(uri, cancellationToken);
 
-        public async Task SendTextAsync(string text, CancellationToken cancellationToken) =>
-            await _socket
-                .SendAsync(
-                    System.Text.Encoding.UTF8.GetBytes(text),
-                    System.Net.WebSockets.WebSocketMessageType.Text,
-                    true,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+        public Task SendTextAsync(string text, CancellationToken cancellationToken) =>
+            SendAsync(text, System.Net.WebSockets.WebSocketMessageType.Text, cancellationToken);
+
+        public Task SendBinaryAsync(string text, CancellationToken cancellationToken) =>
+            SendAsync(text, System.Net.WebSockets.WebSocketMessageType.Binary, cancellationToken);
+
+        private async Task SendAsync(string text, System.Net.WebSockets.WebSocketMessageType type, CancellationToken cancellationToken) =>
+            await _socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(text), type, true, cancellationToken).ConfigureAwait(false);
 
         public async Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken)
         {

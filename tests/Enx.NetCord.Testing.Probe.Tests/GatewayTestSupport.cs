@@ -351,6 +351,16 @@ internal sealed class ScriptedRawSocket : IRawSocket
         return Task.CompletedTask;
     }
 
+    /// <summary>The texts that left in a binary message; they are in <see cref="Sent"/> too.</summary>
+    public List<string> Binaries { get; } = new();
+
+    public Task SendBinaryAsync(string text, CancellationToken cancellationToken)
+    {
+        Binaries.Add(text);
+        _outbox.Add(text);
+        return Task.CompletedTask;
+    }
+
     public async Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _receiveCalls);
