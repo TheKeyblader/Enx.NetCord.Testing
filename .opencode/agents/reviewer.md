@@ -178,7 +178,8 @@ Pour ne pas être refusé :
        `GatewayHostPolicy` (`GatewayRuntime.cs`), `RefusingRestRequestHandler`
        (`NetCordGuards.cs`) et tout appel ajouté, retiré ou déplacé à `GuardExceptions.Allows`
        (`ScenarioBuilder.CheckGuards`), `KnowBot`, `BeginScenario`, `AllowCreated`,
-       `AllowCaptured`, `TrustTemporaryChannel` ou au constructeur de `SendExemption` ;
+       `AllowCaptured`, `TrustTemporaryChannel`, `GatewayHostPolicy.Check`,
+       `GatewayHostPolicy.AllowResumeUrl` ou au constructeur de `SendExemption` ;
      - **Tests** : test d'architecture de l'outil, `GuardExceptionTests`, contrôles d'hôte et de
        cible de `ProbeHttpHandlerTests`, contrôles d'hôte de `GatewayCaptureTests` et de
        `RawGatewayTests`, `NetCordGuardsTests` ;
