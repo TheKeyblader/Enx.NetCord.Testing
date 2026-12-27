@@ -35,7 +35,8 @@ modifié) ; le journal la porte.
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
-UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092.
+UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092, UR-125 (qui porte aussi UR-126,
+UR-127 et UR-139).
 
 ## Commandes
 
@@ -860,7 +861,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `UserInstallScenarioTests` (UR-125, payloads du fake écrits à la main) |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
@@ -931,6 +932,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
+| UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.events, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
 avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
@@ -1098,6 +1100,49 @@ retient tout le reste, `IDENTIFY` et consigne compris. `3.dm` retient de même l
 **Une fenêtre par étape (UR-044).** Une étape n'observe qu'un handle : les trois passes d'intents sont
 donc trois handles de deux shards connectés l'un après l'autre, les passes 2 et 3 sur des followups
 éphémères de la même interaction.
+
+### Application installée par l'utilisateur (MP-UR125)
+
+`Ur125UserInstall` porte UR-125, UR-126, UR-127 et UR-139 : un geste par lieu, les attendus étant
+ceux du fake. Les aides communes sont dans `UserInstallProbe`.
+
+**Préparation, à la main** (l'outil ne prend aucun jeton OAuth2, UR-168) :
+
+| # | À faire | Vérifié par | À remettre après |
+| --- | --- | --- | --- |
+| 1 | Portail des développeurs, *Installation* : cocher **User Install** (contexte d'installation) ; aucune *Interactions Endpoint URL* dans *General Information* | `0.app` | décocher *User Install* si l'application ne doit pas le rester |
+| 2 | Toujours dans *Installation*, copier l'*Install Link*, l'ouvrir avec le compte `$Operator` et choisir **Add to my apps** ; `$Second` n'installe rien | `0.app` affiche le compte d'installations ; le payload de `1.run` porte la clé `"1"` | `$Operator` : *User Settings* → *Authorized Apps* → retirer l'application |
+| 3 | `$G2` : le bot n'y est pas et l'application n'y est **pas du tout** autorisée (*Server Settings* → *Integrations*) | contrôle « without the bot » avant la run, puis `0.g2` (403 `50001`) | — |
+| 4 | `$G2` : `$Operator` en est propriétaire, `$Second` un membre sans rôle, et `@everyone` **sans** « Mention @everyone, @here and All Roles » (les trois autres droits de réponse laissés) | `app_permissions` de `2.run` (311296) | rendre le droit à `@everyone` |
+| 5 | `$Operator` et `$Second` : un DM entre eux ; un **group DM** créé par `$Second` avec `$Operator` et un ami, l'ami retiré ensuite (un payload qui nomme un compte hors configuration est écarté) | `5.run`, `7.run` | quitter le group DM |
+
+`0.app`, `0.g2`, `0.global` et `0.dm` sont des préconditions : une préparation manquante arrête le
+scénario avant tout `IDENTIFY` et toute consigne, avec sa raison.
+
+| Geste | Fait par | Lieu | Points |
+| --- | --- | --- | --- |
+| `1.run` commande | `$Operator` | `$CH2` de `$G2` | UR-125 (1), UR-126 (1), UR-127 (1) |
+| `2.run` clic | `$Second` | même message | UR-125 (5), UR-127 (2) |
+| `3.run` commande | `$Operator` | salon temporaire de `$G1` | UR-125 (2), UR-126 (3) |
+| `4.run` commande | `$Operator` | DM avec le bot | UR-125 (3) |
+| `5.run` commande | `$Operator` | DM avec `$Second` | UR-125 (4), UR-126 (2), UR-139 (1, 2, 5) |
+| `6.run` écrire, réagir, cliquer | `$Second` | même DM | UR-139 (3, 4, 7) |
+| `7.run` commande | `$Operator` | group DM | UR-125 (4), UR-127 (3), UR-139 (6) |
+| `8.run` commande de guilde | `$Operator` | salon temporaire de `$G1` | UR-125 (6) |
+
+**Relances.** `--steps 0,<groupes>` : `0` porte les préconditions, la commande globale et la
+connexion. Les témoins restent avec leur cas : `0,1,2` (clic), `0,5,6` (DM entre utilisateurs). Le
+témoin à clé `"0"` de la limite de followups est le groupe `3`.
+
+**`NotAutomated`** (`5.routes`, `6.events`, `6.commands`, `7.channel`) : les routes de salon et les
+dispatchs d'un salon privé sans le bot (gardes et group DM de la configuration : MP-UR022A, non
+livré). Les trames reçues restent dans le JSONL, sous les gardes des payloads de tiers. Ce que le
+client propose à `$Second` (UR-139, 7) se note à la main pendant `6.run`. UR-125 (7), le clic après
+l'expulsion du bot, se joue dans UR-135.
+
+**Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes et le group DM. La
+commande globale est créée par `POST` sous un nom propre à la run et supprimée au nettoyage ;
+`sweep` ne la liste pas, la supprimer à la main après un processus tué.
 
 ### Effets qui restent après un run (MP-02A)
 

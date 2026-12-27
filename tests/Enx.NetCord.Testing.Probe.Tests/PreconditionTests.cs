@@ -73,7 +73,7 @@ public sealed class PreconditionTests
         var plans = ScenarioCatalog.Default.All.Select(ScenarioPlans.Build).ToList();
 
         Assert.Equal(
-            ["UR-001", "UR-002", "UR-019", "UR-025", "UR-048"],
+            ["UR-001", "UR-002", "UR-019", "UR-025", "UR-048", "UR-125"],
             plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order()
         );
         Assert.All(plans.Where(p => p.GuildsWithoutBot.Count > 0), p => Assert.Equal(["Guilds:G2"], p.GuildsWithoutBot));
@@ -160,6 +160,10 @@ public sealed class PreconditionTests
                 ("UR-049", "0.global"),
                 ("UR-051", "0.a"),
                 ("UR-052", "4.0"),
+                ("UR-125", "0.app"),
+                ("UR-125", "0.g2"),
+                ("UR-125", "0.global"),
+                ("UR-125", "0.dm"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );
