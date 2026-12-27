@@ -110,7 +110,7 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
 que `configure` demande. `Channels:Media` (salon media de `$G1` créé à la main, un bot n'en crée
 pas) est facultative (UR-010 4 ; `4.0` en relit le type). `Channels:Join` (salon de `$G1` dont le
 dernier message est un message d'arrivée, en général le salon système juste après une arrivée)
-l'est aussi (UR-153 3). `Guilds:G5` (seconde guilde du bot, avec au
+l'est aussi (UR-153 3, et UR-128 m.2 à m.4). `Guilds:G5` (seconde guilde du bot, avec au
 moins un emoji personnalisé) l'est aussi (UR-014 9.l, UR-078 6) ; la même valeur que `Guilds:G1` est
 refusée. `Stickers:G2Sticker` (ID d'un sticker d'une guilde où le bot n'est **pas**, UR-080 6) est
 facultative ; son alias est `$G2Sticker`, distinct de `$G2`, et elle compte dans `NonGuildIds` : la
@@ -553,6 +553,8 @@ ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Seco
   chemin `$` désigne tout le corps.
 - `Json.AnyBit(masque)` et `NoBit(masque)` : un nombre dont au moins un bit, ou aucun, du masque est mis
   (les `flags` de `GET /applications/@me`).
+- `Json.Holds(ref)` : une liste de chaînes qui contient l'ID de la référence (les `roles` d'un membre, où le
+  rôle géré du bot empêche de juger un index).
 - Ces formes ne changent pas ce que le journal écrit des réponses et des frames elles-mêmes : le contenu
   d'un compte connu y reste (« Payloads de tiers », limites).
 - `ExpectationEvaluator` : attendu principal, puis chaque alternative ; une alternative
@@ -775,7 +777,8 @@ Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
 itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
 `inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
-série). `Observe` écrit `nom[i]`. Avec `UntilRefused(refus)`, le premier 4xx est jugé par `refus` et
+série). `Observe` écrit `nom[i]`, et `ObserveShape` de même, la forme seule (`ScenarioRunner.Observed`, partagé
+avec `WriteObservations`). Avec `UntilRefused(refus)`, le premier 4xx est jugé par `refus` et
 **arrête la série** (une limite dont les refus comptent dans le quota) ; l'observation « requests
 accepted before the first refusal » en donne le rang, et une série finie sans refus est un
 `mismatch`. L'attente de la série conforme cite le refus attendu et le rang de la requête refusée.
@@ -1302,7 +1305,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 | UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
-| UR-128 | i (group DM, `NotAutomated`) ; hors geste passé ou expiré (12 gestes) ; tout a à j si `0.flags` n'est pas `match` ; k à m ne partent que sur `--steps k,l,m` (7 gestes) ; m.2 à m.4 sans `Channels:Join` (clé facultative) ; exige `Users:Operator` et l'intent `MESSAGE_CONTENT` activé au portail au départ | aucun contre Discord : attendus du fake jamais observés (« `MESSAGE_CONTENT` (MP-UR128) ») |
+| UR-128 | i (group DM, `NotAutomated`) ; hors geste passé ou expiré (12 gestes) ; tout a à j si `0.flags` n'est pas `match` ; k à m ne partent que sur `--steps k,l,m` (7 gestes) ; m.2 à m.4 sans `Channels:Join` (clé facultative) ; exige `Users:Operator` et l'intent `MESSAGE_CONTENT` activé au portail au départ ; k à m exigent en plus une application non vérifiée (`k.0`) | aucun contre Discord : attendus du fake jamais observés (« `MESSAGE_CONTENT` (MP-UR128) ») |
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-144 | 8.stage (salon de scène : serveur Communauté) et 9.expel (le bot ne peut pas revenir seul) ; `NotAutomated` ; 2 gestes de `$Second` ; 3.c sans guilde de la liste blanche sur le shard 1 de 2 ; 4.b si 4.a ne donne pas de pseudo au bot ; 12 si le geste de 12.w est passé ; 7.d et 9.a si la jonction de 7.c n'est pas lue, 10.f si 10.d ne la lit pas (un silence ne prouverait rien) ; les limites de 100 membres et de 100 `user_ids` ne sont pas vérifiées ; exige `Guilds:G2` sans le bot, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` | l'ordre des membres de 6 n'est pas jugé ; « ignoré » est « pas de `VOICE_STATE_UPDATE` en 5 s » ; si Discord met fin seul à l'état vocal (le bot n'ouvre pas de connexion vocale), les départs de 9, 10 et 11 ne sont pas ceux du point ; un silence ne se lit qu'avec son témoin : 2.a et 2.b avec 4.d, 3.a à 3.c avec 4.b à 4.d, 7.a et 7.b avec 7.c, 10.f seulement si 10.d **et** 10.e sont `match` |
 | UR-145 (avec les cas 1 et 2 d'UR-152) | hors geste passé ou expiré (4 gestes de `$Second`, 2 de l'opérateur) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS`, un bot avec `MANAGE_CHANNELS`, `CONNECT`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` et un opérateur avec `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé ; 152.1b n'est pas le cas du point si Discord a mis fin à l'état vocal du bot avant le geste |
@@ -1679,7 +1682,8 @@ contenu vidé d'un contenu jamais écrit.
 | --- | --- |
 | `ApplicationId`, `Guilds:G1`, `Users:Operator` | les deux groupes |
 | Portail des développeurs, *Bot* → *Privileged Gateway Intents* : **MESSAGE CONTENT INTENT activé** au départ | les deux groupes (`0.flags`, `k.0`) |
-| bot dans `$G1` avec `MANAGE_CHANNELS`, `MANAGE_ROLES`, envoi et lecture de l'historique ; scope `applications.commands` | préparation, `0.role`, `k.role` |
+| bot dans `$G1` avec `MANAGE_CHANNELS`, `MANAGE_ROLES`, envoi et lecture de l'historique ; scope `applications.commands` | préparation, `e.0`, `k.role` |
+| une application de test **non vérifiée**, que rien d'autre n'exécute pendant la run | k à m (`k.0`) : intent coupé, toute session de l'application qui le demande est refusée (close 4014), et sur une application vérifiée l'accès vient d'une revue que ce geste remettrait en cause |
 | opérateur dans `$G1` : *Mention @everyone*, *Create Polls*, *Pin Messages* (ou *Manage Messages*) | e.3, g.1, k.6, k.7 |
 | `Channels:Join` (facultatif) : un salon de `$G1` dont le dernier message est une arrivée de membre | m.2 à m.4 |
 
@@ -1691,12 +1695,26 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- run UR-128 --steps k,l,m
 ```
 
 Le second demande de **désactiver** l'intent (`k.off1`, après les préparations et leurs témoins `k.w1` à
-`k.w5`), puis de le **réactiver** (`k.z1`). L'état est lu dans les `flags` de `GET /applications/@me`
-(bits 18 et 19) : `0.flags` et `k.0` refusent un intent désactivé, `k.off2` un intent encore activé. Ce
-sont des préconditions : rien n'est envoyé ensuite, aucun geste demandé, et l'alternative nommée dit quoi
-corriger. La ligne « réactiver l'intent » est listée « à défaire à la main » dès `k.off1` ; seul `k.z2`
-(`match`) la retire. Après un arrêt entre les deux, ou un `k.off2` en `mismatch` (`k.z1` et `k.z2` ne
-partent alors pas), vérifier le portail à la main.
+`k.w5`), puis de le **réactiver** (`k.z1`). L'état est lu dans les `flags` de `GET /applications/@me` :
+`0.flags` demande l'un des bits 18 et 19, `k.0` le bit 19 (intent d'une application non vérifiée), `k.off2`
+aucun des deux. Ce sont des préconditions : rien n'est envoyé ensuite, aucun geste demandé, et
+l'alternative nommée dit quoi faire (pour `k.0` : activer l'intent, le **laisser** activé, relancer et ne
+le couper que quand `k.off1` le demande ; pour `k.z2` : l'activer suffit). La ligne « réactiver l'intent »
+est listée « à défaire à la main » dès `k.off1` ; seul `k.z2` (`match`) la retire. Après un arrêt entre les
+deux, ou un `k.off2` en `mismatch` (`k.z1` et `k.z2` ne partent alors pas), vérifier le portail à la main.
+
+**Propagation d'un changement du portail : limite.** Rien ne documente en combien de temps un intent coupé
+atteint les `flags`, ni que le filtrage des réponses REST les suit aussitôt. La run attend 30 s après
+`k.off1` (`k.wait1`), lit les `flags` (`k.off2`), puis attend encore 60 s (`k.wait2`) : des marges
+choisies, pas un délai connu. `k.r8` relit après m le message de `k.r1` : un résultat différent de celui de
+`k.r1` montre une propagation en cours, et l'analyse ne conclut alors sur aucune étape `k.r*`, `l` ni `m`.
+Deux résultats identiques et lisibles n'excluent pas un filtrage plus lent que la run.
+
+**Rôle du bot.** Un jugement sur la mention d'un rôle n'est rendu que si le bot est lu avec ce rôle :
+`e.held` et `k.held` (`GET /guilds/$G1/members/$BOT`, `Json.Holds`) ne capturent que sur `match`. La
+référence est dans la portée (`Scope`) des fenêtres de `e.1` et `k.6` et dans les `Needs` de `e.2` et
+`k.r3` : sans elle ils sortent `inconclusive`. De même, `c.1`, `j.1` et `k.3` portent dans leur portée le
+message ou la réponse que le geste vise.
 
 **Étapes.**
 
@@ -1712,15 +1730,24 @@ partent alors pas), vérifier le portail à la main.
 | h | h.1, h.2 | répondre à la réponse slash, notification coupée, en écrivant la mention du bot | lisible |
 | g | g.1, g.2 | envoyer un sondage | `poll` absent |
 | i | `NotAutomated` | — | group DM avec le bot : il faudrait un jeton OAuth2 (MP-UR022A non livrée) |
-| k | k.0 à k.r7 | écrire, commande de message, transférer, mentionner rôle et `@everyone`, épingler, désactiver l'intent | témoins avec l'intent, puis message, transfert, mentions, réponse, réponse à la commande, liste et pins |
+| k | k.0 à k.r8 | écrire, commande de message, transférer, mentionner rôle et `@everyone`, épingler, désactiver l'intent | témoins avec l'intent, puis message, transfert, mentions, réponse, réponse à la commande, liste et pins |
 | l | l.1 | — | 403 `160014` |
 | m | m.1 ; m.2 à m.4 | — | 400 `50021` pour le message système du pin ; de même pour l'arrivée de `$Join` |
 | fin | k.z1, k.z2 | réactiver l'intent | — |
 
 **Relances.** Le salon temporaire disparaît avec la run : un cas se relance avec ce qui le prépare.
-`--steps a,j` ; `--steps b` ; `--steps a,c` ; `--steps a,d` ; `--steps 0,e` (`0` porte le don du rôle,
-que la sélection n'ajoute pas seule) ; `--steps f` ou `f,h` ; `--steps g` ; k à m, toujours
-`--steps k,l,m`. `0.flags` et `0.connect` sont ajoutés seuls à une sélection de a à j.
+`--steps a,j` ; `--steps b` ; `--steps a,c` ; `--steps a,d` ; `--steps e` (le don du rôle en fait partie,
+`e.0`) ; `--steps f` ou `f,h` ; `--steps g` ; k à m, toujours `--steps k,l,m`. `0.flags` et `0.connect` sont
+ajoutés seuls à une sélection de a à j.
+
+**Avant de conclure.**
+
+- h et f.5 : les consignes ne sont pas vérifiables par la complétion (jamais sur le contenu). Vérifier dans
+  le JSONL que le texte du message de `h.1` contient `<@` suivi de l'ID du bot, et que celui de `f.5` ne le
+  contient pas ; sinon h ou le témoin de f ne prouvent rien et se relancent (`--steps f,h`).
+- `k.6` mentionne à la fois le rôle du bot et `@everyone` : un `k.r3` lisible ne dirait pas lequel des
+  deux l'explique (e les sépare, avec l'intent activé).
+- k à m : comparer `k.r8` à `k.r1` (« Propagation », ci-dessus).
 
 **Écarts à la procédure** (au plan) : « le tiers » est l'opérateur, clic de j compris ; a et j partagent
 une réponse du bot ; réponses et transferts du bot portent `allowed_mentions {"parse": []}` ; les témoins

@@ -41,6 +41,9 @@ internal abstract record JsonExpectation
     /// <summary>The value is the string of this reference.</summary>
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
 
+    /// <summary>The value is a list of strings that holds the ID of this reference (the <c>roles</c> of a member).</summary>
+    internal sealed record Holds(Ref Reference) : JsonExpectation;
+
     /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
     internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
 
@@ -64,6 +67,7 @@ internal abstract record JsonExpectation
         this switch
         {
             IsReference reference => [reference.Reference],
+            Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
@@ -99,6 +103,7 @@ internal abstract record JsonExpectation
             Bits bits =>
                 $"a number with {(bits.Set ? "one" : "none")} of the bits {bits.Mask.ToString(System.Globalization.CultureInfo.InvariantCulture)} set",
             IsReference reference => reference.Reference.Label,
+            Holds holds => $"a list that holds {holds.Reference.Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
@@ -152,6 +157,9 @@ internal static class Json
 
     /// <summary>The value is the ID of a reference.</summary>
     public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);
+
+    /// <summary>The value is a list of strings that holds the ID of <paramref name="reference"/>.</summary>
+    public static JsonExpectation Holds(Ref reference) => new JsonExpectation.Holds(reference);
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);

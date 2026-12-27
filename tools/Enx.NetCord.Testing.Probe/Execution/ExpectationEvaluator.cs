@@ -150,6 +150,9 @@ internal static class ExpectationEvaluator
                 && value is JsonValue v
                 && v.TryGetValue<string>(out var s)
                 && s == resolve(reference.Reference),
+            JsonExpectation.Holds holds => value is JsonArray held
+                && resolve(holds.Reference) is { } wanted
+                && held.Any(e => e is JsonValue v && v.TryGetValue<string>(out var s) && s == wanted),
             JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
             JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
             JsonExpectation.Entry entry => value is JsonObject keyed

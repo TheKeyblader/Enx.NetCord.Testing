@@ -13,11 +13,21 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur128MessageContent : IProbeScenario
 {
-    /// <summary><c>GATEWAY_MESSAGE_CONTENT</c> and <c>GATEWAY_MESSAGE_CONTENT_LIMITED</c>, the flags of an application.</summary>
-    internal const long MessageContentFlags = (1L << 18) | (1L << 19);
+    /// <summary><c>GATEWAY_MESSAGE_CONTENT</c>: the intent of an application in 100 guilds or more, granted by a review.</summary>
+    private const long VerifiedIntentFlag = 1L << 18;
+
+    /// <summary><c>GATEWAY_MESSAGE_CONTENT_LIMITED</c>: the intent of an application in less than 100 guilds, a toggle of the portal.</summary>
+    private const long LimitedIntentFlag = 1L << 19;
+
+    /// <summary>Both flags: the application has the intent when one of them is set.</summary>
+    internal const long MessageContentFlags = VerifiedIntentFlag | LimitedIntentFlag;
 
     private const string Readable = "the content is readable";
     private const string Hidden = "the content is empty";
+
+    // How long the run waits for a change of the portal to reach the flags, then the REST answers: nothing documents it.
+    private static readonly TimeSpan BeforeReadingTheFlags = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan BeforeReadingTheMessages = TimeSpan.FromSeconds(60);
 
     private static readonly string[] ContentFields = ["content", "embeds", "attachments", "components", "poll"];
     private static readonly string[] CasesOfGroupA = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
@@ -74,9 +84,18 @@ internal sealed class Ur128MessageContent : IProbeScenario
                 "the operator types @everyone (e.3; k.6 in the group k, l, m): every member of $G1 is notified. The operator needs the permissions Mention @everyone and Create Polls there, the bot Manage Roles"
             )
         );
+        scenario.Deviation(
+            "k.6 names the role of the bot and @everyone in one message: a readable content at k.r3 would not say which of them explains it"
+        );
         scenario.CostsOf(
             Cost.Note(
                 "--steps k,l,m asks twice for a change in the Developer Portal (Bot > Privileged Gateway Intents): have it open, the intent enabled at the start"
+            ),
+            "k.0"
+        );
+        scenario.CostsOf(
+            Cost.Note(
+                "k to m are for an unverified test application that nothing else runs: while the intent is off, every session of this application that asks for it is refused (close 4014), and on a verified application the access was granted by a review"
             ),
             "k.0"
         );
@@ -102,7 +121,6 @@ internal sealed class Ur128MessageContent : IProbeScenario
             )
             .Precondition(CasesOfGroupA);
         scenario.Step("0.connect", "connect the bot with GUILDS and GUILD_MESSAGES, without MESSAGE_CONTENT").Connect(bot);
-        GiveRole(context, "0.role", role);
 
         // a, and the reply that j clicks.
         var a = Gesture(
@@ -143,7 +161,8 @@ internal sealed class Ur128MessageContent : IProbeScenario
                         channel,
                         Dispatch.Named("INTERACTION_CREATE").Where("data.custom_id", Json.Is("probe-ur128-j")),
                         "message.referenced_message.content",
-                        hidden: false
+                        hidden: false,
+                        given: replyA
                     )
                     .Window(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2))
             );
@@ -187,6 +206,7 @@ internal sealed class Ur128MessageContent : IProbeScenario
             .Rest(HttpMethod.Post, $"/interactions/{command}/{commandToken}/callback", ProbeAuth.None)
             .Query("with_response", "true")
             .Json($$"""{"type": 4, "data": {"content": "probe ur128 c response"} }""")
+            .Needs(a)
             .Expect(TargetInResponse())
             .ObserveShape("fields of the replied-to message in the response", "resource.message.referenced_message")
             .ExpectDispatches(bot, window =>
@@ -231,7 +251,9 @@ internal sealed class Ur128MessageContent : IProbeScenario
                 )
             );
 
-        // e
+        // e: what a role mention shows is judged only once the bot is read holding the role.
+        GiveRole(context, "e.0", role);
+        var holds = ReadRole(context, "e.held", role, "holder");
         var roleMention = Gesture(
             context,
             "e.1",
@@ -240,9 +262,11 @@ internal sealed class Ur128MessageContent : IProbeScenario
             Plain(user, roles: Json.Is(role)),
             "content",
             hidden: true,
-            "roleMention"
+            "roleMention",
+            given: holds
         );
-        Witness(context, "e.2", "witness: the role mention", roleMention, Read("content").WithBody("mention_roles[0]", Json.Is(role)));
+        Witness(context, "e.2", "witness: the role mention", roleMention, Read("content").WithBody("mention_roles[0]", Json.Is(role)))
+            .Needs(holds);
         var everyone = Gesture(
             context,
             "e.3",
@@ -336,12 +360,13 @@ internal sealed class Ur128MessageContent : IProbeScenario
         );
 
         scenario
-            .Step("k.0", "the application has the intent enabled: the messages of k to m are read with it first")
+            .Step("k.0", "the application is an unverified one with the intent enabled: the messages of k to m are read with it first")
             .Rest(HttpMethod.Get, $"/applications/@me")
-            .Expect(IntentFlags(enabled: true))
+            .Expect(UnverifiedWithTheIntent())
             .OnRequest()
             .Precondition(CasesOfGroupB);
         GiveRole(context, "k.role", role).OnRequest();
+        var holds = ReadRole(context, "k.held", role, "holderOfK", onRequest: true);
 
         var a = Gesture(
             context,
@@ -375,6 +400,7 @@ internal sealed class Ur128MessageContent : IProbeScenario
             .Query("with_response", "true")
             .Json($$"""{"type": 4, "data": {"content": "probe ur128 k response"} }""")
             .Capture("resource.message.id", out var responseOfK, "responseOfK")
+            .Needs(a)
             .Expect(TargetInResponse())
             .OnRequest();
         var forwarded = Gesture(
@@ -397,7 +423,8 @@ internal sealed class Ur128MessageContent : IProbeScenario
             "content",
             hidden: true,
             "mentions",
-            onRequest: true
+            onRequest: true,
+            given: holds
         );
         scenario
             .Step("k.7", "the operator pins that message")
@@ -434,16 +461,31 @@ internal sealed class Ur128MessageContent : IProbeScenario
             .Leaves(undo)
             .OnRequest();
         scenario
+            .Step("k.wait1", "let the change of the portal reach the flags of the application")
+            .Wait(BeforeReadingTheFlags, "a change of the portal may take a moment to show in the flags")
+            .OnRequest();
+        scenario
             .Step("k.off2", "the application no longer has the intent")
             .Rest(HttpMethod.Get, $"/applications/@me")
             .CaptureIfMatched("id", out var off, "intentOff")
-            .Expect(IntentFlags(enabled: false))
+            .Expect(
+                IntentFlags(
+                    enabled: false,
+                    "MESSAGE_CONTENT still shows as enabled: make sure it is enabled, launch again, and turn it off (and save) when k.off1 asks"
+                )
+            )
             .OnRequest()
             .Precondition(CasesOfGroupB);
+        scenario
+            .Step("k.wait2", "let the change reach the REST answers, which nothing says follow the flags at once")
+            .Wait(BeforeReadingTheMessages, "the REST answers may filter the content a moment after the flags")
+            .OnRequest();
 
         Reread(context, "k.r1", "read the plain message, also the target of the command", a, off, Emptied("content"));
         Reread(context, "k.r2", "read the forward", forwarded, off, Emptied("message_snapshots[0].message.content"));
-        Reread(context, "k.r3", "read the message with the mentions", mentions, off, Emptied("content"));
+        Witness(context, "k.r3", "read the message with the mentions", mentions, Emptied("content"))
+            .Needs(off, mentions, holds)
+            .OnRequest();
         Reread(
             context,
             "k.r4",
@@ -489,7 +531,8 @@ internal sealed class Ur128MessageContent : IProbeScenario
                     .Code(160014)
                     .Or("160014 with the status 400", Expect.Status(400).Code(160014))
                     .Or("accepted, the copy empty", Expect.Status(200).WithBody("message_snapshots[0].message.content", Json.Empty))
-                    .Or("accepted, the copy readable", Expect.Status(200))
+                    .Or("accepted, the copy readable", Expect.Status(200).WithBody("message_snapshots[0].message.content", Json.NotEmpty))
+                    .Or("accepted, without a readable copy", Expect.Status(200))
                     .Or("refused as forbidden with another code", Expect.Status(403))
                     .Or("refused with another code", Expect.Status(400))
             )
@@ -509,6 +552,16 @@ internal sealed class Ur128MessageContent : IProbeScenario
 
         JoinMessage(context, off);
 
+        // The control of the propagation: the same read as k.r1, after the forwards.
+        Reread(
+            context,
+            "k.r8",
+            "read the plain message again: another result than k.r1 shows a change still spreading",
+            a,
+            off,
+            Emptied("content")
+        );
+
         scenario
             .Step("k.z1", "the user enables the intent again")
             .Human(
@@ -519,7 +572,12 @@ internal sealed class Ur128MessageContent : IProbeScenario
         scenario
             .Step("k.z2", "the application has the intent again")
             .Rest(HttpMethod.Get, $"/applications/@me")
-            .Expect(IntentFlags(enabled: true))
+            .Expect(
+                IntentFlags(
+                    enabled: true,
+                    "MESSAGE_CONTENT still shows as disabled in the portal: enable it and save (nothing to launch again)"
+                )
+            )
             .Undoes(undo)
             .OnRequest();
     }
@@ -559,13 +617,31 @@ internal sealed class Ur128MessageContent : IProbeScenario
             .OnRequest();
     }
 
-    private static StepBuilder GiveRole(Context context, string number, Ref role)
-    {
-        var step = context
+    private static StepBuilder GiveRole(Context context, string number, Ref role) =>
+        context
             .Scenario.Step(number, "give the temporary role to the bot")
             .Rest(HttpMethod.Put, $"/guilds/{context.Guild}/members/{context.Scenario.Bot}/roles/{role}")
             .Expect(Expect.Status(204));
-        return step;
+
+    // The proof that the bot holds the role: the reference has a value only then, and what judges a role mention needs it.
+    private static Ref ReadRole(Context context, string number, Ref role, string name, bool onRequest = false)
+    {
+        var step = context
+            .Scenario.Step(number, "read that the bot holds the role")
+            .Rest(HttpMethod.Get, $"/guilds/{context.Guild}/members/{context.Scenario.Bot}")
+            .CaptureIfMatched("user.id", out var holds, name)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("roles", Json.Holds(role))
+                    .Or("the bot does not hold the role: what the role mention shows would prove nothing", Expect.Status(200))
+            );
+        if (onRequest)
+        {
+            step.OnRequest();
+        }
+
+        return holds;
     }
 
     // A message the operator makes: the gesture ends on it, and its content is judged in the window that holds that same dispatch.
@@ -579,14 +655,15 @@ internal sealed class Ur128MessageContent : IProbeScenario
         bool hidden,
         string name,
         bool omitted = false,
-        bool onRequest = false
+        bool onRequest = false,
+        Ref? given = null
     )
     {
         var step = context
             .Scenario.Step(number, title)
             .Human(instruction, HumanCompletion.Event(identify).In(context.Channel))
             .Capture("id", out var message, name)
-            .ExpectDispatches(context.Bot, window => Judged(window, context.Channel, identify, path, hidden, omitted: omitted));
+            .ExpectDispatches(context.Bot, window => Judged(window, context.Channel, identify, path, hidden, omitted, given));
         if (onRequest)
         {
             step.OnRequest();
@@ -595,14 +672,16 @@ internal sealed class Ur128MessageContent : IProbeScenario
         return message;
     }
 
-    // The expected shape first, the other one named: both record the shape of every content field.
+    // The expected shape first, the other one named: both record the shape of every content field. The scope also names what the
+    // window depends on (given): no frame is of it, but without its value (a skipped gesture) the window is inconclusive.
     private static DispatchWindowBuilder Judged(
         DispatchWindowBuilder window,
         Ref channel,
         DispatchMatcher identify,
         string path,
         bool hidden,
-        bool omitted = false
+        bool omitted = false,
+        Ref? given = null
     )
     {
         var empty = omitted ? Json.Omitted : Json.Empty;
@@ -612,7 +691,7 @@ internal sealed class Ur128MessageContent : IProbeScenario
             : ContentFields.Contains(path) ? ContentFields
             : [.. ContentFields, path];
         return window
-            .Scope(channel)
+            .Scope(given is null ? [channel] : [channel, given])
             .InOrder(identify.Where(path, hidden ? empty : Json.NotEmpty).ObservingShape(shapes))
             .Or(hidden ? Readable : Hidden, other =>
                 other.InOrder(identify.Where(path, hidden ? Json.NotEmpty : empty).ObservingShape(shapes))
@@ -677,7 +756,7 @@ internal sealed class Ur128MessageContent : IProbeScenario
             {
                 var used = Dispatch.Named("INTERACTION_CREATE").Where("data.target_id", Json.Is(target));
                 window
-                    .Scope(context.Channel)
+                    .Scope(context.Channel, target)
                     .InOrder(used.Where("data.resolved.messages", Json.Entry(target, "content", Json.NotEmpty)))
                     .Or(Hidden, other => other.InOrder(used.Where("data.resolved.messages", Json.Entry(target, "content", Json.Empty))))
                     .Window(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2));
@@ -727,15 +806,26 @@ internal sealed class Ur128MessageContent : IProbeScenario
             )
             .Or("the response has no referenced_message", Expect.Status(200).WithBody("resource.message.referenced_message", Json.Omitted));
 
-    private static RestExpectation IntentFlags(bool enabled) =>
+    private static RestExpectation IntentFlags(bool enabled, string otherwise) =>
         Expect
             .Status(200)
             .WithBody("flags", enabled ? Json.AnyBit(MessageContentFlags) : Json.NoBit(MessageContentFlags))
             .Or(
-                enabled
-                    ? "MESSAGE_CONTENT is disabled in the portal: enable it and launch again"
-                    : "MESSAGE_CONTENT is still enabled in the portal: turn it off, save, and launch again",
+                otherwise,
                 Expect.Status(200).WithBody("flags", enabled ? Json.NoBit(MessageContentFlags) : Json.AnyBit(MessageContentFlags))
+            );
+
+    private static RestExpectation UnverifiedWithTheIntent() =>
+        Expect
+            .Status(200)
+            .WithBody("flags", Json.AnyBit(LimitedIntentFlag))
+            .Or(
+                "the intent is that of a verified application: k to m are for an unverified test application",
+                Expect.Status(200).WithBody("flags", Json.AnyBit(VerifiedIntentFlag))
+            )
+            .Or(
+                "MESSAGE_CONTENT is disabled in the portal: enable it, leave it enabled, launch again, and turn it off when k.off1 asks",
+                Expect.Status(200).WithBody("flags", Json.NoBit(MessageContentFlags))
             );
 
     private static RestExpectation ForwardOfSystemMessage() =>

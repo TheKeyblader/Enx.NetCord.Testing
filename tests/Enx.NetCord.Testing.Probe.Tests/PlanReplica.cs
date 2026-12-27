@@ -27,6 +27,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
     /// <summary>The ID of a resource or of a capture, by the label of its reference.</summary>
     public string IdOf(string label) => _ids[label];
 
+    /// <summary>The same, or <see langword="null"/> when nothing gave it one (a gesture that was skipped).</summary>
+    public string? FindId(string label) => _ids.GetValueOrDefault(label);
+
     /// <summary>Gives a reference the ID of what a test made itself (the message of a gesture).</summary>
     public void Know(string label, string id) => _ids[label] = id;
 
@@ -143,6 +146,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     break;
                 case JsonExpectation.IsReference reference:
                     Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
+                    break;
+                case JsonExpectation.Holds holds:
+                    Set(ref root, body.Path, new JsonArray(Resolve(holds.Reference)));
                     break;
                 case JsonExpectation.Shape { Kind: ShapeKind.Empty }:
                     Set(ref root, body.Path, JsonValue.Create(string.Empty));

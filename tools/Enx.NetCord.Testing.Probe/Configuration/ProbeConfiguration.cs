@@ -161,7 +161,7 @@ internal sealed partial class ProbeConfiguration
         ("SecondBot:ApplicationId", "optional second bot application (its token is typed at launch)", false),
         ("UserAgentUrl", "URL put in the User-Agent (default: a neutral one)", false),
         ("Channels:Media", "a media channel of $G1 created by hand, which a bot cannot create ($Media)", false),
-        ("Channels:Join", "a channel of $G1 whose newest message is a join message, for UR-153 3 ($Join)", false),
+        ("Channels:Join", "a channel of $G1 whose newest message is a join message, for UR-153 3 and UR-128 m.2 to m.4 ($Join)", false),
         ("Stickers:G2Sticker", "ID of a sticker of a guild the bot is NOT in, for UR-080 6 ($G2Sticker)", false),
     ];
 
