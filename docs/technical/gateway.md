@@ -1086,9 +1086,8 @@ handlers ».
 
 ## Écarts entre le code et l'ADR 0009
 
-Le premier contredit une phrase du § 1, démentie par une observation (l'observé l'emporte, UR-061) : un amendement est à
-rédiger par l'`architect`. Les autres ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte sur
-l'amendement 04D de l'ADR 0004.
+Le premier contredit une phrase du § 1, démentie par une observation du vrai Discord, qui l'emporte (UR-061). Les autres
+ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte sur l'amendement 04D de l'ADR 0004.
 
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |

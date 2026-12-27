@@ -325,7 +325,7 @@ internal sealed class FakeGatewayServer
                     }
                     else if (!ProcessSessionCommand(connection.Session, opcode.Value, data))
                     {
-                        // « or an invalid payload for an opcode » (4001), like a malformed IDENTIFY (hypothesis, UR-144).
+                        // « or an invalid payload for an opcode » (4001), like a malformed presence of IDENTIFY (hypothesis, UR-144).
                         CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
                     }
 
