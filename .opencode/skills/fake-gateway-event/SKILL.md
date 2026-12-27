@@ -239,6 +239,9 @@ Pièges et conventions de test :
   `voice.Join(userId, options)`, `voice.Leave(userId)`, `guild.SetMemberMute`/`SetMemberDeaf` (en vocal seulement ; modèle :
   `SeedVoiceGatewayTests`), qui déplacent ou déconnectent aussi le bot une fois entré par son op 4.
   `discord.State.SetVoiceState(StateCaller.Fixture, …)` est réservé aux tests de cette opération.
+- **Réaction avec un emoji personnalisé** : semer l'emoji d'abord (`guild.Emoji("wave", id: …, options: new() { Animated = true })`
+  ou `discord.Seed.ApplicationEmoji`), avant l'`IDENTIFY` pour qu'il soit dans le cache de NetCord ; sans lui, le `PUT` rend 400
+  `10014` et le seed lève. Le nom écrit dans `name:id` ne compte pas : le `d` porte celui de l'emoji semé.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.

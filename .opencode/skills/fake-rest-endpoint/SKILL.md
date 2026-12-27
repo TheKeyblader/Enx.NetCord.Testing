@@ -219,6 +219,17 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
 
+**Emojis** (`Rest/Routes/Emojis/`, `State/Expressions.cs`, `FakeDiscordState.Emojis.cs`)
+
+Modèle, opérations et règle des réactions : [`state.md`](../../../docs/technical/state.md), « Emojis et stickers ».
+
+- **Ce que porte l'objet guilde** (emojis, plus tard stickers) va dans `GuildSnapshot`, rempli par `SnapshotOf` :
+  le REST, `GUILD_CREATE` et `GUILD_UPDATE` le rendent sans toucher à `Gateway/`.
+- **DTO partagé entre une route et une liste imbriquée** : la propriété que la liste imbriquée omet (`user`) est
+  nullable `WhenWritingNull`, et l'appelant du `*Wire` la demande (`EmojiWire.ToEmoji(emoji, withUser:)`).
+- Tests : un `name:id` avec lequel réagir se sème d'abord (`guild.Emoji("wave", id: …)` ou
+  `discord.Seed.ApplicationEmoji("wave")`), sinon 400 `10014` par REST et `InvalidOperationException` par le seed.
+
 **Invitations** (`Rest/Routes/Invites/`, `State/Invites.cs`, `FakeDiscordState.Invites.cs`)
 
 Modèle, ordre des refus et messages : [`state.md`](../../../docs/technical/state.md), « Invitations » ;

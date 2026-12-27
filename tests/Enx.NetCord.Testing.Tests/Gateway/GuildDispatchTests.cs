@@ -65,6 +65,33 @@ public sealed class GuildDispatchTests
         Assert.Equal(Id(guild.Id), Assert.Single(d.GetProperty("roles").EnumerateArray()).GetProperty("id").GetString());
     }
 
+    [Fact, Parity("GUILD_UPDATE")]
+    public async Task ModifyGuild_EmojiSeededAfterReady_GuildUpdateBringsItToTheCache()
+    {
+        // The emoji facts have no dispatch until M3-03E, even with the intent of GUILD_EMOJIS_UPDATE: the pump and FlushAsync pass over them.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var wave = guild.Emoji("wave");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildEmojisAndStickers });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var before = client.SequenceNumber;
+
+        var party = guild.Emoji("party", options: new() { Animated = true });
+        discord.Seed.ApplicationEmoji("app");
+        await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal(before, client.SequenceNumber);
+        Assert.Equal([wave], client.Cache.Guilds[guild.Id].Emojis.Keys);
+
+        await client.Rest.ModifyGuildAsync(guild.Id, o => o.Name = "Renamed", cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(before + 1, client.SequenceNumber);
+        var emojis = client.Cache.Guilds[guild.Id].Emojis;
+        Assert.Equal([wave, party], emojis.Keys.Order());
+        Assert.Equal(("party", true, true), (emojis[party].Name, emojis[party].Animated, emojis[party].Available));
+    }
+
     [Fact, Parity("GUILD_UPDATE"), Parity("CHANNEL_DELETE")]
     public async Task DeleteChannel_DesignatedAsSystemChannel_GuildUpdateCarriesTheClearedSetting()
     {

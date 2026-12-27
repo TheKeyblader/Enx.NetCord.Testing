@@ -26,6 +26,9 @@ internal sealed class ApplicationEntity(ulong id, string name, long ordinal)
     internal string Name { get; set; } = name;
     internal string Description { get; set; } = string.Empty;
 
+    // The application's custom emojis, in creation order.
+    internal List<ulong> EmojiIds { get; } = [];
+
     internal ApplicationSnapshot ToSnapshot() => new(Id, Name, Description, Snowflake.CreatedAt(Id), Ordinal);
 }
 
@@ -52,6 +55,7 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     internal List<ulong> ChannelIds { get; } = [];
     internal List<ulong> RoleIds { get; } = [];
     internal List<ulong> MemberUserIds { get; } = [];
+    internal List<ulong> EmojiIds { get; } = [];
 
     internal GuildSnapshot ToSnapshot() =>
         new(Id, Name, OwnerId, IconHash, Description, Snowflake.CreatedAt(Id), Ordinal) { Settings = Settings };

@@ -203,6 +203,7 @@ public sealed class RemoveReactionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
+        guild.Emoji("wave", id: 123456789012345678);
         general.Reaction(message, "wave:123456789012345678", alice);
         using var rest = discord.CreateRestClient();
 

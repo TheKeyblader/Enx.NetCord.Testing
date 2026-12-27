@@ -47,23 +47,143 @@ public sealed class AddReactionTests
     [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     public async Task AddMessageReactionAsync_CustomEmoji_IsStoredByItsId()
     {
+        // The name given is not compared with the emoji's (hypothesis, UR-077).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var message = general.Message("hello", guild.Member("alice"));
+        guild.Emoji("wave", id: CustomEmojiId);
         using var rest = discord.CreateRestClient();
 
-        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct);
         await rest.AddMessageReactionAsync(
             general.Id,
             message,
             new ReactionEmojiProperties("renamed", CustomEmojiId),
             cancellationToken: Ct
         );
+        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct);
 
         var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
         Assert.Equal((CustomEmojiId, "wave"), (reaction.Emoji.Id, reaction.Emoji.Name));
         Assert.Equal(1, reaction.Count);
+    }
+
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    public async Task AddMessageReactionAsync_AnimatedEmoji_WritesAnimatedOnTheReaction()
+    {
+        // `animated` written only when true is a hypothesis (UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        var still = guild.Emoji("still");
+        var party = guild.Emoji("party", options: new() { Animated = true });
+        using var rest = discord.CreateRestClient();
+
+        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("still", still), cancellationToken: Ct);
+        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("party", party), cancellationToken: Ct);
+
+        using var document = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{message}");
+        var reactions = document.RootElement.GetProperty("reactions");
+        Assert.False(reactions[0].GetProperty("emoji").TryGetProperty("animated", out _));
+        Assert.True(reactions[1].GetProperty("emoji").GetProperty("animated").GetBoolean());
+    }
+
+    [Theory]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("10014")]
+    [InlineData("unknown")]
+    [InlineData("unavailable")]
+    [InlineData("guild without the bot")]
+    public async Task AddMessageReactionAsync_CustomEmojiTheBotCannotUse_Returns400UnknownEmojiAndStoresNothing(string which)
+    {
+        // 400 for an unknown emoji is observed (UR-014); the two other refusals are a hypothesis (UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        var emoji = which switch
+        {
+            "unavailable" => guild.Emoji("wave", options: new() { Available = false }),
+            "guild without the bot" => discord.Seed.Guild("Elsewhere", withBot: false).Emoji("wave"),
+            _ => CustomEmojiId,
+        };
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", emoji), cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
+        Assert.Empty(discord.State.FindMessage(general.Id, message)!.Reactions);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Theory]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [InlineData("application")]
+    [InlineData("other guild of the bot")]
+    public async Task AddMessageReactionAsync_EmojiOfTheApplicationOrOfAnotherGuildOfTheBot_IsAccepted(string owner)
+    {
+        // Usability of a new reaction (ADR 0017, § 4; hypothesis, UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        var emoji = owner == "application" ? discord.Seed.ApplicationEmoji("wave") : discord.Seed.Guild("Other").Emoji("wave");
+        using var rest = discord.CreateRestClient();
+
+        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", emoji), cancellationToken: Ct);
+
+        var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
+        Assert.Equal(emoji, reaction.Emoji.Id);
+    }
+
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    public async Task AddMessageReactionAsync_ReactionAlreadyOnTheMessage_IsJoinedWithoutLookingTheEmojiUp()
+    {
+        // The emoji cannot be used by the bot for a new reaction, yet the one a user started is joined (UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("hello", alice);
+        var emoji = guild.Emoji("wave", options: new() { Available = false });
+        general.Reaction(message, $"wave:{emoji}", alice);
+        using var rest = discord.CreateRestClient();
+
+        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", emoji), cancellationToken: Ct);
+
+        var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
+        Assert.Equal((2, true), (reaction.Count, reaction.Me));
+    }
+
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("10014")]
+    public async Task AddMessageReactionAsync_TwentyReactionsAndAnUnknownCustomEmoji_Returns10014BeforeTheLimit()
+    {
+        // The order between the two refusals is a hypothesis (UR-077).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("popular", alice);
+        for (var i = 0; i < FakeDiscordState.MaxDistinctReactions; i++)
+        {
+            general.Reaction(message, char.ConvertFromUtf32(0x1F600 + i), alice);
+        }
+
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
     }
 
     [Fact]
@@ -285,6 +405,7 @@ public sealed class AddReactionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var message = general.Message("hello", guild.Member("alice"));
+        guild.Emoji("star_struck", id: 123);
         using var rest = discord.CreateRestClient();
 
         await using var stream = await rest.SendRequestAsync(

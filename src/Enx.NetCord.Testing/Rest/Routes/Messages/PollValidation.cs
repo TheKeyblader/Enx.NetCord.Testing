@@ -167,7 +167,7 @@ internal static class PollValidation
         return new PollAnswerInput(text, emoji);
     }
 
-    // `id` for a custom emoji, `name` for a default one; neither is looked up (emojis of a guild are not modeled before M4-REST-04).
+    // `id` for a custom emoji, `name` for a default one; the emoji of a poll is not checked, neither looked up (ADR 0017, § 7).
     // An object with neither (`{}`, or both null) is no emoji: the caller then judges the answer as one without an emoji.
     private static PollEmojiValue? ReadEmoji(JsonElement media, FormErrors errors)
     {

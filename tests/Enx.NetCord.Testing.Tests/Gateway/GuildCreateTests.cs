@@ -95,7 +95,7 @@ public sealed class GuildCreateTests
             discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             member.GetProperty("user").GetProperty("id").GetString()
         );
-        // emojis and stickers: empty until the state models them (ADR 0017, M4-REST-04A).
+        // emojis: this guild has none (Identify_GuildWithEmojis_… has some); stickers: empty until the state models them (M4-REST-04).
         foreach (
             var empty in new[]
             {
@@ -114,6 +114,29 @@ public sealed class GuildCreateTests
         }
 
         Assert.False(d.TryGetProperty("approximate_member_count", out _));
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task Identify_GuildWithEmojis_GuildCreateCarriesThemWithoutTheirUser()
+    {
+        // The whole emojis in creation order, without `user`: hypothesis, to be confirmed (UR-081).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var mods = guild.Role("mods");
+        var wave = guild.Emoji("wave", options: new() { Roles = [mods] });
+        var party = guild.Emoji("party", options: new() { Animated = true, Available = false });
+        discord.Seed.ApplicationEmoji("app"); // not an emoji of the guild
+        using var connection = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds);
+
+        var d = await DispatchTestSupport.ReceiveDispatchAsync(connection, "GUILD_CREATE");
+
+        Assert.Equal(
+            [
+                $$"""{"id":"{{wave}}","name":"wave","roles":["{{mods}}"],"require_colons":true,"managed":false,"animated":false,"available":true}""",
+                $$"""{"id":"{{party}}","name":"party","roles":[],"require_colons":true,"managed":false,"animated":true,"available":false}""",
+            ],
+            d.GetProperty("emojis").EnumerateArray().Select(emoji => emoji.GetRawText())
+        );
     }
 
     [Fact, Parity("READY"), Parity("GUILD_CREATE"), Parity("intents-filter")]

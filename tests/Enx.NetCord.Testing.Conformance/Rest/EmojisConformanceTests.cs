@@ -1,0 +1,65 @@
+using System.Net;
+using Enx.NetCord.Testing.Conformance.Contract;
+using NetCord.Rest;
+using Xunit;
+
+namespace Enx.NetCord.Testing.Conformance.Rest;
+
+/// <summary>
+/// Emoji routes (M4-REST-04A) driven through the real NetCord <see cref="RestClient"/>, with every response checked against the OpenAPI
+/// contract in strict mode, and the guild objects that carry emojis.
+/// </summary>
+[Trait("Category", "Conformance")]
+public sealed class EmojisConformanceTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/emojis")]
+    public async Task GetGuildEmojisAsync_SeededEmojis_ConformsToEmojiResponseList()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var role = guild.Role("Moderators");
+        guild.Emoji("wave");
+        guild.Emoji("party", options: new() { Animated = true, Roles = [role] });
+        using var rest = discord.CreateRestClient();
+
+        var emojis = await rest.GetGuildEmojisAsync(guild.Id, cancellationToken: Ct);
+
+        Assert.Equal(2, emojis.Count);
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/emojis");
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/emojis")]
+    [Parity("50001")]
+    public async Task GetGuildEmojisAsync_GuildWithoutTheBot_Returns50001WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildEmojisAsync(elsewhere.Id, cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/emojis");
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}")]
+    [Parity("GET /guilds/{guild_id}/preview")]
+    public async Task GetGuildAndPreview_GuildWithEmojis_Conform()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        guild.Emoji("wave");
+        using var rest = discord.CreateRestClient();
+
+        await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
+        await rest.GetGuildPreviewAsync(guild.Id, cancellationToken: Ct);
+
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}");
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/preview");
+    }
+}

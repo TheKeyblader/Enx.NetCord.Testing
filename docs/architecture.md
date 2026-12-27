@@ -70,7 +70,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
   interactions d'une application installée par l'utilisateur),
-  [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
+  [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (acceptée ; livré par M4-REST-04A : emojis d'une guilde et
+  de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; à implémenter, M4-REST-04 : stickers, `guild.Sticker`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -89,7 +90,10 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   ([ADR 0007](adr/0007-interaction-model.md), amendements 07B et 07C : éphémères, refus gardés, signal
   de réveil) ; emojis personnalisés et stickers ([ADR 0017](adr/0017-custom-emojis-and-stickers.md),
   acceptée : une entité d'emoji à propriétaire, guilde ou application, que toute nouvelle réaction doit
-  trouver ; à implémenter, M4-REST-04A et M4-REST-04).
+  trouver ; livré par M4-REST-04A : cette entité, la liste d'une guilde (`GET /guilds/{guild_id}/emojis`), les emojis
+  dans l'objet guilde et la règle des réactions ; à implémenter : les autres routes d'emojis, les stickers et leur
+  seed (M4-REST-04), `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (M3-03E) ; détail dans
+  [`state.md`](technical/state.md), « Emojis et stickers »).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST

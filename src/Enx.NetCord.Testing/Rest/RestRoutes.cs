@@ -1,6 +1,7 @@
 using Enx.NetCord.Testing.Rest.Routes.Bans;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Commands;
+using Enx.NetCord.Testing.Rest.Routes.Emojis;
 using Enx.NetCord.Testing.Rest.Routes.Gateway;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
@@ -29,6 +30,7 @@ internal static class RestRoutes
         .. UserRoutes.Bindings,
         .. ChannelRoutes.Bindings,
         .. GuildRoutes.Bindings,
+        .. EmojiRoutes.Bindings,
         .. MessageRoutes.Bindings,
         .. ReactionRoutes.Bindings,
         .. MemberRoutes.Bindings,

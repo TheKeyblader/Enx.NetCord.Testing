@@ -5,15 +5,15 @@ namespace Enx.NetCord.Testing.State;
 
 /// <summary>
 /// An emoji a message can be reacted with: a unicode emoji (<see cref="Id"/> is <see langword="null"/>, <see cref="Name"/> is
-/// the emoji itself) or a custom one (<see cref="Id"/> is its snowflake, <see cref="Name"/> the name it was first used with).
+/// the emoji itself) or a custom one (<see cref="Id"/> is its snowflake; the reaction keeps the real <see cref="Name"/> and
+/// <see cref="Animated"/> read when it was created).
 /// A custom emoji is identified by its ID alone, as Discord does; a unicode emoji by its characters.
 /// </summary>
 /// <param name="Name">The unicode emoji, or the name of the custom emoji.</param>
 /// <param name="Id">The custom emoji ID, or <see langword="null"/> for a unicode emoji.</param>
-internal readonly record struct ReactionEmoji(string Name, ulong? Id)
+/// <param name="Animated">Whether the custom emoji is animated; it takes no part in the equality.</param>
+internal readonly record struct ReactionEmoji(string Name, ulong? Id, bool Animated = false)
 {
-    private const int MaxCustomNameLength = 32;
-
     // ℹ (information source) is the only code point that is both a letter (Ll) and an emoji in Unicode's emoji-data.txt.
     private const int InformationSource = 0x2139;
 
@@ -39,7 +39,8 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
     /// (U+2139) is excepted: Unicode classes it as a letter but also as an emoji (deduced from the Unicode table, not observed,
     /// UR-140). Symbols that are no emoji, such as <c>€</c>, are still accepted (known limit, UR-140). The variation
     /// selector is not normalized, so <c>❤</c> and <c>❤️</c> are two emojis, as observed. A custom emoji needs a name of letters, digits
-    /// and underscores and a snowflake ID; its existence is not checked until the emojis of a guild are modeled (M4-REST-04A).
+    /// and underscores (at most <see cref="EmojiRules.MaxNameLength"/>) and a snowflake ID. Only the form is judged here: whether the emoji
+    /// exists is judged by <c>FakeDiscordState.AddReaction</c>, for a new reaction only.
     /// </remarks>
     /// <param name="segment">The decoded path segment.</param>
     /// <param name="emoji">The emoji on success.</param>
@@ -57,8 +58,8 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
         {
             var name = segment[..colon];
             if (
-                name.Length is 0 or > MaxCustomNameLength
-                || !name.All(static c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')
+                name.Length is 0 or > EmojiRules.MaxNameLength
+                || !name.All(EmojiRules.IsNameCharacter)
                 || !ulong.TryParse(segment.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
                 || id == 0
             )

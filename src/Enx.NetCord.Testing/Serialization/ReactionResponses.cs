@@ -12,6 +12,11 @@ internal sealed class MessageReactionEmojiResponse
     /// <summary>Gets the unicode emoji, or the name of the custom emoji.</summary>
     [JsonPropertyName("name")]
     public required string? Name { get; init; }
+
+    /// <summary>Gets whether the custom emoji is animated; written only when it is (hypothesis, UR-077).</summary>
+    [JsonPropertyName("animated")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Animated { get; init; }
 }
 
 /// <summary>The Discord <c>MessageReactionCountDetailsResponse</c>.</summary>
