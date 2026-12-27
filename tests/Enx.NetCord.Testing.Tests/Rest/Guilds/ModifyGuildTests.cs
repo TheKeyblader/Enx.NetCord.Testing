@@ -286,6 +286,31 @@ public sealed class ModifyGuildTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}")]
     [Parity("50035")]
+    public async Task SendRequest_PatchWithATooShortNameAndAnUnknownVerificationLevel_ReportsTheConversionAlone()
+    {
+        // A conversion error cuts the constraints, observed on the PATCH of a guild (UR-004, fourth run; UR-074).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"name":"x","verification_level":99}"""),
+                $"/guilds/{guild.Id}",
+                cancellationToken: Ct
+            )
+        );
+
+        Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(exception, "verification_level")).Code);
+        var error = Assert.IsType<RestErrorGroup>(exception.Error!.Error);
+        Assert.Equal(["verification_level"], error.Errors.Keys);
+        Assert.Equal("Test", discord.State.FindGuild(guild.Id)!.Name);
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}")]
+    [Parity("50035")]
     public async Task ModifyGuildAsync_ChannelSettingNamingTheWrongChannel_Returns50035OnThatFieldAndChangesNothing()
     {
         await using var discord = FakeDiscord.Create();

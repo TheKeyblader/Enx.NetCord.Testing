@@ -39,9 +39,9 @@ internal sealed class FormErrors
 
     /// <summary>
     /// Gets whether a code is a conversion error: the value could not be read as the type of the field. These are the <c>*_TYPE_COERCE</c> codes
-    /// (<c>NUMBER</c>, <c>BIGINT</c>, <c>ENUM</c>), the <c>*_TYPE_CONVERT</c> codes (<c>BOOLEAN</c>, <c>MODEL</c>), <c>BASE_TYPE_BAD_TYPE</c> and
-    /// <c>DATE_TIME_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074), <c>BOOLEAN_TYPE_CONVERT</c> and
-    /// <c>ENUM_TYPE_COERCE</c> (UR-004, fourth run); the others are extrapolated (UR-074).
+    /// (<c>NUMBER</c>, <c>BIGINT</c>, <c>ENUM</c>), the <c>*_TYPE_CONVERT</c> codes (<c>BOOLEAN</c>, <c>STRING</c>, <c>MODEL</c>),
+    /// <c>BASE_TYPE_BAD_TYPE</c> and <c>DATE_TIME_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074),
+    /// <c>BOOLEAN_TYPE_CONVERT</c> and <c>ENUM_TYPE_COERCE</c> (UR-004, fourth run); that the others cut too is extrapolated (UR-074).
     /// </summary>
     /// <param name="code">The text code.</param>
     /// <returns><see langword="true"/> for a conversion error.</returns>

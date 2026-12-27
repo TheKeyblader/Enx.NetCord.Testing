@@ -212,7 +212,7 @@ internal sealed partial class FakeDiscordState
                 var kind = channel.Kind;
                 if (input.Type is { } type && type != (int)kind)
                 {
-                    // A channel that never converts (voice, stage, category, forum, media) refuses any other type (UR-004, second run, 11.b).
+                    // A channel that never converts (voice, stage, category, forum, media) refuses any other type (UR-004, second and fourth runs).
                     if (ChannelTraits.ConvertibleTo(kind).IsEmpty)
                     {
                         return new StateFailure(StateFailureKind.ChannelTypeNotChangeable, channel.Id);

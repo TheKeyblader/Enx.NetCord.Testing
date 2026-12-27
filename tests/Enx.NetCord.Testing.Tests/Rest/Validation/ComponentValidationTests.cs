@@ -693,8 +693,9 @@ public sealed class ComponentValidationTests
 
         Assert.Empty(Errors(Array(RowOf(ChannelSelect("[0,2,16]")))));
 
-        // 6 and 21 are inside the ChannelTypes enumeration (observed for a channel's type, UR-004 third run 7.f, 7.g); 7 is not.
-        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[6,21]")))));
+        // 6, 17, 20 and 21 are inside the ChannelTypes enumeration (observed for a channel's type, UR-004, third run 7.f and 7.g for 6 and 21,
+        // fourth run for 17 and 20); 7 is not.
+        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[6,17,20,21]")))));
         Assert.Equal(["components.0.components.0.channel_types.1=ENUM_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[0,7]")))));
         Assert.Equal(["components.0.components.0.channel_types.0=NUMBER_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[null]")))));
         Assert.Equal(["components.0.components.0.channel_types=BASE_TYPE_ARRAY_UNIQUE"], Errors(Array(RowOf(ChannelSelect("[4,4]")))));

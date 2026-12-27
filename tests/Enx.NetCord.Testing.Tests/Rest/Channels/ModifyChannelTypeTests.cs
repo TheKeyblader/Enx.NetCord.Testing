@@ -274,8 +274,8 @@ public sealed class ModifyChannelTypeTests
 
         var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
 
-        // UR-004, second run, 11.b (observed 2026-12-03 for a voice channel; stage, category, forum and media: extrapolation, UR-010): whatever the type
-        // asked for, CHANNEL_TYPE_CHANGE_INVALID without a final period, alone.
+        // UR-004, second run, 11.b (observed 2026-12-03 for a voice channel) and fourth run (observed 2026-12-27 for a stage channel, a category and a
+        // forum; media: extrapolation): whatever the type asked for, CHANNEL_TYPE_CHANGE_INVALID without a final period, alone.
         var error = Assert.Single(FieldErrors(exception, "type"));
         Assert.Equal(("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"), (error.Code, error.Message));
         var stored = discord.State.FindChannel(channel.Id)!;

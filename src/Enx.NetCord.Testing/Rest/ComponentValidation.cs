@@ -557,7 +557,7 @@ internal static class ComponentValidation
         }
     }
 
-    // channel_types of a channel select: an array of the ChannelTypes enumeration (a $ref, the one a channel's `type` is checked against, 6 and 21
+    // channel_types of a channel select: an array of the ChannelTypes enumeration (a $ref, the one a channel's `type` is checked against, 6, 17, 20 and 21
     // included: FormValidation.ChannelTypeEnumeration; read as int32, then ENUM_TYPE_COERCE), each once (uniqueItems). A repeated value is judged
     // only when every item is valid.
     private static void ReadChannelTypes(JsonElement select, FormErrors scope)

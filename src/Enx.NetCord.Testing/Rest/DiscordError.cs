@@ -287,8 +287,8 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 <c>50035</c> on <c>type</c>, <c>CHANNEL_TYPE_CHANGE_INVALID</c> "This channel's type cannot be changed" (no final period): the channel is of a
-    /// type that never converts (voice, observed; stage, category, forum and media, extrapolated) and the request asks for another type. Observed on
-    /// Discord for a voice channel (UR-004, second run, 11.b).
+    /// type that never converts and the request asks for another type. Observed on Discord for a voice channel (UR-004, second run, 11.b), then for a
+    /// stage channel, a category and a forum (fourth run); a media channel is extrapolated.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError ChannelTypeChangeInvalid() =>

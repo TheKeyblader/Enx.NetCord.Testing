@@ -445,6 +445,7 @@ public sealed class FormValidationTests
     [InlineData("BIGINT_TYPE_COERCE", true)]
     [InlineData("ENUM_TYPE_COERCE", true)]
     [InlineData("BOOLEAN_TYPE_CONVERT", true)]
+    [InlineData("STRING_TYPE_CONVERT", true)]
     [InlineData("MODEL_TYPE_CONVERT", true)]
     [InlineData("BASE_TYPE_BAD_TYPE", true)]
     [InlineData("DATE_TIME_TYPE_PARSE", true)]
