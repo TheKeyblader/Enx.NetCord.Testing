@@ -531,6 +531,21 @@ public sealed class DiscordErrorTests
     }
 
     [Fact]
+    [Parity("50035")]
+    public void FromStateFailure_AnnouncementChannelRequiresNews_ListsTheOtherChannelTypesBetweenBraces()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.AnnouncementChannelRequiresNews, 1));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
+        using var json = JsonDocument.Parse(error.ToJson());
+        var field = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors")[0];
+        Assert.Equal(
+            ("BASE_TYPE_CHOICES", "Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}."),
+            (field.GetProperty("code").GetString(), field.GetProperty("message").GetString())
+        );
+    }
+
+    [Fact]
     [Parity("40032")]
     public void FromStateFailure_UserNotConnectedToVoice_MapsTo40032()
     {

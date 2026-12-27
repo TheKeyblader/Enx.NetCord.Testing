@@ -85,7 +85,7 @@ internal readonly record struct ChannelTraits(
     /// The kinds a guild channel of the kind converts to, the kind itself excluded (ADR 0013, § 5): the only conversion is text &lt;-&gt; announcement.
     /// This is the reading <em>by kind</em>: it tells a channel that converts (<c>BASE_TYPE_CHOICES</c>) from one that never does
     /// (<c>CHANNEL_TYPE_CHANGE_INVALID</c>). What a guild lets a caller convert to is the other reading, in the state (<c>CanBecome</c>: the bot
-    /// turns a channel into an announcement channel only in a guild with <c>NEWS</c>, ADR 0005, amendment 05C, revision M1-ADR-05G).
+    /// turns a channel into an announcement channel only in a guild with <c>NEWS</c>, ADR 0005, amendment 05C, and ADR 0018).
     /// </summary>
     /// <param name="kind">The kind of the channel.</param>
     /// <returns>The kinds it can become; empty for every other kind.</returns>

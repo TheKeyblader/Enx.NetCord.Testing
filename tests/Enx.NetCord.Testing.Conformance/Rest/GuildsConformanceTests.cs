@@ -183,7 +183,7 @@ public sealed class GuildsConformanceTests
     public async Task CreateGuildChannelAsync_EachFamily_ReturnsTheChannelAndConformsToGuildChannelResponse()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.Community, GuildFeatures.News]);
         var lobby = guild.Category("Lobby");
         using var rest = discord.CreateRestClient();
 
@@ -218,8 +218,8 @@ public sealed class GuildsConformanceTests
             cancellationToken: Ct
         );
 
-        // Type 16 (media) is not exercised here: the pinned spec's enumeration of channel types lacks it (ADR 0013, § 1), so its response
-        // cannot conform; it is covered by CreateGuildChannelAsync_EachChannelType_IsCreatedWithTheTypeOfTheRequest.
+        // Type 16 (media) is not exercised here: the bot cannot create one (ADR 0018), and the pinned spec's enumeration of channel types
+        // lacks it (ADR 0013, § 1).
         Assert.IsType<TextGuildChannel>(text);
         Assert.IsType<VoiceGuildChannel>(voice);
         Assert.IsType<CategoryGuildChannel>(category);

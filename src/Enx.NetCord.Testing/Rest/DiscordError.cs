@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -353,10 +354,11 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of (0,).": a text or announcement channel cannot become the requested type
-    /// (only text and announcement convert, and the bot turns a channel into an announcement channel only in a guild with <c>NEWS</c>, which no guild of
-    /// the fake has). Observed on Discord for a text channel of a guild without <c>NEWS</c> (UR-004 § 2 and second run, 2.a and 13.a, UR-065); the list is
-    /// the type of the channel plus the conversions the caller may make (ADR 0005, amendment 05C, revision M1-ADR-05G): <c>(0,)</c> for a text channel,
-    /// <c>(0, 5)</c> for an announcement channel (a choice of the fake). Used by <c>PATCH /channels/{channel_id}</c> only.
+    /// (only text and announcement convert, and the bot turns a channel into an announcement channel only in a guild with <c>NEWS</c>). The list is
+    /// the type of the channel plus the conversions the caller may make (ADR 0005, amendment 05C; ADR 0018): <c>(0,)</c> for a text channel of a
+    /// guild without <c>NEWS</c> (observed, UR-004 § 2 and second run, 2.a and 13.a), <c>(0, 5)</c> for a text channel of a guild with it (observed,
+    /// UR-010) and for an announcement channel (observed with <c>NEWS</c>, UR-010; a choice of the fake without it). Used by
+    /// <c>PATCH /channels/{channel_id}</c> only.
     /// </summary>
     /// <param name="choices">The values the field may take, ascending.</param>
     /// <returns>The error.</returns>
@@ -375,6 +377,20 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError ChannelTypeChangeInvalid() =>
         InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}.": an announcement channel
+    /// (type 5) is created in a guild without <c>NEWS</c>. The list is the channel types of a guild without 5, between braces. Observed on
+    /// Discord (UR-010).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError AnnouncementChannelRequiresNews()
+    {
+        var errors = new FormErrors();
+        var choices = ChannelValidators.GuildChannelTypes.Where(type => type != (int)ChannelKind.GuildAnnouncement).ToArray();
+        FormValidation.AddChoiceSet(errors, "type", choices);
+        return InvalidFormBody(errors);
+    }
 
     /// <summary>
     /// 400 <c>50035</c> on <c>sku_id</c>, <c>CHANNEL_STORE_SKU_INVALID</c>: a store channel (type 6) is created without an SKU. Observed on Discord
@@ -722,6 +738,7 @@ internal sealed class DiscordError
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
             StateFailureKind.CannotMessageUser => CannotMessageUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
+            StateFailureKind.AnnouncementChannelRequiresNews => AnnouncementChannelRequiresNews(),
             StateFailureKind.StoreChannelRequiresSku => StoreChannelRequiresSku(),
             StateFailureKind.AppChannelRequiresApplication => AppChannelRequiresApplication(),
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
