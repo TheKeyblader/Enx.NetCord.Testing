@@ -31,15 +31,29 @@ internal sealed class Ur024Roles : IProbeScenario
         var unknown = scenario.Unknown;
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Quota(
                 "guild role creations",
-                4,
+                1,
                 "about 250 role creations per 48 h and guild, refusals included; 2.a, 2.b, 7.a and 6.a if Discord accepts it"
             ),
+            "2.a",
+            "2.b",
+            "6.a",
+            "7.a"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "1.a and 1.b ask to delete and to move @everyone of $G1; 1.b has renumbered the other roles of $G1 (observed once): the positions of the roles below the bot's, read at 0.b, are put back by the cleanup, not by sweep if the run is killed; 5.a gives $Second a role of the run, which 5.b deletes"
             ),
+            "1.a",
+            "1.b",
+            "4.b",
+            "5.a",
+            "5.b",
+            "7.b"
+        );
+        scenario.Costs(
             Cost.Note(
                 "put the own role of the bot at the top of the roles of $G1, at position 3 or higher: 0.b checks it, and without it 1.b, 4 and 7 are not sent"
             )

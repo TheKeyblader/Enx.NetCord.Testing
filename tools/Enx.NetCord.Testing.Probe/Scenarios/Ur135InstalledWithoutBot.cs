@@ -53,11 +53,12 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             "10: that channel.app_permissions are those of the bot is read by comparing 10.run with 10c.run; the window only excludes the four response bits"
         );
 
+        scenario.CostsOf(Cost.Quota("global application-command creates", 1, "200 per day"), "0.global01", "0.global1");
+        // The effect covers gestures and messages all along the plan: it stands whatever the steps.
         scenario.Costs(
             Cost.Destructive(
                 "EVERY MEMBER OF $G2 IS ADMINISTRATOR from 6.run until you do 6.restore: $G2 must hold your test accounts only. The bot joins and leaves $G2 (7, 8), the authorization of $G2 changes, and two global commands probe-ur135… exist until the cleanup (after a killed run, `sweep` removes them). The messages sent in $CH2 stay there"
             ),
-            Cost.Quota("global application-command creates", 2, "200 per day"),
             Cost.Note(
                 "before the run (docs/technical/probe.md, \"Application installée par l'utilisateur\"): User Install enabled and the application installed on $Operator; $G2 authorized with the scope applications.commands ALONE, without the bot; $Operator owns $G2, $Second is a member without any role, @everyone has NOT \"Mention @everyone, @here and All Roles\" and not Administrator"
             ),

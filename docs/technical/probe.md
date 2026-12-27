@@ -523,8 +523,15 @@ Le compte porte sur les étapes de la run (`CostAnalyzer.Analyze(plan, étapes)`
 les requêtes, attentes, `IDENTIFY`, gestes, effets d'application, mentions réelles, entrées à défaire
 et `quotas` de `run.end` sont ceux des seules étapes retenues, ajoutées comprises ; le contrôle
 `IDENTIFY` de `GatewayPreflight` aussi. La préparation (`SetupResource`) tourne toujours et compte
-toujours. Un coût déclaré par le **scénario** vaut quelle que soit la sélection ; un coût déclaré par
-une **étape** (`StepBuilder.Costs`) ne compte que si elle en est. Sans `--steps`, `plan` affiche le
+toujours. Un coût déclaré par le **scénario** (`ScenarioBuilder.Costs`) vaut quelle que soit la
+sélection : ce que la préparation consomme ou perd, les `Cost.Note`, et les effets qui couvrent tout
+le plan (destruction d'UR-125 et d'UR-135). Un coût causé par des étapes se déclare sur elles
+(`ScenarioBuilder.CostsOf(coût, "1.a", "2"…)`, ou `StepBuilder.Costs`) et ne compte que si l'une
+d'elles est retenue ; une étape non déclarée est une erreur de plan. `Cost.Merge` additionne les
+quotas de même nom et même limite (un `QuotaCost` de 1 par étape qui crée), n'écrit qu'une fois un
+effet nommé par plusieurs étapes, et met les notes après les quotas et les effets. Un quota compte
+les créations **attendues** : les étapes dont le refus est attendu n'y sont pas, sauf UR-004 (toute
+demande de création de salon). Sans `--steps`, `plan` affiche le
 coût d'une run sans les étapes `OnRequest`, puis une ligne `on request` avec le coût de celles-ci.
 
 ### À défaire à la main
@@ -622,8 +629,10 @@ propre du bot est à la position `n` ou au-dessus.
 
 **Objet indexé par ID** (`data.resolved.channels`). `Json.Entry(ref, chemin, valeur)` s'applique au
 chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge `valeur` au `chemin`
-(`$` pour l'entrée elle-même). Il vaut pour un attendu REST comme pour un dispatch. Aucun scénario ne
-s'en sert aujourd'hui (UR-033 et UR-125 observent `data.resolved`).
+(`$` pour l'entrée elle-même). Il vaut pour un attendu REST comme pour un dispatch ; une entrée
+absente ne satisfait rien, `Json.Absent` compris. UR-033 juge ainsi l'entrée du salon choisi (1 :
+`$room` ; 3.run : le DM) et UR-125 celle de `$CH2` (1.run) ; le group DM de 7.run reste observé, son
+ID n'étant pas connu avant le geste.
 
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à

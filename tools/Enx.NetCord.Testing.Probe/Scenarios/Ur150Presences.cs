@@ -76,10 +76,13 @@ internal sealed class Ur150Presences : IProbeScenario
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
     {
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "151.3 asks $Second to LEAVE $G1: the roles and the nickname of $Second are lost and not given back; 151.1 rejoins with an invite link prepared BEFORE the run; if the run stops between them, rejoin by hand"
             ),
+            "151.3"
+        );
+        scenario.Costs(
             Cost.Note(
                 "before the run: $Operator AND $Second are Invisible, $Operator is in no voice channel; $Second has no custom status, runs no game and no music (activities go to the journal), is in no voice channel, does not own $G1 and has an invite link to it; Server Members and Presence intents enabled; bot has MANAGE_CHANNELS"
             ),

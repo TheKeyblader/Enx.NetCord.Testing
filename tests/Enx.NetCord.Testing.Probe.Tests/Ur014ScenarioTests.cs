@@ -233,7 +233,7 @@ public sealed class Ur014ScenarioTests
         var plan = ScenarioPlans.Build(new Ur014Reactions());
 
         Assert.Equal(["Guilds:G1", "Users:Operator"], plan.Requires);
-        Assert.Empty(plan.DeclaredCosts);
+        Assert.Empty(plan.AllCosts());
         Assert.Equal(["10.f"], plan.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
         Assert.DoesNotMatch(@"\d{15,}", PlanRenderer.Render(plan));
         Assert.Equal(62, CostAnalyzer.Analyze(plan).Requests);

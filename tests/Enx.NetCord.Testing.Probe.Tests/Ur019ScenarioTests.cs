@@ -203,7 +203,7 @@ public sealed class Ur019ScenarioTests
     [Fact]
     public void Plan_TheCostsShownAtTheConfirmationSayWhichSelectionsSkipAProtection()
     {
-        var costs = string.Join('\n', Plan.DeclaredCosts.Select(c => c.Describe()));
+        var costs = string.Join('\n', Plan.AllCosts().Select(c => c.Describe()));
 
         Assert.Contains("ALWAYS select 0 together with 2, 3 or 13", costs, StringComparison.Ordinal);
         Assert.Contains("are added to a selection of 14.b", costs, StringComparison.Ordinal);

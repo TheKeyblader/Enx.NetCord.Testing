@@ -120,11 +120,36 @@ public sealed class UserInstallScenarioTests
 
     private static JsonObject Command(string id) => new() { ["id"] = id, ["name"] = "probe" };
 
+    private static JsonObject Resolving(JsonObject data, string channel)
+    {
+        data["resolved"] = new JsonObject
+        {
+            ["channels"] = new JsonObject
+            {
+                [channel] = new JsonObject
+                {
+                    ["id"] = channel,
+                    ["type"] = 0,
+                    ["permissions"] = "8",
+                },
+            },
+        };
+        return data;
+    }
+
     private static JsonObject Click(string customId) => new() { ["custom_id"] = customId, ["component_type"] = 2 };
 
     private static string[] Ur125Payloads() =>
         [
-            Interaction(1, 2, Command(GlobalId), Owners(null, Ids.Operator), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "442368", null)),
+            Interaction(
+                1,
+                2,
+                // The channel option of 1.run: without the bot, the resolved channel has no app_permissions either.
+                Resolving(Command(GlobalId), Ids.CH2),
+                Owners(null, Ids.Operator),
+                0,
+                InGuild(Ids.G2, Ids.CH2, Ids.Operator, "442368", null)
+            ),
             Interaction(2, 3, Click("probe-ur125-go"), Owners(null, Ids.Operator), 0, InGuild(Ids.G2, Ids.CH2, Ids.Second, "311296", null)),
             Interaction(3, 2, Command(GlobalId), Owners(Ids.G1, Ids.Operator), 0, InGuild(Ids.G1, Ids.TempChannel, Ids.Operator, "8", "8")),
             Interaction(

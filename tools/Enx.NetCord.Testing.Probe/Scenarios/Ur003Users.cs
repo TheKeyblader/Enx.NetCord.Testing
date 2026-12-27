@@ -27,10 +27,11 @@ internal sealed class Ur003Users : IProbeScenario
         var otherBot = scenario.User("OtherBot");
         var unknown = scenario.Unknown;
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "step 3 gives the bot an avatar (a 1x1 WebP) and the cleanup removes it; the tool cannot put an earlier avatar back, so 3.0 stops step 3 when the bot has one (--steps 3 includes 3.0); if Discord refuses the removal (it limits how often an avatar changes), remove it in the developer portal"
-            )
+            ),
+            "3"
         );
         scenario.Deviation(
             "3 is run after 4: the point asks to change the avatar last (a rate limit), so the copy of GET /users/@me of 4 is taken before the change"

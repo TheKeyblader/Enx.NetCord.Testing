@@ -119,8 +119,9 @@ public sealed partial class Mp02BScenarioTests
         Assert.Equal(["3.a", "3.b"], plan.Steps.Where(s => s.OnRequest).Select(s => s.Number));
         Assert.DoesNotContain(plan.Selection(null).Steps, s => s.OnRequest);
         Assert.Contains(plan.Steps.Single(s => s.Number == "3.a").Costs, c => c is QuotaCost { Amount: 250 });
-        Assert.DoesNotContain(plan.DeclaredCosts, c => c is QuotaCost { Amount: >= 250 });
-        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
+        var byDefault = Probe.Plan.CostAnalyzer.Analyze(plan).Declared;
+        Assert.DoesNotContain(byDefault, c => c is QuotaCost { Amount: >= 250 });
+        Assert.Contains(byDefault, c => c is DestructiveCost);
     }
 
     [Fact]
@@ -241,7 +242,7 @@ public sealed partial class Mp02BScenarioTests
         var rest = plan.Steps.Where(s => s.Trigger == StepTrigger.Rest).Select(s => s.Number).ToList();
 
         Assert.Equal(["5.a", "5.b", "5.c"], rest.TakeLast(3));
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("LEAVE $G3", StringComparison.Ordinal));
+        Assert.Contains(plan.AllCosts(), c => c.Describe().Contains("LEAVE $G3", StringComparison.Ordinal));
         Assert.Equal(["Guilds:G1", "Guilds:G2", "Guilds:G3"], plan.Requires);
         Assert.Equal(["Guilds:G2"], plan.GuildsWithoutBot);
     }
@@ -389,8 +390,8 @@ public sealed partial class Mp02BScenarioTests
         var plan = PlanOf("UR-048");
 
         Assert.Equal(["7.a", "7.b", "7.c", "7.d"], plan.Steps.TakeLast(4).Select(s => s.Number));
-        Assert.Contains(plan.DeclaredCosts, c => c is QuotaCost { Amount: 24 });
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("REPLACES", StringComparison.Ordinal));
+        Assert.Contains(plan.AllCosts(), c => c is QuotaCost { Amount: 24 });
+        Assert.Contains(plan.AllCosts(), c => c.Describe().Contains("REPLACES", StringComparison.Ordinal));
     }
 
     [Fact]

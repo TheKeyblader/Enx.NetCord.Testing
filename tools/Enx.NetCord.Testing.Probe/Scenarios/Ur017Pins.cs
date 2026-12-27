@@ -33,9 +33,11 @@ internal sealed class Ur017Pins : IProbeScenario
         var spare = scenario.TempMessage(channel, "probe message, never pinned by step 1");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildMessageTyping);
 
-        scenario.Costs(
-            Cost.Quota("messages-create", 259, "5 messages per 5 s per channel: about 4 minutes of waits for the rate limit of the channel")
-        );
+        // 259 in all: the two messages of the preparation, the 251 of step 3, then one per message sent by a step.
+        const string ChannelRate = "5 messages per 5 s per channel: the 251 of step 3 take about 4 minutes of waits";
+        scenario.Costs(Cost.Quota("messages-create", 2, ChannelRate));
+        scenario.CostsOf(Cost.Quota("messages-create", 251, ChannelRate), "3.a");
+        scenario.CostsOf(Cost.Quota("messages-create", 1, ChannelRate), "6.b", "6.f", "6.o", "6.r", "6.v", "7.d");
         DeclareDeviations(scenario);
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_TYPING)").Connect(bot);

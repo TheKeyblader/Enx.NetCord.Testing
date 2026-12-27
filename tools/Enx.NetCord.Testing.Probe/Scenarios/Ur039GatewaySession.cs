@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur039GatewaySession : IProbeScenario
 {
-    private const int Identifies = 28;
+    private const string IdentifyLimit = "1000 IDENTIFY per 24 h per bot: past it Discord closes the sessions and resets the bot token";
     private const int DocumentedMinimum = 50;
     private const string Before = "(the fake before PAR-GW-06)";
     private const string Before08 = "(the fake before PAR-GW-08)";
@@ -34,13 +34,38 @@ internal sealed class Ur039GatewaySession : IProbeScenario
     /// <inheritdoc />
     public void Describe(ScenarioBuilder scenario)
     {
-        scenario.Costs(
-            Cost.Quota(
-                "identify",
-                Identifies,
-                "1000 IDENTIFY per 24 h per bot: past it Discord closes the sessions and resets the bot token"
-            )
+        // One per IDENTIFY frame of the step, two for 5.a.
+        var identify = Cost.Quota("identify", 1, IdentifyLimit);
+        scenario.CostsOf(
+            identify,
+            "1.a",
+            "1.b",
+            "1.c",
+            "1.d",
+            "1.e",
+            "2",
+            "3.a",
+            "4.a",
+            "4.f",
+            "7.a",
+            "8.a",
+            "9.b",
+            "10",
+            "12.a",
+            "12.b",
+            "12.c",
+            "12.d",
+            "12.e",
+            "12.f",
+            "12.g",
+            "12.h",
+            "12.i",
+            "12.j",
+            "13",
+            "15.a",
+            "15.b"
         );
+        scenario.CostsOf(Cost.Quota("identify", 2, IdentifyLimit), "5.a");
         scenario.Deviation(
             "every connection of the point is a raw connection of its own (A, A2, A3, B, C…), opened by its exchange and closed by the tool at the end of the run if it is still open; the connections of the point named A and B are E and F in step 4"
         );

@@ -102,13 +102,19 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
     {
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "2.b server mutes $Second in $G1; 5.a lifts it, and 5.c brings $Second back into voice so that the cleanup (mute false) succeeds. A member out of voice cannot be modified (40032): if the run stops, or 5 is skipped, while $Second is out of voice, the server mute STAYS and follows $Second: lift it by hand (right click the member in a voice channel, Server Mute)"
             ),
+            "2.b"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "1.b asks to deafen $Second out of voice, which Discord is expected to refuse: if it accepts, the cleanup sets deaf false"
             ),
+            "1.b"
+        );
+        scenario.Costs(
             Cost.Note(
                 "before the run: $Second is in no voice channel and neither server muted nor deafened; the bot has MANAGE_CHANNELS, MUTE_MEMBERS, DEAFEN_MEMBERS and MOVE_MEMBERS; Server Members intent enabled"
             ),

@@ -28,10 +28,15 @@ internal sealed class Ur016GuildSettings : IProbeScenario
         // General substitution: the procedure's $CH1 is a temporary text channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur016", replaces: "CH1");
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "changes system_channel_id (and afk_channel_id, if Discord accepts a text channel) of $G1, then puts them back from the values 0.a and 0.b read; a setting that was unset is left as the deletion of the channel leaves it (unset)"
-            )
+            ),
+            "1.a",
+            "1.b",
+            "1.c",
+            "2.a",
+            "2.b"
         );
         scenario.Deviation(
             "0.a and 0.b read the settings of $G1 before the run changes them, so that the cleanup can restore them (a setting that is null cannot be captured: its step is then inconclusive and nothing is restored)"

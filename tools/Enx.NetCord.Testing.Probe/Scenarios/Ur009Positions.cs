@@ -27,11 +27,31 @@ internal sealed class Ur009Positions : IProbeScenario
         var unknown = scenario.Unknown;
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "creates, then deletes, five channels of $G1: two text channels, a voice channel and two categories; the batches of steps 5 and 6 may move them between the categories; if Discord renumbers the neighbours of a moved channel (the alternative of 3.a), the positions of the channels $G1 already had stay changed, and the tool cannot put them back; a partial rerun (--steps) needs 0 (the connection) and 1 (the five channels), and 4 before 5 (5.a needs $T1 already in the category): --steps 0,1,3 and not --steps 0,3"
             ),
-            Cost.Quota("channels-create", 5, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+            "1.a",
+            "1.b",
+            "1.c",
+            "1.d",
+            "1.e",
+            "3.a",
+            "4",
+            "5.a",
+            "5.b",
+            "5.c",
+            "6.a",
+            "6.b",
+            "6.c"
+        );
+        scenario.CostsOf(
+            Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
+            "1.a",
+            "1.b",
+            "1.c",
+            "1.d",
+            "1.e"
         );
         scenario.Deviation(
             "the procedure's guild is new; $G1 is not, so the default positions of 1 (0, 0, 0, 1 in a new guild) are observed in each response and in the listing of 2, not compared: the analysis checks that the second text channel is one after the first and that the voice and category channels count apart"

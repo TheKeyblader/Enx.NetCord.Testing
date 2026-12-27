@@ -21,10 +21,11 @@ internal sealed class Ur092GuildUpdate : IProbeScenario
         var g1 = scenario.Guild("G1");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "sets the description of $G1 to \"probe ur092 <run>\", then puts back what 0.a read (no description, or its text); after a hard stop, a timeout or a refused cleanup, the description may stay at the value of the run, and `sweep` does not find it; a partial rerun (--steps) must include 0, or step 1 sends nothing"
-            )
+            ),
+            "1"
         );
         scenario.Deviation(
             "0.a reads $G1 before the run changes it: its description is restored from there. Without a description, the capture fails and 0.a is inconclusive, as expected: the cleanup of step 1 alone empties it again"

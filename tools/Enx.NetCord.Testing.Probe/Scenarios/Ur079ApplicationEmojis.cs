@@ -26,8 +26,8 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
         var unknown = scenario.Unknown;
         var otherBot = scenario.OptionalUser("OtherBot");
 
+        scenario.CostsOf(Cost.Quota("application emoji creates", 1, "2000 per application"), "1.a", "1.c");
         scenario.Costs(
-            Cost.Quota("application emoji creates", 2, "2000 per application"),
             Cost.Note(
                 "every emoji created is deleted at the end; a partial rerun (--steps) must include 1, which creates the emojis of steps 4"
             )

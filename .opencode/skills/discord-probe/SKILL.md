@@ -250,8 +250,11 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
 7. Coûts : déclare quotas (`Cost.Quota`) et actions destructrices (`Cost.Destructive`, réservé à ce qui
    peut faire perdre ou changer quelque chose que la run n'a pas créé) ; ce qui est à lire avant
    d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
-   reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
-   (confirmation typée).
+   reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", 1, "1000 per 24 h…")`
+   par étape (confirmation typée). Un quota ou une perte causés par des étapes se déclarent **sur elles**
+   (`scenario.CostsOf(coût, "1.a", "2")` : montant par étape, additionné ; perte écrite une fois ; nomme
+   **toute** étape qui peut la causer, dans le doute une de plus). `scenario.Costs(…)` reste à la
+   préparation, aux notes et à un effet qui couvre tout le plan.
    **Ce qu'un geste humain laisse derrière lui** (droit donné, bot invité, départ d'un compte,
    sticker déposé, autorisation) : déclare-le, le socle l'affiche à tout arrêt, avant le nettoyage,
    dans le résumé et avec `report` (jamais de `Cost.Note` ni d'étape « à défaire » pour cela).
@@ -448,7 +451,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
   `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une
   étape d'un run sans `--steps` (quota long à revenir, UR-024 3.a et 3.b). `.Costs(Cost.…)` rattache un
-  coût à l'étape : il ne compte que si elle est retenue (un coût de `scenario` compte toujours).
+  coût à l'étape : il ne compte que si elle est retenue, comme `scenario.CostsOf(…)` (un coût de
+  `scenario.Costs(…)` compte toujours).
   Détail : `probe.md`, « Sélection ».
 - **Dates, positions, séries refusées** : `FromNow(TimeSpan)` dans un `Json(…)` écrit une date relative à
   l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis

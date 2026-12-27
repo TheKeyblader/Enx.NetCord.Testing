@@ -54,17 +54,18 @@ internal sealed class Ur125UserInstall : IProbeScenario
             "the group DM holds $Operator and $Second only (a third friend is removed after the creation): a payload that names an account the configuration does not is dropped, and the point's $U3 is not needed to read the shape"
         );
         scenario.Deviation(
-            "data.resolved and the group DM fields of the resolved channel are keyed by ID: they are observed, the analysis reads them"
+            "data.resolved is keyed by ID: 1.run judges the entry of $CH2; the resolved group DM of 7.run is observed, its ID being unknown before the gesture, and the analysis reads it"
         );
         scenario.Deviation(
             "6.run: the silence about $Second has no witness (a click without the message and the reaction also matches): confirm by hand that both were made"
         );
 
+        scenario.CostsOf(Cost.Quota("global application-command creates", 1, "200 per day"), "0.global");
+        // The effect covers the global command and every message the run leaves: it stands whatever the steps.
         scenario.Costs(
             Cost.Destructive(
                 "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it. The messages sent in $CH2, in your DM with $Second, in the group DM and in your DM with the bot stay there"
             ),
-            Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note(
                 "before the run (docs/technical/probe.md, \"Application installée par l'utilisateur\"): User Install enabled and the application installed on $Operator only; no authorization of the application at all in $G2; in $G2, $Operator is the owner, $Second a member without any role and @everyone has NOT \"Mention @everyone, @here and All Roles\" (put it back after); $Operator and $Second share a DM and a group DM that holds them only"
             ),
@@ -153,7 +154,9 @@ internal sealed class Ur125UserInstall : IProbeScenario
                         .Where("guild", Json.Present)
                         .Where("app_permissions", Json.Is(ResponseBits))
                         .Where("channel.permissions", Json.Present)
-                        .Where("channel.app_permissions", Json.Absent),
+                        .Where("channel.app_permissions", Json.Absent)
+                        .Where("data.resolved.channels", Json.Entry(ch2, "permissions", Json.Present))
+                        .Where("data.resolved.channels", Json.Entry(ch2, "app_permissions", Json.Absent)),
                     alternatives:
                     [
                         (

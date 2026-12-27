@@ -36,11 +36,19 @@ internal sealed class Ur051CommandLimits : IProbeScenario
         var app = scenario.Application;
         var g1 = scenario.Guild("G1");
 
-        scenario.Costs(
-            Cost.Quota("guild command creations of $G1", 4, "200 per day and guild; up to 9 if Discord accepts what it should refuse"),
+        // One per step that is expected to create a command: 4 in all.
+        scenario.CostsOf(
+            Cost.Quota("guild command creations of $G1", 1, "200 per day and guild; up to 9 if Discord accepts what it should refuse"),
+            "4.a",
+            "1.a",
+            "1.c",
+            "1.d"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "5 sends a PUT of one command of 8001 characters, expected to be refused: if Discord accepts it, every command of the application in $G1, those made by hand included, is REPLACED with its permissions and not put back. 0.a stops the run when $G1 already holds commands, and is added to a selection with 4 or 5. To keep them, run --steps 1,2,3, which sends neither 0.a nor 5 (4 needs an empty list)"
-            )
+            ),
+            "5"
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur051-… (the point's procedure creates global ones)");
         scenario.Deviation("4 runs first and reads [0] of the list: $G1 must hold no command before the run");

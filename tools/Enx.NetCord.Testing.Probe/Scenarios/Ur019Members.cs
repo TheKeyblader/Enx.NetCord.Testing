@@ -33,22 +33,42 @@ internal sealed class Ur019Members : IProbeScenario
         var otherBot = scenario.User("OtherBot");
         var unknown = scenario.Unknown;
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 $"2.a, 3.b and 13 replace the roles of $Second in $G1: ALWAYS select 0 together with 2, 3 or 13 (--steps adds the preconditions alone, not the reads that keep the roles), or no role is given back; the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
             ),
+            "2.a",
+            "3.b",
+            "13"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "8.a and 8.b set the nickname of $Second and of the bot in $G1, and the cleanup clears it: each is sent only if 0.n or 0.d read no nickname before"
             ),
+            "8.a",
+            "8.b"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "6 and 7 ask for a timeout and a mute of $Second that Discord is expected to refuse: if it accepts one, the cleanup lifts it (communication_disabled_until null, mute false)"
             ),
+            "6.a",
+            "6.b",
+            "6.c",
+            "7"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "15.a times $Second out for almost 28 days, for the time of the run (15.0 checks there is no timeout date before): the cleanup lifts it; if the run is killed it stays, to lift by hand"
             ),
+            "15.a",
+            "15.b"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "14.b bans $OtherBot from $G1 and the cleanup lifts the ban (14.a and 14.a2 check that $OtherBot is neither a member nor already banned, and are added to a selection of 14.b); if the run is killed the ban stays, and `sweep` does not find it"
-            )
+            ),
+            "14.b"
         );
         scenario.Deviation(
             "the member of the point's $USER is Users:Second, which must be a member of $G1 (0.a checks it); the user who exists without being a member is Users:OtherBot (a bot that is not in $G1, 0.b checks it): both keys are optional for the other scenarios and required by this one"

@@ -33,11 +33,28 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         var otherBot = scenario.User("OtherBot");
         var unknown = scenario.Unknown;
 
-        scenario.Costs(
-            Cost.Quota("guild command creations of $G1", 24, "200 per day and guild; up to 32 if Discord accepts what it should refuse"),
+        // One per step that is expected to create a command: 24 in all.
+        scenario.CostsOf(
+            Cost.Quota("guild command creations of $G1", 1, "200 per day and guild; up to 32 if Discord accepts what it should refuse"),
+            [
+                "0.b",
+                "4.b",
+                .. Enumerable.Range(1, MessageCommandLimit).Select(number => $"5.{number}"),
+                "6.a",
+                "6.b",
+                "7.b",
+                "7.c",
+                "8.a",
+                "8.b",
+                "8.d",
+            ]
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. 0.a stops the run when $G1 already holds commands, and is added to a selection with 7. To keep them, run --steps 0.b,1,2,3,4,5,6,8,9, which sends neither 0.a nor the PUTs of 7"
-            )
+            ),
+            "7.a",
+            "7.c"
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur048-… (the point allows either scope)");
         scenario.Deviation("1.a names the application of Users:OtherBot, 1.b an application that does not exist");

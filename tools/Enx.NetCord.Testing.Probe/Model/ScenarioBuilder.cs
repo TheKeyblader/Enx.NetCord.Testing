@@ -12,6 +12,7 @@ internal sealed partial class ScenarioBuilder
     private readonly List<SetupResource> _setup = new();
     private readonly List<Substitution> _replaces = new();
     private readonly List<Cost> _costs = new();
+    private readonly List<(string Step, Cost Cost)> _stepCosts = new();
     private readonly List<string> _deviations = new();
     private readonly List<StepBuilder> _builders = new();
     private readonly Dictionary<string, int> _labelCounts = new(StringComparer.Ordinal);
@@ -303,10 +304,29 @@ internal sealed partial class ScenarioBuilder
         return undo;
     }
 
+    private IEnumerable<Cost> StepCosts(string number) => _stepCosts.Where(c => c.Step == number).Select(c => c.Cost);
+
     internal bool Declares(ManualUndo undo) => _undos.Any(declared => ReferenceEquals(declared, undo));
 
-    /// <summary>Declares what the tool cannot derive from the plan: quotas and destructive effects.</summary>
+    /// <summary>
+    /// Declares what the tool cannot derive from the plan and that stands whatever the selection of steps: what the preparation spends
+    /// or loses, and the notes.
+    /// </summary>
     public void Costs(params Cost[] costs) => _costs.AddRange(costs);
+
+    /// <summary>
+    /// What each of these steps costs, counted only in a run that includes it: the amounts of a quota add up, and a destructive effect
+    /// named by several steps is written once. Name every step that can cause the effect.
+    /// </summary>
+    public void CostsOf(Cost cost, params string[] steps)
+    {
+        if (steps.Length == 0)
+        {
+            throw new ScenarioException("CostsOf(…) names the steps that cause the cost.");
+        }
+
+        _stepCosts.AddRange(steps.Select(step => (step, cost)));
+    }
 
     /// <summary>Records how the scenario departs from the procedure of the point.</summary>
     public void Deviation(string note) => _deviations.Add(note);
@@ -332,7 +352,12 @@ internal sealed partial class ScenarioBuilder
     /// <summary>Builds the immutable plan.</summary>
     internal ProbePlan Build(string id, string title)
     {
-        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build())]);
+        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build(StepCosts(b.Number)))]);
+        if (_stepCosts.Find(c => _builders.All(b => b.Number != c.Step)) is { Step: { } unknown })
+        {
+            throw new ScenarioException($"A cost names step '{unknown}', which is not declared.");
+        }
+
         var requires = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var step in steps)
         {
@@ -1265,7 +1290,7 @@ internal sealed partial class StepBuilder
         return this;
     }
 
-    internal ProbeStep Build()
+    internal ProbeStep Build(IEnumerable<Cost> attributed)
     {
         if (_trigger is null)
         {
@@ -1425,7 +1450,7 @@ internal sealed partial class StepBuilder
         )
         {
             OnRequest = _onRequest,
-            Costs = [.. _costs],
+            Costs = [.. _costs, .. attributed],
             Guards = [.. _guards],
         };
     }

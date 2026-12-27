@@ -27,14 +27,22 @@ internal sealed class Ur028MembersSearch : IProbeScenario
         var unknown = scenario.Unknown;
         var channel = scenario.TempTextChannel(g1, "ur028");
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: 0.a stops the run when $Second already has one, and is added to every selection"
             ),
+            "3.b"
+        );
+        scenario.CostsOf(
             Cost.Destructive("3.h creates a role probe-ur028-… and gives it to $Second; the cleanup deletes the role"),
+            "3.h",
+            "3.i"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "4.timeout puts $Second in timeout for five minutes and the cleanup lifts it: 0.a stops the run when $Second has a timeout date, a past one included, and is added to every selection"
-            )
+            ),
+            "4.timeout"
         );
         scenario.Deviation(
             "the member the run searches for is Users:Second, a member of $G1; $G1 must hold three members at least (the bot, the operator, $Second)"

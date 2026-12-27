@@ -35,10 +35,22 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
         var app = scenario.Application;
         var unknown = scenario.Unknown;
 
-        scenario.Costs(
+        // Every write of the plan: each is expected to be refused, the bot not being in $G2.
+        scenario.CostsOf(
             Cost.Destructive(
                 "`run` refuses to start while the bot is a member of $G2; if it joins during the run, 1.b renames $G2 to \"x\" without restoring the name, step 5 makes the bot leave $G2 and 10.1 creates a role (removed at the end); 11 is only sent when 11.0 has just read that the bot is not in $G2, so no earlier ban of $Second is overwritten or lifted; the other steps write nothing"
-            )
+            ),
+            "1.b",
+            "5",
+            "9.a",
+            "9.b",
+            "9.c",
+            "10.1",
+            "10.2",
+            "10.3",
+            "10.4",
+            "10.7",
+            "11"
         );
         scenario.Deviation(
             "1 and 8: the preview of step 8 is the request of 1.c (GET /guilds/$G2/preview): one request answers both; the alternative \"preview of a guild that is public\" is the question of 8"

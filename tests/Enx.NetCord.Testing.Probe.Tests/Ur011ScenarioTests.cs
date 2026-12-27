@@ -530,7 +530,7 @@ public sealed class Ur011ScenarioTests
     public void Plan_Ur011_AsksForTheOperatorAndG1ButNoOptionalKey_AndHasNoLiteralId()
     {
         Assert.Equal(["Channels:CH2", "Guilds:G1", "Users:Operator"], Whole.Requires);
-        Assert.Contains(Whole.DeclaredCosts, c => c is DestructiveCost);
+        Assert.Contains(Whole.AllCosts(), c => c is DestructiveCost);
         Assert.Equal(NotAutomated, Whole.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
         Assert.DoesNotMatch(@"\d{15,}", PlanRenderer.Render(Whole));
     }

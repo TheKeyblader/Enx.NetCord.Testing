@@ -43,10 +43,13 @@ internal sealed class Ur011Messages : IProbeScenario
         var channel = scenario.TempTextChannel(g1, "ur011", replaces: "CH1");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "steps 2.c, 4.a and 6 try to bulk delete, edit and delete a message of $Operator in the DM: Discord is expected to refuse, and if it does not the message is lost"
-            )
+            ),
+            "2.c",
+            "4.a",
+            "6"
         );
         scenario.Deviation(
             "steps 0.a to 0.e prepare what the procedure assumes: the DM with $Operator (who must have written to the bot), a message $M, a throwaway message and a message with two attachments in $CH1"

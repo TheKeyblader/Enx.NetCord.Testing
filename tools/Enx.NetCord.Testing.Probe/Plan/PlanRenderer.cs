@@ -53,7 +53,7 @@ internal static partial class PlanRenderer
         {
             // What these steps add to the line above: their own declarations only, what the scenario declares being there already.
             var added = plan.Select(onRequest);
-            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = [.. added.SelectMany(s => s.Costs)], Undos = [] };
+            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = Cost.Merge(added.SelectMany(s => s.Costs)), Undos = [] };
             lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked.Describe()}");
         }
 
