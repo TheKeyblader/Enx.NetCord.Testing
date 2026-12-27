@@ -62,9 +62,15 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    avec `allowed_mentions {"parse": []}` ou pas du tout ; de même la modification d'un message à
    mention et une réponse ; une instance de stage ne notifie jamais. Les seules ouvertures sont les
    **exceptions nommées** de `Rest/GuardExceptions.cs` (liste fermée : un amendement par entrée).
-   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `GuardPayload.cs`,
-   `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`, « Exceptions nommées
-   et garde des mentions ».
+   **Jamais non plus** une route qui fait plus que son nom (`Rest/SideEffectRoutes.cs` : webhooks
+   `slack`/`github`, intégrations, `prune`, événements, automodération, abonnement à une annonce…) ;
+   crosspost seulement dans un salon créé par la run ; sanction d'un membre seulement sur le bot ou
+   un compte de test. Un scénario qui écrit une route nouvelle vérifie dans la spec et les docs ce
+   qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou dire dans `probe.md` pourquoi
+   elle est acceptable.
+   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
+   `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
+   « Exceptions nommées et garde des mentions ».
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
    `bot`/`second-bot`/`none`) ; frame d'une guilde tierce journalisée sans `d`
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.

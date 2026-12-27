@@ -1297,7 +1297,8 @@ faire (en fin de section).
 
 Fichiers de sûreté, relus ligne à ligne : `Rest/GuardExceptions.cs` (liste fermée),
 `Rest/TargetPolicy.cs` (état et contrôles), `Rest/MessageGuard.cs` (table des mentions, sans état),
-`Rest/GuardPayload.cs` (lecture d'un corps) et `Rest/MessageRoutes.cs` (classeur de routes).
+`Rest/SideEffectRoutes.cs` (routes à effet de bord, sans état), `Rest/GuardPayload.cs` (lecture d'un
+corps) et `Rest/MessageRoutes.cs` (classeur de routes).
 
 **Liste fermée.** `GuardExceptions.Table` : des `GuardExceptionEntry(Scenario, Step, Kind)`, avec
 `GuardExceptionKind` `RealMentions` ou `SelfDirectMessage`. Elle contient
@@ -1342,7 +1343,9 @@ Seul point de sortie, donc valable aussi pour une étape `NetCord`. Un refus est
 une route qu'elle ne concerne pas est elle-même un refus.
 
 `TargetPolicy.Check` reçoit le **chemin réel**, pas le template : tout ce qui suit se décide sur
-les segments du chemin, décodés du codage pour cent (`MessageRoutes.Segments`).
+les segments du chemin, décodés du codage pour cent (`MessageRoutes.Segments`). Un segment décodé
+qui contient `/` ou `\` (`%2F`, `%5C`) est refusé : Discord pourrait y lire deux segments là où la
+garde n'en lit qu'un.
 `MessageRoutes.Classify` sert à la garde, sur le chemin, et à `RequestDefaults`, sur le template,
 où un trou vaut un segment d'ID.
 
@@ -1368,12 +1371,12 @@ où un trou vaut un segment d'ID.
 
    | Route | Objet lu | Défaut `{"parse": []}` ajouté |
    | --- | --- | --- |
-   | `POST /channels/{c}/messages` | racine | oui (déjà) |
+   | `POST /channels/{c}/messages` | racine | oui |
    | `PATCH /channels/{c}/messages/{m}` | racine | **non** : les modifications d'UR-011 partent comme elles sont écrites |
    | `POST /channels/{c}/threads` (fil de forum ou media) | `message` ; absent, il n'y a pas de message à juger | oui, dans `message` |
-   | `POST /webhooks/…` | racine | oui (déjà) |
-   | `PATCH /webhooks/{id}/{token}/messages/{m}` | racine | oui (déjà) |
-   | `POST /interactions/{id}/{token}/callback` | `data` | oui (déjà) |
+   | `POST /webhooks/…` | racine | oui |
+   | `PATCH /webhooks/{id}/{token}/messages/{m}` | racine | oui |
+   | `POST /interactions/{id}/{token}/callback` | `data` | oui |
 
    Envoi multipart : l'objet est lu dans la partie `payload_json`. Un callback ne reçoit le défaut
    que de type 4 ou 7.
@@ -1393,7 +1396,8 @@ où un trou vaut un segment d'ID.
    - *Relevé à l'envoi aussi* : la cible d'une modification à mention et le jeton sont retenus dès
      que la requête passe la garde (une réponse perdue peut cacher un message modifié).
    - *Callback de type 7* : il ne nomme pas son message ; dès qu'un message à mention existe, il est
-     traité comme la modification d'un tel message (ligne 11).
+     traité comme la modification d'un tel message (ligne 11), quel que soit son jeton. Un jeton
+      retenu suffit aussi (un callback sans `with_response` ne rend aucun ID).
    - *Limites* : un callback sans `with_response` ne rend aucun ID ; un ID appris seulement d'un
      dispatch Gateway n'est pas retenu comme message à mention.
    - *Message exempté* : message créé par une requête `RealMentions` du scénario (même relevé).
@@ -1437,8 +1441,7 @@ où un trou vaut un segment d'ID.
    refusée, sauf `DELETE /channels/{id}`.
 4. **Modération** (`CheckModeration`). Cibles : le segment d'utilisateur de `PUT`/`DELETE
    …/bans/{u}` et de `DELETE …/members/{u}`, et chaque entrée de chaque `user_ids` de
-   `POST /guilds/{g}/bulk-ban`. `POST /guilds/{g}/prune`, qui expulse des membres que personne ne
-   nomme, est toujours refusé. Pour chaque cible, dans l'ordre :
+   `POST /guilds/{g}/bulk-ban`. Pour chaque cible, dans l'ordre :
 
    | # | Cible | Décision |
    | --- | --- | --- |
@@ -1459,6 +1462,64 @@ où un trou vaut un segment d'ID.
    vise le propriétaire. `doctor` lit donc `GET /guilds/{g}` pour chaque guilde de la liste blanche
    dont le bot est membre et avertit (`warn`) quand `owner_id` est un `Users:*` autre que
    l'opérateur, en nommant l'alias du compte et de la guilde.
+
+### Routes à effet de bord
+
+Ce que le nom d'une route ne dit pas : expulser, bannir, sanctionner, notifier ou écrire un
+message. Relevé sur la spec et les docs épinglées (MP-01J). Aucune exception nommée n'ouvre ces
+refus. `GET` n'est pas jugé.
+
+**Jamais envoyées** (`SideEffectRoutes.Refusal`) : aucun scénario n'en a besoin.
+
+| Requête | Effet | Source |
+| --- | --- | --- |
+| `POST /webhooks/{id}/{token}/slack` et `/github` | pas d'`allowed_mentions` dans leur schéma : un texte peut mentionner `@everyone` | spec (`SlackWebhook`, `GithubWebhook`) |
+| `DELETE /guilds/{g}/integrations/{id}` | expulse le bot associé | `guild.mdx` |
+| `POST /guilds/{g}/prune` | expulse des membres que personne ne nomme | `guild.mdx` |
+| `DELETE /guilds/{g}` | retire tous les membres | prudence (absente de la spec) |
+| `PUT /guilds/{g}/incident-actions` | coupe invitations et DM pour tous les membres | `guild.mdx` |
+| `PATCH /guilds/{g}/requests/{id}` | admet ou rejette un utilisateur | spec |
+| `…/guilds/{g}/scheduled-events…` | peut notifier les membres intéressés | prudence (les docs n'en disent rien) |
+| `…/guilds/{g}/auto-moderation…` | une règle écrit des alertes et met des membres en sourdine | `auto-moderation.mdx` |
+| `PATCH /guilds/{g}/voice-states/{u}` et `/@me` | déplace un membre, ou le fait passer orateur | spec |
+| `POST /channels/{c}/followers` | message système dans le salon cible, puis relais des messages d'un autre salon | `channel.mdx`, `message.mdx` (`CHANNEL_FOLLOW_ADD`) |
+| `PUT`/`DELETE /channels/{c}/recipients/{u}` | ajoute (notifié) ou expulse un membre d'un group DM | `channel.mdx` ; notification : prudence |
+| `PUT`/`DELETE /channels/{c}/thread-members/{u}` (hors `@me`) | un tiers ajouté à un fil est notifié, un tiers retiré en sort | `channel.mdx` ; notification : prudence |
+| `POST /channels/{c}/polls/{m}/expire` | poste un message de résultat qui mentionne l'auteur | `message.mdx` |
+| `/lobbies…` | ajoute et retire des membres, écrit dans les salons liés | `lobby.mdx` |
+| `/partner-sdk…` | agit sur des comptes d'utilisateurs | spec |
+| `PATCH /guilds/{g}` avec `owner_id` | donne la guilde à un autre | prudence (absent de la spec) |
+| `POST /channels/{c}/invites` avec `temporary` autre que `false` | expulse à sa déconnexion qui est entré par elle | `invite.mdx` |
+| callback de type 12 | lance une activité ; les docs ne disent pas s'il poste un message | prudence |
+
+Un champ est cherché dans **toutes** ses occurrences ; un corps illisible qui peut le cacher est
+refusé (« Lecture d'un corps »).
+
+**Envoyées sous condition** (`TargetPolicy`, elles dépendent de la run) :
+
+| Requête | Condition | Étapes |
+| --- | --- | --- |
+| `POST …/messages/{m}/crosspost` | salon **créé par la run** (préparation, ou `id` rendu par `POST /guilds/{g}/channels` dans le scénario), ou sentinelle `1` : un salon neuf n'a pas d'abonnés (`CheckCrosspost`) | UR-011 |
+| `PATCH /guilds/{g}/members/{u}` avec `communication_disabled_until` non nul, `mute` ou `deaf` | `u` est le bot (`@me`, son ID ou `ApplicationId`), un `Users:*` autre que l'opérateur, ou `1` (`CheckMemberChange`). Lever une sanction passe toujours | UR-019, UR-028, UR-030 |
+| le même, avec `channel_id` (déplace ou déconnecte du vocal) | jamais | aucune |
+
+**Acceptées telles quelles**, et pourquoi :
+
+- `POST /channels/{c}/invites` (UR-028, UR-030) et `DELETE /invites/{code}` : ne notifient personne.
+- `PUT /guilds/{g}/members/{u}` (UR-019, UR-027) et `POST /users/@me/channels` avec `access_tokens`
+  (UR-003) : ajouter quelqu'un demande son jeton OAuth2, que l'outil n'a jamais ; les scénarios
+  envoient `"x"`.
+- Rôles d'un membre, suppressions (salon, rôle, message, emoji, sticker, webhook), départ d'une
+  guilde (`DELETE /users/@me/guilds/{g}`, UR-025) : l'effet est celui du nom.
+- Épingle (UR-017), création d'un fil, renommage d'un salon, instance de stage (déjà sans
+  notification) : un message système sans mention ni notification, dans un salon que la run nomme.
+- `PATCH /guilds/{g}` (UR-016, UR-092) : `system_channel_id` change le salon des messages
+  d'arrivée ; la valeur est remise au nettoyage.
+- Un `poll` dans un message : son résultat mentionne l'auteur, c'est-à-dire le bot.
+- Une commande de point d'entrée `handler` 2 (Discord poste un message à son lancement) : la créer ne
+  poste rien ; UR-048 n'envoie que `handler` 1.
+- Typing, soundboard, statut vocal, onboarding, écran d'accueil, widget, modèles, entitlements,
+  cibles d'une invitation, réglages de l'application : aucun des effets cherchés n'est documenté.
 
 **Étapes qui en relèvent.**
 
@@ -1482,9 +1543,11 @@ ne se lit qu'avec la mention de l'étape 1.
 
 **Tests** (hors ligne). `GuardExceptionTests` passe par le vrai `ProbeHttpHandler` sur un réseau
 simulé : pour tout refus, **aucune** requête ne sort. Il verrouille la liste (un littéral égal à
-`GuardExceptions.Table`, à relire avec elle), les erreurs de plan, les routes, une ligne de la table
-des mentions par test, la lecture d'un corps, ce qui est retenu et pour combien de temps, le stage,
-le DM, la modération et `doctor` ; et il passe **tout le catalogue** par `TargetPolicy`, deux fois.
+`GuardExceptions.Table`, à relire avec elle, et la même liste que les étapes du catalogue qui
+déclarent une exception), les erreurs de plan, les routes, une ligne de la table des mentions par
+test, la lecture d'un corps, ce qui est retenu et pour combien de temps, le stage, le DM, la
+modération, les routes à effet de bord et `doctor` ; et il passe **tout le catalogue** par
+`TargetPolicy`, deux fois.
 `Catalog_EveryDeclaredRequest_PassesTheGuard` construit **chaque requête déclarée** (préparation,
 étapes, séries, nettoyages), un geste humain étant remplacé par la valeur de ses captures : aucune
 n'est sautée, une référence sans valeur fait échouer le test. `Catalog_ARunWithoutGatewayNorUser_…`
@@ -1536,8 +1599,6 @@ des groupes *en attente*. Les groupes admis seront remis à zéro avec ce qui pe
   attendu**. Un `INTERACTION_CREATE` arrive quels que soient les intents. UR-019 4 et UR-027 4
   (expulser ou bannir le bot et le propriétaire) restent des gestes humains, faits hors de toute run
   (amendement 15F, § 4).
-- **MP-05** : étapes OAuth2 isolées ; l'outil ne saisit, ne lit ni n'envoie de jeton d'utilisateur
-  (amendement 15F, § 6). UR-022 sur un group DM créé à la main : MP-UR022A (ci-dessus).
 - **MP-06** : rejeu d'un plan contre le fake, REST d'abord, après un amendement de l'ADR 0015
   (§ 8), qui tranchera la traduction du seed et la dépendance vers `Enx.NetCord.Testing`.
   Faisabilité par l'API publique du fake :

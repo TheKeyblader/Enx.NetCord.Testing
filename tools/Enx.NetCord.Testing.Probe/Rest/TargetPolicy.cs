@@ -9,8 +9,9 @@ namespace Enx.NetCord.Testing.Probe.Rest;
 /// <summary>
 /// The guard of the targets (ADR 0015 section 7.3, 7.9 and amendment 15F): a request only names guilds of the whitelist, IDs that are
 /// configured, created by the run or captured from an authorized response, or the sentinel <c>1</c>; it bans and kicks nobody outside
-/// <c>Users:*</c>, never the operator nor the bot; it writes private messages to configured accounts only; and it mentions nobody,
-/// unless a named exception (<see cref="GuardExceptions"/>) says so.
+/// <c>Users:*</c>, never the operator nor the bot; it writes private messages to configured accounts only; it mentions nobody,
+/// unless a named exception (<see cref="GuardExceptions"/>) says so; and it never takes a route that does more than its name says
+/// (<see cref="SideEffectRoutes"/>).
 /// <para>
 /// It lives as long as the launch, which may run several scenarios: what <b>allows</b> holds for one scenario
 /// (<see cref="BeginScenario"/> forgets it), what <b>refuses</b> holds for the whole launch.
@@ -26,10 +27,12 @@ internal sealed partial class TargetPolicy
     private readonly HashSet<string> _ids;
     private readonly string? _operator;
     private readonly string? _second;
+    private readonly string? _application;
     private string? _bot;
 
     // Allows: one scenario.
     private readonly HashSet<string> _temporaryChannels = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _createdChannels = new(StringComparer.Ordinal);
     private readonly HashSet<string> _exemptedMessages = new(StringComparer.Ordinal);
 
     // Refuses: the whole launch. A token is never kept, only its SHA-256.
@@ -43,7 +46,8 @@ internal sealed partial class TargetPolicy
         IEnumerable<string> otherConfiguredIds,
         IEnumerable<string> users,
         string? operatorId,
-        string? secondId
+        string? secondId,
+        string? applicationId
     )
     {
         _guilds = new HashSet<string>(guilds, StringComparer.Ordinal);
@@ -51,6 +55,7 @@ internal sealed partial class TargetPolicy
         _ids = new HashSet<string>(otherConfiguredIds, StringComparer.Ordinal);
         _operator = operatorId;
         _second = secondId;
+        _application = applicationId;
     }
 
     /// <summary>The policy of a configuration.</summary>
@@ -60,7 +65,8 @@ internal sealed partial class TargetPolicy
             configuration.NonGuildIds,
             configuration.ConfiguredUsers,
             configuration.Operator,
-            configuration.Get("Users:Second")
+            configuration.Get("Users:Second"),
+            configuration.ApplicationId
         );
 
     /// <summary>The bot of the run, as <c>GET /users/@me</c> says it, never as the configuration does.</summary>
@@ -74,6 +80,7 @@ internal sealed partial class TargetPolicy
     public void BeginScenario()
     {
         _temporaryChannels.Clear();
+        _createdChannels.Clear();
         _exemptedMessages.Clear();
     }
 
@@ -98,13 +105,24 @@ internal sealed partial class TargetPolicy
     public void Check(HttpMethod method, string path, GuardPayload payload, SendExemption? exemption)
     {
         var segments = MessageRoutes.Segments(path);
+        // %2F and %5C: Discord could read two segments where every check below reads one.
+        if (segments.Any(s => s.Contains('/') || s.Contains('\\')))
+        {
+            throw new ProbeGuardException("A path segment that holds an encoded slash or backslash is never sent.");
+        }
+
         CheckIds(segments);
         CheckSelfDirectMessageChannel(method, segments);
+        if (SideEffectRoutes.Refusal(method, segments, payload) is { } sideEffect)
+        {
+            throw new ProbeGuardException(sideEffect);
+        }
 
         var route = MessageRoutes.Classify(method, segments);
         var opensDirectMessage = method == HttpMethod.Post && segments is ["users", _, "channels"];
         CheckExemption(exemption, route, opensDirectMessage);
         CheckModeration(method, segments, payload);
+        CheckCrosspost(method, segments);
         if (opensDirectMessage)
         {
             CheckDirectMessage(payload, exemption?.Kind == GuardExceptionKind.SelfDirectMessage);
@@ -139,6 +157,11 @@ internal sealed partial class TargetPolicy
         if (token is not null && _mentionTokens.Contains(token))
         {
             _mentionMessages.UnionWith(ids);
+        }
+
+        if (id is not null && method == HttpMethod.Post && segments is ["guilds", _, "channels"])
+        {
+            _createdChannels.Add(id);
         }
 
         if (id is null || exemption is null)
@@ -224,8 +247,78 @@ internal sealed partial class TargetPolicy
             case ["guilds", _, "bulk-ban"] when method == HttpMethod.Post:
                 CheckBulkBan(payload);
                 break;
-            case ["guilds", _, "prune"] when method == HttpMethod.Post:
-                throw new ProbeGuardException("A prune kicks members nobody named: it is never sent.");
+            case ["guilds", _, "members", var member] when method == HttpMethod.Patch:
+                CheckMemberChange(member, payload);
+                break;
+        }
+    }
+
+    // "Modify member" can also time a member out, mute it, or disconnect it from voice.
+    private void CheckMemberChange(string member, GuardPayload payload)
+    {
+        if (payload.IsAbsent)
+        {
+            return;
+        }
+
+        if (payload.Root is not { ValueKind: JsonValueKind.Object } root)
+        {
+            if (payload.MayHide("channel_id", "communication_disabled_until", "mute", "deaf"))
+            {
+                throw new ProbeGuardException("The body of the member change cannot be read and may sanction the member.");
+            }
+
+            return;
+        }
+
+        foreach (var property in root.EnumerateObject())
+        {
+            if (property.NameEquals("channel_id"))
+            {
+                throw new ProbeGuardException("channel_id moves a member to another voice channel or disconnects it: never sent.");
+            }
+
+            var sanctions = property.NameEquals("communication_disabled_until")
+                ? property.Value.ValueKind != JsonValueKind.Null
+                : (property.NameEquals("mute") || property.NameEquals("deaf"))
+                    && property.Value.ValueKind is not (JsonValueKind.False or JsonValueKind.Null);
+            if (sanctions)
+            {
+                CheckSanctionTarget(member);
+            }
+        }
+    }
+
+    private void CheckSanctionTarget(string target)
+    {
+        if (target is Sentinel or "@me")
+        {
+            return;
+        }
+
+        // The bot itself may be named by the application ID (UR-030): Discord refuses its own timeout.
+        if (_bot is not null && (target == _bot || target == _application || (target != _operator && _users.Contains(target))))
+        {
+            return;
+        }
+
+        throw new ProbeGuardException(
+            "A timeout, a mute or a deafening only targets the bot or an account of Users:* other than the operator."
+        );
+    }
+
+    // A published message is copied into every channel that follows: only a channel this run created has no follower to surprise.
+    private void CheckCrosspost(HttpMethod method, string[] segments)
+    {
+        if (
+            method == HttpMethod.Post
+            && segments is ["channels", var channel, "messages", _, "crosspost"]
+            && channel != Sentinel
+            && !_temporaryChannels.Contains(channel)
+            && !_createdChannels.Contains(channel)
+        )
+        {
+            throw new ProbeGuardException("A crosspost is only sent in a channel this run created.");
         }
     }
 
@@ -356,11 +449,12 @@ internal sealed partial class TargetPolicy
         var token = route.Token is { } segment ? Fingerprint(segment) : null;
         var update = MessageGuard.UpdatesMessage(route, payload);
 
-        // A callback that updates a message does not name it: it counts as one with a mention as soon as there is one.
+        // A callback that updates a message does not name it: it counts as one with a mention as soon as there is one. A callback
+        // without with_response gives no message ID: only its token tells.
         var hasMention =
             (route.MessageId is { } message && _mentionMessages.Contains(message))
             || (token is not null && _mentionTokens.Contains(token))
-            || (update && _mentionMessages.Count > 0);
+            || (update && (_mentionMessages.Count > 0 || _mentionTokens.Count > 0));
 
         IReadOnlySet<string>? mentionable =
             exemption?.Kind == GuardExceptionKind.RealMentions

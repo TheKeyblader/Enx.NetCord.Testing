@@ -99,7 +99,7 @@ public sealed class GuardExceptionTests
             Assert.Equal(before + 1, Stub.Seen.Count);
         }
 
-        public async Task RefusedAsync(HttpMethod method, string path, string? body = null, SendExemption? exemption = null)
+        public async Task<string?> RefusedAsync(HttpMethod method, string path, string? body = null, SendExemption? exemption = null)
         {
             var before = Stub.Seen.Count;
 
@@ -107,6 +107,7 @@ public sealed class GuardExceptionTests
 
             Assert.True(response.Failure == RestFailure.Refused, $"{method} {path} {body} was sent");
             Assert.Equal(before, Stub.Seen.Count);
+            return response.FailureReason;
         }
 
         public Task PostAsync(string body, SendExemption? exemption = null) =>
@@ -140,6 +141,152 @@ public sealed class GuardExceptionTests
             ],
             GuardExceptions.Table
         );
+
+    [Fact]
+    public void Table_IsExactlyTheStepsOfTheCatalogThatDeclareAnException()
+    {
+        var declared =
+            from scenario in ScenarioCatalog.Default.All
+            from step in ScenarioPlans.Build(scenario).Steps
+            let exemption = step.Request?.Exemption
+            where exemption is not null
+            select new GuardExceptionEntry(scenario.Id, step.Number, exemption.Kind);
+
+        Assert.Equal(
+            GuardExceptions.Table.OrderBy(e => e.Scenario, StringComparer.Ordinal).ThenBy(e => e.Step, StringComparer.Ordinal),
+            declared.OrderBy(e => e.Scenario, StringComparer.Ordinal).ThenBy(e => e.Step, StringComparer.Ordinal)
+        );
+    }
+
+    // --- Routes and fields that do more than their name says ---------------------------------------------------------
+
+    // {0}: $G1, {1}: a temporary channel, {2}: a known ID, {3}: an interaction token. The reason shows that the request is refused
+    // for what it does, not for an ID the guard does not know.
+    [Theory]
+    [InlineData("POST", "/webhooks/{2}/{3}/slack", """{"text":"@everyone"}""", "allowed_mentions")]
+    [InlineData("POST", "/webhooks/{2}/{3}/github", """{"action":"x"}""", "allowed_mentions")]
+    [InlineData("POST", "/webhooks/{2}/{3}/%73lack", """{"text":"x"}""", "allowed_mentions")]
+    [InlineData("DELETE", "/guilds/{0}", null, "every member")]
+    [InlineData("DELETE", "/guilds/{0}/integrations/{2}", null, "kicks its bot")]
+    [InlineData("POST", "/guilds/{0}/prune", """{"days":30}""", "kicks members")]
+    [InlineData("PUT", "/guilds/{0}/incident-actions", "{}", "every member")]
+    [InlineData("PATCH", "/guilds/{0}/requests/{2}", """{"action":"REJECTED"}""", "join request")]
+    [InlineData("POST", "/guilds/{0}/scheduled-events", "{}", "notify")]
+    [InlineData("PATCH", "/guilds/{0}/scheduled-events/{2}", """{"status":2}""", "notify")]
+    [InlineData("POST", "/guilds/{0}/auto-moderation/rules", "{}", "auto moderation")]
+    [InlineData("DELETE", "/guilds/{0}/auto-moderation/rules/{2}", null, "auto moderation")]
+    [InlineData("PATCH", "/guilds/{0}/voice-states/{2}", """{"suppress":false}""", "voice state")]
+    [InlineData("POST", "/channels/{1}/followers", """{"webhook_channel_id":"1"}""", "relays")]
+    [InlineData("PUT", "/channels/{1}/recipients/{2}", "{}", "group DM")]
+    [InlineData("DELETE", "/channels/{1}/recipients/{2}", null, "group DM")]
+    [InlineData("PUT", "/channels/{1}/thread-members/{2}", null, "thread")]
+    [InlineData("DELETE", "/channels/{1}/thread-members/{2}", null, "thread")]
+    [InlineData("POST", "/channels/{1}/polls/{2}/expire", null, "mentions its author")]
+    [InlineData("POST", "/lobbies", "{}", "Lobby")]
+    [InlineData("POST", "/partner-sdk/provisional-accounts/unmerge/bot", "{}", "user accounts")]
+    [InlineData("PATCH", "/guilds/{0}", """{"owner_id":"1"}""", "owner_id")]
+    [InlineData("PATCH", "/guilds/{0}", """{"owner_id":"\ud800"}""", "owner_id")]
+    [InlineData("POST", "/channels/{1}/invites", """{"temporary":true}""", "temporary")]
+    [InlineData("POST", "/channels/{1}/invites", """{"temporary":false,"temporary":true}""", "temporary")]
+    [InlineData("POST", "/interactions/{2}/{3}/callback", """{"type":12}""", "activity")]
+    [InlineData("PATCH", "/guilds/{0}/members/{2}", """{"channel_id":null}""", "voice channel")]
+    public async Task SideEffect_Route_IsNeverSent(string method, string route, string? body, string reason)
+    {
+        var path = string.Format(CultureInfo.InvariantCulture, route, Ids.G1, Temp, Message, Token);
+
+        var refusal = await new Rig().RefusedAsync(HttpMethod.Parse(method), path, body);
+
+        Assert.Contains(reason, refusal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("GET", "/guilds/{0}/integrations", null)]
+    [InlineData("GET", "/guilds/{0}/scheduled-events", null)]
+    [InlineData("PUT", "/channels/{1}/thread-members/@me", null)]
+    [InlineData("POST", "/channels/{1}/invites", """{"max_age":300,"temporary":false}""")]
+    [InlineData("PATCH", "/guilds/{0}", """{"description":"x"}""")]
+    public Task SideEffect_WhatOnlyReadsOrDoesWhatItSays_IsSent(string method, string route, string? body) =>
+        new Rig().SentAsync(HttpMethod.Parse(method), string.Format(CultureInfo.InvariantCulture, route, Ids.G1, Temp), body);
+
+    [Theory]
+    [InlineData(Outsider, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
+    [InlineData(Ids.Operator, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
+    [InlineData(Outsider, """{"mute":true}""")]
+    [InlineData(Outsider, """{"deaf":true}""")]
+    [InlineData(Outsider, """{"mute":false,"mute":true}""")]
+    public async Task Sanction_OfAnAccountThatIsNotTheBotNorATestAccount_IsRefused(string member, string body)
+    {
+        var rig = new Rig();
+        rig.Policy.AllowCaptured(member);
+
+        var refusal = await rig.RefusedAsync(HttpMethod.Patch, $"/guilds/{Ids.G1}/members/{member}", body);
+
+        Assert.Contains("only targets", refusal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Ids.Second, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
+    [InlineData(Ids.Bot, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
+    [InlineData(Ids.App, """{"communication_disabled_until":"2026-12-28T00:00:00Z"}""")]
+    [InlineData(Ids.Second, """{"mute":true}""")]
+    [InlineData(Outsider, """{"communication_disabled_until":null,"mute":false}""")]
+    [InlineData(Outsider, """{"nick":"x"}""")]
+    public Task Sanction_OfTheBotOrATestAccount_AndALiftedOne_IsSent(string member, string body)
+    {
+        var rig = new Rig();
+        rig.Policy.AllowCaptured(member);
+        return rig.SentAsync(HttpMethod.Patch, $"/guilds/{Ids.G1}/members/{member}", body);
+    }
+
+    [Fact]
+    public async Task Crosspost_IsSentOnlyInAChannelTheRunCreated()
+    {
+        var rig = new Rig();
+        const string Created = "700000000000000003";
+        rig.Policy.AllowCaptured(Created);
+        var path = $"/channels/{Created}/messages/{Message}/crosspost";
+
+        // Read from a response: not created by the run.
+        await rig.RefusedAsync(HttpMethod.Post, path);
+        await rig.SentAsync(HttpMethod.Post, $"/channels/{Temp}/messages/{Message}/crosspost");
+
+        rig.Reply = $$"""{"id":"{{Created}}"}""";
+        await rig.SentAsync(HttpMethod.Post, $"/guilds/{Ids.G1}/channels", """{"name":"probe-news","type":5}""");
+        await rig.SentAsync(HttpMethod.Post, path);
+
+        rig.Policy.BeginScenario();
+        await rig.RefusedAsync(HttpMethod.Post, path);
+    }
+
+    [Theory]
+    [InlineData("/webhooks/{0}/token%2Fslack")]
+    [InlineData("/webhooks/{0}/token%5Cslack")]
+    [InlineData("/channels/{0}%2Fmessages")]
+    public async Task Path_WithAnEncodedSeparator_IsRefused(string route)
+    {
+        var refusal = await new Rig().RefusedAsync(
+            HttpMethod.Post,
+            string.Format(CultureInfo.InvariantCulture, route, Temp),
+            """{"content":"x"}"""
+        );
+
+        Assert.Contains("encoded slash", refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Callback_Type7UnderAnotherToken_AfterAMentionWhoseIdIsUnknown_IsRefused()
+    {
+        var rig = new Rig();
+        var update = """{"type":7,"data":{"content":"x","allowed_mentions":{"parse":["users"]}}}""";
+        var other = $"/interactions/{Ids.App}/another-token/callback";
+
+        // Before any mention, nothing stored could be read again.
+        await rig.SentAsync(HttpMethod.Post, other, update);
+        // Answered without with_response: no message ID, only the token.
+        await rig.SentAsync(HttpMethod.Post, Callback, $$$"""{"type":4,"data":{"content":"{{{Mention}}}",{{{Inert}}}}}""");
+
+        await rig.RefusedAsync(HttpMethod.Post, other, update);
+    }
 
     private sealed class Inline(string id, Action<ScenarioBuilder> describe) : IProbeScenario
     {
@@ -782,11 +929,13 @@ public sealed class GuardExceptionTests
 
     public static TheoryData<string> Catalog => [.. ScenarioCatalog.Default.All.Select(s => s.Id)];
 
-    // Every delivered scenario needs one of these keys at most; G3 is on shard 1 of two, which UR-044 asks for.
+    // Every key a delivered scenario names, the optional ones included; G3 is on shard 1 of two, which UR-044 asks for.
     private static ProbeConfiguration CatalogConfiguration() =>
         ProbeConfiguration.FromPairs([
             .. Ids.ConfigurationWithOtherBot().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
             new("Guilds:G3", (ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) + (1UL << 22)).ToString(CultureInfo.InvariantCulture)),
+            new("Guilds:G4", "100000000000000004"),
+            new("Guilds:G5", "100000000000000005"),
             new("Channels:Media", "500000000000000009"),
         ]);
 
@@ -920,9 +1069,9 @@ public sealed class GuardExceptionTests
             {
                 return replica.Answer(request);
             }
-            catch (NotSupportedException)
+            catch (Exception exception) when (exception is NotSupportedException or KeyNotFoundException)
             {
-                // A series, which the replica does not answer.
+                // A series, which the replica does not answer, or a step that compares with a capture this run never made.
                 return Replies.Json(200, $$"""{"id":"{{next++}}"}""");
             }
         });
