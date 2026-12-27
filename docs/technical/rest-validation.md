@@ -1045,6 +1045,10 @@ salon.
 4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état
    (`ReactionEmoji?`, `null` quand le segment n'est pas un emoji), qui rend `StateFailureKind.UnknownEmoji`
    avant tout contrôle de l'utilisateur ou de la limite des 20.
+5. Au `PUT` seulement, et seulement si le message n'a pas encore de réaction avec cet emoji : un `name:id` qui
+   n'existe pas, ou que le bot ne peut pas utiliser, rend le même `StateFailureKind.UnknownEmoji`, avant la
+   limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET` et les `DELETE`
+   ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
 
 L'ordre message puis emoji est observé au `PUT` (UR-014) et extrapolé au `GET` et aux `DELETE` (MP-UR014B). La
 phase 1 ne jugeant plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une
@@ -1052,13 +1056,13 @@ requête dont l'emoji n'en est pas un.
 
 | Routes | `emoji_name` qui n'est pas un emoji |
 | --- | --- |
-| `PUT …/reactions/{emoji_name}/@me` | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`, choisi par le handler) |
+| `PUT …/reactions/{emoji_name}/@me` (aussi : emoji personnalisé inconnu ou inutilisable, pas 5) | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`, choisi par le handler) |
 | les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`, par `FromStateFailure`) |
 
 **Ce qui est un emoji** (`ReactionEmoji.TryParse`, `State/Reactions.cs`, partagé avec le seed) :
 
 - avec `:`, un emoji personnalisé `name:id` : nom de 1 à 32 caractères parmi `A-Z a-z 0-9 _`, ID décimal non nul ;
-  son existence n'est pas vérifiée (M4-REST-04A) ;
+  `TryParse` ne juge que la forme (l'existence est le pas 5 de l'« Ordre ») ;
 - sinon un emoji Unicode : au moins un point de code non ASCII, et aucun qui soit une lettre (catégories
   Unicode `L*`, tous plans), un blanc, un contrôle ou `U+FFFD` (pourcentage mal formé, surrogate isolé). La
   lecture est faite par `Rune`, non par `char`. Le sélecteur de variante n'est pas normalisé.
@@ -1083,14 +1087,14 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | `PUT` d'un emoji déjà présent sur un message qui en a 20, ou déjà posé par le bot | 204 |
 | `DELETE …/@me`, `…/{user_id}` ou `…/{emoji_name}` d'une réaction absente | 204, aucun fait |
 
-`StateFailureKind.UnknownEmoji` : voir « Ordre ». M4-REST-04A le rendra aussi pour un emoji personnalisé
-inconnu.
+`StateFailureKind.UnknownEmoji` : voir « Ordre ».
 
 ### Observé, extrapolé, à confirmer
 
 | Règle | Statut | Point |
 | --- | --- | --- |
 | `10014` en 400 au `PUT` | observé pour `é` et un `name:id` inexistant | UR-014, UR-072 |
+| `10014` au `PUT` pour l'emoji d'une guilde sans le bot ou `available: false` ; réaction existante rejointe sans chercher l'emoji ; `10014` avant `30010` ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 | hypothèse | UR-077 |
 | `10014` en 404 sur `GET` et les trois `DELETE` | hypothèse | UR-072 ; MP-UR014B |
 | refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé | UR-071 ; MP-UR014B |
 | `ℹ` (U+2139) accepté | déduit de la table Unicode, non observé | UR-140 |
@@ -1103,6 +1107,14 @@ inconnu.
 | deux erreurs pour `type=2` | observé | UR-014 |
 | deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
 | salon et message avant la forme de l'emoji | `10003` et `10008` observés au `PUT` ; extrapolé pour `50001`, au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
+
+## Emojis de guilde
+
+`GET /guilds/{guild_id}/emojis` (`Routes/Emojis/EmojiRoutes.cs`) déclare la portée
+`RouteScope.Guild(GuildAccessProfile.Denied)` et n'a ni validateur ni query : ID mal formé ⇒ `50035`
+`guild_id`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`. Les permissions
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05). Les autres routes
+d'emojis sont à implémenter (M4-REST-04).
 
 ## Observé, extrapolé, à confirmer
 
