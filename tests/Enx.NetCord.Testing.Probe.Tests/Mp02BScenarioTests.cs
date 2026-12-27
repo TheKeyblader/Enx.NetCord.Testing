@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -34,6 +34,12 @@ public sealed partial class Mp02BScenarioTests
                 return created < 250
                     ? Replies.Json(200, new JsonObject { ["id"] = (800000000000000000L + created).ToString() }.ToJsonString())
                     : Error(400, 30005, "Maximum number of guild roles reached (250)");
+            }
+
+            // The replica does not give a captured secret (the invite code): the test answers the creation of the invite.
+            if (id == "UR-030" && request.Step == "0.b" && !request.IsCleanup)
+            {
+                return Replies.Json(200, """{"code":"probeInvite","expires_at":"2030-01-01T00:05:00+00:00"}""");
             }
 
             return replica.Answer(request);
@@ -240,6 +246,20 @@ public sealed partial class Mp02BScenarioTests
         var verdicts = harness.Verdicts();
         Assert.Equal("inconclusive", verdicts["3.e"]);
         Assert.Equal("match", verdicts["3.a"]);
+    }
+
+    // --- UR-030 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur030_TheEndOfTheTimeoutIsTheExpiryOfTheInvite_AndATimeoutThatIsAcceptedIsLifted()
+    {
+        var (harness, outcome) = await RunAsync("UR-030", replica => replica.Overrides["1"] = Replies.Json(200, "{}"));
+
+        Assert.Equal("""{"communication_disabled_until":"2030-01-01T00:05:00+00:00"}""", harness.Request("1").Body);
+        Assert.Equal("accepted", harness.AlternativeOf("1"));
+        Assert.Contains(harness.Transport.Requests, r => r.IsCleanup && r.Body == """{"communication_disabled_until":null}""");
+        Assert.Contains(harness.Transport.Requests, r => r.IsCleanup && r.Path.StartsWith("/invites/", StringComparison.Ordinal));
+        Assert.Empty(outcome.CleanupFailures);
     }
 
     [GeneratedRegex(@"\d{15,}")]

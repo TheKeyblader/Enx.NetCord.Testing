@@ -28,6 +28,7 @@ internal sealed class ScenarioCatalog
             new Ur025CurrentUserGuilds(),
             new Ur027Bans(),
             new Ur028MembersSearch(),
+            new Ur030SelfTimeout(),
             new Ur039GatewaySession(),
         ]);
 
