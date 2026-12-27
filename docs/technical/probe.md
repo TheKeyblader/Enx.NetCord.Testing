@@ -268,8 +268,10 @@ internal sealed class Ur900Example : IProbeScenario
 écrit par `plan`, donc compté dans `plan_hash`). Le marquage est explicite, pas déduit du numéro
 `0.x` : plusieurs étapes `0.x` ont un `mismatch` connu qui ne doit rien bloquer (UR-010 0.a,
 0.b, 0.d, 0.e, « guild without … ») et d'autres ne conditionnent que les étapes qui citent leur
-capture, déjà `inconclusive` sans elle (UR-011, UR-014). Seule UR-019 0.a est marquée : si
-`$Second` n'est pas lisible dans `$G1`, les requêtes suivantes ne prouvent rien.
+capture, déjà `inconclusive` sans elle (UR-011, UR-014). Seule UR-019 en marque : 0.a (`$Second`
+n'est pas lisible dans `$G1`, les requêtes suivantes ne prouvent rien), 0.b (`$OtherBot` est
+membre : plusieurs étapes perdraient leur sens), puis 14.a et 14.b, déclarées en dernier, qui
+gardent le ban (`$OtherBot` toujours hors de `$G1`) et le `PUT` d'un banni (ban posé).
 
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
@@ -702,7 +704,7 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur019ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -742,7 +744,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre le fake d'aujourd'hui, hors 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-03D ») quand Discord répond comme observé |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 
@@ -792,10 +794,15 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x » et 5 l'en ferait partir, s'il y entrait en cours de run) | — |
 | UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
-| UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
+| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; un ban que `$OtherBot` avait déjà (14.b) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
-UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le membre ajouté
-(`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre) n'inscrit rien.
+UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
+lisent `roles[0]` à `roles[4]`, chacune avec un `Cleanup` `PUT …/roles/{originalRole…}`, inscrit
+avant toute écriture (un rôle gardé par la run est redonné sans effet ; un rôle géré qu'un `PUT`
+refuse ressort en geste manuel). Le rôle temporaire de 0.c (`probe-ur019-<run>`, sans permission)
+est supprimé à la fin, `sweep` le retrouve. 5.b n'inscrit l'expulsion de `$OtherBot` que si la
+réponse porte le membre ajouté (`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre)
+n'inscrit rien.
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 
@@ -873,7 +880,8 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 - **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d,
   UR-001 7, UR-023 2), pièce jointe d'UR-011 4.c. Deux étapes que la **garde** (ADR 0015, § 7) interdit
   à l'outil et qu'un geste humain seul peut faire : UR-003 2.b (`POST /users/@me/channels` vers le bot
-  lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire). Les
+  lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire), 19.b et
+  19.c (expulser et bannir l'utilisateur `1`, cas 9 d'UR-132). Les
   autoriser demande un amendement de l'ADR 0015 (l'`architect`), non un changement de code.
 - **MP-05** : UR-022 et étapes OAuth2 isolées, faisabilité sans jeton d'utilisateur.
 - **MP-06** : rejeu d'un plan contre le fake, REST d'abord, après un amendement de l'ADR 0015
