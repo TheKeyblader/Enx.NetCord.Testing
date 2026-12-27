@@ -48,6 +48,11 @@ internal static class RunCommand
                 );
             }
 
+            if (selection.LeftOutLine is { } leftOut)
+            {
+                services.Console.WriteLine($"  {leftOut}");
+            }
+
             services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan, selection.Steps).Describe()}");
         }
 

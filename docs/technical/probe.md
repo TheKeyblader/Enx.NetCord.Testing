@@ -403,7 +403,9 @@ choisies, parmi les étapes qui précèdent la dernière d'entre elles :
 - la lecture (`GET` seulement) qui donne la référence d'un `Needs`.
 
 Une étape `OnRequest` n'est jamais ajoutée. `plan --steps` écrit « added: … », `run` l'écrit avant la
-confirmation, et les coûts sont ceux des étapes retenues. Ne sont **pas** ajoutées les lectures qui ne
+confirmation, et les coûts sont ceux des étapes retenues. Une dépendance écartée est écrite de même,
+avec la raison (`StepSelection.LeftOut`) : « left out: 2.0 (needs 1) » (elle lit la capture d'une étape non
+choisie), « (not a read) » (la référence d'un `Needs` vient d'une écriture) ou « (on request) ». Ne sont **pas** ajoutées les lectures qui ne
 font que préparer un rétablissement (UR-019 0.r1 à 0.r5 : le coût le dit) ni les autres étapes qui
 créent une ressource citée.
 

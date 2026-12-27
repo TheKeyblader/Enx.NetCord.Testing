@@ -96,7 +96,17 @@ internal sealed record ObserveSpec(string Name, string Path);
 /// <summary>The steps of a run.</summary>
 /// <param name="Steps">The steps to run, in the order of the plan.</param>
 /// <param name="Added">Those the selection did not name and the named ones depend on.</param>
-internal sealed record StepSelection(IReadOnlyList<ProbeStep> Steps, IReadOnlyList<ProbeStep> Added);
+/// <param name="LeftOut">Those the named ones depend on that are not sent all the same, each with why.</param>
+internal sealed record StepSelection(
+    IReadOnlyList<ProbeStep> Steps,
+    IReadOnlyList<ProbeStep> Added,
+    IReadOnlyList<(ProbeStep Step, string Why)> LeftOut
+)
+{
+    /// <summary><c>left out: 2.0 (needs 1)</c>, or <see langword="null"/> when nothing is.</summary>
+    public string? LeftOutLine =>
+        LeftOut.Count == 0 ? null : "left out: " + string.Join(", ", LeftOut.Select(left => $"{left.Step.Number} ({left.Why})"));
+}
 
 /// <summary>One numbered step of the procedure.</summary>
 /// <remarks>
@@ -211,13 +221,14 @@ internal sealed record ProbePlan(
     {
         if (selection is null || selection.Count == 0)
         {
-            return new([.. Steps.Where(step => !step.OnRequest)], []);
+            return new([.. Steps.Where(step => !step.OnRequest)], [], []);
         }
 
         var named = Enumerable.Range(0, Steps.Count).Where(i => selection.Any(token => Matches(Steps[i].Number, token))).ToHashSet();
         var chosen = new HashSet<int>(named);
         var last = chosen.Count == 0 ? -1 : chosen.Max();
         var watched = named.SelectMany(i => Watched(Steps[i])).ToHashSet();
+        var leftOut = new SortedDictionary<int, string>();
         for (var i = 0; i < last; i++)
         {
             var step = Steps[i];
@@ -226,9 +237,9 @@ internal sealed record ProbePlan(
                 && (step.Guards.Count == 0 || named.Any(j => j > i && step.Guards.Any(token => Matches(Steps[j].Number, token))));
             var needed = guards || (step.Trigger == StepTrigger.Connect && watched.Contains(step.Handle!));
             // A precondition that reads what an unselected step captures could not be sent, and would hold back every step after it.
-            if (needed && !step.OnRequest && Uses(step).All(chosen.Contains))
+            if (needed && !chosen.Contains(i))
             {
-                chosen.Add(i);
+                Add(i);
             }
         }
 
@@ -238,15 +249,46 @@ internal sealed record ProbePlan(
             foreach (var reference in Steps[i].Needs ?? [])
             {
                 var producer = reference.DefinedAt;
-                if (producer >= 0 && Steps[producer].Request?.Method == HttpMethod.Get && Uses(Steps[producer]).All(chosen.Contains))
+                if (producer < 0 || chosen.Contains(producer))
                 {
-                    chosen.Add(producer);
+                    continue;
+                }
+
+                if (Steps[producer].Request?.Method == HttpMethod.Get)
+                {
+                    Add(producer);
+                }
+                else
+                {
+                    leftOut[producer] = "not a read";
                 }
             }
         }
 
         var ordered = chosen.Order().ToList();
-        return new([.. ordered.Select(i => Steps[i])], [.. ordered.Where(i => !named.Contains(i)).Select(i => Steps[i])]);
+        return new(
+            [.. ordered.Select(i => Steps[i])],
+            [.. ordered.Where(i => !named.Contains(i)).Select(i => Steps[i])],
+            [.. leftOut.Where(left => !chosen.Contains(left.Key)).Select(left => (Steps[left.Key], left.Value))]
+        );
+
+        // Adds a dependency, unless it is sent on request or reads what a step that is not chosen captures.
+        void Add(int index)
+        {
+            var missing = Uses(Steps[index]).Where(used => !chosen.Contains(used)).Distinct().Order().ToList();
+            if (Steps[index].OnRequest)
+            {
+                leftOut[index] = "on request";
+            }
+            else if (missing.Count > 0)
+            {
+                leftOut[index] = "needs " + string.Join(" ", missing.Select(used => Steps[used].Number));
+            }
+            else
+            {
+                chosen.Add(index);
+            }
+        }
     }
 
     private static IEnumerable<GatewayHandle> Watched(ProbeStep step)

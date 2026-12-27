@@ -89,6 +89,11 @@ internal static partial class PlanRenderer
             {
                 lines.Add($"added: {string.Join(" ", selected.Added.Select(s => s.Number))} (what the chosen steps depend on)");
             }
+
+            if (selected.LeftOutLine is { } leftOut)
+            {
+                lines.Add(leftOut);
+            }
         }
 
         foreach (var setup in plan.Setup)
