@@ -4,13 +4,15 @@ using NetCord.Gateway;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-017: pins and typing, idempotence, the order of the facts, the codes. The expectation of a step is the hypothesis of the point
-/// (M1-REST-05), which the fake follows; what the point says Discord might do instead is a named alternative. The order of the three
-/// dispatches of a pin fixes the translation of M3-03; it is read on a NetCord client behind the capturing transport, in a window
-/// that opens before the request and closes after 2 s without a dispatch of the channel.
+/// UR-017: pins and typing, idempotence, the order of the facts, the codes, and the three points that complete it (UR-141, UR-142,
+/// UR-143). The expectation of a step is what the fake does; what the fake did before PAR-REST-06A, and what Discord might do
+/// instead, are named alternatives. The order of the dispatches is read on a NetCord client behind the capturing transport, in a
+/// window that opens before the request and closes after 2 s without a dispatch of its scope.
 /// </summary>
 internal sealed class Ur017Pins : IProbeScenario
 {
+    private const string Former = "(the fake before PAR-REST-06A)";
+
     /// <inheritdoc />
     public string Id => "UR-017";
 
@@ -26,13 +28,44 @@ internal sealed class Ur017Pins : IProbeScenario
         var channel = scenario.TempTextChannel(g1, "ur017", replaces: "CH1");
         var pinned = scenario.TempMessage(channel, "probe message M");
         var spare = scenario.TempMessage(channel, "probe message, never pinned by step 1");
-        var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildMessageTyping);
 
         scenario.Costs(
-            Cost.Quota("messages-create", 253, "5 messages per 5 s per channel: about 4 minutes of waits for the rate limit of the channel")
+            Cost.Quota("messages-create", 257, "5 messages per 5 s per channel: about 4 minutes of waits for the rate limit of the channel")
         );
+        DeclareDeviations(scenario);
+
+        scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_TYPING)").Connect(bot);
+
+        var system = Idempotence(scenario, bot, channel, pinned, spare);
+        UnpinTheOnlyPin(scenario, bot, channel, pinned, spare);
+        Limit(scenario, channel, system);
+        ChannelsWithoutDiscussion(scenario, bot, g1, channel);
+
+        // Step 5: the date of `before`.
+        scenario
+            .Step("5", "list the pins with before=yesterday")
+            .Rest(HttpMethod.Get, $"/channels/{channel}/messages/pins")
+            .Query("before", "yesterday")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("before", "DATE_TIME_TYPE_PARSE", "Could not parse yesterday. Should be ISO8601.")
+                    .Or($"DATE_TYPE_PARSE {Former}", Expect.Status(400).Code(50035).FieldError("before", "DATE_TYPE_PARSE"))
+            )
+            .Observe("errors tree", "errors");
+
+        PinsReadBackAndDeleted(scenario, bot, g1);
+        ChannelObjectsOfTheGateway(scenario, g1);
+
+        scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
+    }
+
+    private static void DeclareDeviations(ScenarioBuilder scenario)
+    {
         scenario.Deviation(
-            "0.connect: the procedure's \"bot connected with GUILDS + GUILD_MESSAGES\" is a handle connected by the run, and closed by 9.disconnect"
+            "0.connect: the procedure's \"bot connected with GUILDS + GUILD_MESSAGES\" is a handle connected by the run, and closed by 9.disconnect; GUILD_MESSAGE_TYPING is added for UR-141 (4)"
         );
         scenario.Deviation(
             "1.a and 2.a: the first pin of the point's step 1 is also its step 2 (the dispatches of the pin are read there); step 2 then unpins that same message, the only pin of the channel"
@@ -50,17 +83,21 @@ internal sealed class Ur017Pins : IProbeScenario
             "3.c: the system message pinned is the one of 1.a; 3.d (a message of type 20) needs a slash command run by a human"
         );
         scenario.Deviation(
-            "4: $CAT is a category created by the run; $FORUM a forum channel created by the run, which needs a Community guild (4.d to 4.f are then inconclusive)"
+            "4: $CAT is a category created by the run; $FORUM a forum channel created by the run, which needs a Community guild (4.d to 4.f are then inconclusive); 4.0 is the control of UR-141 (does the bot receive its own TYPING_START)"
         );
         scenario.Deviation("5: the query is before=yesterday as the procedure says (hier translated), not a date");
-
+        scenario.Deviation("6: UR-143, and the pins read back (GET channel, GET pins, a valid before), in a new channel of its own");
         scenario.Deviation(
-            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,2 and not --steps 2, or the windows of dispatches are inconclusive; 3.c also needs 1.a and 1.d (the system message)"
+            "7: UR-142, on a second handle connected after its channels exist; GUILD_CREATE (7.connect) is read by the analysis in the journal, the tool cannot pick a channel of its channels array"
         );
+        scenario.Deviation(
+            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,2 and not --steps 2, or the windows of dispatches are inconclusive (7 connects its own handle); 3.c also needs 1.a and 1.d (the system message)"
+        );
+    }
 
-        scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
-
-        // Step 1: idempotence.
+    /// <summary>Step 1: pinning twice and unpinning what was never pinned. Returns the system message of the pin.</summary>
+    private static Ref Idempotence(ScenarioBuilder scenario, GatewayHandle bot, Ref channel, Ref pinned, Ref spare)
+    {
         scenario
             .Step("1.a", "pin $M for the first time (order of the three dispatches)")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{pinned}")
@@ -85,10 +122,10 @@ internal sealed class Ur017Pins : IProbeScenario
             .ExpectDispatches(bot, window => window.Scope(channel).Never("MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"));
 
         scenario
-            .Step("1.c", "unpin a message that was never pinned (idempotent, no fact)")
+            .Step("1.c", "unpin a message that was never pinned (still two dispatches)")
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{spare}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => window.Scope(channel).Never("MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"));
+            .ExpectDispatches(bot, window => UnpinOfAMessageNotPinned(window.Scope(channel), spare, Json.Present));
 
         scenario
             .Step("1.d", "read the channel: a single system message")
@@ -105,7 +142,12 @@ internal sealed class Ur017Pins : IProbeScenario
                     .Or("two system messages", Expect.Status(200).WithBody("[0].type", Json.Is(6)).WithBody("[1].type", Json.Is(6)))
             );
 
-        // Step 2: unpin the only pin, then the timestamp of the channel.
+        return system;
+    }
+
+    /// <summary>Step 2: unpin the only pin, the timestamp of the channel, and the deletion of a pinned message.</summary>
+    private static void UnpinTheOnlyPin(ScenarioBuilder scenario, GatewayHandle bot, Ref channel, Ref pinned, Ref spare)
+    {
         scenario
             .Step("2.a", "unpin the only pin (order of the dispatches)")
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{pinned}")
@@ -113,9 +155,9 @@ internal sealed class Ur017Pins : IProbeScenario
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(channel)
-                    .InOrder(Updated(pinned, false), PinsUpdate())
+                    .InOrder(PinsUpdate(Json.Null), Updated(pinned, false))
                     .Never("MESSAGE_CREATE")
-                    .Or("CHANNEL_PINS_UPDATE comes first", other => other.InOrder(PinsUpdate(), Updated(pinned, false)))
+                    .Or($"MESSAGE_UPDATE comes first {Former}", other => other.InOrder(Updated(pinned, false), PinsUpdate(Json.Null)))
             );
 
         scenario
@@ -124,8 +166,8 @@ internal sealed class Ur017Pins : IProbeScenario
             .Expect(
                 Expect
                     .Status(200)
-                    .WithBody("last_pin_timestamp", Json.Null)
-                    .Or("last_pin_timestamp absent", Expect.Status(200).WithBody("last_pin_timestamp", Json.Absent))
+                    .WithBody("last_pin_timestamp", Json.Absent)
+                    .Or($"last_pin_timestamp null {Former}", Expect.Status(200).WithBody("last_pin_timestamp", Json.Null))
                     .Or("last_pin_timestamp kept", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
             )
             .Observe("last_pin_timestamp", "last_pin_timestamp");
@@ -139,17 +181,12 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("2.d", "delete the pinned message: no CHANNEL_PINS_UPDATE")
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/{spare}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window =>
-                window
-                    .Scope(channel)
-                    .InOrder(Dispatch.Named("MESSAGE_DELETE").Where("id", Json.Is(spare)))
-                    .Never("CHANNEL_PINS_UPDATE")
-                    .Or("CHANNEL_PINS_UPDATE after the deletion", other =>
-                        other.InOrder(Dispatch.Named("MESSAGE_DELETE").Where("id", Json.Is(spare)), PinsUpdate())
-                    )
-            );
+            .ExpectDispatches(bot, window => Deletion(window.Scope(channel), spare));
+    }
 
-        // Step 3: the limit, the system messages.
+    /// <summary>Step 3: the limit of pins and the system messages.</summary>
+    private static void Limit(ScenarioBuilder scenario, Ref channel, Ref system)
+    {
         scenario
             .Step("3.a", "send 251 messages to pin")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
@@ -187,59 +224,345 @@ internal sealed class Ur017Pins : IProbeScenario
             .NotAutomated(
                 "a message of type 20 only exists once a user ran a slash command: a human gesture (MP-04); the point asks to note whether it is accepted (the fake refuses, 50021)"
             );
+    }
 
-        // Step 4: channels that take no pins and no typing.
+    /// <summary>Step 4: channels without a discussion take a list of pins and a typing (UR-141: and dispatch the typing).</summary>
+    private static void ChannelsWithoutDiscussion(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel)
+    {
+        scenario
+            .Step("4.0", "control of UR-141: trigger typing in $CH1")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/typing")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(channel)
+                    .InOrder(Typing(scenario, channel))
+                    .Or("no TYPING_START for the bot's own typing: UR-141 is not conclusive", other => other.Never("TYPING_START"))
+            );
+
         scenario
             .Step("4.a", "create $CAT, a category")
-            .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
             .Json($$"""{"name": "probe-ur017-category-<run>", "type": 4}""")
             .Capture("id", out var category)
             .Cleanup(HttpMethod.Delete, $"/channels/{category}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(4)));
 
-        scenario
-            .Step("4.b", "list the pins of the category")
-            .Rest(HttpMethod.Get, $"/channels/{category}/messages/pins")
-            .Expect(Expect.Status(400).Code(50024).Or("an empty list", Expect.Status(200)));
-
-        scenario
-            .Step("4.c", "trigger typing in the category")
-            .Rest(HttpMethod.Post, $"/channels/{category}/typing")
-            .Expect(Expect.Status(400).Code(50024).Or("accepted", Expect.Status(204)));
+        ListPinsAndType(scenario, bot, category, "4.b", "4.c", "category");
 
         scenario
             .Step("4.d", "create $FORUM, a forum channel (Community guild)")
-            .Rest(HttpMethod.Post, $"/guilds/{g1}/channels")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
             .Json($$"""{"name": "probe-ur017-forum-<run>", "type": 15}""")
             .CaptureIfCreated("id", out var forum)
             .Cleanup(HttpMethod.Delete, $"/channels/{forum}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
 
-        scenario
-            .Step("4.e", "list the pins of the forum")
-            .Rest(HttpMethod.Get, $"/channels/{forum}/messages/pins")
-            .Expect(Expect.Status(400).Code(50024).Or("an empty list", Expect.Status(200)));
-
-        scenario
-            .Step("4.f", "trigger typing in the forum")
-            .Rest(HttpMethod.Post, $"/channels/{forum}/typing")
-            .Expect(Expect.Status(400).Code(50024).Or("accepted", Expect.Status(204)));
-
-        // Step 5: the date of `before`.
-        scenario
-            .Step("5", "list the pins with before=yesterday")
-            .Rest(HttpMethod.Get, $"/channels/{channel}/messages/pins")
-            .Query("before", "yesterday")
-            .Expect(Expect.Status(400).Code(50035).FieldError("before", "DATE_TYPE_PARSE"))
-            .Observe("errors tree", "errors");
-
-        scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
+        ListPinsAndType(scenario, bot, forum, "4.e", "4.f", "forum");
     }
 
+    private static void ListPinsAndType(
+        ScenarioBuilder scenario,
+        GatewayHandle bot,
+        Ref target,
+        string listStep,
+        string typingStep,
+        string kind
+    )
+    {
+        scenario
+            .Step(listStep, $"list the pins of the {kind}")
+            .Rest(HttpMethod.Get, $"/channels/{target}/messages/pins")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("items", Json.Present)
+                    .WithBody("items[0]", Json.Absent)
+                    .WithBody("has_more", Json.Is(false))
+                    .Or($"50024 {Former}", Expect.Status(400).Code(50024))
+            );
+
+        scenario
+            .Step(typingStep, $"trigger typing in the {kind}")
+            .Rest(HttpMethod.Post, $"/channels/{target}/typing")
+            .Expect(Expect.Status(204).Or($"50024 {Former}", Expect.Status(400).Code(50024)))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(target)
+                    .InOrder(Typing(scenario, target))
+                    .Or("no TYPING_START in a channel without a discussion", other => other.Never("TYPING_START"))
+            );
+    }
+
+    /// <summary>Step 6: the pins read back over REST, and <c>last_pin_timestamp</c> after deletions (UR-143).</summary>
+    private static void PinsReadBackAndDeleted(ScenarioBuilder scenario, GatewayHandle bot, Ref guild)
+    {
+        scenario
+            .Step("6.a", "create a new text channel")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+            .Json($$"""{"name": "probe-ur017-pins-<run>", "type": 0}""")
+            .Capture("id", out var channel, "pinsChannel")
+            .Cleanup(HttpMethod.Delete, $"/channels/{channel}")
+            .Expect(Expect.Status(201).WithBody("type", Json.Is(0)));
+
+        var first = Message(scenario, channel, "6.b", "send A", "probe pin A", "messageA");
+
+        scenario.Step("6.c", "pin A").Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{first}").Expect(Expect.Status(204));
+
+        scenario
+            .Step("6.d", "read the channel: last_pin_timestamp after A")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .Capture("last_pin_timestamp", out var afterA)
+            .Expect(Expect.Status(200).WithBody("last_pin_timestamp", Json.Present));
+
+        scenario.Step("6.e", "B is pinned at least 2 s after A").Wait(TimeSpan.FromSeconds(2), "two distinct pin times");
+
+        var second = Message(scenario, channel, "6.f", "send B", "probe pin B", "messageB");
+
+        scenario.Step("6.g", "pin B").Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{second}").Expect(Expect.Status(204));
+
+        scenario
+            .Step("6.h", "read the channel: REST format of last_pin_timestamp, after B")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .Expect(Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
+            .Observe("last_pin_timestamp after B", "last_pin_timestamp");
+
+        scenario
+            .Step("6.i", "list the two pins: pinned_at, newest first")
+            .Rest(HttpMethod.Get, $"/channels/{channel}/messages/pins")
+            .Capture("items[0].pinned_at", out var pinnedB)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("items[0].message.id", Json.Is(second))
+                    .WithBody("items[0].message.pinned", Json.Is(true))
+                    .WithBody("items[0].pinned_at", Json.Present)
+                    .WithBody("items[1].message.id", Json.Is(first))
+                    .WithBody("items[1].pinned_at", Json.Present)
+                    .WithBody("items[2]", Json.Absent)
+                    .WithBody("has_more", Json.Is(false))
+                    .Or(
+                        "oldest pin first",
+                        Expect.Status(200).WithBody("items[0].message.id", Json.Is(first)).WithBody("items[1].message.id", Json.Is(second))
+                    )
+            )
+            .Observe("pinned_at of A", "items[1].pinned_at");
+
+        scenario
+            .Step("6.j", "list the pins with a valid before, the pinned_at of B (exclusive)")
+            .Rest(HttpMethod.Get, $"/channels/{channel}/messages/pins")
+            .Query("before", pinnedB)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("items[0].message.id", Json.Is(first))
+                    .WithBody("items[1]", Json.Absent)
+                    .WithBody("has_more", Json.Is(false))
+                    .Or(
+                        "before is inclusive",
+                        Expect.Status(200).WithBody("items[0].message.id", Json.Is(second)).WithBody("items[1].message.id", Json.Is(first))
+                    )
+            );
+
+        scenario
+            .Step("6.k", "delete B: no CHANNEL_PINS_UPDATE")
+            .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/{second}")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(bot, window => Deletion(window.Scope(channel), second));
+
+        scenario
+            .Step("6.l", "read the channel: the date of the pin of A again")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("last_pin_timestamp", Json.Is(afterA))
+                    .Or("another date is kept", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
+                    .Or("the key is gone with a pin left", Expect.Status(200).WithBody("last_pin_timestamp", Json.Absent))
+            )
+            .Observe("last_pin_timestamp after deleting B", "last_pin_timestamp");
+
+        scenario
+            .Step("6.m", "delete A, the last pinned message")
+            .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/{first}")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(bot, window => Deletion(window.Scope(channel), first));
+
+        scenario
+            .Step("6.n", "read the channel: no last_pin_timestamp")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("last_pin_timestamp", Json.Absent)
+                    .Or("last_pin_timestamp null", Expect.Status(200).WithBody("last_pin_timestamp", Json.Null))
+                    .Or("the date of a deleted pin is kept", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
+            )
+            .Observe("last_pin_timestamp after deleting A", "last_pin_timestamp");
+
+        var third = Message(scenario, channel, "6.o", "send C, never pinned", "probe pin C", "messageC");
+
+        scenario
+            .Step("6.p", "unpin C in a channel whose pins were all deleted")
+            .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{third}")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(bot, window =>
+                UnpinOfAMessageNotPinned(window.Scope(channel), third, Json.Null)
+                    .Or("the date of a deleted pin is sent", other => other.InOrder(Updated(third, false), PinsUpdate(Json.Present)))
+            );
+    }
+
+    /// <summary>Step 7: <c>last_pin_timestamp</c> in the channel objects of the Gateway, and <c>edited_timestamp</c> (UR-142).</summary>
+    private static void ChannelObjectsOfTheGateway(ScenarioBuilder scenario, Ref guild)
+    {
+        var late = scenario.Gateway("late", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        var operatorUser = scenario.User("Operator");
+
+        scenario
+            .Step("7.a", "create a text channel that is never pinned")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+            .Json($$"""{"name": "probe-ur017-never-<run>", "type": 0}""")
+            .Capture("id", out var never)
+            .Cleanup(HttpMethod.Delete, $"/channels/{never}")
+            .Expect(Expect.Status(201).WithBody("type", Json.Is(0)));
+
+        scenario
+            .Step("7.b", "create a text channel to pin and unpin")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+            .Json($$"""{"name": "probe-ur017-unpinned-<run>", "type": 0}""")
+            .Capture("id", out var unpinned)
+            .Cleanup(HttpMethod.Delete, $"/channels/{unpinned}")
+            .Expect(Expect.Status(201).WithBody("type", Json.Is(0)));
+
+        scenario
+            .Step("7.c", "create a voice channel")
+            .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+            .Json($$"""{"name": "probe-ur017-voice-<run>", "type": 2}""")
+            .Capture("id", out var voice)
+            .Cleanup(HttpMethod.Delete, $"/channels/{voice}")
+            .Expect(Expect.Status(201).WithBody("type", Json.Is(2)));
+
+        var message = Message(scenario, unpinned, "7.d", "send a message that is never edited", "probe never edited", "neverEdited");
+
+        scenario
+            .Step("7.e", "pin it before the connection")
+            .Rest(HttpMethod.Put, $"/channels/{unpinned}/messages/pins/{message}")
+            .Expect(Expect.Status(204));
+
+        scenario
+            .Step("7.f", "unpin it: the channel is entirely unpinned")
+            .Rest(HttpMethod.Delete, $"/channels/{unpinned}/messages/pins/{message}")
+            .Expect(Expect.Status(204));
+
+        scenario
+            .Step("7.connect", "connect a second handle: GUILD_CREATE holds the three channels")
+            .Connect(late)
+            .ExpectDispatches(late, window => window.Scope(guild).InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(guild))));
+
+        scenario.Step("7.g", "read the voice channel without a pin").Rest(HttpMethod.Get, $"/channels/{voice}").Expect(NoPinDate(voice));
+
+        scenario
+            .Step("7.h", "open a 1:1 DM with the operator")
+            .Rest(HttpMethod.Post, $"/users/@me/channels")
+            .Json($$"""{"recipient_id": {{operatorUser}} }""")
+            .Capture("id", out var dm)
+            .Cleanup(HttpMethod.Delete, $"/channels/{dm}")
+            .Expect(Expect.Status(200).WithBody("type", Json.Is(1)));
+
+        scenario
+            .Step("7.i", "read the DM, which has no pin")
+            .Rest(HttpMethod.Get, $"/channels/{dm}")
+            .Expect(NoPinDate(dm).Or("the DM has a last_pin_timestamp", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present)));
+
+        scenario
+            .Step("7.j", "pin the message: edited_timestamp in MESSAGE_UPDATE")
+            .Rest(HttpMethod.Put, $"/channels/{unpinned}/messages/pins/{message}")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(late, window => NotEdited(window.Scope(unpinned), message, true));
+
+        scenario
+            .Step("7.k", "unpin it: edited_timestamp in MESSAGE_UPDATE")
+            .Rest(HttpMethod.Delete, $"/channels/{unpinned}/messages/pins/{message}")
+            .Expect(Expect.Status(204))
+            .ExpectDispatches(late, window => NotEdited(window.Scope(unpinned), message, false));
+
+        Rename(scenario, late, never, "7.l", "the never pinned channel", "a");
+        Rename(scenario, late, unpinned, "7.m", "the unpinned channel", "b");
+        Rename(scenario, late, voice, "7.n", "the voice channel", "c");
+
+        scenario.Step("7.disconnect", "close the second handle").Disconnect(late);
+    }
+
+    private static Ref Message(ScenarioBuilder scenario, Ref channel, string number, string title, string content, string name)
+    {
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+            .Json(ProbeJson.FromLiteral(new System.Text.Json.Nodes.JsonObject { ["content"] = content }.ToJsonString()))
+            .Capture("id", out var message, name)
+            .Expect(Expect.Status(200));
+        return message;
+    }
+
+    private static void Rename(ScenarioBuilder scenario, GatewayHandle late, Ref channel, string number, string what, string suffix)
+    {
+        scenario
+            .Step(number, $"rename {what}: last_pin_timestamp in CHANNEL_UPDATE")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}")
+            .Json(
+                ProbeJson.FromLiteral(
+                    new System.Text.Json.Nodes.JsonObject { ["name"] = $"probe-ur017-renamed-{suffix}-<run>" }.ToJsonString()
+                )
+            )
+            .Expect(NoPinDate(channel))
+            .ExpectDispatches(late, window =>
+                window
+                    .Scope(channel)
+                    .InOrder(ChannelUpdate(channel, Json.Absent))
+                    .Or("last_pin_timestamp is null in CHANNEL_UPDATE", other => other.InOrder(ChannelUpdate(channel, Json.Null)))
+            );
+    }
+
+    private static RestExpectation NoPinDate(Ref channel) =>
+        Expect
+            .Status(200)
+            .WithBody("id", Json.Is(channel))
+            .WithBody("last_pin_timestamp", Json.Absent)
+            .Or("last_pin_timestamp null", Expect.Status(200).WithBody("last_pin_timestamp", Json.Null));
+
+    private static void NotEdited(DispatchWindowBuilder window, Ref message, bool pinned) =>
+        window
+            .InOrder(Updated(message, pinned).Where("edited_timestamp", Json.Null))
+            .Or("edited_timestamp is set", other => other.InOrder(Updated(message, pinned).Where("edited_timestamp", Json.Present)));
+
+    /// <summary>Unpinning a message that is not pinned still dispatches both events (observed once, UR-017).</summary>
+    private static DispatchWindowBuilder UnpinOfAMessageNotPinned(DispatchWindowBuilder window, Ref message, JsonExpectation pinDate) =>
+        window
+            .InOrder(Updated(message, false), PinsUpdate(pinDate))
+            .Never("MESSAGE_CREATE")
+            .Or("CHANNEL_PINS_UPDATE comes first", other => other.InOrder(PinsUpdate(pinDate), Updated(message, false)))
+            .Or($"no dispatch {Former}", other => other.Never("MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"));
+
+    private static void Deletion(DispatchWindowBuilder window, Ref message) =>
+        window
+            .InOrder(Deleted(message))
+            .Never("CHANNEL_PINS_UPDATE")
+            .Or("CHANNEL_PINS_UPDATE after the deletion", other => other.InOrder(Deleted(message), PinsUpdate()));
+
+    private static DispatchMatcher Deleted(Ref message) => Dispatch.Named("MESSAGE_DELETE").Where("id", Json.Is(message));
+
     private static DispatchMatcher Updated(Ref message, bool pinned) =>
-        Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(message)).Where("pinned", Json.Is(pinned));
+        Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(message)).Where("pinned", Json.Is(pinned)).Observing("edited_timestamp");
 
     private static DispatchMatcher PinsUpdate() => Dispatch.Named("CHANNEL_PINS_UPDATE").Observing("last_pin_timestamp");
+
+    private static DispatchMatcher PinsUpdate(JsonExpectation pinDate) => PinsUpdate().Where("last_pin_timestamp", pinDate);
+
+    private static DispatchMatcher ChannelUpdate(Ref channel, JsonExpectation pinDate) =>
+        Dispatch.Named("CHANNEL_UPDATE").Where("id", Json.Is(channel)).Where("last_pin_timestamp", pinDate);
+
+    private static DispatchMatcher Typing(ScenarioBuilder scenario, Ref channel) =>
+        Dispatch.Named("TYPING_START").Where("channel_id", Json.Is(channel)).Where("user_id", Json.Is(scenario.Bot));
 
     private static DispatchMatcher SystemMessage(ScenarioBuilder scenario, Ref message) =>
         Dispatch

@@ -125,16 +125,21 @@ public sealed partial class GatewayScenarioTests
     {
         var plan = PlanOf("UR-017");
 
-        Assert.Equal(["Guilds:G1"], plan.Requires);
-        var bot = Assert.Single(plan.Gateways);
-        Assert.Equal(GatewayIntents.Guilds | GatewayIntents.GuildMessages, bot.Intents);
-        Assert.Equal(1, CostAnalyzer.Analyze(plan).Identify);
+        Assert.Equal(["Guilds:G1", "Users:Operator"], plan.Requires);
+        Assert.Equal(
+            [
+                GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.GuildMessageTyping,
+                GatewayIntents.Guilds | GatewayIntents.GuildMessages,
+            ],
+            plan.Gateways.Select(g => g.Intents)
+        );
+        Assert.Equal(2, CostAnalyzer.Analyze(plan).Identify);
         Assert.Equal(StepTrigger.NotAutomated, plan.Steps.Single(s => s.Number == "3.d").Trigger);
         Assert.Equal(251, plan.Steps.Single(s => s.Number == "3.a").Series!.Count);
         Assert.Equal(251, plan.Steps.Single(s => s.Number == "3.b").Series!.Count);
         Assert.NotNull(plan.Steps.Single(s => s.Number == "3.b").Series!.LastExpectation);
         Assert.Equal(
-            ["0.connect", "9.disconnect"],
+            ["0.connect", "7.connect", "7.disconnect", "9.disconnect"],
             plan.Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect).Select(s => s.Number)
         );
         Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("messages-create", StringComparison.Ordinal));
