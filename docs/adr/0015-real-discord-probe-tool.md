@@ -12,6 +12,8 @@
     (**Accepté**, 2026-12-11)
   - [15F — Exceptions nommées aux gardes des comptes et des mentions](#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
     (**Proposé**, 2026-12-27)
+  - [15G — Réponse du bot à son propre message](#amendement-15g--réponse-du-bot-à-son-propre-message)
+    (**Proposé**, 2026-12-27)
 - **Revue** : acceptée par l'utilisateur le 2026-12-06 (MP-ADR-15B) : UR-055 à UR-059 et UR-061
   validés en session, sans changement de fond
 - **Précisions** : MP-ADR-15A (2026-12-03), intégrées au texte : § 1 (ligne de commande
@@ -1084,3 +1086,87 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
   7) ; le cas « jeton valide » d'UR-027 7 et d'UR-019 5.
 - Consignes « à implémenter (MP-01J, MP-UR022A) » : [`probe.md`](../technical/probe.md),
   « Exceptions nommées et garde des mentions ». Parité : aucune ligne ne change.
+
+---
+
+## Amendement 15G — Réponse du bot à son propre message
+
+- **Statut** : Proposé
+- **Date** : 2026-12-27
+- **Auteur** : agent `architect`
+- **Tâche** : MP-ADR-15G
+
+> « § N » désigne un point de cet amendement, « 15F, § N » un point de l'amendement 15F.
+
+### Contexte
+
+UR-153 1.b demande une réponse du bot à **son propre** message, avec notification de l'auteur cité.
+La garde de 15F, § 2 refuse toute réponse sans `allowed_mentions: {"parse": []}` : l'étape est
+`NotAutomated`, alors qu'elle ne notifierait que le bot. UR-161 pose la question voisine pour les
+messages d'un humain `$U`, et porte sur la **modification** d'une réponse, que 15F ne juge que sur
+son texte. Docs lues : `discord-api-docs` @ `391bea7`, `resources/message.mdx` (« Replies »,
+« Allowed Mentions Object »).
+
+### Décision
+
+1. **Une nature de plus dans la liste fermée de 15F, § 1 : la réponse à soi-même.**
+
+   | Nature | Étapes | Ce qui est permis |
+   | --- | --- | --- |
+   | Réponse à soi-même | UR-153 : 1.b et 1.c ; UR-161 : 1, 6.a et 7.a, ses créations avec notification (§ 4) | une réponse qui notifie l'auteur du message cité, quand cet auteur est le bot (§ 2) |
+
+   UR-153 envoie deux requêtes : 1.b sans `allowed_mentions`, le corps du point, et 1.c avec
+   `replied_user: true`. `message.mdx` dit que `replied_user` « defaults to false » : un `mentions`
+   vide en 1.b seule ne dirait pas si Discord n'inscrit jamais l'auteur qui se cite, ou si
+   l'absence du champ ne notifie pas.
+2. **Conditions, toutes contrôlées à l'envoi.**
+   - **L'auteur est démontré, jamais déclaré.** Le message cité a été créé par l'outil, dans le
+     même scénario et le même salon, et la réponse de Discord à cette création lui donne pour
+     auteur l'ID du bot, lu de `GET /users/@me` (15F, § 3). Ni le scénario, ni la configuration, ni
+     un dispatch, ni une relecture ne le prouvent.
+   - **Non démontré : refus.** La requête ne part pas et l'étape est `inconclusive`, sans repli sur
+     une réponse inerte. Écarté : lire le message cité pour en apprendre l'auteur. La garde n'envoie
+     rien elle-même, et le bot n'a ici à citer que ce que la run vient d'écrire.
+   - C'est une réponse, pas un transfert, envoyée dans le salon du message cité, qui est un salon
+     temporaire créé par la run (comme en 15F, § 2).
+   - Le texte ne porte **aucune** mention, pas même celle d'un `Users:*` : le seul compte que
+     `mentions` peut rendre est le bot.
+   - `allowed_mentions` est absent, ou vaut `{"parse": [], "replied_user": true}`.
+   - Pas de `SUPPRESS_NOTIFICATIONS` : un bot ne reçoit pas de notification, et l'effet du drapeau
+     sur `mentions` n'est pas observé (UR-164).
+3. **Modification d'une réponse : la garde de 15F, § 2 est resserrée.** Toute réponse que Discord
+   rend à la run, qu'elle l'ait créée ou non (la réponse initiale à une commande de message cite le
+   message visé), compte comme un message dont le texte porte une mention, sauf si l'auteur du
+   message cité est démontré être le bot : sa modification sans `allowed_mentions: {"parse": []}`
+   n'est pas envoyée, par `PATCH` comme par un callback de type 7. UR-161 suppose justement qu'elle
+   peut remettre l'auteur cité dans `mentions`. Une réponse à soi-même n'y entre pas à ce titre :
+   la modifier ne demande pas d'exception, et son texte reste jugé comme celui de tout message.
+4. **UR-161 : aucune exception pour les messages d'un humain ; une variante où le bot se cite.**
+   Dans les étapes 1 à 7, le bot répond à ses propres messages. Les créations avec notification
+   relèvent du § 1 ; celles sans notification partent avec `{"parse": [], "replied_user": false}`
+   (écart déclaré : le point écrit `"parse": ["users"]`) ; les modifications partent sans exception,
+   leur texte restant jugé (§ 3) ; les clics de 7 sont des gestes de l'opérateur. L'étape 1 est un
+   préalable : si elle ne rend pas le bot dans `mentions`, la suite ne part pas et la run ne
+   tranche rien. Sinon elle tranche, pour un auteur cité qui est le bot, les trois issues du point,
+   la cible supprimée, l'`allowed_mentions` explicite et le callback 7.
+
+   Restent à la main : un **témoin** avec un humain, étapes 1 à 3 du point, qui dit si la règle
+   dépend de l'auteur cité ; et l'étape 8, qui écrit `@everyone` dans un texte que Discord pourrait
+   relire, donc jamais envoyée par l'outil.
+
+   Écarté : une exception « réponse à `$Operator` ou `$Second` », aux limites de 15F, § 2.
+   `SUPPRESS_NOTIFICATIONS` ne se pose pas sur une modification, son effet sur `mentions` n'est pas
+   observé (UR-163 n'a pas tourné), UR-164 n'a pas de réponse, et l'auteur d'un message humain ne
+   serait connu que d'un dispatch ou d'une relecture. À rouvrir par un amendement si le témoin
+   contredit la variante.
+
+### Conséquences
+
+- Débloqués : UR-153 1.b ; UR-161 1 à 7, dans la variante. Restent des gestes humains : le témoin
+  d'UR-161 et son étape 8.
+- Une modification non inerte d'une réponse à autrui devient un refus ; aucun scénario livré n'en
+  envoie.
+- Les règles invariantes ne bougent pas : jamais `@everyone`, `@here` ni rôle, aucun jeton
+  d'utilisateur, aucune notification à un tiers ; ici, pas même à un compte de l'utilisateur.
+- Consignes « à implémenter (MP-01V, MP-UR161) » : [`probe.md`](../technical/probe.md), « Réponse à
+  soi-même ». Parité : aucune ligne ne change.
