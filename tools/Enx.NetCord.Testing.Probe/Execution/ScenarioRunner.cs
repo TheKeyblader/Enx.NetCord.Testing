@@ -50,7 +50,8 @@ internal sealed class ScenarioRunner(
     InvalidResponseBudget budget,
     TimeProvider time,
     Action<string> progress,
-    GatewaySession? gateway = null
+    GatewaySession? gateway = null,
+    Func<CancellationToken, Task<string?>>? replies = null
 )
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
@@ -241,6 +242,11 @@ internal sealed class ScenarioRunner(
 
                 id = value;
                 state.Define(resource.Reference, value);
+                if (resource.Display is { } display)
+                {
+                    state.Name(resource.Reference, display.Replace("<run>", state.RunId, StringComparison.Ordinal));
+                }
+
                 policy.AllowCreated(value);
                 if (resource.Kind == "channel")
                 {
@@ -341,6 +347,7 @@ internal sealed class ScenarioRunner(
 
         // The window of dispatches opens before the trigger: what the request provokes can arrive before its response.
         var mark = step.Dispatches is { } spec ? gateway?.MarkOf(spec.Handle) : null;
+        var gestureMark = step.Human?.Completion.Handle is { } watched ? gateway?.MarkOf(watched) : null;
 
         switch (step.Trigger)
         {
@@ -386,6 +393,9 @@ internal sealed class ScenarioRunner(
                 verdict = Verdict.Inconclusive;
                 reason = "not automated: " + step.Reason;
                 break;
+            case StepTrigger.Human:
+                (verdict, reason, ran) = await RunHumanStepAsync(step, gestureMark, state, cancellationToken).ConfigureAwait(false);
+                break;
             case StepTrigger.Rest when step.Series is not null:
                 (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
                 break;
@@ -418,6 +428,71 @@ internal sealed class ScenarioRunner(
         journal.Write("step.end", step.Number, new JsonObject { ["verdict"] = verdict.ToJournal(), ["reason"] = reason });
         progress($"  -> {verdict.ToJournal()}{(reason is null ? string.Empty : ": " + reason)}");
         return verdict;
+    }
+
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunHumanStepAsync(
+        ProbeStep step,
+        CaptureMark? mark,
+        RunState state,
+        CancellationToken cancellationToken
+    )
+    {
+        var runner = new HumanStepRunner(journal, gateway, configuration, time, progress, replies);
+        var result = await runner.RunAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
+        if (!result.Done)
+        {
+            WriteInconclusive(step, result.Reason!);
+            return (Verdict.Inconclusive, result.Reason, false);
+        }
+
+        if (result.Frame is not { } frame)
+        {
+            return (Verdict.Observed, null, true);
+        }
+
+        // The captures of a human step read the payload of the dispatch that ended it, as those of a request read its response.
+        var data = frame.Frame.Data;
+        var payload = new ProbeRestResponse(
+            200,
+            new Dictionary<string, string>(),
+            string.Empty,
+            data,
+            0,
+            0,
+            JournalSeq: frame.JournalSeq
+        );
+        var pending = new List<(string Kind, JsonObject Fields)>();
+        string? reason = null;
+        foreach (var capture in step.Captures)
+        {
+            reason ??= Capture(capture, payload, state, pending);
+        }
+
+        foreach (var (kind, fields) in pending)
+        {
+            journal.Write(kind, step.Number, fields);
+        }
+
+        WriteObservations(step, data);
+        return (reason is null ? Verdict.Observed : Verdict.Inconclusive, reason, true);
+    }
+
+    private void WriteObservations(ProbeStep step, JsonNode? body)
+    {
+        foreach (var observe in step.Observes)
+        {
+            var found = JsonPath.TryGet(body, observe.Path, out var value);
+            journal.Write(
+                "observation",
+                step.Number,
+                new JsonObject
+                {
+                    ["name"] = observe.Name,
+                    ["path"] = observe.Path,
+                    ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
+                }
+            );
+        }
     }
 
     private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(
@@ -551,21 +626,8 @@ internal sealed class ScenarioRunner(
             journal.Write(kind, step.Number, fields);
         }
 
-        foreach (var observe in step.Observes)
-        {
-            var found = JsonPath.TryGet(response.Json, observe.Path, out var value);
-            journal.Write(
-                "observation",
-                step.Number,
-                new JsonObject
-                {
-                    ["name"] = observe.Name,
-                    ["path"] = observe.Path,
-                    ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
-                }
-            );
-            verdicts.Add(Verdict.Observed);
-        }
+        WriteObservations(step, response.Json);
+        verdicts.AddRange(step.Observes.Select(_ => Verdict.Observed));
 
         return (VerdictExtensions.Worst(verdicts), reason, true);
     }

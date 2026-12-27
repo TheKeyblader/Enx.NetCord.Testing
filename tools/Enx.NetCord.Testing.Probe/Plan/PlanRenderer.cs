@@ -134,6 +134,10 @@ internal static partial class PlanRenderer
                 }
 
                 break;
+            case StepTrigger.Human:
+                lines.Add($"{head} HUMAN \"{step.Human!.Instruction.RenderForPlan()}\"");
+                lines.Add($"{Indent}{HumanText(step.Human)}");
+                break;
             default:
                 lines.Add($"{head} NOT AUTOMATED: {step.Reason}");
                 break;
@@ -185,6 +189,15 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
         }
     }
+
+    private static string HumanText(HumanSpec human) =>
+        "ends on "
+        + (
+            human.Completion is EnterCompletion
+                ? "Enter"
+                : $"{human.Completion.Describe()} by {human.Completion.Actor} on {human.Completion.Handle!.Label}"
+        )
+        + $", {human.Timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s at the most (skip: type skip)";
 
     private static string SeriesSuffix(ProbeStep step) =>
         step.Series is { } series

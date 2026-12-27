@@ -51,6 +51,10 @@ internal sealed class GatewaySession
     public CaptureMark? MarkOf(GatewayHandle handle) =>
         _handles.TryGetValue(handle, out var connected) && connected.Connected ? connected.Capture.Mark() : null;
 
+    /// <summary>The capture of a connected handle, or <see langword="null"/>.</summary>
+    public HandleCapture? CaptureOf(GatewayHandle handle) =>
+        _handles.TryGetValue(handle, out var connected) && connected.Connected ? connected.Capture : null;
+
     /// <summary>Starts the client of a handle and waits for <c>READY</c> (and the <c>GUILD_CREATE</c> of its guilds).</summary>
     public async Task<(Verdict Verdict, string? Reason)> ConnectAsync(ProbeStep step, CancellationToken cancellationToken)
     {

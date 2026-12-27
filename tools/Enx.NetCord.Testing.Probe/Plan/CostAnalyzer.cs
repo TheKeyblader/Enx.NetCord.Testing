@@ -59,8 +59,12 @@ internal static class CostAnalyzer
         var effects = new List<string>();
 
         var identify = 0;
+        var gestures = 0;
         foreach (var step in plan.Steps)
         {
+            // How long a gesture takes is the user's: it is counted, never added to the estimated duration.
+            gestures += step.Trigger == StepTrigger.Human ? 1 : 0;
+
             if (step.Trigger == StepTrigger.Wait)
             {
                 waits += step.WaitDuration;
@@ -109,7 +113,7 @@ internal static class CostAnalyzer
 
         // Two IDENTIFY are 5.5 s apart: the wait is part of the announced waits.
         var spacing = identify > 1 ? GatewaySettings.DefaultSpacing * (identify - 1) : TimeSpan.Zero;
-        return new CostSummary(requests, waits + spacing, identify, 0, effects, plan.DeclaredCosts);
+        return new CostSummary(requests, waits + spacing, identify, gestures, effects, plan.DeclaredCosts);
     }
 
     private static string? ApplicationEffect(ProbeRequestSpec request)

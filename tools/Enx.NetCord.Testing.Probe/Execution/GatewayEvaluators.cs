@@ -186,7 +186,7 @@ internal static class DispatchEvaluator
         return (failures, evidence, observations);
     }
 
-    private static bool Matches(DispatchMatcher matcher, CapturedFrame captured, Func<Ref, string?> resolve)
+    internal static bool Matches(DispatchMatcher matcher, CapturedFrame captured, Func<Ref, string?> resolve)
     {
         if (captured.Frame.Type != matcher.Name || (matcher.ShardIndex is { } shard && captured.Shard != shard))
         {

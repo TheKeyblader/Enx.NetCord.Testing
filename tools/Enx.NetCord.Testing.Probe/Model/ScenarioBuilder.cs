@@ -74,7 +74,7 @@ internal sealed partial class ScenarioBuilder
         var cleanup = new ProbeRequestSpec(HttpMethod.Delete, ProbeRoute.From("/channels/", reference), null, ProbeAuth.Bot, [], [], false);
         create.Route.Validate();
         cleanup.Route.Validate();
-        _setup.Add(new SetupResource("channel", reference, create, "id", cleanup));
+        _setup.Add(new SetupResource("channel", reference, create, "id", cleanup, $"#probe-{purpose}-<run>"));
         if (replaces is not null)
         {
             _replaces.Add(new Substitution(replaces, reference));
@@ -204,9 +204,17 @@ internal sealed partial class ScenarioBuilder
     /// <summary>Builds the immutable plan.</summary>
     internal ProbePlan Build(string id, string title)
     {
-        var steps = _builders.Select(b => b.Build()).ToList();
-        GatewayScope.Validate(steps);
+        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build())]);
         var requires = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var step in steps)
+        {
+            // Only the gesture of a configured account counts, so the account of a human step is a requirement.
+            if (step.Human is { Completion: not EnterCompletion } human)
+            {
+                requires.Add("Users:" + human.Completion.Actor);
+            }
+        }
+
         foreach (var reference in AllReferences(steps))
         {
             if (reference.ConfigurationKey is { } key)
@@ -287,6 +295,14 @@ internal sealed partial class ScenarioBuilder
                 }
             }
 
+            if (step.Human is { } human)
+            {
+                foreach (var reference in human.Instruction.References.Concat(human.Completion.References()))
+                {
+                    yield return reference;
+                }
+            }
+
             if (step.Request is { } request)
             {
                 foreach (var reference in request.Route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value))
@@ -351,6 +367,7 @@ internal sealed partial class StepBuilder
     private RefList? _captureList;
     private string? _captureEachPath;
     private List<ProbeRequestSpec>? _cleanupEach;
+    private HumanSpec? _human;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -405,6 +422,29 @@ internal sealed partial class StepBuilder
     {
         SetTrigger(StepTrigger.NotAutomated);
         _reason = reason;
+        return this;
+    }
+
+    /// <summary>
+    /// Asks the user for a gesture and waits for the fact that shows it (ADR 0015 section 4), 5 minutes at the most unless told
+    /// otherwise; the user may skip it. The captures and observations of the step read the <c>d</c> of the dispatch that ends it.
+    /// A step that only had intended dispatches takes this trigger instead of <see cref="NotAutomated"/> and keeps them.
+    /// </summary>
+    public StepBuilder Human(ProbeText instruction, HumanCompletion completion, TimeSpan? timeout = null)
+    {
+        SetTrigger(StepTrigger.Human);
+        if (timeout is { } given && given <= TimeSpan.Zero)
+        {
+            throw new ScenarioException($"Step {Number}: a human step needs a positive delay.");
+        }
+
+        CheckDefined(instruction.References.Concat(completion.References()));
+        if (completion.Handle is { } handle)
+        {
+            CheckDeclared(handle);
+        }
+
+        _human = new HumanSpec(instruction, completion, timeout ?? HumanSpec.DefaultTimeout);
         return this;
     }
 
@@ -731,7 +771,7 @@ internal sealed partial class StepBuilder
     {
         if (_trigger is null)
         {
-            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait, Connect, Disconnect, Raw or NotAutomated).");
+            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait, Connect, Disconnect, Raw, Human or NotAutomated).");
         }
 
         if (_dispatches is not null && _trigger == StepTrigger.Raw)
@@ -746,12 +786,23 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a disconnecting step cannot expect dispatches on the handle it closes.");
         }
 
+        if (_trigger != StepTrigger.Rest && (_expectation is not null || _body is not null || _rawBody is not null))
+        {
+            throw new ScenarioException($"Step {Number}: only a Rest step takes a body or an expectation.");
+        }
+
+        if (_trigger is not (StepTrigger.Rest or StepTrigger.Human) && (_captures.Count > 0 || _observes.Count > 0))
+        {
+            throw new ScenarioException($"Step {Number}: only a Rest or a Human step takes captures or observations.");
+        }
+
         if (
-            _trigger != StepTrigger.Rest
-            && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null)
+            _trigger == StepTrigger.Human
+            && _human!.Completion is EnterCompletion
+            && (_captures.Count > 0 || _observes.Count > 0)
         )
         {
-            throw new ScenarioException($"Step {Number}: only a Rest step takes a body, captures, observations or an expectation.");
+            throw new ScenarioException($"Step {Number}: a step ended by Enter has no dispatch to capture or observe.");
         }
 
         if (_body is not null && _rawBody is not null)
@@ -829,7 +880,8 @@ internal sealed partial class StepBuilder
             _exchange,
             _dispatches,
             series,
-            _precondition
+            _precondition,
+            _human
         );
     }
 

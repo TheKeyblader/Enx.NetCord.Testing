@@ -19,6 +19,13 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
 
     private readonly Dictionary<Ref, string> _ids = new();
     private readonly Dictionary<SecretRef, string> _secrets = new();
+    private readonly Dictionary<Ref, string> _names = new();
+
+    /// <summary>Remembers the name a user knows a created resource by (<c>#probe-room-101500</c>).</summary>
+    public void Name(Ref reference, string name) => _names[reference] = name;
+
+    /// <summary>How an instruction shows a reference: the name of a created resource, else its label (never an ID).</summary>
+    public string Name(Ref reference) => _names.GetValueOrDefault(reference) ?? reference.Label;
 
     /// <summary>The identifier of this run, put in the names of the temporary resources.</summary>
     public string RunId { get; } = runId;

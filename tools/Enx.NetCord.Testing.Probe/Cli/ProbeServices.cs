@@ -14,6 +14,13 @@ internal interface IProbeConsole
 
     /// <summary>Shows a prompt and reads a line; <see langword="null"/> at the end of the input.</summary>
     string? ReadLine(string prompt);
+
+    /// <summary>
+    /// The next line typed, without a prompt, while something else is awaited (a human step); <see langword="null"/> at the end of the
+    /// input. A line typed after the wait was cancelled is not lost: the next read gets it. A console that reads nothing never answers.
+    /// </summary>
+    Task<string?> WaitLineAsync(CancellationToken cancellationToken) =>
+        new TaskCompletionSource<string?>().Task.WaitAsync(cancellationToken);
 }
 
 /// <summary>The IDs file: read and written by the single live-session file; tests give a memory one.</summary>
@@ -126,6 +133,9 @@ internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redact
     /// <inheritdoc />
     public string? ReadLine(string prompt) => inner.ReadLine(Screen(prompt));
 
+    /// <inheritdoc />
+    public Task<string?> WaitLineAsync(CancellationToken cancellationToken) => inner.WaitLineAsync(cancellationToken);
+
     /// <summary>Sweeps, then fuses: what is returned is safe to show.</summary>
     public string Screen(string text)
     {
@@ -145,6 +155,9 @@ internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redact
 /// <summary>Writes to a <see cref="TextWriter"/>; the commands reach it through <see cref="GuardedConsole"/>.</summary>
 internal sealed class WriterConsole(TextWriter output, Func<string?> readLine) : IProbeConsole
 {
+    // A blocking read cannot be cancelled: the one in flight is kept, and whoever reads next takes its line.
+    private Task<string?>? _pending;
+
     /// <inheritdoc />
     public void WriteLine(string text) => output.WriteLine(text);
 
@@ -153,6 +166,16 @@ internal sealed class WriterConsole(TextWriter output, Func<string?> readLine) :
     {
         output.Write(prompt);
         output.Flush();
-        return readLine();
+        var pending = Interlocked.Exchange(ref _pending, null);
+        return pending is null ? readLine() : pending.GetAwaiter().GetResult();
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> WaitLineAsync(CancellationToken cancellationToken)
+    {
+        var pending = _pending ??= Task.Run(readLine, CancellationToken.None);
+        var line = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _pending = null;
+        return line;
     }
 }
