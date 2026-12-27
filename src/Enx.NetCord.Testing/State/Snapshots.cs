@@ -206,6 +206,9 @@ internal sealed record GuildSnapshot(
 
     /// <summary>Gets the custom emojis, in creation order: every projection of a guild goes through <c>FakeDiscordState.SnapshotOf</c>.</summary>
     internal EquatableArray<EmojiSnapshot> Emojis { get; init; }
+
+    /// <summary>Gets the guild stickers, in creation order, filled like <see cref="Emojis"/>.</summary>
+    internal EquatableArray<StickerSnapshot> Stickers { get; init; }
 }
 
 internal sealed record ChannelSnapshot(

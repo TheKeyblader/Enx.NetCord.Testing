@@ -12,6 +12,9 @@ internal static class EmojiRules
     internal const int MinNameLength = 2;
     internal const int MaxNameLength = 32;
 
+    /// <summary>The largest emoji image, in bytes once decoded: 256 KiB (<c>emoji.mdx</c>).</summary>
+    internal const int MaxImageSize = 256 * 1024;
+
     /// <summary>Whether a character may be part of a custom emoji name (and of the <c>name</c> of <c>name:id</c>).</summary>
     internal static bool IsNameCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 }
@@ -111,3 +114,21 @@ internal sealed record CreateApplicationEmojiInput(
     ulong? CreatorId = null,
     bool Animated = false
 );
+
+/// <summary>A change of a guild emoji; what is not sent stays.</summary>
+/// <param name="GuildId">The guild.</param>
+/// <param name="EmojiId">The emoji.</param>
+/// <param name="Name">The new name, already judged by the writer, or <see langword="null"/> to keep it.</param>
+/// <param name="RoleIds">The new allowed roles (<see langword="null"/> or empty for none) when set.</param>
+internal sealed record UpdateGuildEmojiInput(
+    ulong GuildId,
+    ulong EmojiId,
+    string? Name = null,
+    Change<IReadOnlyList<ulong>> RoleIds = default
+);
+
+/// <summary>A change of an application emoji.</summary>
+/// <param name="ApplicationId">The application of the route.</param>
+/// <param name="EmojiId">The emoji.</param>
+/// <param name="Name">The new name, already judged by the writer, or <see langword="null"/> to keep it.</param>
+internal sealed record UpdateApplicationEmojiInput(ulong ApplicationId, ulong EmojiId, string? Name = null);

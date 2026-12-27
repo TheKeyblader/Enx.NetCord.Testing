@@ -56,6 +56,7 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     internal List<ulong> RoleIds { get; } = [];
     internal List<ulong> MemberUserIds { get; } = [];
     internal List<ulong> EmojiIds { get; } = [];
+    internal List<ulong> StickerIds { get; } = [];
 
     internal GuildSnapshot ToSnapshot() =>
         new(Id, Name, OwnerId, IconHash, Description, Snowflake.CreatedAt(Id), Ordinal) { Settings = Settings };

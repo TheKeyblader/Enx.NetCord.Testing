@@ -159,6 +159,12 @@ internal sealed record ReactionAdded(
     /// <c>FakeDiscordState.WithGatewayContextUnderLock</c>); <see langword="null"/> until then.
     /// </summary>
     internal UserSnapshot? User { get; init; }
+
+    /// <summary>
+    /// Gets whether the custom emoji no longer exists at the commit: <c>emoji.mdx</c> allows a <c>null</c> <c>name</c> in the dispatch then.
+    /// Always <see langword="false"/> for a unicode emoji.
+    /// </summary>
+    internal bool EmojiDeleted { get; init; }
 }
 
 /// <summary>A user's reaction was removed (the Gateway turns it into <c>MESSAGE_REACTION_REMOVE</c>).</summary>
@@ -177,7 +183,11 @@ internal sealed record ReactionRemoved(
     ulong UserId,
     ReactionEmoji Emoji,
     bool Burst
-) : StateChange(Number);
+) : StateChange(Number)
+{
+    /// <summary>Gets whether the custom emoji no longer exists at the commit (see <see cref="ReactionAdded.EmojiDeleted"/>).</summary>
+    internal bool EmojiDeleted { get; init; }
+}
 
 /// <summary>Every reaction of a message was removed (the Gateway turns it into <c>MESSAGE_REACTION_REMOVE_ALL</c>).</summary>
 /// <param name="Number">The change number.</param>
