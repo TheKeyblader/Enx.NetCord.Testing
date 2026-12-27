@@ -32,7 +32,7 @@ internal static class SeedGuard
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
     /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, or the replied-to message is not a message of the channel.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, or the replied-to message is not a message of the channel or is a system message.</exception>
     public static ulong CreateMessage(
         FakeDiscord fake,
         ulong channelId,
@@ -88,6 +88,11 @@ internal static class SeedGuard
             throw new InvalidOperationException(
                 $"Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one."
             );
+        }
+
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.CannotReplyToSystemMessage)
+        {
+            throw new InvalidOperationException($"Message {replyTo} is a system message: Discord refuses a reply to it.");
         }
 
         return UnwrapInChannel(fake, result).Id;

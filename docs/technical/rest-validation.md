@@ -895,6 +895,16 @@ comprise), puis `50006` si rien n'est à envoyer. Le corps passe d'abord par `Me
 (limites de taille, ci-dessous). `PATCH …/messages/{message_id}` ne lit pas `poll` ni `message_reference` : un champ
 que le schéma `MessageEditRequestPartial` n'a pas est ignoré, comme toute clé inconnue.
 
+La **réponse** (`message_reference` de type 0) est jugée ensuite par l'état (phase 2), sur la cible dans le salon :
+
+| Cible | Refus |
+| --- | --- |
+| absente du salon | 400 `50035` `message_reference` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` « Unknown message » ; avec `fail_if_not_exists: false`, message ordinaire sans référence |
+| message système (type hors 0, 19, 20, 23) | 400 `50035` `message_reference` `REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE` « Cannot reply to a system message », quel que soit `fail_if_not_exists` (type 6 observé, UR-153 ; les autres types et `fail_if_not_exists` extrapolés) |
+
+Les réponses d'interaction, les followups et les webhooks ne lisent pas `message_reference` : ce refus n'existe que
+sur cette route et dans le seed (`ReplyTo`).
+
 ### `poll` (`PollValidation.ReadPoll`)
 
 Le schéma est `PollCreateRequest`. Chemins d'erreur sous `poll` ; les valeurs par défaut sont celles de la spec.

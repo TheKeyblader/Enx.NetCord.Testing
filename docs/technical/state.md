@@ -1507,7 +1507,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce, hypothèse) ;
   le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
   (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
-  `UnknownMessageReference` si la réponse doit échouer) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
+  `UnknownMessageReference` si la réponse doit échouer ; un message cité qui est un message système, c'est-à-dire d'un
+  type hors de `IsUserMessageType` (0, 19, 20, 23), ⇒ `CannotReplyToSystemMessage`, quel que soit
+  `fail_if_not_exists` : observé pour le type 6, UR-153, extrapolé aux autres) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
   l'ID, les pièces jointes, l'entité, les mentions (lues dans son texte : « Texte lu pour les mentions »),
   `last_message_id` (le plus grand ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
@@ -1518,7 +1520,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **Forward** (`message_reference.type` 1, `FakeDiscordState.ForwardReferenceType`). À la place de la
   référence de réponse, `ResolveForward` (sous le verrou) résout le salon source par `GuildAccess` (`10003`,
   `50001`), le message dans ce salon (`UnknownMessageReference`, même si `fail_if_not_exists` est faux), puis son type
-  (0, 19, 20, 23, sans sondage : sinon `CannotExecuteOnSystemMessage`). Le message créé a le type 0 (pas 19), le drapeau
+  (`IsUserMessageType` : 0, 19, 20, 23, et sans sondage : sinon `CannotExecuteOnSystemMessage`). Le message créé a le type 0 (pas 19), le drapeau
   `HAS_SNAPSHOT` (`1 << 14`, posé par l'état seul), `MessageEntity.Reference` de type 1 (IDs du message source et de
   son salon, `guild_id` du salon source) et `MessageEntity.Forwarded`, un `ForwardedMessageValue` : copie **immuable**
   des champs minimaux d'un snapshot (type, contenu, embeds, pièces, instants, drapeaux, mentions, composants) prise à la
@@ -2286,7 +2288,7 @@ Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.m
 - `AllowedMentions` : `null` quand `MentionRepliedUser` est vrai (tout est permis, ping compris) ; sinon tout reste
   permis sauf `RepliedUser`, et les mentions du contenu sont celles d'un message sans l'option ;
 - `UnknownMessageReference` est traduit dans `CreateMessage`, avant `UnwrapInChannel` : le message cite l'ID du salon,
-  que `Describe` n'a pas.
+  que `Describe` n'a pas. `CannotReplyToSystemMessage` y est traduit de même (`InvalidOperationException`).
 
 Tout le reste est dans l'opération de la route (`FakeDiscordState.CreateMessage`), que le seed ne duplique pas :
 
@@ -2309,7 +2311,7 @@ du bot sur sa propre réponse) mentionne l'auteur cité selon `MentionRepliedUse
 | --- | --- | --- |
 | forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | validée | UR-147 |
 | réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
-| aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
+| un message système n'est pas cité (règle de l'opération, partagée avec la route) ; un forward, une réponse et une réponse d'interaction (types 0, 19, 20, 23) le sont | type 6 observé le 2026-12-27 (sur la route) ; les autres types système et la citation d'un forward extrapolés | UR-153 |
 | contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
 | ping d'une réponse après édition, cible présente ou supprimée | hypothèse | UR-161 |
 

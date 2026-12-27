@@ -619,6 +619,11 @@ internal sealed class DiscordError
                 failure.Field ?? throw new InvalidOperationException("An InvalidGuildChannelReference failure carries its field.")
             ),
 
+            // Observed for the system message of a pin (UR-153).
+            StateFailureKind.CannotReplyToSystemMessage => InvalidFormBody(
+                new FormErrors().Add("message_reference", "REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE", "Cannot reply to a system message")
+            ),
+
             // Hypothesis (docs/parity/errors.md): the code of the field error of a reply to a message that does not exist.
             StateFailureKind.UnknownMessageReference => InvalidFormBody(
                 new FormErrors().Add("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message")

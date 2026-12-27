@@ -98,6 +98,12 @@ internal enum StateFailureKind
     /// <summary>The replied-to message does not exist and the reply must fail: 400 <c>50035</c> on <c>message_reference</c>.</summary>
     UnknownMessageReference,
 
+    /// <summary>
+    /// The replied-to message is a system message: 400 <c>50035</c> on <c>message_reference</c> (observed for the system message of a
+    /// pin, type 6, UR-153; extrapolated to the other system types).
+    /// </summary>
+    CannotReplyToSystemMessage,
+
     /// <summary>The action is for guild channels only and the channel is a DM: 403 <c>50003</c>.</summary>
     CannotExecuteInDm,
 

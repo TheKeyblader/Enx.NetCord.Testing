@@ -306,6 +306,76 @@ public sealed class SendMessageTests
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
     }
 
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("50035")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendMessageAsync_ReplyToThePinSystemMessage_Returns50035AndCreatesNothing(bool failIfNotExists)
+    {
+        // UR-153 (observed 2026-12-27 for type 6); that fail_if_not_exists changes nothing is a hypothesis.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var question = general.Message("question", discord.ApplicationId);
+        using var rest = discord.CreateRestClient();
+        await rest.PinMessageAsync(general.Id, question, cancellationToken: Ct);
+        var notice = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Single(message => message.Type == MessageType.MessagePinned);
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Content = "answer",
+                    MessageReference = MessageReferenceProperties.Reply(notice.Id, failIfNotExists),
+                },
+                cancellationToken: Ct
+            )
+        );
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        var error = Assert.Single(FieldErrors(exception, "message_reference"));
+        Assert.Equal(("REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE", "Cannot reply to a system message"), (error.Code, error.Message));
+        Assert.Equal(2, discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value.Length);
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [InlineData(1, false)]
+    [InlineData(7, false)]
+    [InlineData(21, false)]
+    [InlineData(46, false)]
+    [InlineData(0, true)]
+    [InlineData(19, true)]
+    [InlineData(20, true)]
+    [InlineData(23, true)]
+    public async Task SendMessageAsync_ReplyByTargetType_RefusesSystemMessagesOnly(int type, bool accepted)
+    {
+        // UR-153 observed type 6 only: the other types are extrapolated (message.mdx, "cannot be a system message").
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var target = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, "target", Type: type))
+            .Value.Id;
+        using var rest = discord.CreateRestClient();
+
+        var send = rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(target) },
+            cancellationToken: Ct
+        );
+
+        if (accepted)
+        {
+            Assert.Equal(MessageType.Reply, (await send).Type);
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<RestException>(() => send);
+            Assert.Equal("REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE", Assert.Single(FieldErrors(exception, "message_reference")).Code);
+        }
+    }
+
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
     public async Task SendMessageAsync_ReplyToAnUnknownMessageWithoutFailing_SendsANormalMessage()
