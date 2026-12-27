@@ -57,8 +57,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ## Ouverts
 
 > Les points validés le 2026-12-22 (UR-108, 116, 120, 122, 124, 130, 131, 134, 137, 138, 147, 148,
-> 149) et ceux que la sonde du 2026-12-27 a tranchés (UR-079, 083, 089, 092, 095, 133, 136, 141, 142,
-> 143, 160) sont encore à leur place dans cette section : leur champ « Statut » fait foi.
+> 149) et ceux que la sonde du 2026-12-27 a tranchés (UR-079, 083, 089, 092, 095, 129, 133, 136, 141,
+> 142, 143, 159, 160) sont encore à leur place dans cette section : leur champ « Statut » fait foi.
 
 ### UR-001 — Visibilité d'une guilde sans le bot (`test-manuel`)
 
@@ -337,6 +337,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   convertible (MP-UR011B) ; 9.g clos comme non observable (UR-108). Suites : PAR-ERR-04A
   (point final de `40033`), PAR-ERR-04B, MP-UR011B, MP-RUN-01C.
 
+  _Complément_ — Observé le 2026-12-27 (sonde, `--steps 0,4.c,7,10,11,12`, plan `669b421f`,
+  nettoyage complet) : **4.c** une édition qui ne liste que la première de deux pièces jointes garde
+  celle-là et retire l'autre ; **7** `before` et `after` ensemble ⇒ `after` seul, qui rend les
+  messages les plus proches du curseur (discriminant) ; **10** objet en `content` sur un message
+  inexistant ⇒ 404 `10008` ; `"content": 123` ⇒ 200, converti en `"123"` ; `[]` ⇒ 400 `50035`
+  `content` `STRING_TYPE_CONVERT` « Could not interpret "[]" as string. ». Reste 10.c : le 404 ne dit
+  pas si le message est cherché avant le corps, ou si un objet est converti (MP-UR011D ; l'ordre du
+  fake ne change pas d'ici là). Suites : PAR-ERR-04D.
+
 ### UR-014 — Réactions : codes et règles d'emoji (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -607,7 +616,23 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   rôle retiré du membre ; 6 ⇒ `BIGINT_TYPE_COERCE` ; 7 ⇒ noter l'ordre.
 - **Si différent** : corriger `FakeDiscordState.Roles.cs`, `RoleValidators.cs`, `DiscordError`,
   `errors.md`, `rest.md` et les tests ; le point 5 fixe la traduction de M3-03.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-27 (sonde, plan `c8f45e47`, run interrompu à 3.a, les
+  242 rôles créés tous supprimés) :
+  1. `DELETE` d'`@everyone` ⇒ 400 `50028` « Invalid Role » (conforme). `PATCH` qui le met en
+     position 3 ⇒ **200** : `@everyone` reste en 0, les autres rôles sont renumérotés de façon
+     contiguë, ordre conservé, un `GUILD_ROLE_UPDATE` par rôle renuméroté (7 ; vu une fois).
+  2. Un rôle créé prend la **position 1** (trois fois), sans renumérotation ni `GUILD_ROLE_UPDATE`.
+  3. 250 rôles au plus, `@everyone` et rôles gérés compris ; le suivant ⇒ 400 `30005` « Maximum
+     number of **server** roles reached (250) ». Discord limite aussi à environ 250 créations de
+     rôles par 48 h ; les refus `30005` comptent.
+  4. Non concluant : 400 `50013`, le rôle du bot étant trop bas (statut **400**, pas 403).
+  5. Supprimer un rôle porté ⇒ **`GUILD_MEMBER_UPDATE` puis `GUILD_ROLE_DELETE`** ; rôle retiré.
+  6. `"permissions":"abc"` ⇒ **`NUMBER_TYPE_COERCE`** « Value "abc" is not int. », aussi au `PATCH`
+     d'un rôle inexistant (forme avant recherche).
+  7. `GET …/roles` rend l'ordre des ID, même quand les positions ne le suivent pas (conforme).
+
+  Reste 4 : `run UR-024 --steps 0,2,4`, rôle du bot en haut de la liste. Suites : PAR-REST-15,
+  MP-01U, MP-UR024B.
 
 ### UR-025 — Guildes de l'utilisateur courant : pagination, départ, propriétaire (`test-manuel`)
 
@@ -1569,14 +1594,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-129 — Messages : URL d'embed, `nonce` en chaîne, `enforce_nonce` (`test-manuel`, complète UR-011)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-ERR-04A
 - **Concerne** : `POST /channels/{channel_id}/messages`, `50035` ; tests `SendMessageTests` ; `docs/technical/rest-validation.md`
 - **Hypothèse / décision** : UR-011 n'a observé que `embeds.0.url` = `"x"` et `"nonce": 123`. Le fake suppose que la règle vaut pour toutes les URL d'embed ; qu'une URL bien formée d'un autre schéma ne donne que `URL_TYPE_INVALID_SCHEME` ; qu'un `nonce` chaîne revient en chaîne ; que `123` et `"123"` sont le même `nonce` pour `enforce_nonce`.
 - **Procédure** : `POST /channels/$CH1/messages` avec (1) `embeds: [{"title":"t","url":"ftp://x.y/a"}]` ; (2) `embeds: [{"title":"t","image":{"url":"x"}}]` ; (3) `{"content":"x","nonce":"123"}` ; (4) `{"content":"x","nonce":456,"enforce_nonce":true}`, puis aussitôt le même corps avec `"nonce":"456"`.
 - **Résultat attendu (fake)** : (1) `errors.embeds.0.url` : `URL_TYPE_INVALID_SCHEME` seul ; (2) `errors.embeds.0.image.url` : `URL_TYPE_INVALID_SCHEME` puis `URL_TYPE_INVALID_URL`, liste `('http', 'https')` ; (3) `"nonce":"123"` ; (4) le second envoi rend le premier message.
 - **Si différent** : `EmbedValidation`, `MessageFormReaders`, tests citant UR-129, `rest-validation.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `669b421f`) : (1) `embeds.0.url` en `ftp://` ⇒ `URL_TYPE_INVALID_SCHEME` **puis** `URL_TYPE_INVALID_URL` ; (2) `embeds.0.image.url: "x"` ⇒ **`URL_TYPE_INVALID_URL` seul** ; (3) `"nonce":"123"` rendu en chaîne ; (4) le second envoi rend le premier message, avec **le `nonce` tel qu'envoyé la seconde fois** (`"456"` après `456`). Les autres champs URL restent extrapolés. Suites : PAR-ERR-04D.
 
 ### UR-130 — `DispatchAsync` : ce que l'ADR 0009 ne fixait pas (`décision`)
 
@@ -2011,14 +2036,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-159 — Envoi trop gros vers un salon inconnu : `10003` avant 413 (`test-manuel`, complète UR-106)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-27), tranché par la sonde
 - **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`, `1fb37b5`)
 - **Concerne** : `40005`, `10003` (`errors.md`), `POST /channels/{channel_id}/messages` (`rest.md`) ; `tests/Enx.NetCord.Testing.Tests/Rest/Messages/UploadLimitTests`
 - **Hypothèse / décision** : le salon est résolu avant le contrôle de taille, comme pour les autres erreurs de corps. Un rejet en amont par Discord (413) reste plausible.
 - **Procédure** : `POST /channels/1/messages` en multipart avec un fichier de plus de 25 Mio.
 - **Résultat attendu** : 404 `10003`.
 - **Si différent** : contrôler la taille avant la portée dans `RestPipeline`, aligner le test (citer UR-159).
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-27 (sonde, plan `669b421f`) : salon inconnu, corps JSON de 26 214 446 octets, puis fichier multipart de 26 214 401 octets ⇒ 404 `10003` les deux fois (conforme). Suites : notes, PAR-ERR-04D.
 
 ### UR-160 — Plusieurs erreurs de chemin et de query dans une requête (`test-manuel`, complète UR-011 et UR-014)
 
@@ -2710,6 +2735,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - 11.f `{"video_quality_mode":99}` ⇒ **`ENUM_TYPE_COERCE`** (pas `BASE_TYPE_CHOICES (1, 2)`).
   - Décision associée : UR-074 (portée de la règle « conversion qui coupe »). Suites :
     M1-ADR-05H, PAR-ERR-03H, MP-UR004E.
+- **Réponse, 4ᵉ exécution** : Observé le 2026-12-27 (sonde, plan `6c41f254`, étapes 14 à 24, 55
+  étapes : 34 conformes, 20 différentes, 1 non concluante, nettoyage complet) :
+  - **Coupure** : deux conversions sont rendues ensemble ; `BOOLEAN_TYPE_CONVERT` coupe les
+    contraintes ; la coupure vaut à la création d'un salon et au `PATCH` d'une guilde (UR-074 confirmé).
+  - **Booléens en chaîne** : `"false"`, `"True"`, `"1"` acceptés ; `"yes"` ⇒ `BOOLEAN_TYPE_CONVERT`.
+  - **`type`** : `{"name":"","type":1}` réunit les trois erreurs, au `PATCH` et à la création. 3, 10,
+    12, et 1 sur un salon vocal ⇒ liste de dix valeurs. **17 et 20 sont dans l'énumération** ; 7, 22
+    et -1 ⇒ `ENUM_TYPE_COERCE`.
+  - **`type` non entier** : `true` ⇒ lu comme 1 ; `[]`, `{}`, `99.0`, `1e3`, `4294967296` ⇒
+    `ENUM_TYPE_COERCE` (« [] », « {} », « 99 », « 1000 », « 4294967296 ») ; `""` et `"0.0"` ⇒
+    `NUMBER_TYPE_COERCE` « … is not int32. » ; `"-0"`, `" 0 "`, `"0_0"` ⇒ 200, type 0.
+  - **Création** : 3 et 11 ⇒ liste de dix valeurs ; **6** ⇒ 400 `50035` `sku_id`
+    `CHANNEL_STORE_SKU_INVALID` « Store (and only) channels need an associated SKU » ; **21** ⇒ 400
+    `50035` `application_id` `APP_CHANNEL_REQUIRES_APPLICATION` « App channels need an associated
+    application ».
+  - **Autres énumérations** à 99 (`default_auto_archive_duration`, `default_sort_order`,
+    `default_forum_layout`, `verification_level`) ⇒ **`ENUM_TYPE_COERCE`**, qui coupe aussi le nom
+    trop court. `video_quality_mode: "x"` ⇒ `NUMBER_TYPE_COERCE`.
+  - **Conversion** : catégorie, stage et forum ⇒ `CHANNEL_TYPE_CHANGE_INVALID`.
+
+  Suites : PAR-ERR-03I.
 
 ### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
 
