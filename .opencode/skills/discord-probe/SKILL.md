@@ -359,7 +359,7 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
   `Users:OtherBot`, `Users:Second`, UR-003 et UR-019), elle est requise par ce scénario seul. Quand **une
-  seule étape** en a besoin, elle est **facultative** (`OptionalChannel`, `OptionalUser`) : absente de
+  seule étape** en a besoin, elle est **facultative** (`OptionalChannel`, `OptionalUser`, `OptionalGuild`) : absente de
   `requires`, l'étape est `inconclusive` et le reste tourne ; dis-le par un `Deviation` (`plan` ne la liste
   pas). Les deux se déclarent dans les prérequis du rapport. Sinon, l'étape qui fournit la précondition est
   une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
