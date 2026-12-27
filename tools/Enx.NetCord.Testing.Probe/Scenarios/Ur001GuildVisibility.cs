@@ -31,7 +31,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "if the bot is a member of $G2 (it must not be: `doctor` checks it, `run` does not), 1.b renames $G2 to \"x\" without restoring the name and step 5 makes the bot leave $G2; the other steps write nothing"
+                "`run` refuses to start while the bot is a member of $G2; if it joins during the run, 1.b renames $G2 to \"x\" without restoring the name and step 5 makes the bot leave $G2; the other steps write nothing"
             )
         );
         scenario.Deviation(
