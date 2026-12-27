@@ -10,6 +10,8 @@
     (**Accepté**, 2026-12-06)
   - [15E — Payloads de tiers : règle générale, fermée par défaut](#amendement-15e--payloads-de-tiers--règle-générale-fermée-par-défaut)
     (**Accepté**, 2026-12-11)
+  - [15F — Exceptions nommées aux gardes des comptes et des mentions](#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
+    (**Proposé**, 2026-12-27)
 - **Revue** : acceptée par l'utilisateur le 2026-12-06 (MP-ADR-15B) : UR-055 à UR-059 et UR-061
   validés en session, sans changement de fond
 - **Précisions** : MP-ADR-15A (2026-12-03), intégrées au texte : § 1 (ligne de commande
@@ -993,3 +995,88 @@ Complète le § 6 de l'amendement 15C. Les § 7 et § 9 de l'ADR ne changent pas
 Le prix : le payload d'un DM légitime dont le salon n'est pas encore connu est écarté (MP-04-DM).
 Détail et ordre des cas : [`probe.md`](../technical/probe.md), « Payloads de tiers ». Parité : aucune
 ligne concernée.
+
+---
+
+## Amendement 15F — Exceptions nommées aux gardes des comptes et des mentions
+
+- **Statut** : Proposé
+- **Date** : 2026-12-27
+- **Auteur** : agent `architect`
+- **Tâche** : MP-ADR-15F, MP-05
+
+> « § N » désigne un point de cet amendement, « § N de l'ADR » une section du texte initial.
+
+### Contexte
+
+Des étapes sont `NotAutomated` parce que la règle des mentions (§ 2 de l'ADR) ou la garde 9 du § 7
+de l'ADR les interdisent : mentions réelles (UR-163), DM du bot vers lui-même (UR-003 2.b), kick ou
+ban du bot ou du propriétaire (UR-019 4), kick ou ban de l'ID `1` (UR-019 19.b et 19.c, UR-132
+cas 9). MP-05 demandait aussi si UR-022 peut se passer d'un jeton d'utilisateur. Principe : rien
+d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape nommée. Docs lues :
+`discord-api-docs` @ `391bea7`, `resources/message.mdx` (« Allowed Mentions Object », drapeaux).
+
+### Décision
+
+1. **Exceptions nommées, liste fermée.** Une exception au § 2 ou à la garde 9 de l'ADR appartient
+   à **une étape d'un scénario**, pour une nature donnée. La liste entière est le tableau
+   ci-dessous : l'étendre demande un nouvel amendement. L'étape déclare son exception, `plan`
+   l'affiche (elle compte dans `plan_hash`), et une déclaration hors liste est une erreur de plan. À
+   l'envoi, la garde contrôle en plus les **valeurs réelles** de la requête. Le fichier de la liste
+   et son test sont relus ligne à ligne, comme la fabrique (§ 9 de l'ADR). Écarté : un drapeau
+   libre sur l'étape, à la façon de `KeepAllowedMentions`, que rien n'empêche de se répandre.
+
+   | Nature | Étapes | Ce qui est permis |
+   | --- | --- | --- |
+   | Mention réelle | UR-163 : 1, 2 et les deux requêtes de 3 | un message dont le texte mentionne `$Operator` ou `$Second`, aux conditions du § 2 |
+   | DM vers le bot | UR-003 : 2.b | `POST /users/@me/channels` dont le destinataire est le bot (§ 3) |
+
+2. **Mentions réelles (UR-163) : accepté**, à cinq conditions, toutes contrôlées.
+   - Seules mentions : `<@id>` de `Users:Operator` et de `Users:Second`, deux comptes de
+     l'utilisateur. `@everyone`, `@here` et une mention de rôle sont refusés, même sous exception.
+   - Le message vit dans un salon temporaire créé par la run, jamais dans `$CH1` ni dans un DM.
+   - La création porte `SUPPRESS_NOTIFICATIONS` (4096). Les docs disent que la mention ne laisse
+     alors qu'un badge, sans notification poussée ; elles ne disent pas que `mentions` en dépend.
+     C'est un écart déclaré (`Deviation`), que la run contrôle elle-même : l'étape 1 attend `[$A]`
+     avec le drapeau. Si elle ne le rend pas, la run ne tranche rien, et retirer le drapeau serait
+     une nouvelle décision : aucun repli automatique.
+   - `allowed_mentions` est absent ou vaut `{"parse": []}`. Une modification exemptée ne vise qu'un
+     message créé par une étape exemptée de la même run.
+   - Les comptes mentionnés sont annoncés parmi les coûts, avant la confirmation.
+
+   **La règle du § 2 de l'ADR devient une garde**, pour toutes les étapes : un message créé ou
+   modifié dont le texte porte une mention et dont l'`allowed_mentions` n'est pas `{"parse": []}`
+   n'est pas envoyé sans exception. L'étape d'UR-042 reste régie par le § 2 de l'ADR.
+3. **DM du bot vers lui-même (UR-003 2.b) : accepté.** Le destinataire est l'ID du bot, lu de
+   `GET /users/@me` par les contrôles, jamais de la configuration. Aucun tiers n'est touché ; si
+   Discord crée le salon, le nettoyage le ferme. L'exception n'ouvre que le salon : aucun message
+   n'y est écrit.
+4. **Kick ou ban du bot ou du propriétaire (UR-019 4, UR-027 4) : refusé.** Ces étapes restent
+   `NotAutomated`, à faire à la main. Si Discord acceptait, contre l'attendu, le bot sortirait de
+   `$G1` ou en serait banni au milieu d'une run : plus aucun nettoyage ne passerait, seul un humain
+   lèverait le ban, et le bot serait à réinviter. Le propriétaire, lui, n'est pas un `Users:*`, ou
+   il est l'opérateur, que la garde 9 exclut. Deux codes d'erreur ne valent pas ce pari ; le geste
+   humain envoie la même requête, mais seule, sans run en cours ni nettoyage en attente.
+5. **ID `1` (UR-019 19.b et 19.c, UR-132 cas 9) : accepté, en règle générale.** La sentinelle n'est
+   pas un compte (UR-019 1.a, UR-003 2.a). La garde 9 la laisse passer, comme la garde 3 et celle
+   des DM le font déjà, dans le chemin comme dans `user_ids` d'un `bulk-ban`. Pas d'exception
+   nommée : c'est une constante de l'outil, qui ne peut désigner personne d'autre. Un ban de `1`
+   dans une guilde du bot inscrit sa levée au nettoyage (propriété 6).
+6. **Jeton d'utilisateur : toujours refusé (MP-05).** La garde 1 du § 7 de l'ADR ne change pas :
+   l'outil ne saisit, ne lit ni n'envoie de jeton OAuth2, même collé sans écho. Un `access_token`
+   est opaque : le fusible (§ 5 de l'ADR) ne le reconnaîtrait pas, et il partirait dans un corps,
+   ce que `SecretRef` interdit (§ 4 de l'ADR). Épargner quelques `curl` de création ne le justifie
+   pas. En revanche, un group DM **créé à la main** et désigné par la configuration
+   (`Channels:GDM…`) est une cible admise, à une condition : l'outil a d'abord lu que c'est un
+   salon de type 3 dont tous les destinataires sont des `Users:*`. Tant que cette lecture n'a pas
+   réussi, aucune autre requête ne l'atteint.
+
+### Conséquences
+
+- Débloqués : UR-003 2.b, UR-019 19.b et 19.c, UR-132 cas 9 (MP-01J), puis UR-163 (MP-UR163, avec
+  MP-01I) ; UR-022 en partie, sur un groupe configuré (MP-UR022A).
+- Restent des gestes humains : UR-019 4 et UR-027 4 ; la création d'un group DM (UR-022 1, 5 et
+  7) ; le cas « jeton valide » d'UR-027 7 et d'UR-019 5.
+- Un scénario livré qui enverrait une mention sans `{"parse": []}` est désormais refusé à l'envoi.
+- Consignes « à implémenter (MP-01J, MP-UR022A) » : [`probe.md`](../technical/probe.md),
+  « Exceptions nommées et garde des mentions ». Parité : aucune ligne ne change.

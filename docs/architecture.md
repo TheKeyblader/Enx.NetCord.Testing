@@ -238,8 +238,9 @@ les tests de l'outil de sonde).
   [`docs/user-review.md`](user-review.md) contre le **vrai** Discord. Seul endroit du dépôt qui parle à
   Discord ; compilé par la CI, jamais exécuté par elle ni par un agent (seuls `list`, `plan` et
   `report`, hors ligne). Le jeton n'est jamais stocké. Décisions :
-  [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway) et 15E (payloads
-  de tiers écartés par défaut) ; détail :
+  [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway), 15E (payloads
+  de tiers écartés par défaut) et 15F (proposé, à implémenter par MP-01J : exceptions nommées aux
+  gardes des comptes et des mentions, jamais de jeton d'utilisateur) ; détail :
   [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`

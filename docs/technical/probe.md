@@ -914,6 +914,108 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 5 : entrée `human`, `since_interaction_ms`, jeton d'`INTERACTION_CREATE` inscrit au registre | absents | MP-04 |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
 
+## Exceptions nommées et garde des mentions — à implémenter (MP-01J)
+
+Consigne de l'[amendement 15F](../adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
+de l'ADR 0015. Rien de cette section n'est livré. Elle remplace, dans « À implémenter », la phrase
+de la puce MP-04B qui renvoie UR-003 2.b, UR-019 19.b et 19.c à un amendement, et la puce MP-05 :
+MP-01J les réécrit.
+
+**Liste fermée.** Un fichier, `Rest/GuardExceptions.cs` (nom indicatif) : une énumération
+`GuardExceptionKind` (`RealMentions`, `SelfDirectMessage`) et une table constante
+`(scénario, étape, nature)`. MP-01J y met `("UR-003", "2.b", SelfDirectMessage)`. MP-UR163 y ajoute,
+dans le même diff que son scénario, `("UR-163", "1" | "2" | "3.a" | "3.b", RealMentions)` : ces
+numéros d'étape sont imposés au scénario. Aucune autre entrée sans nouvel amendement.
+
+**Déclaration dans une étape** (`StepBuilder`, sur une étape `Rest`) :
+
+| Méthode | Effet dans le plan |
+| --- | --- |
+| `RealMentions(params Ref[] accounts)` | `accounts` ne contient que `User("Operator")` et `User("Second")`, sinon erreur de plan ; ligne `exception: real-mentions ($Operator, $Second)` dans `plan` |
+| `SelfDirectMessage()` | le `recipient_id` du corps doit être `scenario.Bot`, sinon erreur de plan ; ligne `exception: self-dm` |
+
+- `ScenarioPlans.Build` lève `ScenarioException` si le couple (scénario, étape) n'est pas dans la
+  table pour cette nature. La ligne `exception:` entre dans `plan_hash`.
+- La mention dans une chaîne de MP-01I (`<@$Operator>`) n'est acceptée que dans une étape qui
+  déclare `RealMentions`, et pour un compte de sa liste. `@everyone`, `@here` ou `<@&` dans un
+  littéral dont le corps n'a pas `allowed_mentions: {"parse": []}` est une erreur de plan.
+- `CostAnalyzer` déduit le coût « real mentions: N messages, $Operator, $Second », affiché avant la
+  confirmation ; il n'impose pas la confirmation typée.
+- `KeepAllowedMentions` garde son sens (ne pas ajouter le défaut) et n'est plus une échappatoire :
+  la garde juge le corps tel qu'il part.
+
+**Garde à l'envoi.** `RequestFactory.Build` pose l'exception de l'étape sur `ProbeRestRequest` ;
+`ProbeHttpHandler` la passe à `TargetPolicy.Check` (étape « Cibles »). Seul point de sortie, donc
+valable aussi pour une étape `NetCord`. Un refus est un `ProbeGuardException` : la requête ne part
+pas, l'étape est `inconclusive`.
+
+1. **Mentions** (`CheckMentions`, nouveau). Requêtes visées : celles de
+   `RequestDefaults.CreatesMessage`, plus `PATCH /channels/{c}/messages/{m}` (prédicat à partager).
+   Corps lu : l'objet JSON, `data` pour un callback, `payload_json` pour un envoi multipart.
+   - *Mentions du texte* : dans toute valeur de chaîne du corps, parcours récursif, après décodage
+     JSON : `@everyone`, `@here`, `<@&chiffres>`, `<@chiffres>`, `<@!chiffres>`.
+   - *Inerte* : `allowed_mentions` est un objet dont `parse` est un tableau vide, sans `users` ni
+     `roles` non vides, sans `replied_user: true`.
+
+   | Étape | Texte | `allowed_mentions` | Décision |
+   | --- | --- | --- | --- |
+   | sans exception | aucune mention | quelconque | envoyée |
+   | sans exception | une mention | inerte | envoyée |
+   | sans exception | une mention | autre ou absent | refusée (« … needs allowed_mentions {"parse": []} or a named exception (ADR 0015, amendment 15F) ») |
+   | `RealMentions` | `@everyone`, `@here`, rôle, ou un ID hors de sa liste | quelconque | refusée |
+   | `RealMentions` | seulement ses comptes | ni absent ni inerte | refusée |
+   | `RealMentions` | seulement ses comptes | absent ou inerte | envoyée si les trois contrôles ci-dessous passent |
+
+   Contrôles d'une étape `RealMentions` : le salon de la route est un salon temporaire créé par la
+   run (`TargetPolicy` tient un ensemble distinct de celui des ID capturés) ; une création porte
+   `flags` avec le bit 4096 ; une modification vise un message créé par une requête exemptée de la
+   run (ensemble rempli par `OnSuccess`).
+   Limite connue : une réponse (`message_reference`) sans `allowed_mentions` peut mentionner l'auteur
+   du message cité ; la garde ne le voit pas, la relecture du plan le contrôle.
+2. **DM** (`CheckDirectMessage`). `TargetPolicy` reçoit l'ID du bot de `Preflight`
+   (`GET /users/@me`), jamais de la configuration. `recipient_id` égal à cet ID : envoyée avec
+   `SelfDirectMessage`, refusée sans. Avec `SelfDirectMessage` et un autre destinataire : refusée.
+3. **Modération** (`CheckModeration`). La sentinelle `1` passe pour `PUT`/`DELETE …/bans/1` et
+   `DELETE …/members/1`. `POST /guilds/{g}/bulk-ban` est lu aussi (il ne l'était pas) : chaque
+   entrée de `user_ids` est la sentinelle ou un `Users:*` autre que l'opérateur ; un corps
+   illisible passe, Discord le refuse.
+
+**Scénarios à reprendre par MP-01J.**
+
+| Étape | Devient | Attendu |
+| --- | --- | --- |
+| UR-003 2.b | `Rest` + `SelfDirectMessage`, `CaptureIfCreated("id")`, `Cleanup(DELETE /channels/{dm})` | celui du point ; alternatives nommées : la forme observée en 2.c, `50033`, salon créé |
+| UR-019 19.b | `Rest` `DELETE /guilds/$G2/members/1` | refus d'accès, comme 19.a ; alternative « the user is looked up first » |
+| UR-019 19.c | `Rest` `PUT /guilds/$G2/bans/1` `{}`, `Cleanup(DELETE …/bans/1)` | idem |
+| UR-132 cas 9 | les mêmes requêtes, dans le scénario qui porte ce cas | idem |
+| UR-019 4 | reste `NotAutomated` ; la raison cite l'amendement 15F, § 4 (refusé), au lieu de la garde seule | inchangé |
+
+Aucun message n'est écrit dans le DM de 2.b. Mettre à jour « Résultat attendu d'un run complet »
+(UR-003, UR-019), « Transport REST » (`TargetPolicy.Check`) et la skill `discord-probe`.
+
+**Tests qui verrouillent** (`GuardExceptionTests`, `ProbeHttpHandlerTests`, hors ligne) :
+
+- la table égale **exactement** un littéral écrit dans le test : toute entrée ajoutée change ce
+  test, relu ligne à ligne avec le fichier de la table ;
+- bijection sur `ScenarioCatalog.Default` : les étapes qui déclarent une exception sont celles de
+  la table, ni plus ni moins ;
+- un scénario d'essai qui déclare une exception sur une autre étape, ou `RealMentions` avec
+  `User("OtherBot")`, ne se construit pas ;
+- à l'envoi, chaque ligne « refusée » du tableau, et chaque contrôle (ID tiers, `@everyone`, rôle,
+  `$CH1`, drapeau 4096 absent, `allowed_mentions` non inerte, message non exempté) : le transport
+  scripté ne voit **aucune** requête ;
+- DM vers le bot sans exception : refusé ; sentinelle en kick, ban et `bulk-ban` : envoyée ;
+  opérateur et ID non configuré, chemin et `user_ids` : refusés ;
+- `PlanReplica` : UR-003 et UR-019 complets, 2.b, 19.b et 19.c ne sont plus `inconclusive`.
+
+**Group DM désigné par la configuration (MP-UR022A, amendement 15F, § 6).** Clés `Channels:GDM`,
+`Channels:GDM2`… : `TargetPolicy` les tient pour *en attente*. Seul `GET /channels/{id}` les
+atteint, jusqu'à une réponse 200 de `type` 3 dont tous les `recipients[].id` sont des `Users:*`
+(`TrustGroup`, appelé par le runner). L'étape qui fait cette lecture est une `Precondition()`. Le
+scénario UR-022 automatise alors 2 à 6 et, sans groupe, la fin de 2 et de 3 (`$CH1` substitué, DM
+avec `$Operator`) ; 1, la création du second groupe de 5 et 7 restent des gestes humains (`curl`
+avec un `access_token` que l'outil ne voit jamais). Supprimer le groupe est un `Cost.Destructive`.
+
 ## À implémenter
 
 - **MP-04 — scénarios interactifs.**
