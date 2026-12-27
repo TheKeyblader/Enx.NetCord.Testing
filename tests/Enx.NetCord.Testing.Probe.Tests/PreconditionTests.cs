@@ -99,6 +99,35 @@ public sealed class PreconditionTests
     }
 
     [Fact]
+    public async Task RunAsync_PreconditionThatIsInconclusive_SendsNoneOfTheStepsAfterIt()
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!);
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(plan, configuration);
+        replica.Overrides["0.a"] = Replies.Json(500, """{"message":"Internal Server Error"}""");
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        var outcome = await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("0.a", Assert.Single(harness.Transport.Requests).Step);
+        Assert.Equal(0, outcome.Counts["mismatch"]);
+        Assert.Equal(plan.Steps.Count, outcome.Counts["inconclusive"]);
+    }
+
+    [Fact]
+    public async Task DoctorAsync_PlanTheRunWouldRefuse_IsNotSaidRunnable()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, _) = Create(directory.Path, Ids.G1, Ids.G2);
+
+        await ProbeApp.RunAsync(["doctor"], services, TestContext.Current.CancellationToken);
+
+        Assert.Contains("warn  the bot is a member of $G2, which UR-001 needs without the bot", console.Text);
+        Assert.DoesNotContain("ok    UR-001 can run", console.Text);
+        Assert.Contains("ok    UR-019 can run", console.Text);
+    }
+
+    [Fact]
     public void Precondition_IsShownByPlanAndOnlyUr019HasOne()
     {
         var marked = ScenarioCatalog

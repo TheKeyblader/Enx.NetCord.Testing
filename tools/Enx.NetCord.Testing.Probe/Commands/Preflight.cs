@@ -80,26 +80,33 @@ internal static class Preflight
     {
         foreach (var plan in plans)
         {
-            foreach (var key in plan.GuildsWithBot)
+            if (GuildProblem(configuration, plan, bot) is { } problem)
             {
-                if (configuration.Get(key) is { } id && !bot.GuildIds.Contains(id))
-                {
-                    throw new ProbeRefusalException(
-                        $"the bot is not a member of ${key["Guilds:".Length..]}, which {plan.Id} needs: invite it, then run again."
-                    );
-                }
-            }
-
-            foreach (var key in plan.GuildsWithoutBot)
-            {
-                if (configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
-                {
-                    throw new ProbeRefusalException(
-                        $"the bot is a member of ${key["Guilds:".Length..]}, which {plan.Id} needs without the bot: remove it from that guild, then run again."
-                    );
-                }
+                throw new ProbeRefusalException(problem);
             }
         }
+    }
+
+    /// <summary>Why the guilds of the bot do not fit the plan, or <see langword="null"/>; <c>doctor</c> reports it, <c>run</c> refuses it.</summary>
+    public static string? GuildProblem(ProbeConfiguration configuration, ProbePlan plan, PreflightResult bot)
+    {
+        foreach (var key in plan.GuildsWithBot)
+        {
+            if (configuration.Get(key) is { } id && !bot.GuildIds.Contains(id))
+            {
+                return $"the bot is not a member of ${key["Guilds:".Length..]}, which {plan.Id} needs: invite it, then run again.";
+            }
+        }
+
+        foreach (var key in plan.GuildsWithoutBot)
+        {
+            if (configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
+            {
+                return $"the bot is a member of ${key["Guilds:".Length..]}, which {plan.Id} needs without the bot: remove it from that guild, then run again.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Sends a GET as the bot and returns the JSON body; throws a refusal on any failure.</summary>

@@ -80,7 +80,11 @@ internal static class DoctorCommand
         {
             var plan = ScenarioPlans.Build(scenario);
             var missing = config.Missing(plan.Requires);
-            Say(missing.Count == 0 ? $"ok    {plan.Id} can run" : $"warn  {plan.Id} lacks {string.Join(", ", missing)}");
+            Say(
+                missing.Count > 0 ? $"warn  {plan.Id} lacks {string.Join(", ", missing)}"
+                : Preflight.GuildProblem(config, plan, bot) is { } problem ? $"warn  {problem}"
+                : $"ok    {plan.Id} can run"
+            );
         }
 
         Say($"journal: {path}");
