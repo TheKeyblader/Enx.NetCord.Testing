@@ -49,6 +49,7 @@ internal sealed class ScenarioCatalog
             new Ur092GuildUpdate(),
             new Ur125UserInstall(),
             new Ur135InstalledWithoutBot(),
+            new Ur163ComponentsMentions(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

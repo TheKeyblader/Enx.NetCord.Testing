@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -12,19 +13,28 @@ namespace Enx.NetCord.Testing.Probe.Model;
 [InterpolatedStringHandler]
 internal sealed class ProbeJson
 {
-    private readonly List<(string? Text, Ref? Reference)> _parts = new();
+    private readonly List<(string? Text, Ref? Reference, bool Mention)> _parts = new();
 
     /// <summary>Creates the handler (called by the compiler).</summary>
     public ProbeJson(int literalLength, int formattedCount) { }
 
     /// <summary>Appends literal JSON (called by the compiler).</summary>
-    public void AppendLiteral(string value) => _parts.Add((value, null));
+    public void AppendLiteral(string value) => _parts.Add((value, null, false));
 
     /// <summary>Appends a reference, rendered as a quoted string (called by the compiler).</summary>
-    public void AppendFormatted(Ref value) => _parts.Add((null, value));
+    public void AppendFormatted(Ref value) => _parts.Add((null, value, false));
 
-    /// <summary>The references the body uses.</summary>
+    /// <summary>
+    /// Appends the mention of an account, rendered as <c>&lt;@id&gt;</c> inside the string the literal part opened (called by the
+    /// compiler).
+    /// </summary>
+    public void AppendFormatted(UserMention value) => _parts.Add((null, value.Account, true));
+
+    /// <summary>The references the body uses, the mentioned accounts included.</summary>
     public IEnumerable<Ref> References => _parts.Where(p => p.Reference is not null).Select(p => p.Reference!);
+
+    /// <summary>The accounts the body mentions.</summary>
+    public IEnumerable<Ref> Mentions => _parts.Where(p => p.Mention).Select(p => p.Reference!);
 
     /// <summary>
     /// Builds a body from literal JSON, without any <see cref="Ref"/>: for the tool's own requests, and for a scenario whose body is
@@ -41,11 +51,17 @@ internal sealed class ProbeJson
     public string Render(Func<Ref, string> resolve)
     {
         var builder = new StringBuilder();
-        foreach (var (text, reference) in _parts)
+        foreach (var (text, reference, mention) in _parts)
         {
             if (reference is null)
             {
                 builder.Append(text);
+            }
+            else if (mention)
+            {
+                // No quotes of its own: the mention sits in a string. The value is still escaped as string content.
+                var value = JsonEncodedText.Encode(resolve(reference), JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
+                builder.Append("<@").Append(value).Append('>');
             }
             else
             {
@@ -101,6 +117,14 @@ internal sealed class ProbeJson
                 break;
             case JsonValue value:
                 var raw = value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : value.ToJsonString();
+                if (value.GetValueKind() is JsonValueKind.String && LiteralMention.Match(raw) is { Success: true } literal)
+                {
+                    throw new ScenarioException(
+                        "The JSON body has a literal ID (15 digits or more) in a mention: use the Mention of a Ref. Body: "
+                            + text.Replace(literal.Groups["id"].Value, "<id>", StringComparison.Ordinal)
+                    );
+                }
+
                 if (value.GetValueKind() is JsonValueKind.String or JsonValueKind.Number && LiteralId.IsMatch(raw))
                 {
                     throw new ScenarioException(
@@ -115,6 +139,11 @@ internal sealed class ProbeJson
 
     private static readonly System.Text.RegularExpressions.Regex LiteralId = new(
         @"^\d{15,}$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant
+    );
+
+    private static readonly System.Text.RegularExpressions.Regex LiteralMention = new(
+        @"<(@[!&]?|#)(?<id>\d{15,})>",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant
     );
 }

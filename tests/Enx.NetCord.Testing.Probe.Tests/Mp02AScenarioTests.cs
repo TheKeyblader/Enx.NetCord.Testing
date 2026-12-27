@@ -88,11 +88,8 @@ public sealed partial class Mp02AScenarioTests
 
     [Theory]
     [InlineData("UR-001", "7")]
-    [InlineData("UR-003", "2.b")]
     [InlineData("UR-019", "4")]
     [InlineData("UR-019", "15")]
-    [InlineData("UR-019", "19.b")]
-    [InlineData("UR-019", "19.c")]
     [InlineData("UR-023", "2")]
     public void Plans_TheStepsThatNeedAHumanOrAreRefusedByTheGuard_AreDeclaredNotAutomated(string id, string number)
     {
@@ -295,17 +292,42 @@ public sealed partial class Mp02AScenarioTests
     // --- UR-003 -------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Ur003_TheDmOfTheBotItself_IsNeverSent_AndNoDmGoesToAnAccountThatIsNotConfigured()
+    public async Task Ur003_TheDmOfTheBotItself_GoesUnderTheException_AndNoOtherDmGoesToAnAccountThatIsNotConfigured()
     {
         var (harness, _) = await RunAsync("UR-003");
 
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "2.b");
         var recipients = harness
             .Transport.Requests.Where(r => r.Path == "/users/@me/channels" && r.Body is not null)
-            .Select(r => JsonNode.Parse(r.Body!)!["recipient_id"]?.GetValue<string>())
-            .Where(recipient => recipient is not null)
+            .Select(r => (r.Step, Recipient: JsonNode.Parse(r.Body!)!["recipient_id"]?.GetValue<string>()))
+            .Where(r => r.Recipient is not null)
             .ToList();
-        Assert.Equal(["1", Ids.OtherBot], recipients);
+        Assert.Equal([("2.a", "1"), ("2.b", Ids.Bot), ("2.c", Ids.OtherBot)], recipients);
+        Assert.Equal(["2.b"], harness.Transport.Requests.Where(r => r.Exemption is not null).Select(r => r.Step));
+    }
+
+    [Theory]
+    [InlineData(400, 50007, "refused like another bot, the form observed in 2.c")]
+    [InlineData(400, 50033, "an invalid recipient, like 2.a")]
+    public async Task Ur003_TheOtherRefusalsOfTheDmOfTheBot_AreNamed(int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync("UR-003", replica => replica.Overrides["2.b"] = Error(status, code, "replica"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["2.b"]);
+        Assert.Equal(label, harness.AlternativeOf("2.b"));
+    }
+
+    [Fact]
+    public async Task Ur003_ADmChannelWithTheBotItself_IsNamed_AndTheRunOnlyClosesIt()
+    {
+        var (harness, outcome) = await RunAsync("UR-003", replica =>
+            replica.Overrides["2.b"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1}""")
+        );
+
+        Assert.Equal("a DM channel with the bot itself is created", harness.AlternativeOf("2.b"));
+        var onTheChannel = Assert.Single(harness.Transport.Requests, r => r.Path.Contains(Ids.Dm, StringComparison.Ordinal));
+        Assert.Equal(HttpMethod.Delete, onTheChannel.Method);
+        Assert.True(onTheChannel.IsCleanup);
+        Assert.Empty(outcome.CleanupFailures);
     }
 
     [Fact]

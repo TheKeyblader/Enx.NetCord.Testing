@@ -55,8 +55,9 @@ internal sealed class Ur019Members : IProbeScenario
             "2.a also removes every role of the member (observed): 3.b and 3.c are preceded by 3.r, which gives $Second a temporary role (0.c) so that there is something to remove"
         );
         scenario.Deviation(
-            "4: kicking the bot itself and the owner is refused by the guard of ADR 0015 (7: a kick only targets Users:*, never the operator): a human gesture; the intended result is 403 50013 twice"
+            "4: kicking the bot itself and the owner is refused by amendment 15F, 4 of ADR 0015 (if Discord accepted, the bot would leave the guild in the middle of the run and nothing would be cleaned up): a human gesture, with no run in progress; the intended result is 403 50013 twice"
         );
+        scenario.Deviation("19.b and 19.c name the sentinel 1, which is not an account: the guard lets it through (amendment 15F, 5)");
         scenario.Deviation(
             "6.a: the date is a fixed date far in the future (2099-01-01), which is more than 28 days after any run: the point's now+29 days cannot be written in a static plan"
         );
@@ -238,7 +239,7 @@ internal sealed class Ur019Members : IProbeScenario
         scenario
             .Step("4", "kick the bot itself, then the owner of the guild")
             .NotAutomated(
-                "a kick only targets Users:* and never the operator (ADR 0015, 7): the bot and the owner are not targets the tool may send; a human sends DELETE /guilds/$G1/members/$APP and DELETE /guilds/$G1/members/<owner>; the intended result is 403 50013 twice (the fake refuses both)"
+                "refused by amendment 15F, 4 of ADR 0015: if Discord accepted a kick of the bot, no cleanup would pass any more, and the owner is not a target either; a human sends DELETE /guilds/$G1/members/$APP and DELETE /guilds/$G1/members/<owner>, alone, with no run in progress; the intended result is 403 50013 twice (the fake refuses both)"
             );
 
         // Step 5: PUT of a member (OAuth2).
@@ -467,15 +468,30 @@ internal sealed class Ur019Members : IProbeScenario
 
         scenario
             .Step("19.b", "DELETE a user that does not exist from a guild without the bot")
-            .NotAutomated(
-                "a kick only targets Users:* (ADR 0015, 7), the sentinel 1 included; a human sends DELETE /guilds/$G2/members/1; the intended result is an access refusal (10004 or 50001), not 10013"
-            );
+            .Rest(HttpMethod.Delete, $"/guilds/{g2}/members/{unknown}")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("missing access", Expect.Status(403).Code(50001))
+                    .Or("the user is looked up first", Expect.Status(404).Code(10013))
+            )
+            .Observe("error message", "message");
 
+        // The bot is not in $G2, so Discord is expected to refuse; the cleanup only runs if it accepts the ban of the sentinel.
         scenario
             .Step("19.c", "ban a user that does not exist in a guild without the bot")
-            .NotAutomated(
-                "a ban only targets Users:* (ADR 0015, 7), the sentinel 1 included; a human sends PUT /guilds/$G2/bans/1 {}; the intended result is an access refusal (10004 or 50001), not 10013"
-            );
+            .Rest(HttpMethod.Put, $"/guilds/{g2}/bans/{unknown}")
+            .Json($$"""{}""")
+            .Cleanup(HttpMethod.Delete, $"/guilds/{g2}/bans/{unknown}")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("missing access", Expect.Status(403).Code(50001))
+                    .Or("the user is looked up first", Expect.Status(404).Code(10013))
+            )
+            .Observe("error message", "message");
 
         // UR-146, case 4: last, so that its preconditions hold back nothing else.
         scenario

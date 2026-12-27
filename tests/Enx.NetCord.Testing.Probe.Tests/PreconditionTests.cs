@@ -172,6 +172,9 @@ public sealed class PreconditionTests
                 ("UR-135", "0.global01"),
                 ("UR-135", "0.global1"),
                 ("UR-135", "0.g1cmd"),
+                ("UR-163", "0.a"),
+                ("UR-163", "0.b"),
+                ("UR-163", "2.0"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );

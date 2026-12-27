@@ -90,7 +90,7 @@ public sealed class Mp04dScenarioTests
         params (string Step, ProbeRestResponse Response)[] answers
     )
     {
-        var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
+        var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest(), Guarded = true };
         ScriptedWebSocketConnection? server = null;
         fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
         var said = new List<string>();
@@ -118,6 +118,7 @@ public sealed class Mp04dScenarioTests
         var outcome = await fixture.RunAsync(plan, transport: transport);
 
         Assert.Null(outcome.AbortReason);
+        Assert.Empty(fixture.Refusals);
         Assert.Empty(outcome.CleanupFailures);
         Assert.Equal(gestures, played);
         Assert.Equal(gestures, fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
@@ -235,7 +236,10 @@ public sealed class Mp04dScenarioTests
                 .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
                 new("Guilds:G3", shard1),
             ])
-        );
+        )
+        {
+            Guarded = true,
+        };
 
         // The handles connect one at a time: the last connection of a shard is the one of the current pass.
         var shards = new ScriptedWebSocketConnection[2];
@@ -309,6 +313,7 @@ public sealed class Mp04dScenarioTests
         var outcome = await fixture.RunAsync(GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-044")!.Describe), transport: transport);
 
         Assert.Null(outcome.AbortReason);
+        Assert.Empty(fixture.Refusals);
         Assert.Empty(outcome.CleanupFailures);
         Assert.Equal($"/guilds/{shard1}", transport.Requests.Single(r => r.Step == "0.guild").Path);
         var verdicts = fixture.Verdicts();
@@ -326,7 +331,7 @@ public sealed class Mp04dScenarioTests
     public async Task Ur033_JudgesTheThreePayloadsAndDeletesTheGlobalCommand()
     {
         const string GlobalId = "1500000000000000444";
-        var fixture = new GatewayFixture();
+        var fixture = new GatewayFixture { Guarded = true };
         ScriptedWebSocketConnection? server = null;
         fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
         var played = 0;
@@ -387,6 +392,7 @@ public sealed class Mp04dScenarioTests
         var outcome = await fixture.RunAsync(GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-033")!.Describe), transport: transport);
 
         Assert.Null(outcome.AbortReason);
+        Assert.Empty(fixture.Refusals);
         Assert.Empty(outcome.CleanupFailures);
         Assert.All(new[] { "1", "2", "3.run" }, step => Assert.Equal("match", fixture.Verdicts()[step]));
         Assert.Contains(transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/applications/{Ids.App}/commands/{GlobalId}");
@@ -398,7 +404,7 @@ public sealed class Mp04dScenarioTests
     public async Task Ur049_JudgesTheIdOfTheChosenEntryAndDeletesTheGlobalCommand(bool guildIdForGlobal, string expected)
     {
         const string GlobalId = "1500000000000000444";
-        var fixture = new GatewayFixture();
+        var fixture = new GatewayFixture { Guarded = true };
         ScriptedWebSocketConnection? server = null;
         fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
         var played = 0;
@@ -421,6 +427,7 @@ public sealed class Mp04dScenarioTests
         var outcome = await fixture.RunAsync(GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-049")!.Describe), transport: transport);
 
         Assert.Null(outcome.AbortReason);
+        Assert.Empty(fixture.Refusals);
         Assert.Empty(outcome.CleanupFailures);
         Assert.Equal(expected, fixture.Verdicts()["1"]);
         Assert.Equal("match", fixture.Verdicts()["2"]);
