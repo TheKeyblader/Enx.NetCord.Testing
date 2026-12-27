@@ -407,17 +407,22 @@ public sealed class RunCommandTests
     {
         using var directory = new TempDirectory();
         static string Item(string id, string name) => $$"""{"id":"{{id}}","name":"{{name}}"}""";
+        // The user's own names: none of them carries the number of a point.
+        static string Others(int first) =>
+            string.Join(
+                ',',
+                new[] { "probe_x", "probe", "probably_mine", "probe-x", "my_probe_ur077", "probe_ur07" }.Select(
+                    (name, i) => Item($"6000000000000001{first + i:00}", name)
+                )
+            );
         ProbeRestResponse Script(ProbeRestRequest request) =>
             request.Method != HttpMethod.Get ? Replies.Empty(204)
             : request.Path == $"/guilds/{Ids.G1}/emojis"
-                ? Replies.Json(200, $"[{Item("600000000000000001", "probe_ur077_1")},{Item("600000000000000002", "probably_mine")}]")
+                ? Replies.Json(200, $"[{Item("600000000000000001", "probe_ur077_1")},{Others(10)}]")
             : request.Path == $"/guilds/{Ids.G1}/stickers"
-                ? Replies.Json(200, $"[{Item("600000000000000003", "probe-ur081")},{Item("600000000000000004", "probe")}]")
+                ? Replies.Json(200, $"[{Item("600000000000000003", "probe-ur081")},{Others(20)}]")
             : request.Path == $"/applications/{Ids.App}/emojis"
-                ? Replies.Json(
-                    200,
-                    $$"""{"items":[{{Item("600000000000000005", "probe_ur079_1")}},{{Item("600000000000000006", "logo")}}]}"""
-                )
+                ? Replies.Json(200, $$"""{"items":[{{Item("600000000000000005", "probe_UR079_1")}},{{Others(30)}}]}""")
             : request.Path.EndsWith("/channels", StringComparison.Ordinal)
             || request.Path.EndsWith("/roles", StringComparison.Ordinal)
             || request.Path.EndsWith("/commands", StringComparison.Ordinal)
@@ -438,6 +443,7 @@ public sealed class RunCommandTests
             transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
         );
         Assert.DoesNotContain("probably_mine", console.Text);
+        Assert.DoesNotContain("probe_x", console.Text);
     }
 
     [Fact]

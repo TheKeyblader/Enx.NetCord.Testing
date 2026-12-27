@@ -97,7 +97,14 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Json(Emoji("probe_ur078b_<run>", EmojiImages.OversizedPng))
             .CaptureIfCreated("id", out var big)
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/emojis/{big}")
-            .Expect(Expect.Status(400).Code(50035).FieldError("image", "BINARY_TYPE_MAX_SIZE").Or("accepted", Expect.Status(201)))
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("image", "BINARY_TYPE_MAX_SIZE")
+                    .Or("accepted", Expect.Status(201))
+                    .Or("400 without the expected code (docs)", Expect.Status(400))
+            )
             .Observe("errors tree", "errors");
 
         scenario

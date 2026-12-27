@@ -1,7 +1,11 @@
 using System.IO.Compression;
+using System.Net;
+using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
 
@@ -87,29 +91,63 @@ public sealed class Ur077ScenarioTests
         );
         var deleted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Path.Contains("/emojis/", StringComparison.Ordinal)).ToList();
         Assert.Equal(3, deleted.Count);
-        // The journal keeps the type and the length of an image, not its content.
-        Assert.DoesNotContain(
-            "iVBORw0KGgo",
-            harness.Journal.Of("request").Aggregate("", (all, e) => all + e.ToJsonString()),
-            StringComparison.Ordinal
+    }
+
+    // The scripted transport of the harness journals no request: the real handler is what writes the "rest" entries. One handler per
+    // request, so that none waits on the frozen clock for the spacing after the previous one.
+    [Theory]
+    [InlineData("0.a", "iVBORw0KGgo")]
+    [InlineData("0.b", "R0lGODlh")]
+    [InlineData("0.c", "iVBORw0KGgo")]
+    public async Task Journal_Ur077_KeepsTheTypeAndLengthOfAnImageNotItsContent(string number, string firstBase64Characters)
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 10, 15, 0, TimeSpan.Zero));
+        var journal = new MemoryJournal(time: time);
+        var configuration = Ids.Configuration();
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, FakeTokens.Bot()),
+            TargetPolicy.From(configuration),
+            "DiscordBot (https://example.com, 1.0.0)"
+        )
+        {
+            Journal = journal.Writer,
+        };
+        var stub = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{}") });
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
+        var request = RequestFactory.Build(
+            Step(number).Request!,
+            number,
+            new RunState(configuration, "101500"),
+            journal.Redactor,
+            Step(number).Expectation
         );
+        Assert.Contains(firstBase64Characters, request.Body, StringComparison.Ordinal);
+
+        await transport.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(Assert.Single(journal.Of("rest"))["request_body"]!["image"]);
+        Assert.DoesNotContain(firstBase64Characters, journal.Text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Images_AreValidFiles()
     {
         var png = Decode(EmojiImages.Png);
-        // IHDR: 1 x 1, then an IDAT that inflates to one filter byte and one RGBA pixel.
-        Assert.Equal([0, 0, 0, 1, 0, 0, 0, 1], png[16..24]);
-        var length = (png[33] << 24) | (png[34] << 16) | (png[35] << 8) | png[36];
-        Assert.Equal("IDAT"u8.ToArray(), png[37..41]);
-        using var data = new ZLibStream(new MemoryStream(png, 41, length), CompressionMode.Decompress);
+        // IHDR: 128 x 128, one bit per pixel into a palette of one colour (no tRNS: opaque), then an IDAT that inflates to 128 lines
+        // of one filter byte and 16 bytes.
+        Assert.Equal([0, 0, 0, 128, 0, 0, 0, 128, 1, 3], png[16..26]);
+        Assert.Equal("PLTE"u8.ToArray(), png[37..41]);
+        Assert.Equal("IDAT"u8.ToArray(), png[52..56]);
+        var length = (png[48] << 24) | (png[49] << 16) | (png[50] << 8) | png[51];
+        using var data = new ZLibStream(new MemoryStream(png, 56, length), CompressionMode.Decompress);
         var pixels = new MemoryStream();
         data.CopyTo(pixels);
-        Assert.Equal(5, pixels.Length);
+        Assert.Equal(128 * 17, pixels.Length);
 
         var gif = Decode(EmojiImages.AnimatedGif);
         Assert.Equal("GIF89a"u8.ToArray(), gif[..6]);
+        Assert.Equal([128, 0, 128, 0], gif[6..10]);
         Assert.Equal(0x3B, gif[^1]);
 
         var webp = Decode(EmojiImages.AnimatedWebp);

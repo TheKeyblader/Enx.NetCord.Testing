@@ -88,7 +88,7 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
             .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)));
 
         scenario
-            .Step("4.a", "rename the second emoji to the name of the first")
+            .Step("4.a", "rename the emoji of 1.c to the name of the first")
             .Rest(HttpMethod.Patch, $"/applications/{application}/emojis/{otherCase}")
             .Json($$"""{"name": "probe_ur079_<run>"}""")
             .Expect(Expect.Status(400).Code(50035).FieldError("name", NameTaken).Or("accepted", Expect.Status(200)))

@@ -189,7 +189,7 @@ internal sealed class Ur077CustomReactions : IProbeScenario
         scenario
             .Step("4.a", "a human reacts with $E")
             .Human(
-                $"react to the message \"probe ur077 human\" of {channel} with the still emoji of this run: its name starts with probe_ur077_ (not probe_ur077a_)",
+                $"react to the message \"probe ur077 human\" of {channel} with the still emoji of this run: its name starts with probe_ur077_ (not probe_ur077a_). If step 0.a was not a match, there is no such emoji: type skip + Enter",
                 HumanCompletion.Event(Reaction(Add, humanMessage, still)).In(channel)
             )
             .Capture("emoji.id", out var reacted)

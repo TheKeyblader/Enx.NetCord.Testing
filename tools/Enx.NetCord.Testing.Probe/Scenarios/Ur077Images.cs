@@ -1,45 +1,47 @@
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// The images of the emoji points (UR-077 to UR-081), as the <c>data:</c> URIs the routes take: the smallest valid ones, written in
-/// the code. Nothing is read from the disk; the journal keeps their type and length only, and the plan abbreviates the padded one.
+/// The images of the emoji points (UR-077 to UR-081), as the <c>data:</c> URIs the routes take: 128 by 128, opaque and of flat colours,
+/// so that they are a few hundred bytes and a human sees the emoji. Written in the code, nothing is read from the disk; the journal
+/// keeps their type and length only (but for the truncated body of the padded one), and the plan abbreviates the padded one.
 /// </summary>
 internal static class EmojiImages
 {
-    /// <summary>A transparent PNG of 1 by 1 pixel.</summary>
+    /// <summary>An orange PNG of 128 by 128 pixels (palette of one colour).</summary>
     public const string Png =
-        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACAAQMAAAD58POIAAAAA1BMVEX/ZgAqRcUWAAAAGElEQVR4AWMYBaNgFIyCUTAKRsEooDMAAAiAAAHvsWsDAAAAAElFTkSuQmCC";
 
-    // Header and screen of 1 x 1 with two colours, the loop extension, then two frames of one pixel each.
+    // Screen of 128 x 128 with orange and blue, the loop extension, an orange frame, then a blue square of 64 x 64 in its middle.
     private const string GifHex =
-        "47494638396101000100800000000000FFFFFF"
+        "47494638396180008000800000FF66000066FF"
         + "21FF0B4E45545343415045322E300301000000"
-        + "21F904000A000000"
-        + "2C000000000100010000"
-        + "0202440100"
-        + "21F904000A000000"
-        + "2C000000000100010000"
-        + "02024C0100"
+        + "21F9040032000000"
+        + "2C000000008000800000"
+        + "029B848FA9CBED0FA39CB4DA8BB3DEBCFB0F86E24896E689A6EACAB6EE0BC7F24CD7F68DE7FACEF7FE0F0C0A87C4A2F1884C2A97CCA6F309"
+        + "8D4AA7D4AAF58ACD6AB7DCAEF70B0E8BC7E4B2F98C4EABD7ECB6FB0D8FCBE7F4BAFD8ECFEBF7FCBEFF0F182838485868788898A8B8C8D8E"
+        + "8F808192939495969798999A9B9C9D9E9F9091A2A3A4A5A6A7A8A9AAABACADAEAFA0A1B2B3B4B5B6B7B8B2B560000"
+        + "21F9040032000000"
+        + "2C200020004000400000"
+        + "02458C8FA9CBED0FA39CB4DA8BB3DEBCFB0F86E24896E689A6EACAB6EE0BC7F24CD7F68DE7FACEF7FE0F0C0A87C4A2F1884C2A97CCA6F309"
+        + "8D4AA7D4AAF58ACD6AB7DCAE37500000"
         + "3B";
 
-    // RIFF WEBP, VP8X with the animation flag on a canvas of 1 x 1, ANIM, then two ANMF frames holding the same VP8L pixel.
-    private const string WebpFrame =
-        "414E4D4626000000" // ANMF of 38 bytes
-        + "000000000000000000000000" // position and size minus one
-        + "64000000" // 100 ms, no flag
-        + "5650384C0D000000"
-        + "2F00000010071011118888FE0700";
-
+    // RIFF WEBP, VP8X with the animation flag on a canvas of 128 x 128, ANIM, then two ANMF frames of 500 ms, each a VP8L of one colour
+    // (every prefix code has a single symbol: the pixels take no bit).
     private const string WebpHex =
-        "524946468000000057454250" + "565038580A00000002000000000000000000" + "414E494D06000000000000000000" + WebpFrame + WebpFrame;
+        "524946468000000057454250"
+        + "565038580A000000020000007F00007F0000"
+        + "414E494D06000000000000000000"
+        + "414E4D46260000000000000000007F00007F0000F40100005650384C0D0000002F7FC01F00A859FF0BD0FF020000" // orange
+        + "414E4D46260000000000000000007F00007F0000F40100005650384C0D0000002F7FC01F00A85901FADFFF020000"; // blue
 
-    /// <summary>A GIF of 1 by 1 pixel with two frames.</summary>
+    /// <summary>A GIF of 128 by 128 pixels with two frames.</summary>
     public static string AnimatedGif { get; } = DataUri("image/gif", Convert.FromHexString(GifHex));
 
-    /// <summary>A WebP of 1 by 1 pixel with two frames.</summary>
+    /// <summary>A WebP of 128 by 128 pixels with two frames.</summary>
     public static string AnimatedWebp { get; } = DataUri("image/webp", Convert.FromHexString(WebpHex));
 
-    /// <summary>The 1 by 1 PNG followed by zeros up to 300 KiB: over the 256 KiB of an emoji, and still an image a decoder reads.</summary>
+    /// <summary>The PNG followed by zeros up to 300 KiB: over the 256 KiB of an emoji, and still an image a decoder reads.</summary>
     public static string OversizedPng { get; } = DataUri("image/png", Padded(Png, 300 * 1024));
 
     private static byte[] Padded(string dataUri, int size)

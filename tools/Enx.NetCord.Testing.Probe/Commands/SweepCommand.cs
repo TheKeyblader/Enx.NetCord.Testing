@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
@@ -8,13 +9,20 @@ using Enx.NetCord.Testing.Probe.Rest;
 namespace Enx.NetCord.Testing.Probe.Commands;
 
 /// <summary><c>sweep</c>: removes the leftovers named <c>probe-…</c> of an interrupted run. Only the user starts it.</summary>
-internal static class SweepCommand
+internal static partial class SweepCommand
 {
     private sealed record Leftover(string Kind, string Name, string DeletePath, string Template);
 
+    [GeneratedRegex(@"^probe_ur\d{3}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EmojiOfARun();
+
+    // A sticker takes a hyphen: a human uploads probe-ur081 (UR-081 7.a).
+    [GeneratedRegex(@"^probe[-_]ur\d{3}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StickerOfARun();
+
     /// <summary>
-    /// Lists the channels, roles, guild commands, emojis and stickers <c>probe…</c> of the whitelisted guilds and the application
-    /// emojis of that name, then deletes them after confirmation.
+    /// Lists the channels and roles <c>probe-…</c>, the commands <c>probe…</c> and the emojis and stickers named after a point
+    /// (<c>probe_urNNN…</c>) of the whitelisted guilds, and the application emojis of that name, then deletes them after confirmation.
     /// </summary>
     public static async Task<int> RunAsync(ProbeServices services, CancellationToken cancellationToken)
     {
@@ -168,14 +176,16 @@ internal static class SweepCommand
     {
         var name = item["name"]?.ToString() ?? string.Empty;
         var id = item["id"]?.ToString();
-        // An emoji name takes no hyphen: the run writes probe_.
-        var prefix = kind switch
+        // Emojis and stickers are the user's to name too, and "probe_x" can be theirs: the number of a point is asked for. An emoji
+        // name takes no hyphen, and the case of UR-079 1.c (probe_UR079_) is kept.
+        var ours = kind switch
         {
-            "command" => "probe",
-            "emoji" or "application emoji" => "probe_",
-            _ => "probe-",
+            "command" => name.StartsWith("probe", StringComparison.Ordinal),
+            "emoji" or "application emoji" => EmojiOfARun().IsMatch(name),
+            "sticker" => StickerOfARun().IsMatch(name),
+            _ => name.StartsWith("probe-", StringComparison.Ordinal),
         };
-        if (id is null || !name.StartsWith(prefix, StringComparison.Ordinal))
+        if (id is null || !ours)
         {
             return;
         }

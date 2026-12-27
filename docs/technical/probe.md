@@ -153,9 +153,10 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   scénarios lançables (clés présentes et guildes conformes à `Preflight.GuildProblem`, sinon
   `warn` avec la raison).
 - `sweep` liste salons, rôles, commandes de guilde, emojis et stickers des guildes du bot, puis les
-  emojis de l'application, sous un nom `probe-…` (`probe…` pour une commande, `probe_…` pour un
-  emoji, dont le nom n'a pas de tiret), puis les supprime après un `y` ; il écrit aussi son journal
-  (`sweep-….jsonl`).
+  emojis de l'application, puis les supprime après un `y` ; il écrit aussi son journal
+  (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
+  (emoji, dont le nom n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans
+  égard à la casse : un « probe_x » de l'utilisateur n'est pas touché.
 
 ## Transport REST
 
@@ -501,9 +502,11 @@ la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît 
 stickers : pour un emoji dont la création a été coupée, le geste dit à tort que `sweep` ne le trouve
 pas (il le liste, « Contrôles avant exécution »).
 
-**Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`) : un PNG, un GIF animé et un WebP animé de
-1×1 écrits dans le code, et le PNG complété à 300 Kio d'UR-078 4. Le journal en garde le type et la
-longueur (`BodySanitizer`), `plan` abrège le remplissage (`<'A' x 409506>`).
+**Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`, seule source) : un PNG, un GIF animé et un
+WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
+d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`), `plan` abrège le
+remplissage. **Exception** : le corps d'UR-078 4 dépasse 256 Kio et `BodySanitizer.Body` le tronque
+avant de remplacer l'image ; le début de son base64 (surtout du remplissage) reste au journal.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
 tout si le nettoyage inscrit par une autre étape envoie cette même requête (le timeout retiré
@@ -1151,6 +1154,15 @@ antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrou
 créations comptées dans le quota propre aux routes d'emojis, et le sticker déposé à la main pour
 UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`).
 
+**Lecture d'UR-081 2, 3 et 7.a** : seul l'élément `[0]` de `emojis` ou `stickers` est contrôlé, et
+`$G1` peut en porter d'autres. Chercher celui de la run (`probe_ur081_…`, `probe-ur081`) dans les
+observations « emojis » (2, 3) et « stickers of the event » (7.a), ou dans la frame du journal quand
+une alternative a répondu (elle n'observe rien en 2 et 3). La capture de 7.a lit aussi `[0]` : 7.b
+peut lire un autre sticker ; 6.a, 6.b, 6.c et 7.c jugent de même le premier élément.
+
+**Gestes à passer** : UR-077 4.a est demandé même si 0.a n'a pas créé l'emoji, et UR-081 7.d même
+sans sticker déposé à 7.a (un geste ne dépend d'aucune capture) ; la consigne dit de taper `skip`.
+
 Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS`, et de
 `MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre.
 
@@ -1163,6 +1175,9 @@ n'y a donc pas d'alternative « current fake », le fake répondant « non impl�
 | Étapes | Route ou event | Tâche |
 | --- | --- | --- |
 | UR-077 0.a à 0.c, 5.b, 4.b ; UR-078 (sauf 0 et 1.c) ; UR-081 2, 3, 5, 8 | créer, lire, modifier, supprimer un emoji de guilde ou d'application | M4-REST-04 |
+| UR-077 2 (réaction avec l'emoji d'application `$AE`) | suppose la création d'un emoji d'application | M4-REST-04 |
+| UR-077 4.c à 4.f (emoji supprimé : réaction, lecture, retraits) et 5.c (ancien nom après renommage) | supposent la suppression et le renommage d'un emoji | M4-REST-04 |
+| UR-081 7.b et 7.c (lire un sticker, `stickers` de l'objet guilde) | routes et seed des stickers | M4-REST-04 |
 | UR-079 | routes des emojis d'application | M4-REST-04 |
 | UR-080 1 à 3 | routes des stickers | M4-REST-04 |
 | UR-081 2 à 4, 7, 8 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` | M3-03E |
@@ -1231,6 +1246,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 4 : inviter le bot, l'outil affiche l'URL OAuth2 | pas d'URL affichée ; UR-002 1 et 2 restent `NotAutomated` | MP-04B |
 | § 4 : `TempCategory` | absent | avec le premier scénario qui en a besoin |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
+| restes `probe-…` retirés par `sweep` | il couvre aussi les emojis (guilde, application) et les stickers ; les emojis s'appellent `probe_…`, leur nom n'ayant pas de tiret | — |
 
 ## Exceptions nommées et garde des mentions — à implémenter (MP-01J)
 

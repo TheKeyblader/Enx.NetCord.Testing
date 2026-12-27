@@ -39,6 +39,9 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
         );
         scenario.Deviation("7: a human uploads the sticker in the client, the tool cannot create one (see UR-080)");
         scenario.Deviation("4: it says something of the emoji only if 2 matched: without the emoji, no event is expected anyway");
+        scenario.Deviation(
+            "2, 3 and 7.a check element [0] of the list only, and $G1 may hold other emojis or stickers: find the one of the run (probe_ur081_…, probe-ur081) in the observations \"emojis\" and \"stickers of the event\", or in the frame of the journal when an alternative matched; 7.b reads element [0] too"
+        );
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_EXPRESSIONS)").Connect(bot);
 
@@ -53,9 +56,7 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
         scenario
             .Step("2", "create an emoji restricted to that role")
             .Rest(HttpMethod.Post, $"/guilds/{g1}/emojis")
-            .Json(
-                $$"""{"name":"probe_ur081_<run>","roles":[{{role}}],"image":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}"""
-            )
+            .Json(RestrictedEmoji(role))
             .Capture("id", out var emoji)
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/emojis/{emoji}")
             .Expect(Expect.Status(201).WithBody("roles[0]", Json.Is(role)))
@@ -149,7 +150,7 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
         scenario
             .Step("7.d", "a human deletes the sticker")
             .Human(
-                $"delete the sticker probe-ur081 you uploaded in the server settings of the test guild",
+                $"delete the sticker probe-ur081 you uploaded in the server settings of the test guild (if you uploaded none at step 7.a, type skip + Enter)",
                 HumanCompletion.Event(Event(Stickers, g1)).On(bot)
             )
             .Observe("stickers of the event", "stickers");
@@ -163,6 +164,16 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
             );
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
+    }
+
+    // The image is a string, which a hole of ProbeJson does not take: the body is put together by hand.
+    private static ProbeJson RestrictedEmoji(Ref role)
+    {
+        var body = new ProbeJson(0, 1);
+        body.AppendLiteral($$"""{"name":"probe_ur081_<run>","image":"{{EmojiImages.Png}}","roles":[""");
+        body.AppendFormatted(role);
+        body.AppendLiteral("]}");
+        return body;
     }
 
     private static DispatchMatcher Event(string name, Ref guild) => Dispatch.Named(name).Where("guild_id", Json.Is(guild));
