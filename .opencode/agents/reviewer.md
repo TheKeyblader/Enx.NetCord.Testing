@@ -108,16 +108,15 @@ Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test
   conclure que la commande est impossible ;
 - les vérifications de build/tests/format ne se remplacent pas par une lecture du code : si
   elles n'ont pas pu être exécutées, ton verdict est `BLOCKED`, jamais `APPROVE` (sauf lot de
-  documentation seule, voir plus haut).
+  documentation seule, voir plus haut, et sauf CSharpier, voir le point 1 de la checklist).
 
 ## Checklist
 
 1. **Build/tests** : `dotnet build -c Release` sans warning, `dotnet test` vert,
-   `dotnet tool run csharpier check .` (après `dotnet tool restore` dans un worktree neuf),
    `dotnet format style --verify-no-changes`, `dotnet format analyzers --verify-no-changes`. Colle la
-   sortie en cas d'échec. Si ta liste blanche refuse `dotnet tool`, ce seul contrôle ne vaut pas
-   `BLOCKED` : note « mise en page non vérifiée » dans ton verdict, l'orchestrateur le lance avant
-   la fusion.
+   sortie en cas d'échec. Ta liste blanche refuse `dotnet tool` : ne lance pas CSharpier, note
+   « mise en page non vérifiée » dans ton verdict. Ce seul contrôle manquant ne vaut pas `BLOCKED` :
+   l'orchestrateur lance `dotnet tool run csharpier check .` avant la fusion.
 2. **Seams** : aucune réflexion sur l'interne NetCord, uniquement des API publiques
    (vérifie dans la référence `netcord`).
 3. **Fidélité Discord** : forme JSON, codes HTTP, codes d'erreur JSON, sémantique

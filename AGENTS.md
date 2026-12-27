@@ -120,7 +120,8 @@ dotnet pack -c Release                       # vérifie le packaging (ne jamais 
 - `dotnet csharpier …` est équivalent, mais la liste blanche du shell (`opencode.jsonc`) ne connaît
   que la forme `dotnet tool …`.
 - `git blame` sans le commit de reformatage : `git config blame.ignoreRevsFile .git-blame-ignore-revs`
-  (une fois par clone). Un futur commit de mise en page seule ajoute son SHA à ce fichier.
+  (une fois par clone). Un futur reformatage de tout le dépôt y ajoute son SHA, pas la mise en page
+  d'un lot.
 
 ## Principes d'architecture (résumé, détail dans `docs/architecture.md`)
 
@@ -259,7 +260,8 @@ l'orchestrateur a créée : `worktree_create` part d'une HEAD détachée) :
 2. Vérifie ensuite avec `pwd` et `git branch --show-current` que tu es dans le worktree et sur
    la branche attendue. Sinon, arrête-toi et signale-le dans ton rapport, sans rien écrire.
 3. Si la tâche touche du code, lance `dotnet tool restore` une fois : un nouveau worktree n'a pas
-   encore CSharpier.
+   encore CSharpier. Exception : `reviewer` et `discord-prober`, dont la liste blanche n'a pas
+   `dotnet tool` ; l'orchestrateur lance CSharpier à leur place.
 4. Travaille, builde, teste et **commite** dans le worktree (Conventional Commits, ID de tâche).
    N'écris jamais dans le checkout principal, ne fusionne pas, ne supprime pas le worktree :
    c'est le rôle de l'orchestrateur.
