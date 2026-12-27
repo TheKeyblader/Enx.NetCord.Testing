@@ -296,7 +296,7 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
   `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
   Quand **toute la suite** n'a de sens que si une étape apparie (le membre sur lequel la run agit,
-  UR-019 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
+  UR-019 0.a, UR-030 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde

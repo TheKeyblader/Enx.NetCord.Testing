@@ -29,14 +29,14 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
     {
         var app = scenario.Application;
         var g1 = scenario.Guild("G1");
-        var g2 = scenario.Guild("G2");
+        var g2 = scenario.GuildWithoutBot("G2");
         var otherBot = scenario.User("OtherBot");
         var unknown = scenario.Unknown;
 
         scenario.Costs(
             Cost.Quota("guild command creations of $G1", 24, "200 per day and guild"),
             Cost.Destructive(
-                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create is deleted and not put back; 0.a lists them; --steps 0,1,2,3,4,5,6,8,9 leaves step 7 out"
+                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. To see them before anything is written, run --steps 0.a alone and read its observation in the summary; --steps 0,1,2,3,4,5,6,8,9 leaves step 7 out"
             )
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur048-… (the point allows either scope)");
@@ -57,9 +57,9 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("[0]", Json.Absent)
-                    .Or("$G1 already has commands", Expect.Status(200).WithBody("[0].id", Json.Present))
+                    .Or("$G1 already has commands: step 7 deletes them", Expect.Status(200).WithBody("[0].id", Json.Present))
             )
-            .Observe("commands before the run", "$");
+            .Observe("commands that step 7 would delete", "$");
 
         scenario
             .Step("0.b", "create the slash command the next steps use")

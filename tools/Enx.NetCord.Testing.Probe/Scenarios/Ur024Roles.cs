@@ -94,7 +94,14 @@ internal sealed class Ur024Roles : IProbeScenario
                     .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
                     .Or("accepted", Expect.Status(200))
             )
-            .Observe("error message", "message");
+            .Observe("error message", "message")
+            // Its own window: a move Discord accepts after all dispatches updates that would otherwise fall into the window of 2.a.
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(g1)
+                    .Never("GUILD_ROLE_UPDATE")
+                    .Or("the move dispatches GUILD_ROLE_UPDATE", other => other.InOrder(Dispatch.Named("GUILD_ROLE_UPDATE")))
+            );
 
         // Step 2: the position of a new role.
         scenario

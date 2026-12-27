@@ -40,7 +40,9 @@ internal sealed class Ur030SelfTimeout : IProbeScenario
                     .Status(200)
                     .WithBody("communication_disabled_until", Json.AbsentOrNull)
                     .Or("the bot is already in timeout", Expect.Status(200).WithBody("communication_disabled_until", Json.Present))
-            );
+            )
+            // A bot already in timeout would make 2 unreadable, and the cleanup of 1 would lift a timeout someone placed.
+            .Precondition();
 
         scenario
             .Step("0.b", "create an invite of five minutes: its expiry is the end of the timeout")

@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// the cursor in <b>descending</b> order (NetCord takes the last item as the next cursor), <c>after</c> and <c>before</c> with
 /// <c>after</c> answer in ascending order, the page size is 200 by default and 200 at most; leaving a guild the bot is not in is 404
 /// <c>10004</c>; <c>GET /users/@me/guilds/{id}/member</c> with a bot token is 401; leaving dispatches <c>GUILD_DELETE</c> then
-/// <c>GUILD_MEMBER_REMOVE</c>. Step 5 makes the bot leave <c>$G1</c> for good: it is the last one, so that <c>--steps</c> can leave
-/// it out.
+/// <c>GUILD_MEMBER_REMOVE</c>. Step 5 makes the bot leave <c>$G3</c>, a guild kept for that, for good: it is the last one, so that
+/// <c>--steps</c> can leave it out.
 /// </summary>
 internal sealed class Ur025CurrentUserGuilds : IProbeScenario
 {
@@ -24,15 +24,15 @@ internal sealed class Ur025CurrentUserGuilds : IProbeScenario
     public void Describe(ScenarioBuilder scenario)
     {
         var g1 = scenario.Guild("G1");
-        var g2 = scenario.Guild("G2");
+        var g2 = scenario.GuildWithoutBot("G2");
+        var g3 = scenario.Guild("G3");
         var unknown = scenario.Unknown;
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
 
         scenario.Costs(
             Cost.Destructive(
-                "5.a makes the bot LEAVE $G1: the tool cannot bring it back. Re-invite it by hand (with its permissions and its role) before any other scenario; --steps 0,1,2,3,4,6,7 leaves step 5 out"
-            ),
-            Cost.Destructive("4.a sends a leave of $G2: if the bot is in $G2 after all, it leaves $G2 and must be re-invited by hand")
+                "5.a makes the bot LEAVE $G3: the tool cannot bring it back. Re-invite it by hand before UR-025 is run again; --steps 0,1,2,3,4,6,7 leaves step 5 out"
+            )
         );
         scenario.Deviation(
             "0.a reads the first three guilds of the bot (the bot must be in three at least); 1 takes its cursors from them"
@@ -45,7 +45,10 @@ internal sealed class Ur025CurrentUserGuilds : IProbeScenario
             "3: an application can no longer create a guild (change log of 2025-07-15), so a guild the bot owns cannot be prepared: a human step, kept when an old bot-owned guild exists"
         );
         scenario.Deviation("4.b is added: a guild that does not exist (the snowflake 1)");
-        scenario.Deviation("5 runs last, after 6 and 7: the bot must still be in $G1 for 6, and leaving $G1 cannot be undone by the tool");
+        scenario.Deviation(
+            "5: the bot leaves $G3, a guild kept for that, not $G1: nothing in the step needs $G1, where the other scenarios run"
+        );
+        scenario.Deviation("5 runs last, after 6 and 7: leaving a guild cannot be undone by the tool");
         scenario.Deviation("7: the expulsion is a moderator's gesture in another guild (MP-04B)");
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS)").Connect(bot);
@@ -172,16 +175,16 @@ internal sealed class Ur025CurrentUserGuilds : IProbeScenario
                 )
             );
 
-        // Step 5, last: the bot leaves $G1.
+        // Step 5, last: the bot leaves $G3.
         scenario
-            .Step("5.a", "leave $G1")
-            .Rest(HttpMethod.Delete, $"/users/@me/guilds/{g1}")
+            .Step("5.a", "leave $G3")
+            .Rest(HttpMethod.Delete, $"/users/@me/guilds/{g3}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
                 window
-                    .Scope(g1)
+                    .Scope(g3)
                     .InOrder(
-                        Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g1)).Where("unavailable", Json.Absent),
+                        Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g3)).Where("unavailable", Json.Absent),
                         Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(scenario.Bot))
                     )
                     .Or("GUILD_MEMBER_REMOVE comes first", other =>
@@ -194,12 +197,12 @@ internal sealed class Ur025CurrentUserGuilds : IProbeScenario
 
         scenario
             .Step("5.b", "read the guild that was left")
-            .Rest(HttpMethod.Get, $"/guilds/{g1}")
+            .Rest(HttpMethod.Get, $"/guilds/{g3}")
             .Expect(Expect.Status(404).Code(10004).Or("access refused like a sub-resource", Expect.Status(403).Code(50001)));
 
         scenario
             .Step("5.c", "read the channels of the guild that was left")
-            .Rest(HttpMethod.Get, $"/guilds/{g1}/channels")
+            .Rest(HttpMethod.Get, $"/guilds/{g3}/channels")
             .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);

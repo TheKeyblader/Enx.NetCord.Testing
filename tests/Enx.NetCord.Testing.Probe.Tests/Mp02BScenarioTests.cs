@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -16,6 +17,9 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 public sealed partial class Mp02BScenarioTests
 {
     public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030", "UR-048", "UR-051"];
+
+    // The guild UR-025 makes the bot leave.
+    private const string G3 = "100000000000000003";
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -52,7 +56,10 @@ public sealed partial class Mp02BScenarioTests
         IReadOnlyList<string>? steps = null
     )
     {
-        var configuration = Ids.ConfigurationWithOtherBot();
+        var configuration = ProbeConfiguration.FromPairs([
+            .. Ids.ConfigurationWithOtherBot().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Guilds:G3", G3),
+        ]);
         var replica = new PlanReplica(PlanOf(id), configuration);
         configure?.Invoke(replica);
         var harness = ScenarioHarness.Create(Script(id, replica), configuration);
@@ -142,24 +149,28 @@ public sealed partial class Mp02BScenarioTests
     // --- UR-025 -------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Ur025_LeavingG1IsTheLastRequestOfThePlan_AndIsDeclaredDestructive()
+    public void Ur025_LeavingG3IsTheLastRequestOfThePlan_AndG1IsNeverLeft()
     {
         var plan = PlanOf("UR-025");
         var rest = plan.Steps.Where(s => s.Trigger == StepTrigger.Rest).Select(s => s.Number).ToList();
 
         Assert.Equal(["5.a", "5.b", "5.c"], rest.TakeLast(3));
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("LEAVE $G1", StringComparison.Ordinal));
-        Assert.Equal(["Guilds:G1", "Guilds:G2"], plan.Requires);
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("LEAVE $G3", StringComparison.Ordinal));
+        Assert.Equal(["Guilds:G1", "Guilds:G2", "Guilds:G3"], plan.Requires);
+        Assert.Equal(["Guilds:G2"], plan.GuildsWithoutBot);
     }
 
-    [Fact]
-    public async Task Ur025_WithoutStep5_TheBotNeverLeavesG1()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task Ur025_OnlyStep5LeavesAGuild_AndItIsG3(bool withoutStep5, int leaves)
     {
         var steps = PlanOf("UR-025").Steps.Select(s => s.Number).Where(n => !n.StartsWith("5.", StringComparison.Ordinal)).ToList();
 
-        var (harness, _) = await RunAsync("UR-025", steps: steps);
+        var (harness, _) = await RunAsync("UR-025", steps: withoutStep5 ? steps : null);
 
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/users/@me/guilds/{Ids.G1}");
+        Assert.Equal(leaves, harness.Transport.Requests.Count(r => r.Method == HttpMethod.Delete && r.Path == $"/users/@me/guilds/{G3}"));
     }
 
     [Fact]
