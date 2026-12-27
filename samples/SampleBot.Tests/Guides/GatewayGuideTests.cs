@@ -109,6 +109,41 @@ public sealed class GatewayGuideTests
         Assert.False(client.Cache.Guilds[guild.Id].VoiceStates.ContainsKey(alice));
     }
 
+    // "Donner une présence à un tiers", on the fake and the seed of the first section.
+    [Fact]
+    public async Task SetPresence_ThirdPartyPresence_TheCacheAndTheHandlerSeeIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+
+        discord.Seed.SetPresence(alice, UserStatusType.Idle); // before the client starts: part of GUILD_CREATE
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildPresences });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.Equal(UserStatusType.Idle, client.Cache.Guilds[guild.Id].Presences[alice].Status);
+
+        Presence? updated = null;
+        client.PresenceUpdate += presence =>
+        {
+            updated = presence;
+            return default;
+        };
+
+        discord.Seed.SetPresence(
+            alice,
+            UserStatusType.Online,
+            new SeededPresenceOptions { Activities = [new SeededActivity("Rocket League")], Platforms = [Platform.Mobile] }
+        );
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.NotNull(updated);
+        Assert.Equal("Rocket League", updated.Activities[0].Name);
+        Assert.Equal(UserStatusType.Online, updated.Platform[Platform.Mobile]);
+    }
+
     // "Intents": NetCord's default intents.
     [Fact]
     public async Task MessageCreate_DefaultIntents_HidesTheContentUnlessTheBotIsMentioned()
@@ -365,6 +400,32 @@ public sealed class GatewayGuideTests
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([general.Id], updated);
+    }
+
+    // "Lire et affirmer les frames Gateway", on the fake and the seed of the first section.
+    [Fact]
+    public async Task GatewayFrames_MemberJoins_TheDispatchAndTheMembersRequestAreRecorded()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers });
+        client.GuildUserAdd += user => client.RequestGuildUsersAsync(new(user.GuildId) { Query = "" }, cancellationToken: Ct);
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var before = discord.Recorded.GatewayFrames.Count;
+
+        var bob = guild.Member("bob");
+        await discord.Gateway.FlushAsync(Ct);
+
+        var frames = discord.Recorded.GatewayFrames.Skip(before).ToList();
+        var added = frames.ShouldHaveDispatchedOnce("GUILD_MEMBER_ADD");
+        var request = frames.ShouldHaveSentOnce(GatewayOpcode.RequestGuildUsers);
+        frames.ShouldNotHaveDispatched("MESSAGE_CREATE");
+
+        // The fake writes IDs as strings, like Discord; NetCord writes the IDs of its commands as numbers.
+        Assert.Equal($"{bob}", added.Data!.Value.GetProperty("user").GetProperty("id").GetString());
+        Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
     }
 
     // "Limites connues": the voice state of the bot.
