@@ -8,13 +8,13 @@ namespace Enx.NetCord.Testing;
 /// </remarks>
 public sealed class SeededChannelOptions
 {
-    /// <summary>Gets the topic (text, announcement and forum channels), or <see langword="null"/> for none.</summary>
+    /// <summary>Gets the topic (text, announcement, forum and media channels), or <see langword="null"/> for none.</summary>
     public string? Topic { get; init; }
 
     /// <summary>Gets whether the channel is age-restricted (every type but categories).</summary>
     public bool Nsfw { get; init; }
 
-    /// <summary>Gets the slowmode in seconds, Discord's <c>rate_limit_per_user</c> (text, voice, stage and forum channels).</summary>
+    /// <summary>Gets the slowmode in seconds, Discord's <c>rate_limit_per_user</c> (every type but categories).</summary>
     public int Slowmode { get; init; }
 
     /// <summary>Gets the sorting position, or <see langword="null"/> to place the channel after the others of its sorting group.</summary>
