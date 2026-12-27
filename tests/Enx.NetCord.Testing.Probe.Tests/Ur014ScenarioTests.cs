@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -12,7 +13,17 @@ public sealed class Ur014ScenarioTests
     private const string Crowded = "600000000000000002";
     private const string Hearts = "600000000000000003";
 
-    private static readonly string[] NotAutomated = ["9.l", "10.f"];
+    private const string OtherGuild = "100000000000000005";
+    private const string ForeignEmoji = "600000000000000009";
+
+    // Without Guilds:G5, the two steps that read and use its emoji are inconclusive too.
+    private static readonly string[] NotAutomated = ["9.l0", "9.l", "10.f"];
+
+    private static ProbeConfiguration WithOtherGuild() =>
+        ProbeConfiguration.FromPairs([
+            .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Guilds:G5", OtherGuild),
+        ]);
 
     private static ProbeRestResponse Error(int status, int code, string message) =>
         Replies.Json(status, new JsonObject { ["code"] = code, ["message"] = message }.ToJsonString());
@@ -149,6 +160,44 @@ public sealed class Ur014ScenarioTests
         Assert.Equal([new KeyValuePair<string, string>("limit", "0")], harness.Request("11.b").Query);
     }
 
+    [Fact]
+    public async Task RunAsync_Ur014WithASecondGuild_ReactsWithItsFirstEmoji()
+    {
+        var harness = ScenarioHarness.Create(
+            request =>
+                request.Step == "9.l0"
+                    ? Replies.Json(200, $$"""[{"id":"{{ForeignEmoji}}","name":"kept"}]""")
+                    : Conforming(request),
+            WithOtherGuild()
+        );
+
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur014Reactions()),
+            ScenarioHarness.Settings(["0", "9"]),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Equal($"/guilds/{OtherGuild}/emojis", harness.Request("9.l0").Path);
+        Assert.Equal(
+            $"/channels/{Ids.TempChannel}/messages/{Message}/reactions/x:{ForeignEmoji}/@me",
+            harness.Request("9.l").Path
+        );
+        Assert.Equal("match", harness.Verdicts()["9.l"]);
+    }
+
+    [Fact]
+    public void Configuration_TheSecondGuildEqualToG1_IsRefused()
+    {
+        var pairs = Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value));
+
+        var refusal = Assert.Throws<ProbeConfigurationException>(() =>
+            ProbeConfiguration.FromPairs([.. pairs, new("Guilds:G5", Ids.G1)])
+        );
+
+        Assert.Contains("Guilds:G5", refusal.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("1.a", "unknown emoji (the fake before PAR-ERR-05A)")]
     [InlineData("7", "emoji checked first (the fake before PAR-ERR-03C)")]
@@ -192,9 +241,9 @@ public sealed class Ur014ScenarioTests
 
         Assert.Equal(["Guilds:G1", "Users:Operator"], plan.Requires);
         Assert.Empty(plan.DeclaredCosts);
-        Assert.Equal(NotAutomated, plan.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
+        Assert.Equal(["10.f"], plan.Steps.Where(s => s.Trigger == StepTrigger.NotAutomated).Select(s => s.Number));
         Assert.DoesNotMatch(@"\d{15,}", PlanRenderer.Render(plan));
-        Assert.Equal(60, CostAnalyzer.Analyze(plan).Requests);
+        Assert.Equal(62, CostAnalyzer.Analyze(plan).Requests);
         Assert.Contains(plan.Deviations, d => d.Contains("--steps 0,9", StringComparison.Ordinal));
     }
 }
