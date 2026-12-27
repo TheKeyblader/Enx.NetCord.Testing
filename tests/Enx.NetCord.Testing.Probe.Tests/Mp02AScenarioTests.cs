@@ -89,7 +89,6 @@ public sealed partial class Mp02AScenarioTests
     [Theory]
     [InlineData("UR-001", "7")]
     [InlineData("UR-019", "4")]
-    [InlineData("UR-019", "15")]
     [InlineData("UR-023", "2")]
     public void Plans_TheStepsThatNeedAHumanOrAreRefusedByTheGuard_AreDeclaredNotAutomated(string id, string number)
     {

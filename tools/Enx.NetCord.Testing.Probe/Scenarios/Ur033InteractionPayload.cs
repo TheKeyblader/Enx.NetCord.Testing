@@ -41,7 +41,7 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
         );
         scenario.Costs(
             Cost.Destructive(
-                "3.global creates a global command probe-ur033dm-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand"
+                "3.global creates a global command probe-ur033dm-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it"
             ),
             Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note(

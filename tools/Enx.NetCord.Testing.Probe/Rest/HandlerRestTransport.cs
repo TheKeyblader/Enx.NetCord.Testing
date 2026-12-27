@@ -42,6 +42,10 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
         {
             return ProbeRestResponse.Failed(RestFailure.Refused, refusal.Message);
         }
+        catch (ProbeQuotaException quota)
+        {
+            return ProbeRestResponse.Failed(RestFailure.RateLimited, quota.Message, outcome.Attempts, outcome.Status);
+        }
         catch (HttpRequestException exception)
         {
             return ProbeRestResponse.Failed(RestFailure.Network, $"network error: {exception.Message}", outcome.Attempts);
@@ -59,7 +63,7 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
             outcome.ElapsedMs,
             outcome.Attempts,
             outcome.RateLimitExhausted ? RestFailure.RateLimited : RestFailure.None,
-            outcome.RateLimitExhausted ? $"still a 429 after {outcome.Attempts} attempts" : null,
+            outcome.RateLimitExhausted ? outcome.RateLimitReason : null,
             outcome.JournalSeq
         );
     }

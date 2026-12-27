@@ -37,7 +37,7 @@ public sealed partial class Mp02BScenarioTests
                 created++;
                 return created < 250
                     ? Replies.Json(200, new JsonObject { ["id"] = (800000000000000000L + created).ToString() }.ToJsonString())
-                    : Error(400, 30005, "Maximum number of guild roles reached (250)");
+                    : Error(400, 30005, "Maximum number of server roles reached (250)");
             }
 
             // $Second has no display name to capture unless the test gives one.
@@ -96,8 +96,9 @@ public sealed partial class Mp02BScenarioTests
 
         Assert.True(outcome.Completed, outcome.AbortReason);
         var verdicts = harness.Verdicts();
-        Assert.Equal(plan.Steps.Count, verdicts.Count);
-        foreach (var step in plan.Steps)
+        var run = plan.Selection(null).Steps;
+        Assert.Equal(run.Count, verdicts.Count);
+        foreach (var step in run)
         {
             var expected = step.Trigger == StepTrigger.Rest ? "match" : "inconclusive";
             Assert.True(verdicts[step.Number] == expected, $"{id} step {step.Number}: {verdicts[step.Number]} instead of {expected}");
@@ -110,37 +111,116 @@ public sealed partial class Mp02BScenarioTests
     // --- UR-024 -------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Ur024_TheGatewayHandle_HasTheMemberIntent_AndTheFullGuildComesLast()
+    public void Ur024_TheGatewayHandle_HasTheMemberIntent_AndTheFullGuildIsOnRequest()
     {
         var plan = PlanOf("UR-024");
 
         Assert.True(Assert.Single(plan.Gateways).Intents.HasFlag(GatewayIntents.GuildUsers));
-        Assert.Equal(["3.a", "3.b"], plan.Steps.TakeLast(2).Select(s => s.Number));
-        Assert.Contains(plan.DeclaredCosts, c => c is QuotaCost { Amount: >= 250 });
+        Assert.Equal(["3.a", "3.b"], plan.Steps.Where(s => s.OnRequest).Select(s => s.Number));
+        Assert.DoesNotContain(plan.Selection(null).Steps, s => s.OnRequest);
+        Assert.Contains(plan.Steps.Single(s => s.Number == "3.a").Costs, c => c is QuotaCost { Amount: 250 });
+        Assert.DoesNotContain(plan.DeclaredCosts, c => c is QuotaCost { Amount: >= 250 });
         Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
     }
 
     [Fact]
-    public async Task Ur024_EveryRoleTheRunCreates_IsDeleted()
+    public async Task Ur024_ByDefault_CreatesThreeRolesOrFour_AndDeletesThem()
     {
         var (harness, outcome) = await RunAsync("UR-024");
 
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "3.a" or "3.b" && !r.IsCleanup);
         var deleted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Delete).Select(r => r.Path).ToHashSet();
-        // Three roles (a, b, c) and the 249 of the series.
-        Assert.Equal(252, deleted.Count);
+        Assert.Equal(3, deleted.Count);
         Assert.All(deleted, path => Assert.StartsWith($"/guilds/{Ids.G1}/roles/", path, StringComparison.Ordinal));
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur024_Step3OnRequest_StopsAtTheFirstRefusal_AndDeletesEveryRole()
+    {
+        var (harness, outcome) = await RunAsync("UR-024", steps: ["3"]);
+
+        // 249 creations and the refusal: the 250 of the series are not all sent once Discord refused one.
+        Assert.Equal(250, harness.Transport.Requests.Count(r => r.Step == "3.a" && !r.IsCleanup));
+        Assert.Equal("match", harness.Verdicts()["3.a"]);
+        var deleted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Delete).Select(r => r.Path).ToHashSet();
+        Assert.Equal(249, deleted.Count);
         Assert.DoesNotContain($"/guilds/{Ids.G1}/roles/{Ids.G1}", deleted);
         Assert.Empty(outcome.CleanupFailures);
     }
 
     [Fact]
-    public async Task Ur024_WithoutTheLastSteps_NoRoleSeriesIsSent()
+    public async Task Ur024_ARefusalEndsTheSeries_WhateverItsCode()
     {
-        var steps = PlanOf("UR-024").Steps.Select(s => s.Number).Where(n => !n.StartsWith("3.", StringComparison.Ordinal)).ToList();
+        var sent = 0;
+        var harness = ScenarioHarness.Create(
+            request =>
+                request.Step == "3.a" && !request.IsCleanup
+                    ? ++sent == 1
+                        ? Replies.Json(200, """{"id":"800000000000000001"}""")
+                        : Error(400, 50013, "Missing Permissions")
+                    : Replies.Json(200, "[]"),
+            Ids.ConfigurationWithOtherBot()
+        );
 
-        var (harness, _) = await RunAsync("UR-024", steps: steps);
+        await harness.Runner.RunAsync(PlanOf("UR-024"), ScenarioHarness.Settings(["3.a"]), TestContext.Current.CancellationToken);
 
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "3.a" or "3.b");
+        Assert.Equal(2, sent);
+        Assert.Equal("mismatch", harness.Verdicts()["3.a"]);
+    }
+
+    // The positions of the roles below the bot's, without @everyone, are put back after the roles of the run are deleted.
+    [Fact]
+    public async Task Ur024_ThePositionsReadBeforeTheMove_ArePutBackByTheCleanup()
+    {
+        var roles = new JsonArray(
+            new JsonObject { ["id"] = Ids.G1, ["position"] = 0 },
+            new JsonObject { ["id"] = "700000000000000001", ["position"] = 1 },
+            new JsonObject { ["id"] = "700000000000000002", ["position"] = 1 },
+            new JsonObject
+            {
+                ["id"] = "700000000000000003",
+                ["position"] = 5,
+                ["tags"] = new JsonObject { ["bot_id"] = Ids.Bot },
+            },
+            new JsonObject { ["id"] = "700000000000000004", ["position"] = 6 }
+        ).ToJsonString();
+
+        var (harness, _) = await RunAsync("UR-024", replica => replica.Overrides["0.b"] = Replies.Json(200, roles));
+
+        var cleanups = harness.Transport.Requests.Where(r => r.IsCleanup).ToList();
+        var restores = cleanups.Where(r => r.Method == HttpMethod.Patch && r.Path == $"/guilds/{Ids.G1}/roles").ToList();
+        // One after 7.b, and one after 1.b, which runs once every role of the run is deleted.
+        Assert.Equal(2, restores.Count);
+        Assert.All(restores, r =>
+            Assert.Equal("""[{"id":"700000000000000001","position":1},{"id":"700000000000000002","position":1}]""", r.Body)
+        );
+        Assert.Equal(restores[^1], cleanups[^1]);
+    }
+
+    [Fact]
+    public async Task Ur024_ABotRoleTooLow_HoldsBackTheMovesOfRoles()
+    {
+        var roles = new JsonArray(
+            new JsonObject { ["id"] = Ids.G1, ["position"] = 0 },
+            new JsonObject
+            {
+                ["id"] = "700000000000000003",
+                ["position"] = 2,
+                ["tags"] = new JsonObject { ["bot_id"] = Ids.Bot },
+            }
+        ).ToJsonString();
+
+        var (harness, _) = await RunAsync("UR-024", replica => replica.Overrides["0.b"] = Replies.Json(200, roles));
+
+        Assert.Equal("mismatch", harness.Verdicts()["0.b"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Patch && r.Path == $"/guilds/{Ids.G1}/roles");
+        foreach (var step in new[] { "1.b", "4.b", "4.c", "7.b", "7.c" })
+        {
+            Assert.Equal("inconclusive", harness.Verdicts()[step]);
+        }
+
+        Assert.Equal("match", harness.Verdicts()["5.a"]);
     }
 
     [Fact]

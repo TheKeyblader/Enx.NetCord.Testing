@@ -60,6 +60,28 @@ public sealed class SeriesAndSetupTests
     }
 
     [Fact]
+    public async Task Series_UntilRefused_SaysTheExpectedRefusalAndItsRank()
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var channel = s.TempTextChannel(s.Guild("G1"), "ur017");
+            s.Step("1", "until refused")
+                .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{s.Unknown}")
+                .Times(10)
+                .UntilRefused(Expect.Status(400).Code(30003))
+                .Expect(Expect.Status(204));
+        });
+        var harness = ScenarioHarness.Create(Server(refusedFrom: 3));
+
+        await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), CancellationToken.None);
+
+        var summary = harness.Journal.Of("expectation").Single(e => e["step"]!.GetValue<string>() == "1");
+        Assert.Equal("match", summary["verdict"]!.GetValue<string>());
+        Assert.Equal("request 3 of 10 refused as expected, the 2 before it accepted", summary["observed_text"]!.GetValue<string>());
+        Assert.EndsWith("first refusal: 400, code 30003", summary["expected_text"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Series_EveryIterationIsSent_TheItemsAreCaptured_AndTheLastRefusalMatches()
     {
         var harness = ScenarioHarness.Create(Server(refusedFrom: 4));

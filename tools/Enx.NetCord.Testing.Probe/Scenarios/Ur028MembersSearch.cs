@@ -29,11 +29,11 @@ internal sealed class Ur028MembersSearch : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: 0.a stops the run when $Second already has one. Without 0.a (--steps) that guard does not play, and a nickname $Second had is removed and not put back"
+                "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: 0.a stops the run when $Second already has one, and is added to every selection"
             ),
             Cost.Destructive("3.h creates a role probe-ur028-… and gives it to $Second; the cleanup deletes the role"),
             Cost.Destructive(
-                "4.timeout puts $Second in timeout for five minutes and the cleanup lifts it: 0.a stops the run when $Second has a timeout date, a past one included. Without 0.a (--steps) that guard does not play, and a timeout someone placed is lifted and not put back"
+                "4.timeout puts $Second in timeout for five minutes and the cleanup lifts it: 0.a stops the run when $Second has a timeout date, a past one included, and is added to every selection"
             )
         );
         scenario.Deviation(

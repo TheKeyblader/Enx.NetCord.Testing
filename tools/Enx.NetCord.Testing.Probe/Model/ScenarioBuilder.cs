@@ -18,6 +18,7 @@ internal sealed partial class ScenarioBuilder
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
     private readonly List<ManualUndo> _undos = new();
+    private readonly List<Ref> _shardGuilds = new();
     private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
     private readonly HashSet<string> _optional = new(StringComparer.Ordinal);
     private readonly HashSet<string> _mandatory = new(StringComparer.Ordinal);
@@ -127,7 +128,9 @@ internal sealed partial class ScenarioBuilder
             throw new ScenarioException($"Shard {shard} of {of} does not exist.");
         }
 
-        return new Ref(RefKind.ShardGuild, $"$G[shard {shard} of {of}]", shard: shard, shardCount: of);
+        var reference = new Ref(RefKind.ShardGuild, $"$G[shard {shard} of {of}]", shard: shard, shardCount: of);
+        _shardGuilds.Add(reference);
+        return reference;
     }
 
     /// <summary>
@@ -172,17 +175,18 @@ internal sealed partial class ScenarioBuilder
     /// <summary>
     /// Creates a slash command <c>probe-…</c> of a configured guild before step 1, deletes it at cleanup (<c>sweep</c> finds it
     /// otherwise) and declares the quota it consumes. <paramref name="options"/> is the JSON array of its options;
-    /// <paramref name="purpose"/> tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
+    /// <paramref name="purpose"/> starts with the number of the point (<c>ur005</c>), without which <c>sweep</c> leaves the command,
+    /// and tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
     /// </summary>
-    public Ref TempGuildCommand(Ref guild, string? purpose = null, string? options = null)
+    public Ref TempGuildCommand(Ref guild, string purpose, string? options = null)
     {
         EnsureGuildAlias(guild);
-        if (purpose is not null && !Purpose().IsMatch(purpose))
+        if (!Purpose().IsMatch(purpose))
         {
             throw new ScenarioException($"Purpose '{purpose}' must be lowercase letters, digits and hyphens.");
         }
 
-        var name = purpose is null ? "probe-<run>" : $"probe-{purpose}-<run>";
+        var name = $"probe-{purpose}-<run>";
         if (_setup.Any(s => s.Display == "/" + name))
         {
             throw new ScenarioException($"Two commands are named {name}: give them different purposes.");
@@ -381,7 +385,11 @@ internal sealed partial class ScenarioBuilder
             [.. _rawGateways],
             [.. _guildsWithoutBot],
             [.. _undos]
-        );
+        )
+        {
+            OptionalGuilds = [.. _optional.Where(key => key.StartsWith("Guilds:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)],
+            ShardGuilds = [.. _shardGuilds],
+        };
     }
 
     // An entry that no step leaves would never be listed: the scenario believes it is, and it is not.
@@ -587,6 +595,9 @@ internal sealed partial class StepBuilder
     private string? _reason;
     private bool _keepAllowedMentions;
     private bool _precondition;
+    private bool _onRequest;
+    private readonly List<Cost> _costs = new();
+    private readonly List<string> _guards = new();
     private ProbeRequestSpec? _cleanup;
     private GatewayHandle? _handle;
     private RawExchange? _exchange;
@@ -594,6 +605,7 @@ internal sealed partial class StepBuilder
     private int _times;
     private List<ProbeRequestSpec>? _perItem;
     private RestExpectation? _last;
+    private RestExpectation? _refusal;
     private RefList? _captureList;
     private string? _captureEachPath;
     private List<ProbeRequestSpec>? _cleanupEach;
@@ -797,6 +809,16 @@ internal sealed partial class StepBuilder
             _cleanupEach.Add(new ProbeRequestSpec(method, itemRoute, null, ProbeAuth.Bot, [], [], false));
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Stops the series at the first request Discord refuses, judged by <paramref name="refusal"/>: for a limit whose refusals
+    /// count against a quota. A series that ends without a refusal is a <c>mismatch</c>.
+    /// </summary>
+    public StepBuilder UntilRefused(RestExpectation refusal)
+    {
+        _refusal = refusal;
         return this;
     }
 
@@ -1092,6 +1114,23 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the positions of the roles the response lists (<c>GET /guilds/{guild}/roles</c>) as the JSON array a
+    /// <c>PATCH</c> of positions takes, to put them back (<see cref="CapturedArray"/>): every role below the bot's own, without
+    /// <c>@everyone</c>.
+    /// </summary>
+    public StepBuilder CaptureRolePositions(
+        Ref guild,
+        Ref bot,
+        out Ref positions,
+        [CallerArgumentExpression(nameof(positions))] string? name = null
+    )
+    {
+        positions = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec("$", positions, null) { RolePositions = (guild, bot) });
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(
         string path,
@@ -1114,11 +1153,31 @@ internal sealed partial class StepBuilder
 
     /// <summary>
     /// Marks what the following steps assume (the member the run acts on exists): unless this step ends with <c>match</c>,
-    /// none of them is sent and each is <c>inconclusive</c>. The step needs an expectation.
+    /// none of them is sent and each is <c>inconclusive</c>. The step needs an expectation. <c>--steps</c> adds it to a selection
+    /// that names a later step; with <paramref name="onlyFor"/>, only one that names one of these steps (a number or a group),
+    /// those the state it reads protects.
     /// </summary>
-    public StepBuilder Precondition()
+    public StepBuilder Precondition(params string[] onlyFor)
     {
         _precondition = true;
+        _guards.AddRange(onlyFor);
+        return this;
+    }
+
+    /// <summary>
+    /// Leaves the step out of a run without <c>--steps</c>: only a selection that names it sends it, and it is never added as a
+    /// dependency. For what spends a quota that takes days to come back.
+    /// </summary>
+    public StepBuilder OnRequest()
+    {
+        _onRequest = true;
+        return this;
+    }
+
+    /// <summary>What this step costs, counted only in a run that includes it.</summary>
+    public StepBuilder Costs(params Cost[] costs)
+    {
+        _costs.AddRange(costs);
         return this;
     }
 
@@ -1182,7 +1241,7 @@ internal sealed partial class StepBuilder
     public StepBuilder Expect(RestExpectation expectation)
     {
         _expectation = expectation;
-        foreach (var reference in expectation.Body.Select(b => b.Value.Referenced).OfType<Ref>())
+        foreach (var reference in expectation.Body.SelectMany(b => b.Value.References))
         {
             CheckDefined([reference]);
         }
@@ -1290,9 +1349,17 @@ internal sealed partial class StepBuilder
                         }
                     )
                     .ToList();
-                series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []]);
+                if (_refusal is not null && (_last is not null || _expectation is null))
+                {
+                    throw new ScenarioException($"Step {Number}: UntilRefused takes Expect for the others and no ExpectLast.");
+                }
+
+                series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []])
+                {
+                    Refusal = _refusal,
+                };
             }
-            else if (_last is not null || _captureList is not null)
+            else if (_last is not null || _captureList is not null || _refusal is not null)
             {
                 throw new ScenarioException($"Step {Number}: ExpectLast and CaptureEach belong to a series (Times or ForEach).");
             }
@@ -1339,7 +1406,12 @@ internal sealed partial class StepBuilder
             _netCord,
             [.. _needs],
             undos
-        );
+        )
+        {
+            OnRequest = _onRequest,
+            Costs = [.. _costs],
+            Guards = [.. _guards],
+        };
     }
 
     private void SetTrigger(StepTrigger trigger)

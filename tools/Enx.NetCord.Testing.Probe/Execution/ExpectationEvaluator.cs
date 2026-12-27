@@ -149,6 +149,11 @@ internal static class ExpectationEvaluator
                 && v.TryGetValue<string>(out var s)
                 && s == resolve(reference.Reference),
             JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
+            JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
+            JsonExpectation.Entry entry => value is JsonObject keyed
+                && resolve(entry.Key) is { } key
+                && keyed.TryGetPropertyValue(key, out var held)
+                && CheckBody(new BodyExpectation(entry.Path, entry.Value), held, resolve) is null,
             _ => false,
         };
 
@@ -174,6 +179,14 @@ internal static class ExpectationEvaluator
         && text.TryGetValue<string>(out var bits)
         && System.Numerics.BigInteger.TryParse(bits, NumberStyles.None, CultureInfo.InvariantCulture, out var held)
         && (held & permissions).IsZero;
+
+    // A proof too: false unless the role Discord tags with the bot is found, high enough.
+    private static bool BotIsAt(JsonArray? roles, string? bot, long position) =>
+        bot is not null
+        && roles?.OfType<JsonObject>().FirstOrDefault(r => r["tags"]?["bot_id"]?.ToString() == bot) is { } own
+        && own["position"] is JsonValue value
+        && value.TryGetValue<long>(out var held)
+        && held >= position;
 
     private static int? Number(JsonNode? json, string name) =>
         json is JsonObject obj && obj[name] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;

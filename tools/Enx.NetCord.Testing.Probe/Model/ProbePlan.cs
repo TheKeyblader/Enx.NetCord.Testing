@@ -79,12 +79,34 @@ internal sealed record ProbeRequestSpec(
 /// When <see langword="true"/>, nothing is kept (and nothing failed) unless the response is what the step expects: the reference
 /// stands for a state the response proves.
 /// </param>
-internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false, bool OnlyIfMatched = false);
+internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false, bool OnlyIfMatched = false)
+{
+    /// <summary>
+    /// The bot, when the capture is the positions of the roles of a guild (<c>[{id, position}]</c>, a JSON array) the bot can move:
+    /// every role below its own, <c>@everyone</c> (the ID of the guild) left out.
+    /// </summary>
+    public (Ref Guild, Ref Bot)? RolePositions { get; init; }
+}
 
 /// <summary>A value recorded without any expectation.</summary>
 /// <param name="Name">Name shown in the journal.</param>
 /// <param name="Path">Dotted path in the response body (<c>$</c> for the whole body).</param>
 internal sealed record ObserveSpec(string Name, string Path);
+
+/// <summary>The steps of a run.</summary>
+/// <param name="Steps">The steps to run, in the order of the plan.</param>
+/// <param name="Added">Those the selection did not name and the named ones depend on.</param>
+/// <param name="LeftOut">Those the named ones depend on that are not sent all the same, each with why.</param>
+internal sealed record StepSelection(
+    IReadOnlyList<ProbeStep> Steps,
+    IReadOnlyList<ProbeStep> Added,
+    IReadOnlyList<(ProbeStep Step, string Why)> LeftOut
+)
+{
+    /// <summary><c>left out: 2.0 (needs 1)</c>, or <see langword="null"/> when nothing is.</summary>
+    public string? LeftOutLine =>
+        LeftOut.Count == 0 ? null : "left out: " + string.Join(", ", LeftOut.Select(left => $"{left.Step.Number} ({left.Why})"));
+}
 
 /// <summary>One numbered step of the procedure.</summary>
 /// <remarks>
@@ -114,7 +136,19 @@ internal sealed record ProbeStep(
     NetCordCall? NetCord = null,
     IReadOnlyList<Ref>? Needs = null,
     StepUndos? Undos = null
-);
+)
+{
+    /// <summary>True for a step a run without <c>--steps</c> leaves out: only a selection that names it sends it.</summary>
+    public bool OnRequest { get; init; }
+
+    /// <summary>What this step costs on top of what the scenario declares, counted only when the step is part of the run.</summary>
+    public IReadOnlyList<Cost> Costs { get; init; } = [];
+
+    /// <summary>
+    /// For a precondition, the steps (numbers or groups) a selection must name to have it added; empty: any step after it.
+    /// </summary>
+    public IReadOnlyList<string> Guards { get; init; } = [];
+}
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
 /// <param name="Kind">The kind (<c>channel</c>).</param>
@@ -163,21 +197,132 @@ internal sealed record ProbePlan(
     public IEnumerable<string> GuildsWithBot =>
         Requires.Where(key => key.StartsWith("Guilds:", StringComparison.Ordinal) && !GuildsWithoutBot.Contains(key));
 
+    /// <summary>The guilds the plan uses that a run does not require (<c>Guilds:G5</c>).</summary>
+    public IReadOnlyList<string> OptionalGuilds { get; init; } = [];
+
+    /// <summary>The guilds chosen at run time by the shard they are on.</summary>
+    public IReadOnlyList<Ref> ShardGuilds { get; init; } = [];
+
     /// <summary>The NetCord Gateway clients the scenario declares.</summary>
     public IReadOnlyList<GatewayHandle> Gateways => DeclaredGateways ?? [];
 
     /// <summary>The raw WebSocket connections the scenario declares.</summary>
     public IReadOnlyList<RawGatewayHandle> RawGateways => DeclaredRawGateways ?? [];
 
-    /// <summary>The steps selected by <c>--steps 1,3</c> (a number selects its sub-steps), or all of them.</summary>
-    public IReadOnlyList<ProbeStep> Select(IReadOnlyList<string>? selection)
+    /// <summary>The steps of a run: see <see cref="Selection"/>.</summary>
+    public IReadOnlyList<ProbeStep> Select(IReadOnlyList<string>? selection) => Selection(selection).Steps;
+
+    /// <summary>
+    /// Without <c>--steps</c>, every step but those sent on request. With <c>--steps 1,3</c> (a number selects its sub-steps), the
+    /// named steps and what they depend on, among the steps before the last of them: the preconditions, the connection of the
+    /// clients they watch, and the reads that give their <c>Needs</c>. A step sent on request is never added.
+    /// </summary>
+    public StepSelection Selection(IReadOnlyList<string>? selection)
     {
         if (selection is null || selection.Count == 0)
         {
-            return Steps;
+            return new([.. Steps.Where(step => !step.OnRequest)], [], []);
         }
 
-        return [.. Steps.Where(step => selection.Any(token => Matches(step.Number, token)))];
+        var named = Enumerable.Range(0, Steps.Count).Where(i => selection.Any(token => Matches(Steps[i].Number, token))).ToHashSet();
+        var chosen = new HashSet<int>(named);
+        var last = chosen.Count == 0 ? -1 : chosen.Max();
+        var watched = named.SelectMany(i => Watched(Steps[i])).ToHashSet();
+        var leftOut = new SortedDictionary<int, string>();
+        for (var i = 0; i < last; i++)
+        {
+            var step = Steps[i];
+            var guards =
+                step.Precondition
+                && (step.Guards.Count == 0 || named.Any(j => j > i && step.Guards.Any(token => Matches(Steps[j].Number, token))));
+            var needed = guards || (step.Trigger == StepTrigger.Connect && watched.Contains(step.Handle!));
+            // A precondition that reads what an unselected step captures could not be sent, and would hold back every step after it.
+            if (needed && !chosen.Contains(i))
+            {
+                Add(i);
+            }
+        }
+
+        // The reads that guard a step (Needs): only a GET is added, since nothing else is harmless to send unasked.
+        foreach (var i in chosen.ToList())
+        {
+            foreach (var reference in Steps[i].Needs ?? [])
+            {
+                var producer = reference.DefinedAt;
+                if (producer < 0 || chosen.Contains(producer))
+                {
+                    continue;
+                }
+
+                if (Steps[producer].Request?.Method == HttpMethod.Get)
+                {
+                    Add(producer);
+                }
+                else
+                {
+                    leftOut[producer] = "not a read";
+                }
+            }
+        }
+
+        var ordered = chosen.Order().ToList();
+        return new(
+            [.. ordered.Select(i => Steps[i])],
+            [.. ordered.Where(i => !named.Contains(i)).Select(i => Steps[i])],
+            [.. leftOut.Where(left => !chosen.Contains(left.Key)).Select(left => (Steps[left.Key], left.Value))]
+        );
+
+        // Adds a dependency, unless it is sent on request or reads what a step that is not chosen captures.
+        void Add(int index)
+        {
+            var missing = Uses(Steps[index]).Where(used => !chosen.Contains(used)).Distinct().Order().ToList();
+            if (Steps[index].OnRequest)
+            {
+                leftOut[index] = "on request";
+            }
+            else if (missing.Count > 0)
+            {
+                leftOut[index] = "needs " + string.Join(" ", missing.Select(used => Steps[used].Number));
+            }
+            else
+            {
+                chosen.Add(index);
+            }
+        }
+    }
+
+    private static IEnumerable<GatewayHandle> Watched(ProbeStep step)
+    {
+        if (step.Dispatches is { } dispatches)
+        {
+            yield return dispatches.Handle;
+        }
+
+        if (step.Human?.Completion.Handle is { } handle)
+        {
+            yield return handle;
+        }
+    }
+
+    // The steps whose captures a request reads.
+    private static IEnumerable<int> Uses(ProbeStep step)
+    {
+        if (step.Request is not { } request)
+        {
+            return [];
+        }
+
+        var references = request
+            .Route.Parts.OfType<RoutePart.Reference>()
+            .Select(part => part.Value)
+            .Concat(request.Body?.References ?? [])
+            .Concat((request.RefQuery ?? []).Select(pair => pair.Value))
+            .Concat(step.Needs ?? []);
+        return references
+            .Where(reference => reference.Kind == RefKind.Captured)
+            .Select(reference => reference.DefinedAt)
+            .Concat(request.Route.Parts.OfType<RoutePart.Secret>().Select(part => part.Value.DefinedAt))
+            .Where(index => index >= 0);
     }
 
     /// <summary>The selection tokens that match no step.</summary>

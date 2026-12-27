@@ -132,6 +132,25 @@ public sealed class PreconditionTests
     }
 
     [Fact]
+    public void Selection_DependencyThatIsNotSent_IsSaidWithWhy()
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var guild = s.Guild("G1");
+            s.Step("1", "create").Rest(HttpMethod.Post, $"/guilds/{guild}/roles").Capture("id", out var role);
+            s.Step("2.0", "guard").Rest(HttpMethod.Get, $"/guilds/{guild}/roles/{role}").Expect(Expect.Status(200)).Precondition();
+            s.Step("3", "use").Rest(HttpMethod.Get, $"/guilds/{guild}/roles").Needs(role);
+        });
+
+        var selection = plan.Selection(["3"]);
+
+        Assert.Equal("left out: 1 (not a read), 2.0 (needs 1)", selection.LeftOutLine);
+        Assert.Equal(["3"], selection.Steps.Select(step => step.Number));
+        Assert.Contains(selection.LeftOutLine!, Enx.NetCord.Testing.Probe.Plan.PlanRenderer.Render(plan, ["3"]));
+        Assert.Null(plan.Selection(["1", "3"]).LeftOutLine);
+    }
+
+    [Fact]
     public void Precondition_IsShownByPlanAndGuardsOnlyTheDeclaredSteps()
     {
         var marked = ScenarioCatalog

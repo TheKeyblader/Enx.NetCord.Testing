@@ -29,7 +29,8 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
         var room = scenario.TempTextChannel(g1, "ur041");
         var command = scenario.TempGuildCommand(
             g1,
-            options: """[{"type":3,"name":"text","description":"Leave it empty unless asked","required":false,"autocomplete":true}]"""
+            "ur041",
+            """[{"type":3,"name":"text","description":"Leave it empty unless asked","required":false,"autocomplete":true}]"""
         );
 
         scenario.Deviation("the point's /ping is a temporary command probe-… with one optional autocompleted option");

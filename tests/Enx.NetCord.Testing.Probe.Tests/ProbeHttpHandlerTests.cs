@@ -284,6 +284,153 @@ public sealed class ProbeHttpHandlerTests
         Assert.Contains(rig.Journal.Of("rest.wait"), e => e["cause"]!.GetValue<string>() == "bucket");
     }
 
+    // The roles of a guild share a bucket; two guilds do not.
+    [Theory]
+    [InlineData("/guilds/100000000000000001/roles/200000000000000001", "/guilds/100000000000000001/roles/200000000000000002", true)]
+    [InlineData("/guilds/100000000000000001/roles/200000000000000001", "/guilds/100000000000000002/roles/200000000000000001", false)]
+    [InlineData(
+        "/channels/100000000000000001/messages/200000000000000001/reactions/%F0%9F%91%8D/@me",
+        "/channels/100000000000000001/messages/200000000000000002/reactions/%E2%9D%A4/@me",
+        true
+    )]
+    [InlineData("/channels/100000000000000001/messages", "/channels/100000000000000002/messages", false)]
+    public async Task SendAsync_BucketSpent_IsSharedByTheRoutesThatDifferByAMinorParameterOnly(string first, string second, bool shared)
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "60"))
+                : Ok()
+        );
+        rig.Runtime.Policy.AllowCaptured("100000000000000001");
+        rig.Runtime.Policy.AllowCaptured("100000000000000002");
+        rig.Runtime.Policy.AllowCaptured("200000000000000001");
+        rig.Runtime.Policy.AllowCaptured("200000000000000002");
+        await rig.SendAsync(Get(first));
+        var started = rig.Time.GetUtcNow();
+
+        var response = await rig.Time.CompleteAsync(rig.SendAsync(Get(second)));
+
+        Assert.Equal(200, response.Status);
+        Assert.Equal(shared, rig.Time.GetUtcNow() - started >= TimeSpan.FromSeconds(60));
+    }
+
+    private static List<string> Listen(Rig rig)
+    {
+        var lines = new List<string>();
+        rig.Runtime.Notify = lines.Add;
+        return lines;
+    }
+
+    // The case of UR-024: a creation quota announced 48 h away was waited for in silence.
+    [Fact]
+    public async Task SendAsync_429WithAWaitOfTwoDays_IsAnnounced_AndTheNextRequestOfTheRouteDoesNotLeave()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":172740,"global":false}"""));
+        var lines = Listen(rig);
+        var started = rig.Time.GetUtcNow();
+
+        var refused = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var held = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(RestFailure.RateLimited, refused.Failure);
+        Assert.Contains("47 h 59 min", refused.FailureReason);
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.StartsWith("not sent:", held.FailureReason);
+        Assert.Contains($"GET /channels/{Ids.CH1}", held.FailureReason);
+        Assert.Single(rig.Stub.Seen);
+        Assert.Equal(started, rig.Time.GetUtcNow());
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, line => Assert.StartsWith("[not waited]", line));
+        Assert.All(rig.Journal.Of("rest.wait"), e => Assert.False(e["waited"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task SendAsync_BucketSpentForTwoDays_HoldsTheNextRequestOfTheRouteOnly()
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "172800"))
+                : Ok()
+        );
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        var held = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+        var other = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.Contains("48 h 0 min", held.FailureReason);
+        Assert.Equal(200, other.Status);
+        Assert.Equal(2, rig.Stub.Seen.Count);
+    }
+
+    [Fact]
+    public async Task SendAsync_GlobalLimitBeyondTheCap_HoldsEveryRoute()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":3600,"global":true}"""));
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        var held = await rig.SendAsync(Get($"/channels/{Ids.CH2}"));
+
+        Assert.Equal(RestFailure.RateLimited, held.Failure);
+        Assert.Contains("global limit", held.FailureReason);
+        Assert.Single(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_WaitWithinTheCap_IsSaidWithItsDurationAndRoute_AndThePacingIsNot()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":90}""") : Ok());
+        var lines = Listen(rig);
+
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+
+        var line = Assert.Single(lines);
+        Assert.StartsWith($"[wait] 1 min 30 s before GET /channels/{Ids.CH1} (429)", line);
+    }
+
+    [Fact]
+    public async Task SendAsync_Cleanup_SitsThroughAWiderCapThanAStep()
+    {
+        var calls = 0;
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "600"))
+                : Ok()
+        );
+        var lines = Listen(rig);
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var started = rig.Time.GetUtcNow();
+
+        var step = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var cleanup = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}", cleanup: true)));
+
+        Assert.Equal(RestFailure.RateLimited, step.Failure);
+        Assert.Equal(200, cleanup.Status);
+        Assert.True(rig.Time.GetUtcNow() - started >= TimeSpan.FromMinutes(10));
+        Assert.Contains(lines, line => line.StartsWith("[wait] 10 min 0 s", StringComparison.Ordinal));
+    }
+
+    // The cleanup of a run sends without a token that Ctrl+C cancels: the line must not promise that it stops.
+    [Theory]
+    [InlineData(true, "Ctrl+C stops the run")]
+    [InlineData(false, "the cleanup goes on, Ctrl+C does not stop it")]
+    public async Task SendAsync_Wait_SaysWhatCtrlCDoes(bool cancellable, string expected)
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":90}""") : Ok());
+        var lines = Listen(rig);
+        using var source = new CancellationTokenSource();
+        var token = cancellable ? source.Token : CancellationToken.None;
+
+        await rig.Time.CompleteAsync(rig.Transport.SendAsync(Get($"/channels/{Ids.CH1}", cleanup: !cancellable), token));
+
+        Assert.EndsWith(expected, Assert.Single(lines));
+    }
+
     [Fact]
     public async Task SendAsync_TwoRequests_AreSpacedByThePacing()
     {

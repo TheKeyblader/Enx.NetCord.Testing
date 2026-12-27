@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -6,29 +7,54 @@ using System.Text.Json.Nodes;
 
 namespace Enx.NetCord.Testing.Probe.Model;
 
+/// <summary>A date written when the request is built: that instant plus <paramref name="Offset"/>, in ISO 8601 UTC.</summary>
+internal sealed record FromNow(TimeSpan Offset)
+{
+    /// <summary>How a plan shows it: <c>now+27d23h59m</c>.</summary>
+    public string Label
+    {
+        get
+        {
+            var span = Offset.Duration();
+            var sign = Offset < TimeSpan.Zero ? "-" : "+";
+            return string.Create(CultureInfo.InvariantCulture, $"now{sign}{(long)span.TotalDays}d{span.Hours}h{span.Minutes}m");
+        }
+    }
+}
+
+/// <summary>A hole for a JSON array a step captured (the positions of roles), written as it is and not as a string.</summary>
+internal sealed record CapturedArray(Ref Reference);
+
 /// <summary>
 /// A JSON body: literal JSON and <see cref="Ref"/> holes, each rendered as a quoted JSON string, the way Discord
-/// serializes a snowflake. There is no overload for <see cref="SecretRef"/>: a token in a body does not compile.
+/// serializes a snowflake (<see cref="CapturedArray"/> apart). There is no overload for <see cref="SecretRef"/>: a token in a
+/// body does not compile.
 /// </summary>
 [InterpolatedStringHandler]
 internal sealed class ProbeJson
 {
-    private readonly List<(string? Text, Ref? Reference, bool Mention)> _parts = new();
+    private readonly List<(string? Text, Ref? Reference, bool Mention, TimeSpan? FromNow, bool Array)> _parts = new();
 
     /// <summary>Creates the handler (called by the compiler).</summary>
     public ProbeJson(int literalLength, int formattedCount) { }
 
     /// <summary>Appends literal JSON (called by the compiler).</summary>
-    public void AppendLiteral(string value) => _parts.Add((value, null, false));
+    public void AppendLiteral(string value) => _parts.Add((value, null, false, null, false));
 
     /// <summary>Appends a reference, rendered as a quoted string (called by the compiler).</summary>
-    public void AppendFormatted(Ref value) => _parts.Add((null, value, false));
+    public void AppendFormatted(Ref value) => _parts.Add((null, value, false, null, false));
+
+    /// <summary>Appends a date relative to the instant of the request, rendered as a quoted string (called by the compiler).</summary>
+    public void AppendFormatted(FromNow value) => _parts.Add((null, null, false, value.Offset, false));
+
+    /// <summary>Appends a captured JSON array, rendered as it is; a plan shows its label (called by the compiler).</summary>
+    public void AppendFormatted(CapturedArray value) => _parts.Add((null, value.Reference, false, null, true));
 
     /// <summary>
     /// Appends the mention of an account, rendered as <c>&lt;@id&gt;</c> inside the string the literal part opened (called by the
     /// compiler).
     /// </summary>
-    public void AppendFormatted(UserMention value) => _parts.Add((null, value.Account, true));
+    public void AppendFormatted(UserMention value) => _parts.Add((null, value.Account, true, null, false));
 
     /// <summary>The references the body uses, the mentioned accounts included.</summary>
     public IEnumerable<Ref> References => _parts.Where(p => p.Reference is not null).Select(p => p.Reference!);
@@ -47,13 +73,20 @@ internal sealed class ProbeJson
         return body;
     }
 
-    /// <summary>Renders the body, giving each reference the text <paramref name="resolve"/> returns.</summary>
-    public string Render(Func<Ref, string> resolve)
+    /// <summary>
+    /// Renders the body, giving each reference the text <paramref name="resolve"/> returns and each relative date the text
+    /// <paramref name="date"/> returns (without it, the offset is shown: a plan has no instant).
+    /// </summary>
+    public string Render(Func<Ref, string> resolve, Func<TimeSpan, string>? date = null)
     {
         var builder = new StringBuilder();
-        foreach (var (text, reference, mention) in _parts)
+        foreach (var (text, reference, mention, fromNow, array) in _parts)
         {
-            if (reference is null)
+            if (fromNow is { } offset)
+            {
+                builder.Append(JsonSerializer.Serialize(date is null ? new FromNow(offset).Label : date(offset)));
+            }
+            else if (reference is null)
             {
                 builder.Append(text);
             }
@@ -65,7 +98,8 @@ internal sealed class ProbeJson
             }
             else
             {
-                builder.Append(JsonSerializer.Serialize(resolve(reference)));
+                var value = resolve(reference);
+                builder.Append(array && value.StartsWith('[') ? value : JsonSerializer.Serialize(value));
             }
         }
 

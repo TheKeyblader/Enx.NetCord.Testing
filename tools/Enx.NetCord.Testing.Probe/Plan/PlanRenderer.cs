@@ -45,7 +45,18 @@ internal static partial class PlanRenderer
             lines.Add("replaces  " + string.Join(", ", plan.Replaces.Select(r => $"${r.Placeholder} -> {r.Target.Label}")));
         }
 
-        lines.Add("costs     " + CostAnalyzer.Analyze(plan).Describe());
+        // Without a selection every step is shown (and hashed), and the cost line is that of a run without --steps.
+        var selected = selection is { Count: > 0 } ? plan.Selection(selection) : null;
+        var steps = selected?.Steps ?? plan.Steps;
+        lines.Add("costs     " + CostAnalyzer.Analyze(plan, selected?.Steps ?? plan.Select(null)).Describe());
+        if (selected is null && plan.Steps.Where(s => s.OnRequest).Select(s => s.Number).ToList() is { Count: > 0 } onRequest)
+        {
+            // What these steps add to the line above: their own declarations only, what the scenario declares being there already.
+            var added = plan.Select(onRequest);
+            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = [.. added.SelectMany(s => s.Costs)], Undos = [] };
+            lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked.Describe()}");
+        }
+
         foreach (var gateway in plan.Gateways)
         {
             lines.Add(
@@ -71,9 +82,18 @@ internal static partial class PlanRenderer
             lines.Add($"undo      [{undo.Number.ToString(CultureInfo.InvariantCulture)}] {marks}{undo.Gesture}");
         }
 
-        if (selection is { Count: > 0 })
+        if (selected is not null)
         {
-            lines.Add("steps     " + string.Join(" ", plan.Select(selection).Select(s => s.Number)));
+            lines.Add("steps     " + string.Join(" ", steps.Select(s => s.Number)));
+            if (selected.Added.Count > 0)
+            {
+                lines.Add($"added: {string.Join(" ", selected.Added.Select(s => s.Number))} (what the chosen steps depend on)");
+            }
+
+            if (selected.LeftOutLine is { } leftOut)
+            {
+                lines.Add(leftOut);
+            }
         }
 
         foreach (var setup in plan.Setup)
@@ -81,7 +101,7 @@ internal static partial class PlanRenderer
             lines.Add($"setup     {RenderRequest(setup.Create)}  -> {setup.Reference.Label}");
         }
 
-        foreach (var step in plan.Select(selection))
+        foreach (var step in steps)
         {
             RenderStep(lines, step);
         }
@@ -91,7 +111,7 @@ internal static partial class PlanRenderer
             lines.Add("cleanup   close the Gateway connections still open (before the requests below)");
         }
 
-        foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null || s.Series?.CleanupEach.Count > 0))
+        foreach (var step in steps.Reverse().Where(s => s.Cleanup is not null || s.Series?.CleanupEach.Count > 0))
         {
             if (step.Cleanup is { } single)
             {
@@ -164,9 +184,15 @@ internal static partial class PlanRenderer
         }
 
         lines.Add($"{Indent}{step.Title}");
+        if (step.OnRequest)
+        {
+            lines.Add($"{Indent}on request: not part of a run without --steps");
+        }
+
         if (step.Precondition)
         {
-            lines.Add($"{Indent}precondition: the steps after it are sent only if it matches");
+            var added = step.Guards.Count == 0 ? string.Empty : $" (--steps adds it with {string.Join(", ", step.Guards)} only)";
+            lines.Add($"{Indent}precondition: the steps after it are sent only if it matches{added}");
         }
 
         if (step.Needs is { Count: > 0 } needs)
@@ -189,8 +215,9 @@ internal static partial class PlanRenderer
 
         foreach (var capture in step.Captures)
         {
+            var positions = capture.RolePositions is null ? string.Empty : " (id and position of the roles below the bot's)";
             lines.Add(
-                $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}"
+                $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}{positions}"
             );
         }
 
@@ -203,6 +230,16 @@ internal static partial class PlanRenderer
         {
             RenderExpectation(lines, step.Series is null ? "expect" : "expect each", expectation);
             foreach (var alternative in expectation.Alternatives)
+            {
+                RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
+            }
+        }
+
+        if (step.Series?.Refusal is { } refusal)
+        {
+            lines.Add($"{Indent}stops at the first refusal; a series without one is a mismatch");
+            RenderExpectation(lines, "expect the refusal", refusal);
+            foreach (var alternative in refusal.Alternatives)
             {
                 RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
             }

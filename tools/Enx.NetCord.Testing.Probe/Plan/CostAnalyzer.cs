@@ -70,8 +70,14 @@ internal sealed record CostSummary(
 /// <summary>Derives the cost of a plan.</summary>
 internal static class CostAnalyzer
 {
-    /// <summary>Counts what the plan does and collects what the scenario declares.</summary>
-    public static CostSummary Analyze(ProbePlan plan)
+    /// <summary>The cost of a run of the whole plan, the steps sent on request left out.</summary>
+    public static CostSummary Analyze(ProbePlan plan) => Analyze(plan, plan.Select(null));
+
+    /// <summary>
+    /// Counts what a run of these steps does and collects what is declared for it: what the scenario declares, which stands whatever
+    /// the steps, and what these steps declare. The setup of the plan always runs.
+    /// </summary>
+    public static CostSummary Analyze(ProbePlan plan, IReadOnlyList<ProbeStep> steps)
     {
         var requests = plan.Setup.Count * 2;
         var waits = TimeSpan.Zero;
@@ -79,7 +85,7 @@ internal static class CostAnalyzer
 
         var identify = 0;
         var gestures = 0;
-        foreach (var step in plan.Steps)
+        foreach (var step in steps)
         {
             // How long a gesture takes is the user's: it is counted, never added to the estimated duration.
             gestures += step.Trigger == StepTrigger.Human ? 1 : 0;
@@ -132,18 +138,25 @@ internal static class CostAnalyzer
 
         // Two IDENTIFY are 5.5 s apart: the wait is part of the announced waits.
         var spacing = identify > 1 ? GatewaySettings.DefaultSpacing * (identify - 1) : TimeSpan.Zero;
-        return new CostSummary(requests, waits + spacing, identify, gestures, effects, plan.DeclaredCosts)
+        return new CostSummary(
+            requests,
+            waits + spacing,
+            identify,
+            gestures,
+            effects,
+            [.. plan.DeclaredCosts, .. steps.SelectMany(s => s.Costs)]
+        )
         {
-            RealMentions = RealMentions(plan),
-            Undos = plan.Undos,
+            RealMentions = RealMentions(steps),
+            Undos = [.. plan.Undos.Where(undo => undo.Prepared || steps.Any(s => s.Undos?.Leaves.Contains(undo) == true))],
         };
     }
 
     // Announced before the confirmation (ADR 0015, amendment 15F); on its own it does not ask for the typed identifier.
-    private static string? RealMentions(ProbePlan plan)
+    private static string? RealMentions(IReadOnlyList<ProbeStep> steps)
     {
-        var requests = plan
-            .Steps.Select(step => step.Request)
+        var requests = steps
+            .Select(step => step.Request)
             .Where(request => request?.Exemption?.Kind == GuardExceptionKind.RealMentions)
             .ToList();
         if (requests.Count == 0)

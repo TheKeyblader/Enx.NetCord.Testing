@@ -247,7 +247,7 @@ public sealed class Ur017ScenarioTests
         var bot = Step("1.a")
             .Dispatches!.Expectation.Ordered.SelectMany(m => m.Conditions)
             .Single(c => c.Path == "author.id")
-            .Value.Referenced!;
+            .Value.References.Single();
         ids[bot] = $"{Ids.Bot}";
         var frames = dispatches
             .Select((d, i) => new CapturedFrame(0, 0, GatewayFrame.Parse(Wire.Dispatch(d.Type, i + 1, d.Data)), i + 1, Dropped: false))

@@ -59,6 +59,8 @@ public sealed class IdentifySpacingTests
     public async Task Send_ASecondIdentifyOfNetCord_WaitsForItsSlotBeforeItLeaves(int secondShard)
     {
         var fixture = new GatewayFixture(plannedIdentify: 5);
+        var said = new List<string>();
+        fixture.Runtime.Notify = said.Add;
         var (first, firstServer) = await ConnectionAsync(fixture, 0);
         var (second, secondServer) = await ConnectionAsync(fixture, secondShard);
 
@@ -83,6 +85,7 @@ public sealed class IdentifySpacingTests
         var wait = Assert.Single(Waits(fixture));
         Assert.Equal("bot", wait["handle"]!.GetValue<string>());
         Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
+        Assert.Equal("[wait] 5.5 s before the IDENTIFY of bot (spacing between two IDENTIFY)", Assert.Single(said));
     }
 
     [Fact(Timeout = 30_000)]

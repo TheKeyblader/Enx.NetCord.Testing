@@ -40,7 +40,20 @@ internal static class RunCommand
 
             plans.Add(plan);
             services.Console.WriteLine($"{plan.Id}  {plan.Title}  (plan {PlanRenderer.Hash(plan)})");
-            services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan).Describe()}");
+            var selection = plan.Selection(args.Steps);
+            if (selection.Added.Count > 0)
+            {
+                services.Console.WriteLine(
+                    $"  added: {string.Join(" ", selection.Added.Select(s => s.Number))} (what the chosen steps depend on)"
+                );
+            }
+
+            if (selection.LeftOutLine is { } leftOut)
+            {
+                services.Console.WriteLine($"  {leftOut}");
+            }
+
+            services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan, selection.Steps).Describe()}");
         }
 
         if (services.OpenSession is null)
@@ -48,7 +61,7 @@ internal static class RunCommand
             throw new ProbeRefusalException("a live session is not available in this build of the tool");
         }
 
-        var needsSecondBot = plans.Any(p => p.Steps.Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
+        var needsSecondBot = plans.Any(p => p.Select(args.Steps).Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
         await using var session = await services.OpenSession(new SessionRequest(needsSecondBot), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
 
@@ -56,6 +69,7 @@ internal static class RunCommand
         // Its own scrubber: the {user#n} of an unnamed account are numbered by the order of the console, not of the summary.
         var scrubber = new UserScrubber(session.Configuration.Aliases.Select(p => KeyValuePair.Create(p.Value, p.Key)));
         void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(services.Screen(text)));
+        session.Runtime.Notify = Say;
 
         var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
         if (missing.Count > 0)
@@ -75,7 +89,9 @@ internal static class RunCommand
             names = await GuildNamesAsync(session, plans, bot, cancellationToken).ConfigureAwait(false);
             if (plans.Any(p => p.Gateways.Count + p.RawGateways.Count > 0))
             {
-                limits = await GatewayPreflight.RunAsync(session, plans, bot.ApplicationFlags, cancellationToken).ConfigureAwait(false);
+                limits = await GatewayPreflight
+                    .RunAsync(session, plans, bot.ApplicationFlags, cancellationToken, args.Steps)
+                    .ConfigureAwait(false);
             }
         }
         finally
@@ -96,7 +112,7 @@ internal static class RunCommand
         var pacer = new IdentifyPacer(services.Time);
         foreach (var plan in plans)
         {
-            var summary = CostAnalyzer.Analyze(plan);
+            var summary = CostAnalyzer.Analyze(plan, plan.Select(args.Steps));
             services.StopOnConsoleLeak();
             if (!Confirm(plan, summary, services))
             {
@@ -167,6 +183,7 @@ internal static class RunCommand
                         pacer
                     );
                     gatewayRuntime.Privacy.BotId = bot.BotId;
+                    gatewayRuntime.Notify = say;
                     gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
                 }
 
@@ -278,22 +295,38 @@ internal static class RunCommand
         CancellationToken cancellationToken
     )
     {
-        var result = new List<(string, string)>();
+        // What the plans require, what they may use, and what they choose by shard: every guild a run may write in is named.
+        var targets = new List<(string Alias, string Id)>();
         foreach (
             var key in plans
-                .SelectMany(p => p.Requires)
+                .SelectMany(p => p.Requires.Concat(p.OptionalGuilds))
                 .Where(k => k.StartsWith("Guilds:", StringComparison.Ordinal))
                 .Distinct(StringComparer.Ordinal)
         )
         {
-            var id = session.Configuration.Get(key);
-            if (id is null || !bot.GuildIds.Contains(id))
+            if (session.Configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
+            {
+                targets.Add(("$" + key["Guilds:".Length..], id));
+            }
+        }
+
+        var state = new RunState(session.Configuration, string.Empty) { MemberGuilds = bot.GuildIds };
+        foreach (var shard in plans.SelectMany(p => p.ShardGuilds).DistinctBy(reference => reference.Label))
+        {
+            if (state.TryResolve(shard) is not { } id)
             {
                 continue;
             }
 
+            var alias = session.Configuration.Pairs.First(p => p.Value == id && p.Key.StartsWith("Guilds:", StringComparison.Ordinal)).Key;
+            targets.Add(($"{shard.Label} = ${alias["Guilds:".Length..]}", id));
+        }
+
+        var result = new List<(string, string)>();
+        foreach (var (alias, id) in targets)
+        {
             var guild = await Preflight.GetAsync(session, $"/guilds/{id}", cancellationToken).ConfigureAwait(false);
-            result.Add(("$" + key["Guilds:".Length..], guild?["name"]?.ToString() ?? "?"));
+            result.Add((alias, guild?["name"]?.ToString() ?? "?"));
         }
 
         return result;

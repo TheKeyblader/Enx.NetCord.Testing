@@ -32,13 +32,24 @@ internal abstract record JsonExpectation
     /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
     internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
 
-    /// <summary>The reference the expectation reads, or <see langword="null"/>: the plan checks that something defines it.</summary>
-    public Ref? Referenced =>
+    /// <summary>The value is a list of roles, and the own role of the bot is in it at this position or higher.</summary>
+    internal sealed record BotRoleAtLeast(Ref Bot, long Position) : JsonExpectation;
+
+    /// <summary>
+    /// The value is an object keyed by ID (<c>data.resolved.channels</c>) whose entry for this reference holds, at this path,
+    /// what <paramref name="Value"/> says.
+    /// </summary>
+    internal sealed record Entry(Ref Key, string Path, JsonExpectation Value) : JsonExpectation;
+
+    /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
+    public IEnumerable<Ref> References =>
         this switch
         {
-            IsReference reference => reference.Reference,
-            RoleWithout role => role.Role,
-            _ => null,
+            IsReference reference => [reference.Reference],
+            RoleWithout role => [role.Role],
+            BotRoleAtLeast role => [role.Bot],
+            Entry entry => [entry.Key, .. entry.Value.References],
+            _ => [],
         };
 
     /// <summary>A short text for the plan.</summary>
@@ -54,6 +65,8 @@ internal abstract record JsonExpectation
             AbsentOrNullValue => "absent or null",
             IsReference reference => reference.Reference.Label,
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
+            BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
+            Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
             _ => "?",
         };
 }
@@ -75,6 +88,15 @@ internal static class Json
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
+
+    /// <summary>In a list of roles, the role of the bot <paramref name="bot"/> (<c>tags.bot_id</c>) is at <paramref name="position"/> or higher.</summary>
+    public static JsonExpectation BotRoleAtLeast(Ref bot, long position) => new JsonExpectation.BotRoleAtLeast(bot, position);
+
+    /// <summary>
+    /// The value is an object keyed by ID whose entry for <paramref name="key"/> holds <paramref name="value"/> at
+    /// <paramref name="path"/> (<c>$</c> for the entry itself): a path one key of which is a reference.
+    /// </summary>
+    public static JsonExpectation Entry(Ref key, string path, JsonExpectation value) => new JsonExpectation.Entry(key, path, value);
 
     /// <summary>The value is JSON <c>null</c>.</summary>
     public static JsonExpectation Null { get; } = new JsonExpectation.Null();

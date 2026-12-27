@@ -142,6 +142,9 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   `ScenarioBuilder.GuildWithoutBot` (UR-001, UR-002, UR-019, UR-025 et UR-048, `$G2` ; UR-002 aussi, parce que sa
   procédure commence par y inviter le bot). La sélection `--steps` ne change pas ce contrôle. Les
   guildes de `GuildOnShard` sont choisies à l'exécution parmi celles du bot.
+- Avant la confirmation, `run` nomme chaque guilde visée (`RunCommand.GuildNamesAsync`) : les requises,
+  les facultatives dont la clé est posée (`ProbePlan.OptionalGuilds`, `$G5`) et celle que
+  `GuildOnShard` choisit (`ProbePlan.ShardGuilds`), sous la forme `$G[shard 1 of 2] = $G3`.
 - `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
   `GUILD_PRESENCES`, `MESSAGE_CONTENT` : drapeau de l'intent ou sa variante limitée dans
   `flags`), puis `GET /gateway/bot` ; refus si `session_start_limit.remaining` est inférieur à
@@ -158,10 +161,13 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   scénarios lançables (clés présentes et guildes conformes à `Preflight.GuildProblem`, sinon
   `warn` avec la raison).
 - `sweep` liste salons, rôles, commandes de guilde, emojis et stickers des guildes du bot, puis les
-  emojis de l'application, puis les supprime après un `y` ; il écrit aussi son journal
-  (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
-  (emoji, dont le nom n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans
-  égard à la casse : un « probe_x » de l'utilisateur n'est pas touché.
+  commandes globales et les emojis de l'application, puis les supprime après un `y` ; il écrit aussi son
+  journal (`sweep-….jsonl`). Noms retenus (`SweepCommand.IsOfARun`), tous avec le numéro d'un point :
+  `^probe-ur\d{3}` (salon, rôle, commande de guilde ou globale), `^probe_ur\d{3}` (emoji, dont le nom
+  n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans égard à la casse. Une
+  suppression ne se reprend pas : un salon `probe-results` ou une commande `/probe` de l'utilisateur
+  ne sont pas touchés. C'est plus étroit que le `probe-*` de l'ADR 0015 § 7.4. `SweepNameTests` vérifie
+  que tout salon, rôle et commande qu'un scénario du catalogue demande de créer porte un tel nom.
 
 ## Transport REST
 
@@ -190,8 +196,10 @@ Règles d'envoi (`RestRuntime`) :
 | Règle | Valeur | Détail |
 | --- | --- | --- |
 | Espacement | `Pacing`, 250 ms | entre deux requêtes ; entrée `rest.wait`, cause `pacing` |
-| Bucket | par `METHOD route-avec-alias` | après `X-RateLimit-Remaining: 0`, attend `X-RateLimit-Reset-After` ; cause `bucket` |
-| 429 | `MaxRetries`, 3 reprises | attend `retry_after` (corps) ou `Retry-After` ; cause `429` ; pas de reprise si l'étape attend 429, si l'attente dépasse 5 min ou si le budget est épuisé ⇒ `RestFailure.RateLimited` |
+| Bucket | par méthode et chemin réel : les ID qui suivent `channels`, `guilds` et `webhooks` sont gardés (avec le jeton du webhook), les autres ID et l'emoji d'une réaction sont effacés, si bien que deux `DELETE …/roles/{x}` d'une guilde attendent ensemble (`ProbeHttpHandler.BucketKey`, en mémoire seulement : les messages citent la route en alias) | après `X-RateLimit-Remaining: 0`, attend `X-RateLimit-Reset-After` ; cause `bucket`. Tout 429 ferme aussi le bucket (tous si `global`) pour `retry_after`, rejoué ou non |
+| 429 | `MaxRetries`, 3 reprises | attend `retry_after` (corps) ou `Retry-After` ; cause `429` ; pas de reprise si l'étape attend 429, si l'attente dépasse le plafond ou si le budget est épuisé ⇒ `RestFailure.RateLimited`, la raison portant la durée annoncée |
+| Plafond d'attente | `MaxWait`, 5 min ; `MaxCleanupWait`, 15 min pour un nettoyage | une attente de 429 ou de bucket plus longue n'est pas dormie : la requête ne part pas (`ProbeQuotaException` ⇒ `RestFailure.RateLimited`, « not sent: … »), l'étape est `inconclusive`. Les requêtes suivantes du même bucket sont refusées de même (les autres si la limite est globale) ; un nettoyage refusé est listé en reste avec la raison, et `sweep` écrit la raison sur sa ligne `FAILED` |
+| Annonce | `RestRuntime.Notify` (`run`, `doctor`, `sweep` : la console) | chaque attente de 429 ou de bucket, dormie (`[wait] <durée> before <méthode route>`) ou non (`[not waited]`), durée au format de `WaitText.Of` ; la ligne dit si Ctrl+C arrête le run, ou que le nettoyage continue (ses requêtes partent sans jeton d'annulation) ; l'espacement n'est pas annoncé. Une ligne que la console refuse ne fait pas échouer la requête |
 | Réponses invalides | `InvalidResponseBudget`, 100 par lancement | 401, 403 et 429 comptés |
 | 401 inattendu | arrêt | route authentifiée, hors nettoyage, statut non prévu par l'étape |
 | Réseau, délai | `RestFailure.Network` | jamais rejoué ; l'étape est `inconclusive` |
@@ -284,16 +292,20 @@ internal sealed class Ur900Example : IProbeScenario
   trou `SecretRef`. `ProbeJson.FromLiteral` pour un corps construit. Une chaîne ou un nombre de
   15 chiffres ou plus dans la partie littérale est une erreur de plan ; `Query(nom, texte)` et
   `RawBody` refusent aussi un ID littéral.
+- `FromNow(décalage)` est l'autre trou de `ProbeJson` : une date écrite quand la requête est
+  construite (`RequestFactory`, horloge de la run, `RunState.Time`), en ISO 8601 UTC ; `plan` la
+  montre en `now+27d23h59m`, si bien que l'empreinte ne dépend pas du jour. UR-019 15.a et 15.b.
 - `SecretRef` : `CaptureSecret(path, kind, out …)` ; `Altered()` rend un autre `SecretRef`, dont
   la valeur (`RunState.Alter` : quatre derniers caractères changés) est inscrite au registre
   sous l'alias de l'original suffixé `~altered`.
 - Une référence capturée utilisée avant l'étape qui la définit est une erreur de plan.
 - Ressources temporaires : créées avant l'étape 1 (`SetupResource`), nommées
-  `probe-<objet>-<run>`. `replaces: "CH1"` déclare la substitution générale. Trois méthodes :
-  `TempTextChannel`, `TempMessage`, `TempGuildCommand(guild, purpose?, options?)` (commande slash
+  `probe-<objet>-<run>`, où `<objet>` commence par le numéro du point (`ur004`, `ur023-pin`), sans quoi
+  `sweep` les laisse. `replaces: "CH1"` déclare la substitution générale. Trois méthodes :
+  `TempTextChannel`, `TempMessage`, `TempGuildCommand(guild, purpose, options?)` (commande slash
   `probe-…` d'une guilde ; `options` est le tableau JSON, sans ID littéral ; elle déclare elle-même
   `Cost.Quota("application-command creates", 1, …)`).
-  `SetupResource.Display` (`#probe-room-<run>`, `/probe-<run>`) est le nom qu'une consigne montre.
+  `SetupResource.Display` (`#probe-ur004-<run>`, `/probe-ur005-<run>`) est le nom qu'une consigne montre.
 - `GuildWithoutBot(alias)` rend la même `Ref` que `Guild(alias)` et déclare que le bot ne doit pas
   être membre de cette guilde au lancement ; `plan` l'écrit sur une ligne `absent`.
 - `OptionalChannel(alias)` et `OptionalUser(alias)` rendent la même `Ref` que `Channel` et `User`,
@@ -316,7 +328,7 @@ internal sealed class Ur900Example : IProbeScenario
 | Déclencheur | Méthode | Notes |
 | --- | --- | --- |
 | `Rest` | `Rest(method, route, auth)` | avec `Json`, `RawBody`, `Query`, `Header` (`X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`), `KeepAllowedMentions`, `Cleanup`, `Capture…`, `Observe`, `Expect` |
-| `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ; ni `Capture` ni `Cleanup` |
+| `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ou `UntilRefused(refus)` ; ni `Capture` ni `Cleanup` |
 | `Rest` écrit par NetCord | `NetCord(NetCordCall.InteractionResponse(interaction, token, callback, withResponse))` | `callback` : `NetCordCallback.Deferred(flags?)` ou `Message(content, flags?)` ; route `POST …/callback` (`?with_response=True`) en `ProbeAuth.None` ; `Expect`, `Capture`, `Observe`, `Cleanup` ; ni corps, ni en-tête, ni série |
 | `Human` | `Human(consigne, fin, délai?)` | 5 min par défaut ; `Capture`, `CaptureSecret`, `Observe` lisent le `d` du dispatch ; pas d'attendu propre (verdict `observed`), mais `ExpectDispatches` permis |
 | `Wait` | `Wait(duration, reason, since?)` | attente réelle, entrée `rest.wait` de cause `scenario` ; avec `since` (un jeton d'interaction capturé), jusqu'à `duration` **après la réception** de l'interaction |
@@ -370,20 +382,38 @@ capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marqu
 | UR-028 0.a | un surnom ou une date de timeout de `$Second` | les nettoyages de 3.b et 4.timeout |
 | UR-030 0.a | une date de timeout du bot (qui rendrait aussi 2 illisible) | le nettoyage de 1 |
 | UR-030 3.a | une date de timeout de `$Second` | le nettoyage de 3.b |
-| UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) |
-| UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe |
+| UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) ; `--steps` ne l'ajoute qu'avec 7 |
+| UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe ; `--steps` ne l'ajoute qu'avec 4 ou 5 |
+
+UR-019 garde aussi, par `Needs` (l'étape seule est retenue) : 0.n et 0.d (un pseudo de `$Second` ou du
+bot, que les nettoyages de 8.a et 8.b effaceraient) et 15.0 (une date de timeout de `$Second`, que
+ceux de 15.a et 15.b lèveraient).
 
 Les étapes 14 d'UR-019, 11 d'UR-001 et 3 d'UR-003 sont déclarées en dernier, pour que leurs gardes ne
-retiennent rien d'autre. `3.0` et `11.0` sont numérotées pour que `--steps 3` et `--steps 11` les
-prennent aussi : ces deux gardes ne se contournent pas.
-`--steps` sans l'étape marquée contourne la garde : chaque `Cost.Destructive` concerné le dit,
-`RunCommand.Confirm` n'affichant que les coûts (UR-019 : 14 en entier ; 0 avec 2, 3 ou 13). Une liste de commandes vide est exigée en entier
-(l'attendu ne sait pas dire « aucune commande hors celles du run ») : pour garder des commandes, on
-lance sans 0.a ni le `PUT` (UR-048 : `--steps 0.b,1,2,3,4,5,6,8,9` ; UR-051 : `--steps 1,2,3`, 4
-lisant `[0]`). Discord peut rendre une date de timeout **passée** pour un membre libre (`guild.mdx`) :
-l'attendu ne compare pas de dates, la garde arrête donc aussi sur elle ; l'observation de l'étape la
-montre, et `--steps` sans la garde relance. UR-028 capture les noms en 0.b, à part de la garde, pour
-que ce relancement les garde.
+retiennent rien d'autre.
+
+**Sélection** (`ProbePlan.Selection`). `--steps` ajoute de lui-même ce dont dépendent les étapes
+choisies, parmi les étapes qui précèdent la dernière d'entre elles :
+
+- les préconditions (`Precondition()`), sauf celle qui lit la capture d'une étape non choisie (elle
+  ne pourrait pas partir et retiendrait tout ce qui suit). `Precondition("7")` la restreint aux
+  sélections qui nomment une des étapes citées, celles que protège l'état lu (`ProbeStep.Guards`,
+  écrit par `plan`) ;
+- le `Connect` des clients dont une étape choisie lit les dispatchs ou un geste ;
+- la lecture (`GET` seulement) qui donne la référence d'un `Needs`.
+
+Une étape `OnRequest` n'est jamais ajoutée. `plan --steps` écrit « added: … », `run` l'écrit avant la
+confirmation, et les coûts sont ceux des étapes retenues. Une dépendance écartée est écrite de même,
+avec la raison (`StepSelection.LeftOut`) : « left out: 2.0 (needs 1) » (elle lit la capture d'une étape non
+choisie), « (not a read) » (la référence d'un `Needs` vient d'une écriture) ou « (on request) ». Ne sont **pas** ajoutées les lectures qui ne
+font que préparer un rétablissement (UR-019 0.r1 à 0.r5 : le coût le dit) ni les autres étapes qui
+créent une ressource citée.
+
+Une garde de la table ne se contourne donc plus par `--steps`. Pour relancer des étapes malgré une
+garde qui ne tient pas, il n'y a pas de sélection : on retire l'état qui l'arrête (une liste de
+commandes vide est exigée en entier, l'attendu ne sachant pas dire « aucune commande hors celles du
+run » ; Discord peut rendre une date de timeout **passée** pour un membre libre, `guild.mdx`, sur
+laquelle la garde arrête aussi).
 
 **Dépendre d'un geste.** Un geste passé (`skip`) ou expiré ne bloque rien de lui-même : sans lien
 explicite, l'étape suivante se juge et peut nommer une alternative que la run n'a jamais provoquée.
@@ -414,9 +444,9 @@ texte, et sans texte seule la remise à `null` existe. L'étape 1 vise l'ID de g
 
 Limites d'UR-092 :
 
-- Après un timeout ou un 5xx de l'étape 1, la console demande de la défaire par
-  `{"description":null}` (« Restes signalés »). Si 0.a a lu un texte, **ignorer ce geste** (il
-  effacerait le texte que le nettoyage de 0.a rend) et vérifier la description.
+- Après un timeout ou un 5xx de l'étape 1, le nettoyage de 0.a, qui écrit le même champ, couvre le
+  doute (« Restes signalés ») ; sans texte lu en 0.a, la console demande de la défaire par
+  `{"description":null}`.
 - Après un arrêt brutal, un timeout ou un nettoyage refusé, la description peut rester à la valeur
   du run ; `sweep` ne la retrouve pas.
 - Le texte capturé devient un alias substitué partout dans le résumé `.md` : court ou courant, il le
@@ -485,9 +515,17 @@ itérations et nettoyages de série compris), attentes (`Wait`, silence de chaqu
 chaque `Connect` plus frames `IDENTIFY` des échanges), effets d'application (écriture sur
 `/applications/…/commands`, `/users/@me`, `/applications/@me`). Le scénario déclare le reste :
 `Cost.Quota`, `Cost.Destructive` (perte ou changement possible) et `Cost.Note` (à lire avant
-d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Le compte porte sur le
-plan entier, même avec `--steps`. Les entrées « à défaire à la main » du scénario (ci-dessous) sont
-ajoutées à la ligne des coûts, donc à la confirmation et à « Costs accepted » du résumé.
+d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Les entrées « à défaire à
+la main » du scénario (ci-dessous) sont ajoutées à la ligne des coûts, donc à la confirmation et à
+« Costs accepted » du résumé.
+
+Le compte porte sur les étapes de la run (`CostAnalyzer.Analyze(plan, étapes)`) : avec `--steps`,
+les requêtes, attentes, `IDENTIFY`, gestes, effets d'application, mentions réelles, entrées à défaire
+et `quotas` de `run.end` sont ceux des seules étapes retenues, ajoutées comprises ; le contrôle
+`IDENTIFY` de `GatewayPreflight` aussi. La préparation (`SetupResource`) tourne toujours et compte
+toujours. Un coût déclaré par le **scénario** vaut quelle que soit la sélection ; un coût déclaré par
+une **étape** (`StepBuilder.Costs`) ne compte que si elle en est. Sans `--steps`, `plan` affiche le
+coût d'une run sans les étapes `OnRequest`, puis une ligne `on request` avec le coût de celles-ci.
 
 ### À défaire à la main
 
@@ -543,14 +581,14 @@ secrets) :
    sur la réponse de création ne laisse rien derrière lui. Un salon créé est déclaré à
    `GatewayFramePrivacy.TrustChannel`. Une création dont l'effet est douteux apparaît dans
    `leftovers` avec le geste « run `sweep` » (« Restes signalés » ci-dessous).
-3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`). Pour
+3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`, plus ce dont
+   elles dépendent, « Sélection » ; sans `--steps`, tout sauf les étapes `OnRequest`). Pour
    chacune : `step.start`, marque de la capture si l'étape a une fenêtre, déclencheur, fenêtre
    de dispatchs, `step.end`. Après chaque étape, un arrêt demandé par la Gateway est levé
    (`GatewayRuntime.ThrowIfFailed`). Après une étape `Precondition` dont le verdict n'est pas
    `match`, aucune des suivantes ne s'exécute : ni requête, ni connexion, ni fenêtre ; chacune est
    `inconclusive` (« not sent: the precondition step 0.a did not hold »), sauf `NotAutomated`,
-   qui garde sa raison. La run reste `completed`. `--steps` sans l'étape marquée ne la contrôle
-   pas.
+   qui garde sa raison. La run reste `completed`.
 4. `finally` : la liste « à défaire à la main » s'affiche, puis `GatewaySession.ShutdownAsync`
    (connexions brutes, puis clients NetCord ; son échec est la raison d'arrêt, le nettoyage tourne
    quand même), puis `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
@@ -573,6 +611,20 @@ une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même p
 d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus ; `CaptureIfMatched` ne garde rien (sans échec) si la
 réponse n'est pas l'attendu principal de l'étape (`match`), qui doit exister.
 
+**Positions de rôles** (`CaptureRolePositions(guilde, bot, out positions)`, UR-024 0.b). La capture
+d'un `GET …/roles` garde le tableau `[{id, position}]` qu'un `PATCH` de positions reprend : les rôles
+sous celui du bot (`tags.bot_id`), `@everyone` exclu (`ScenarioRunner.Positions`). Le trou
+`CapturedArray(ref)` de `ProbeJson` le rend tel quel (`plan` montre son étiquette) ; il ne prend
+qu'une `Ref`, jamais un `SecretRef`. UR-024 l'inscrit en `Cleanup` de 1.b et de 7.b : le corps du
+rétablissement, à la console comme au journal, porte les ID bruts des rôles. Un run tué les laisse
+renumérotés, `sweep` ne le rétablit pas. L'attendu `Json.BotRoleAtLeast(bot, n)` juge que le rôle
+propre du bot est à la position `n` ou au-dessus.
+
+**Objet indexé par ID** (`data.resolved.channels`). `Json.Entry(ref, chemin, valeur)` s'applique au
+chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge `valeur` au `chemin`
+(`$` pour l'entrée elle-même). Il vaut pour un attendu REST comme pour un dispatch. Aucun scénario ne
+s'en sert aujourd'hui (UR-033 et UR-125 observent `data.resolved`).
+
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
 `CleanupEach`, jamais un `GET`. Deux voies :
@@ -588,8 +640,8 @@ soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou
   réponse, répondue 2xx ou 5xx, ou transport qui ne dit rien : signalée.
 
 Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il retrouve
-(`SweepCanFind`) : un salon, un rôle ou une commande de guilde créés par un `POST` sous un nom
-`probe-…` (`probe` pour une commande). Sinon (DM, timeout, mute, ajout d'un membre, message,
+(`SweepCanFind`) : un salon, un rôle ou une commande (de guilde ou globale) créés par un `POST` sous un nom
+que `sweep` retient (`SweepCommand.IsOfARun`). Sinon (DM, timeout, mute, ajout d'un membre, message,
 réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
 la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît pas les emojis ni les
 stickers : pour un emoji dont la création a été coupée, le geste dit à tort que `sweep` ne le trouve
@@ -598,16 +650,19 @@ pas (il le liste, « Contrôles avant exécution »).
 **Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`, seule source) : un PNG, un GIF animé et un
 WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
 d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`), `plan` abrège le
-remplissage. **Exception** : le corps d'UR-078 4 dépasse 256 Kio et `BodySanitizer.Body` le tronque
-avant de remplacer l'image ; le début de son base64 (surtout du remplissage) reste au journal.
+remplissage. `BodySanitizer.Body` remplace les images `data:` d'un corps JSON **avant** de juger sa
+longueur : le corps d'UR-078 4 n'est donc pas tronqué et ne laisse aucun base64 au journal.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
-tout si le nettoyage inscrit par une autre étape envoie cette même requête (le timeout retiré
-après chaque étape 6 d'UR-019, par exemple) ; si ce nettoyage échoue, c'est son geste qui est
-listé.
+tout si un nettoyage inscrit la couvre (`ScenarioRunner.Covers`) : la même requête (le timeout retiré
+après chaque étape 6 d'UR-019, par exemple), ou la même méthode et la même route avec un corps qui
+écrit tous les champs du sien (la description rendue par 0.a d'UR-092 couvre sa remise à `null`). Si ce
+nettoyage échoue, c'est son geste qui est listé.
 
-Étape `Human` (`HumanStepRunner.RunAsync`) : la marque de la capture du handle est prise avant la
-consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch
+Étape `Human` (`HumanStepRunner.RunAsync`) : une référence de la consigne ou de la fin attendue sans
+valeur (capture manquée, clé facultative absente, aucune guilde sur le shard) rend l'étape
+`inconclusive` tout de suite (« not asked: … »), sans consigne ni attente. Sinon la marque de la
+capture du handle est prise avant la consigne ; la console dit le geste, le compte et le délai. L'attente finit sur le premier dispatch
 gardé (jamais une frame `dropped`) qui correspond, du bon compte et, avec `In`, du bon salon ; un
 autre compte ou un autre salon est journalisé `ignored` (et, pour le salon, redit à
 l'utilisateur) sans arrêter l'attente. Un dispatch qui ne nomme aucun compte compte, sauf pour une
@@ -638,7 +693,10 @@ Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
 itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
 `inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
-série). `Observe` écrit `nom[i]`.
+série). `Observe` écrit `nom[i]`. Avec `UntilRefused(refus)`, le premier 4xx est jugé par `refus` et
+**arrête la série** (une limite dont les refus comptent dans le quota) ; l'observation « requests
+accepted before the first refusal » en donne le rang, et une série finie sans refus est un
+`mismatch`. L'attente de la série conforme cite le refus attendu et le rang de la requête refusée.
 
 ## Capture Gateway
 
@@ -818,7 +876,8 @@ vraie socket).
   doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
-  (complément, écrit à partir de 1 ms).
+  (complément, écrit à partir de 1 ms). `run` dit aussi à la console chaque attente de créneau
+  (`GatewayRuntime.Notify` : « [wait] 5.5 s before the IDENTIFY of bot »), pas les compléments.
 - `plan` annonce 5,5 s par `IDENTIFY` après le premier d'un scénario ; l'attente du premier
   après le scénario précédent n'y est pas comptée.
 
@@ -956,7 +1015,7 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `step.start` / `step.end` | `title`, `trigger` ; `verdict`, `reason` |
 | `rest` | `attempt`, `via` (`raw`, `netcord`), `auth`, `method`, `route`, `path`, `query`, `request_headers`, `request_body`, `status`, `response_headers`, `response_body`, `elapsed_ms`, `since_interaction_ms` (route à jeton d'interaction) |
 | `human` | `handle`, `actor`, `instruction`, `completion`, `outcome` (`done`, `ignored`, `skipped`, `timeout`, `input-ended`, `interrupted`), `reason`, `waited_ms`, `evidence` |
-| `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` |
+| `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` ; `waited: false` quand l'attente dépasse le plafond |
 | `gateway.open` / `gateway.close` | `conn`, `handle`, `shard`, `transport`, `uri` ; `code`, `description`, `by` |
 | `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `filtered`, `auto`, `refused` |
 | `gateway.wait` | `handle`, `cause`, `wait_ms` |
@@ -1113,15 +1172,15 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
-| UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
+| UR-024 | 1.b, 4.b, 4.c, 7.b, 7.c si le rôle du bot est sous la position 3 (0.b) ; 3.a et 3.b sans `--steps 3` ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle propre est en haut de la liste | aucun connu ; 3.a s'arrête au premier refus (rôles que `$G1` avait = 250 − créations acceptées), 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : amendement 15F, § 4), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
 | UR-028 | 0.b (verdict) et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
 | UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
-| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, si 0.a est écartée par `--steps`, la limite de 15 arrive plus tôt (alternative de 5.x) |
-| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
+| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, sous une sélection sans 7 (0.a n'est alors pas ajoutée), la limite de 15 arrive plus tôt (alternative de 5.x) |
+| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, sous `--steps 1,2,3` seulement, 4 et 5 n'étant pas choisis |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.h ou 4.m si l'op 9 tardif d'une connexion dépossédée (environ 37 s après le transfert, observé, cause non établie, non modélisé) tombe dans leur échange (alternative « late INVALID_SESSION ») ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
 | UR-033 | 4.list (les salons proposés par le client, `NotAutomated`) ; hors geste passé ou expiré (3 gestes) ; 3.global et 3.run si 3.dm n'est pas `match` | aucun connu ; `data.resolved` (les deux gestes à option `CHANNEL`) se lit au résumé ou au JSONL, sa clé étant un ID |
@@ -1336,8 +1395,8 @@ Les prérequis sont ceux d'UR-005 (pas d'*Interactions Endpoint URL*, scope `app
 guilde sur le shard 1 de 2 (UR-044).
 
 **Commandes globales (UR-033 `3.global`, UR-049 `0.global`).** Chacune est créée par une étape, avec
-son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` : `sweep` ne liste que les commandes de
-guilde, donc après un processus tué il faut la supprimer à la main.
+son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` ; après un processus tué, `sweep` la
+retrouve à son nom `probe-urNNN…`.
 
 **Gestes terminés par tout `INTERACTION_CREATE` (UR-049).** Les deux gestes finissent sur n'importe
 quelle commande de l'opérateur dans le salon (`HumanCompletion.Event`), et la fenêtre de l'étape juge
@@ -1406,7 +1465,7 @@ pendant `6.run`. UR-125 (7), le clic après l'expulsion du bot, se joue dans UR-
 
 **Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes, le group DM et le
 DM avec le bot. La commande globale est créée par `POST` sous un nom propre à la run et supprimée au
-nettoyage ; `sweep` ne la liste pas, la supprimer à la main après un processus tué.
+nettoyage ; après un processus tué, `sweep` la retrouve.
 
 **UR-135, préparation en plus** (les lignes 1, 2 et 4 ci-dessus restent) :
 
@@ -1484,8 +1543,8 @@ ses rôles et son pseudo à lui rendre (en tête, `151.3`, que rien ne retire : 
 pas), le statut personnalisé (`1.b`), et en préparation les statuts à remettre et le lien d'invitation ;
 **UR-081** liste le sticker déposé (`7.a`), retiré par `7.e` seul (`GET` du sticker en 404 `10060`).
 
-**Effets qui restent** : les messages envoyés dans `$CH2`, et après un processus tué les commandes
-globales (`sweep` ne les liste pas).
+**Effets qui restent** : les messages envoyés dans `$CH2` ; après un processus tué, `sweep` retrouve
+les commandes globales.
 
 ### Effets qui restent après un run (MP-02A)
 
@@ -1497,7 +1556,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-003 | aucun : 3 n'est envoyée qu'à un bot sans avatar, et son nettoyage le retire ; si Discord refuse ce retrait (débit des changements d'avatar), le WebP de 1×1 reste | portail des développeurs |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
 | UR-010 | si Discord acceptait 4 en créant un post (un fil) dans `$Media`, le post : le `DELETE` du message sur `$Media` rendrait 404, lu « already gone » | observation « channel of the message » de 4 ; post « probe message <run> » (le salon qu'elle nomme peut être `$Media` : l'outil ne le supprime pas) |
-| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
+| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un timeout de 15.a si la run est tuée (le nettoyage le lève) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
 UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
 lisent `roles[0]` à `roles[4]`, chacune avec un `Cleanup` `PUT …/roles/{originalRole…}`, inscrit
@@ -1511,11 +1570,11 @@ n'inscrit rien.
 
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
-| UR-024 | les rôles du run sont supprimés ; 3.a consomme 250 créations de rôles (Discord peut plafonner les créations par jour, non documenté) : `--steps` sans `3.a` et `3.b` les évite | `sweep` retire les rôles `probe-…` d'un run interrompu |
+| UR-024 | les rôles du run sont supprimés, les positions lues en 0.b rendues ; 3.a, sur demande seulement, consomme jusqu'à 250 créations de rôles (environ 48 h de quota) | `sweep` retire les rôles `probe-…` d'un run interrompu, pas les positions renumérotées par 1.b |
 | UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles), et **les messages qu'il a écrits dans la dernière heure, dans tous les salons de `$G1`, sont purgés** : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés | observation « roles before the run » de 0.c |
 | UR-028 | aucun : le surnom posé est retiré, le rôle créé supprimé, le timeout de cinq minutes levé, et 0.a arrête le run si `$Second` avait un surnom ou un timeout | observations « … before the run » de 0.a |
 | UR-030 | aucun si le timeout est refusé (celui de `$Second`, 3.b, est levé). S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`), et 3.b est refusé | — |
-| UR-048 | les commandes du run sont supprimées (7.c remplace la liste de `$G1`, que 0.a veut vide) ; 24 créations du quota de 200 par jour et par guilde, jusqu'à 32 si Discord accepte ce qu'il devrait refuser | `sweep` retire les commandes `probe…` d'un run interrompu, que 0.a refuserait |
+| UR-048 | les commandes du run sont supprimées (7.c remplace la liste de `$G1`, que 0.a veut vide) ; 24 créations du quota de 200 par jour et par guilde, jusqu'à 32 si Discord accepte ce qu'il devrait refuser | `sweep` retire les commandes `probe-urNNN…` d'un run interrompu, que 0.a refuserait |
 | UR-051 | les commandes du run sont supprimées ; 4 créations du quota quotidien, jusqu'à 9 si Discord accepte ce qu'il devrait refuser | idem |
 | UR-025 | **le bot quitte `$G3`** (5.a), une guilde gardée pour cela : le réinviter à la main avant de relancer UR-025 ; `--steps 0,1,2,3,4,6,7` l'évite. Les autres scénarios ne l'utilisent pas | — (l'outil ne peut pas réinviter un bot) |
 
@@ -1544,9 +1603,12 @@ ce qui peut brouiller le résumé quand un nom est court ou courant. Le journal 
 UR-024 1.b porte sa propre fenêtre : un déplacement d'`@everyone` accepté dispatcherait un
 `GUILD_ROLE_UPDATE` qui, sans elle, tomberait dans le `Never` de la fenêtre de 2.a.
 
-UR-024 se termine par ses étapes 3.a et 3.b (la limite de 250 rôles) : elles viennent après les
-autres pour que `--steps` puisse les laisser. Un 429 de plus de cinq minutes n'est pas attendu par
-le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a `inconclusive`.
+UR-024 : 3.a et 3.b (la limite de 250 rôles) sont `OnRequest`, hors d'un run sans `--steps` : Discord
+accorde environ 250 créations de rôles par 48 h et par guilde, refus compris. Un 429 de plus de cinq
+minutes n'est pas attendu par le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a
+`inconclusive`. 0.b contrôle que le rôle du bot est à la position 3 ou au-dessus ; sinon 1.b, 4.b, 4.c,
+7.b et 7.c ne sont pas envoyées (`Needs`). `--steps 0,2,4` n'envoie ni 1.b ni 7.b, donc aucun
+rétablissement de positions.
 
 ### Effets qui restent après un run (MP-UR077)
 
@@ -1667,10 +1729,22 @@ Livré d'après l'[amendement 15F](../adr/0015-real-discord-probe-tool.md#amende
 de l'ADR 0015 (MP-01J, MP-01I, MP-UR163). Seul le group DM désigné par la configuration reste à
 faire (en fin de section).
 
-Fichiers de sûreté, relus ligne à ligne : `Rest/GuardExceptions.cs` (liste fermée),
-`Rest/TargetPolicy.cs` (état et contrôles), `Rest/MessageGuard.cs` (table des mentions, sans état),
-`Rest/SideEffectRoutes.cs` (routes à effet de bord, sans état), `Rest/GuardPayload.cs` (lecture d'un
-corps) et `Rest/MessageRoutes.cs` (classeur de routes).
+**Ce qui est relu ligne à ligne** (la liste fait foi dans `.opencode/agents/reviewer.md`, point 12,
+et toute différence ici est une erreur de ce fichier) :
+
+- fichiers : la fabrique des transports (`Live/LiveSession.cs`), le masquage (`Journal/`) ; dans
+  `Rest/`, `ProbeHttpHandler.cs` (point de sortie, hôte figé, appels à `TargetPolicy`),
+  `GuardExceptions.cs` (liste fermée), `TargetPolicy.cs` (état et contrôles), `MessageGuard.cs` (table
+  des mentions, sans état), `SideEffectRoutes.cs` (routes à effet de bord, sans état),
+  `GuardPayload.cs` (lecture d'un corps) et `MessageRoutes.cs` (classeur de routes) ; ailleurs,
+  `GatewayHostPolicy` (`GatewayRuntime.cs`) et `RefusingRestRequestHandler` (`NetCordGuards.cs`) ;
+- tout appel ajouté, retiré ou déplacé à `GuardExceptions.Allows` (`ScenarioBuilder.CheckGuards`),
+  `KnowBot`, `BeginScenario`, `AllowCreated`, `AllowCaptured`, `TrustTemporaryChannel`,
+  `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au constructeur de
+  `SendExemption` ;
+- tests : le test d'architecture de l'outil, `GuardExceptionTests`, les contrôles d'hôte et de cible
+  de `ProbeHttpHandlerTests`, les contrôles d'hôte de `GatewayCaptureTests` et de `RawGatewayTests`,
+  `NetCordGuardsTests`.
 
 **Liste fermée.** `GuardExceptions.Table` : des `GuardExceptionEntry(Scenario, Step, Kind)`, avec
 `GuardExceptionKind` `RealMentions` ou `SelfDirectMessage`. Elle contient
