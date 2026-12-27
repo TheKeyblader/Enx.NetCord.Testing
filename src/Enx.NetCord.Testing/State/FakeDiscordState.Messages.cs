@@ -826,8 +826,8 @@ internal sealed partial class FakeDiscordState
     /// its <c>allowed_mentions</c>. Without <paramref name="allowed"/>, the default of that message applies, whatever its creation allowed and
     /// whichever route edits it (<see cref="DefaultAllowedMentions"/>). A reply also concerns the author it cited when it was created, even once the
     /// replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned; without it, they are
-    /// mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit of a message goes through here, after its
-    /// content, components and flags are written.
+    /// mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that may rewrite the text goes through here,
+    /// after its content, components and flags are written, except <see cref="EditMessageContent"/>, which leaves the mentions as they are.
     /// </summary>
     private void RebuildEditedMentions(
         MessageEntity message,

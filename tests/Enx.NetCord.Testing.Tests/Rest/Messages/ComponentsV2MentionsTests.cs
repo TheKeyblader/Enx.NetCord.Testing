@@ -136,6 +136,24 @@ public sealed class ComponentsV2MentionsTests
         ComponentsV2MentionWorld.AssertOnly(edited);
     }
 
+    // Hypothesis, to confirm (UR-163): an empty content sent alone to a V2 message reads its stored components again.
+    [Fact]
+    [Parity(EditRoute)]
+    public async Task ModifyMessageAsync_EmptyContentAloneOnAComponentsV2Message_ReadsTheStoredComponentsAgain()
+    {
+        await using var discord = FakeDiscord.Create();
+        var world = new ComponentsV2MentionWorld(discord);
+        using var rest = discord.CreateRestClient();
+        var message = V2(world.Layout());
+        message.AllowedMentions = AllowedMentionsProperties.None;
+        var sent = await rest.SendMessageAsync(world.Channel, message, cancellationToken: Ct);
+
+        var edited = await rest.ModifyMessageAsync(world.Channel, sent.Id, m => m.Content = string.Empty, cancellationToken: Ct);
+
+        ComponentsV2MentionWorld.AssertOnly(sent);
+        world.AssertEverything(edited);
+    }
+
     [Fact]
     [Parity(EditRoute)]
     public async Task ModifyMessageAsync_TurningAMessageIntoComponentsV2_ReadsTheMentionsFromTheComponents()

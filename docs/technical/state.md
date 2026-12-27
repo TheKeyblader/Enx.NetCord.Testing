@@ -1588,7 +1588,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   | Texte | Mentionne | Source |
   | --- | --- | --- |
   | Text Display d'un message V2 | oui | documenté (`components/reference.mdx`, « Text Display » ; `message.mdx`, « Allowed Mentions Object », « Edit Message ») |
-  | libellés de boutons et d'options, placeholders, descriptions de miniature et de galerie | non | hypothèse : aucune page ne les dit notifiants (`message.mdx` parle du « content of components ») |
+  | libellés de boutons et d'options, placeholders, descriptions de miniature et de galerie | non | hypothèse, à confirmer (UR-163) : aucune page ne les dit notifiants (`message.mdx` parle du « content of components ») |
 
 - **Mentions par défaut** (`ApplyMentions`, `FakeDiscordState.Messages.cs`, seule écriture de `mentions`,
   `mention_roles` et `mention_everyone`). Sans `allowed_mentions`, `DefaultAllowedMentions(message)` donne le défaut du
@@ -1607,13 +1607,14 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
   restent nuls ou faux pour tout autre message (forward, message système de pin, message d'interaction, référence
-  abandonnée avec `fail_if_not_exists` faux). Trois chemins éditent un message, tous passent par cette méthode après
-  avoir écrit contenu, composants et drapeaux : `EditMessage` (route de salon et seed),
+  abandonnée avec `fail_if_not_exists` faux). Trois chemins d'édition passent par cette méthode après avoir écrit
+  contenu, composants et drapeaux (`EditMessageContent` excepté, ci-dessous) : `EditMessage` (route de salon et seed),
   `ApplyInteractionEditUnderLock` (éditions par jeton) et `UpdateSourceMessageUnderLock` (callback 7) ; les deux
   derniers atteignent une réponse du bot quand une interaction sur son composant en fait la réponse originale. Les
   mentions ne sont reconstruites que si l'édition réécrit le texte : elle envoie `content` (vide ou `null` compris),
   ou elle envoie `components` à un message qui est Components V2 **après** elle (message déjà V2, ou que l'édition
-  fait passer en V2). Sinon elles restent, quoi que dise l'`allowed_mentions` de l'édition : en particulier, les
+  fait passer en V2). `content` vide ou `null` envoyé seul à un message V2 : mentions relues dans les composants
+  stockés ; hypothèse, à confirmer (UR-163). Sinon elles restent, quoi que dise l'`allowed_mentions` de l'édition : en particulier, les
   seuls `components` d'un message non V2 ne reconstruisent rien. `ApplyMentions` lit le texte (ci-dessus) selon
   l'`allowed_mentions` de l'édition, sinon selon le défaut du message, quoi qu'ait permis la création, puis ajoute
   l'auteur cité :
