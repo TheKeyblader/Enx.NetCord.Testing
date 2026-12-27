@@ -267,6 +267,7 @@ public sealed class ModifyMessageTests
     [Parity("50005")]
     public async Task ModifyMessageAsync_MessageOfAnotherUser_Returns403CannotEditAndChangesNothing()
     {
+        // Status and code observed on Discord for a message of another user in a DM (UR-011, step 4.a); extrapolated to a guild channel.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

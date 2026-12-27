@@ -1016,6 +1016,11 @@ La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des co
 | édition qui conserve un `attachments[].id` que le message n'a pas | état (phase 2), `DiscordError.AttachmentNotFound` | à `attachments.N` (`data.attachments.N` au callback 7) : `ATTACHMENT_NOT_FOUND` « Attachment data not found » ([`state.md`](state.md), « Pièces conservées par une édition ») |
 | `GET …/messages` avec plusieurs curseurs | `MessageValidators.ReadWindow` | pas d'erreur : `around`, sinon `after`, sinon `before` |
 | `nonce` | `MessageValidators.ReadNonce` | rendu dans le type JSON reçu (nombre ou chaîne), en REST et dans `MESSAGE_CREATE` ; NetCord lit les deux comme une chaîne |
+| `crosspost` hors d'un salon d'annonces (salon de guilde) | état (`CrosspostMessage`, après `10003`/`50001`/`10008`) | 403 `50001` « Missing Access » (`MissingAccess`) ; la cause est le type de salon |
+| `crosspost` dans un DM | état | 403 `50003` |
+| `bulk-delete` dans un DM | état (le type du salon avant les messages) | 403 `50003` « Cannot execute action on a DM channel » |
+| `DELETE` dans un DM du message de l'autre partie | état | 403 `50003` |
+| `PATCH` du contenu du message d'un autre auteur | état | 403 `50005` « Cannot edit a message authored by another user » |
 | envoi dans une catégorie, un forum ou un media | état | 400 `50008` « Cannot send messages in a non-text channel » (`40058` n'est plus produit) |
 | `GET …/messages` d'une catégorie, d'un forum ou d'un media | état | 200 `[]` |
 | `bulk-delete` dans une catégorie, un forum ou un media | état | 204 ; aucun ID n'y désigne un message, rien n'est publié |
@@ -1043,6 +1048,8 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | `nonce` | nombre rendu en nombre (8, seul `123` envoyé) | chaîne rendue en chaîne ; `enforce_nonce` compare le texte : `123` et `"123"` sont le même nonce |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
+| `crosspost` hors d'annonces | 403 `50001` sur un salon texte (3), le même bot crossposte dans un salon d'annonces (9.l) | les autres types à messages (voix, stage) ; ordre `10008` puis type ; `50003` en DM, non observé |
+| `50003`, `50005` | `bulk-delete` en DM, type jugé avant les messages (2.c) ; `DELETE` en DM du message de l'autre partie (6) ; édition en DM du message d'un autre (4.a) | group DM ; `50005` dans un salon de guilde |
 
 ## Réactions : `10014` (emoji), `30010`, `type`
 
