@@ -337,7 +337,7 @@ internal static partial class PlanRenderer
     {
         if (expectation.Ordered.Count > 0)
         {
-            lines.Add($"{Indent}{pad}in order {string.Join(", ", expectation.Ordered.Select(m => m.Describe()))}");
+            lines.Add($"{Indent}{pad}in order {string.Join(", ", expectation.GroupTexts())}");
             foreach (var observed in expectation.Ordered.Where(m => m.ObservedPaths.Count > 0))
             {
                 lines.Add($"{Indent}{pad}observe {observed.Name}: {string.Join(", ", observed.ObservedPaths)}");

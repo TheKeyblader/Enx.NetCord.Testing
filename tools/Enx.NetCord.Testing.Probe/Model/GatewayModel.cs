@@ -111,8 +111,9 @@ internal sealed record NamedDispatchAlternative(string Label, DispatchExpectatio
 
 /// <summary>
 /// What a window of dispatches must hold (ADR 0015 section 3): the dispatches that must arrive, in this order (other
-/// dispatches of the scope may come between), and those that must not arrive. The window closes after
-/// <see cref="Quiet"/> without a dispatch of the scope, <see cref="Max"/> at the most.
+/// dispatches of the scope may come between), and those that must not arrive. A group of consecutive dispatches may be declared
+/// as arriving in any order between them. The window closes after <see cref="Quiet"/> without a dispatch of the scope,
+/// <see cref="Max"/> at the most.
 /// </summary>
 internal sealed record DispatchExpectation
 {
@@ -127,6 +128,28 @@ internal sealed record DispatchExpectation
 
     /// <summary>The dispatches that must arrive, in order.</summary>
     public ImmutableList<DispatchMatcher> Ordered { get; init; } = [];
+
+    /// <summary>The runs of <see cref="Ordered"/> whose dispatches arrive in any order between them.</summary>
+    public ImmutableList<(int Start, int Count)> Unordered { get; init; } = [];
+
+    /// <summary><see cref="Ordered"/> cut into its successive groups: one dispatch, or a run that arrives in any order.</summary>
+    public IEnumerable<IReadOnlyList<DispatchMatcher>> Groups()
+    {
+        for (var i = 0; i < Ordered.Count; )
+        {
+            var count = Unordered.FirstOrDefault(run => run.Start == i).Count;
+            count = Math.Max(count, 1);
+            yield return Ordered.GetRange(i, count);
+            i += count;
+        }
+    }
+
+    /// <summary>The groups as the plan and the journal write them.</summary>
+    public IEnumerable<string> GroupTexts() =>
+        Groups()
+            .Select(group =>
+                group.Count == 1 ? group[0].Describe() : $"({string.Join(" and ", group.Select(m => m.Describe()))}, in any order)"
+            );
 
     /// <summary>The dispatches that must not arrive in the window.</summary>
     public ImmutableList<DispatchMatcher> Forbidden { get; init; } = [];
@@ -163,6 +186,25 @@ internal sealed class DispatchWindowBuilder
     public DispatchWindowBuilder InOrder(params DispatchMatcher[] dispatches)
     {
         _value = _value with { Ordered = _value.Ordered.AddRange(dispatches) };
+        return this;
+    }
+
+    /// <summary>
+    /// These dispatches arrive, in any order between them: after those declared before, and before those declared after. Their
+    /// event names differ, so that none can take the frame of another.
+    /// </summary>
+    public DispatchWindowBuilder AnyOrder(params DispatchMatcher[] dispatches)
+    {
+        if (dispatches.Length < 2 || dispatches.Select(d => d.Name).Distinct().Count() != dispatches.Length)
+        {
+            throw new ScenarioException("AnyOrder(…) takes at least two dispatches of different events.");
+        }
+
+        _value = _value with
+        {
+            Unordered = _value.Unordered.Add((_value.Ordered.Count, dispatches.Length)),
+            Ordered = _value.Ordered.AddRange(dispatches),
+        };
         return this;
     }
 

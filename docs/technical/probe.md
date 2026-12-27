@@ -751,7 +751,7 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
 
 ### Fenêtres de dispatchs
 
-`DispatchWindowBuilder` : `Scope(ref…)`, `InOrder(…)`, `Never(…)`, `Or(label, …)`,
+`DispatchWindowBuilder` : `Scope(ref…)`, `InOrder(…)`, `AnyOrder(…)`, `Never(…)`, `Or(label, …)`,
 `Window(quiet, max)` ; `Dispatch.Named(nom)` puis `Where(chemin de d, Json.…)`, `OnShard(n)`,
 `Observing(chemins)`.
 
@@ -764,8 +764,11 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
 - Portée (`DispatchEvaluator.InScope`) : `guild_id`, `channel_id`, ou `id` d'un event
   `CHANNEL_*` ou `GUILD_*`, parmi les `Ref` ; sans `Scope`, tout dispatch. Une frame `Dropped`
   n'est jamais dans la portée.
-- `InOrder` : sous-suite ordonnée ; `Never` : aucun dispatch correspondant ; une alternative
-  reconnue reste un `mismatch`.
+- `InOrder` : sous-suite ordonnée ; `AnyOrder` : au moins deux dispatchs d'events **différents**
+  (`ScenarioException` sinon), dans un ordre quelconque entre eux, après ce qui est déclaré avant et
+  avant ce qui est déclaré après (`DispatchExpectation.Unordered`, `Groups()`) ; `Never` : aucun
+  dispatch correspondant ; une alternative reconnue reste un `mismatch`. Le plan et le journal
+  écrivent un groupe `(A and B, in any order)` (`GroupTexts()`).
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
 - `match` d'un attendu principal qui porte un `Never`, avec une frame illisible (ni `op` ni `t`)
@@ -1245,13 +1248,12 @@ se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
 | `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
 
 **Ordre `MESSAGE_UPDATE` / `CHANNEL_PINS_UPDATE`.** Discord n'en a pas de stable (observé le
-2026-12-27) et une fenêtre n'attend qu'un ordre (`DispatchExpectation.Ordered`) : chaque étape de
-pin ou de dépin n'en contrôle donc qu'**un**, et les deux ordres réels sont `match`. Pin, suivi du
-message système : `MESSAGE_UPDATE` à 1.a, 6.c et 6.s, `CHANNEL_PINS_UPDATE` à 2.c, 6.g et 6.w.
-7.j (pin, sans contrôle du message système) : `MESSAGE_UPDATE`.
-Dépin : `MESSAGE_UPDATE` à 1.c et 7.k, `CHANNEL_PINS_UPDATE` (et sa date) à 2.a, 6.p et 6.y. L'ordre
-observé se lit dans `observed_text` ; la présence des deux dispatchs d'un **même** geste n'est pas
-contrôlée par le verdict.
+2026-12-27) : chaque pin et dépin qui a une fenêtre exige **les deux**, dans un ordre quelconque
+(`DispatchWindowBuilder.AnyOrder`). Le message système d'un pin (1.a, 2.c, 6.c, 6.g, 6.s, 6.w) suit
+les deux ; chacune des places qu'il pourrait prendre avant est une alternative nommée. 7.j et 7.k
+exigent les deux sans contrôler le message système. La date de `CHANNEL_PINS_UPDATE` est contrôlée
+aux dépins (présente à 1.c et 6.y, `null` à 2.a et 6.p). L'ordre observé se lit dans
+`observed_text`.
 
 3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
 n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a

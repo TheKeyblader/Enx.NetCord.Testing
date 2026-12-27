@@ -133,20 +133,54 @@ public sealed class Ur017ScenarioTests
     }
 
     [Theory]
-    [InlineData("1.a", "MESSAGE_UPDATE")]
-    [InlineData("2.c", "CHANNEL_PINS_UPDATE")]
-    public void Evaluate_APinWhoseSystemMessageComesFirst_NamesIt(string step, string checkedFact)
+    [InlineData("SUP", "the system message comes before both facts")]
+    [InlineData("USP", "the system message comes between MESSAGE_UPDATE and CHANNEL_PINS_UPDATE")]
+    [InlineData("PSU", "the system message comes between CHANNEL_PINS_UPDATE and MESSAGE_UPDATE")]
+    public void Evaluate_APinWhoseSystemMessageDoesNotFollowBothFacts_NamesIt(string order, string alternative)
     {
-        var id = step == "1.a" ? "21" : "22";
+        var frames = new Dictionary<char, (string, string)>
+        {
+            ['S'] = ("MESSAGE_CREATE", SystemMessageOf("21")),
+            ['U'] = ("MESSAGE_UPDATE", """{"id":"21","channel_id":"10","pinned":true}"""),
+            ['P'] = ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}"""),
+        };
 
-        var result = Evaluate(
-            step,
-            ("MESSAGE_CREATE", SystemMessageOf(id)),
-            ("MESSAGE_UPDATE", $$"""{"id":"{{id}}","channel_id":"10","pinned":true}"""),
-            ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}""")
+        var result = Evaluate("1.a", [.. order.Select(letter => frames[letter])]);
+
+        Assert.Equal((Verdict.Mismatch, alternative), (result.Verdict, result.Alternative));
+    }
+
+    [Theory]
+    [InlineData("1.a", "21", true)]
+    [InlineData("2.c", "22", true)]
+    [InlineData("1.c", "22", false)]
+    [InlineData("2.a", "21", false)]
+    public void Evaluate_APinOrAnUnpinWithOneOfTheTwoFacts_IsAMismatch(string step, string id, bool pinned)
+    {
+        var date = step == "2.a" ? "null" : $"\"{AfterA}\"";
+        var message = ("MESSAGE_UPDATE", $$"""{"id":"{{id}}","channel_id":"10","pinned":{{(pinned ? "true" : "false")}}}""");
+        var pins = ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":{{date}}}""");
+        (string, string)[] system = pinned ? [("MESSAGE_CREATE", SystemMessageOf(id))] : [];
+
+        Assert.Equal(Verdict.Mismatch, Evaluate(step, [message, .. system]).Verdict);
+        Assert.Equal(Verdict.Mismatch, Evaluate(step, [pins, .. system]).Verdict);
+    }
+
+    [Fact]
+    public void Plan_EveryPinAndUnpinWindowRequiresBothFactsInAnyOrder()
+    {
+        var windows = Scenario.Steps.Where(s => s.Dispatches is not null && s.Request?.Route.Template.Contains("/pins/") == true).ToList();
+
+        Assert.Equal(
+            ["1.a", "1.c", "2.a", "2.c", "6.c", "6.g", "6.p", "6.s", "6.w", "6.y", "7.j", "7.k"],
+            windows.Select(s => s.Number).Where(n => n != "1.b")
         );
-
-        Assert.Equal($"the system message comes before {checkedFact}", result.Alternative);
+        Assert.All(windows.Where(s => s.Number != "1.b"), s =>
+            Assert.Equal(
+                ["CHANNEL_PINS_UPDATE", "MESSAGE_UPDATE"],
+                s.Dispatches!.Expectation.Groups().First().Select(m => m.Name).Order(StringComparer.Ordinal)
+            )
+        );
     }
 
     [Theory]
@@ -162,7 +196,11 @@ public sealed class Ur017ScenarioTests
     [Fact]
     public void Evaluate_TheUnpinOfTheOnlyPin_RefusesADate()
     {
-        var result = Evaluate("2.a", ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}"""));
+        var result = Evaluate(
+            "2.a",
+            ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}"""),
+            ("MESSAGE_UPDATE", """{"id":"21","channel_id":"10","pinned":false}""")
+        );
 
         Assert.Equal("a date is sent although no pin is left", result.Alternative);
     }

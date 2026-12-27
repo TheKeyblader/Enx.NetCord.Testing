@@ -10,9 +10,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// the capturing transport, in a window that opens before the request and closes after 2 s without a dispatch of its scope. A step
 /// whose dispatches a later window could take for its own has a window too.
 /// <para>
-/// Discord does not keep <c>MESSAGE_UPDATE</c> and <c>CHANNEL_PINS_UPDATE</c> in a stable order, and a window expects one order
-/// only: each pin or unpin step checks one of the two, so that either order matches. The presence of both is covered by the steps
-/// together, and the order of each step is read in <c>observed_text</c>.
+/// Discord does not keep <c>MESSAGE_UPDATE</c> and <c>CHANNEL_PINS_UPDATE</c> in a stable order: each pin or unpin step with a
+/// window requires both, in any order, and the order of each step is read in <c>observed_text</c>.
 /// </para>
 /// </summary>
 internal sealed class Ur017Pins : IProbeScenario
@@ -94,7 +93,7 @@ internal sealed class Ur017Pins : IProbeScenario
             "6: UR-143, and the pins read back (GET channel, GET pins, a valid before), in a new channel of its own; 6.q reads the channel after the unpin of 6.p, and 6.r to 6.z, added to the point, pin two messages, delete the newest, unpin a message that is not pinned and read the channel again"
         );
         scenario.Deviation(
-            "a window of dispatches expects one order, and Discord has no stable order between MESSAGE_UPDATE and CHANNEL_PINS_UPDATE: 1.a, 6.c and 6.s check MESSAGE_UPDATE then the system message, 2.c, 6.g and 6.w CHANNEL_PINS_UPDATE then the system message; 1.c and 7.k check MESSAGE_UPDATE of an unpin, 2.a, 6.p and 6.y its CHANNEL_PINS_UPDATE; the order is read in observed_text"
+            "Discord has no stable order between MESSAGE_UPDATE and CHANNEL_PINS_UPDATE: each pin and unpin with a window requires both, in any order (the point writes one order); the order is read in observed_text"
         );
         scenario.Deviation("4.c: the absence of TYPING_START in a category only means something if 4.0 is a match");
         scenario.Deviation(
@@ -116,7 +115,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("1.a", "pin $M for the first time (MESSAGE_UPDATE before the system message)")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{pinned}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), pinned, Updated(pinned, true)));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), pinned));
 
         scenario
             .Step("1.b", "pin $M again (idempotent, no fact)")
@@ -125,10 +124,13 @@ internal sealed class Ur017Pins : IProbeScenario
             .ExpectDispatches(bot, window => window.Scope(channel).Never("MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"));
 
         scenario
-            .Step("1.c", "unpin a message that was never pinned (MESSAGE_UPDATE is still sent)")
+            .Step("1.c", "unpin a message that was never pinned (both facts are still sent)")
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{spare}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Unpin(window.Scope(channel), Updated(spare, false)));
+            .ExpectDispatches(bot, window =>
+                Unpin(window.Scope(channel), spare, Json.Present)
+                    .Or("a null date although a pin is left", other => other.AnyOrder(Updated(spare, false), PinsUpdate(Json.Null)))
+            );
 
         scenario
             .Step("1.d", "read the channel: a single system message")
@@ -156,8 +158,8 @@ internal sealed class Ur017Pins : IProbeScenario
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{pinned}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
-                Unpin(window.Scope(channel), PinsUpdate(Json.Null))
-                    .Or("a date is sent although no pin is left", other => other.InOrder(PinsUpdate(Json.Present)))
+                Unpin(window.Scope(channel), pinned, Json.Null)
+                    .Or("a date is sent although no pin is left", other => other.AnyOrder(Updated(pinned, false), PinsUpdate(Json.Present)))
             );
 
         scenario
@@ -176,7 +178,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("2.c", "pin $M2, which step 2.d will delete")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{spare}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), spare, PinsUpdate()));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), spare));
 
         scenario
             .Step("2.d", "delete the pinned message: no CHANNEL_PINS_UPDATE")
@@ -315,7 +317,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("6.c", "pin A")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{first}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), first, Updated(first, true)));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), first));
 
         scenario
             .Step("6.d", "read the channel: last_pin_timestamp after A")
@@ -331,7 +333,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("6.g", "pin B")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{second}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), second, PinsUpdate()));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), second));
 
         scenario
             .Step("6.h", "read the channel: REST format of last_pin_timestamp, after B")
@@ -432,8 +434,8 @@ internal sealed class Ur017Pins : IProbeScenario
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{third}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
-                Unpin(window.Scope(channel), PinsUpdate(Json.Null))
-                    .Or("the date of a deleted pin is sent", other => other.InOrder(PinsUpdate(Json.Present)))
+                Unpin(window.Scope(channel), third, Json.Null)
+                    .Or("the date of a deleted pin is sent", other => other.AnyOrder(Updated(third, false), PinsUpdate(Json.Present)))
             );
 
         scenario
@@ -461,7 +463,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("6.s", "pin D")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{older}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), older, Updated(older, true)));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), older));
 
         scenario
             .Step("6.t", "read the channel: last_pin_timestamp after D")
@@ -477,7 +479,7 @@ internal sealed class Ur017Pins : IProbeScenario
             .Step("6.w", "pin E")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{newer}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), newer, PinsUpdate()));
+            .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), newer));
 
         scenario
             .Step("6.w1", "read the channel: last_pin_timestamp after E")
@@ -496,8 +498,8 @@ internal sealed class Ur017Pins : IProbeScenario
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/pins/{neverPinned}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
-                Unpin(window.Scope(channel), PinsUpdate(Json.Present))
-                    .Or("a null date although a pin is left", other => other.InOrder(PinsUpdate(Json.Null)))
+                Unpin(window.Scope(channel), neverPinned, Json.Present)
+                    .Or("a null date although a pin is left", other => other.AnyOrder(Updated(neverPinned, false), PinsUpdate(Json.Null)))
             );
 
         scenario
@@ -644,20 +646,30 @@ internal sealed class Ur017Pins : IProbeScenario
 
     private static void NotEdited(DispatchWindowBuilder window, Ref message, bool pinned) =>
         window
-            .InOrder(Updated(message, pinned).Where("edited_timestamp", Json.Null))
-            .Or("edited_timestamp is set", other => other.InOrder(Updated(message, pinned).Where("edited_timestamp", Json.Present)));
+            .AnyOrder(Updated(message, pinned).Where("edited_timestamp", Json.Null), PinsUpdate())
+            .Or("edited_timestamp is set", other =>
+                other.AnyOrder(Updated(message, pinned).Where("edited_timestamp", Json.Present), PinsUpdate())
+            );
 
-    // One of the two facts of a pin (MESSAGE_UPDATE or CHANNEL_PINS_UPDATE), then the system message, which follows both.
-    private static void Pin(ScenarioBuilder scenario, DispatchWindowBuilder window, Ref message, DispatchMatcher fact) =>
+    // The two facts of a pin, in either order, then the system message, which follows both.
+    private static void Pin(ScenarioBuilder scenario, DispatchWindowBuilder window, Ref message)
+    {
+        var update = Updated(message, true);
+        var pins = PinsUpdate();
+        var system = SystemMessage(scenario, message);
         window
-            .InOrder(fact, SystemMessage(scenario, message))
-            .Or($"the system message comes before {fact.Name}", other => other.InOrder(SystemMessage(scenario, message), fact))
-            .Or("no system message", other => other.InOrder(fact).Never(AnySystemMessage()));
+            .AnyOrder(update, pins)
+            .InOrder(system)
+            .Or("the system message comes before both facts", other => other.InOrder(system).AnyOrder(update, pins))
+            .Or("the system message comes between MESSAGE_UPDATE and CHANNEL_PINS_UPDATE", other => other.InOrder(update, system, pins))
+            .Or("the system message comes between CHANNEL_PINS_UPDATE and MESSAGE_UPDATE", other => other.InOrder(pins, system, update))
+            .Or("no system message", other => other.AnyOrder(update, pins).Never(AnySystemMessage()));
+    }
 
-    // One of the two facts of an unpin, pinned message or not; no system message.
-    private static DispatchWindowBuilder Unpin(DispatchWindowBuilder window, DispatchMatcher fact) =>
+    // The two facts of an unpin, pinned message or not, in either order; no system message.
+    private static DispatchWindowBuilder Unpin(DispatchWindowBuilder window, Ref message, JsonExpectation pinDate) =>
         window
-            .InOrder(fact)
+            .AnyOrder(Updated(message, false), PinsUpdate(pinDate))
             .Never(AnySystemMessage())
             .Or(Former("no dispatch"), other => other.Never("MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE").Never(AnySystemMessage()));
 

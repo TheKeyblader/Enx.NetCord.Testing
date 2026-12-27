@@ -403,7 +403,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Gateway** : `scenario.Gateway("bot", intents, shards)` **déclare** un client, `Step(…).Connect(bot)` le
   connecte (une seule fois : trois passes d'intents = trois handles) ; `ExpectDispatches(bot, w =>
   w.Scope(channel).InOrder(Dispatch.Named(…).Where("pinned", Json.Is(true))).Never(…).Or(…))` s'ajoute à
-  n'importe quelle étape ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
+  n'importe quelle étape ; `w.AnyOrder(a, b)` exige des events différents dans un ordre quelconque (ordre
+  non stable chez Discord : ne contrôle pas un seul des deux, et donne à chaque alternative tous les faits
+  attendus, sinon elle masque un dispatch manquant) ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
   la voie brute (`Frames.Identify(TokenKind.Bot, …)`, `ExpectOp`, `ExpectClose`, `Frame.Quiet`, `Collect`).
   Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;

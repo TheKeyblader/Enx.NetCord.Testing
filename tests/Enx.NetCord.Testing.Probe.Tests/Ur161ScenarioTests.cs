@@ -155,9 +155,7 @@ public sealed class Ur161ScenarioTests
 
             return response;
         });
-        var running = fixture
-            .Runner(transport: transport)
-            .RunAsync(Scenario, GatewayFixture.Settings(), cancellationToken);
+        var running = fixture.Runner(transport: transport).RunAsync(Scenario, GatewayFixture.Settings(), cancellationToken);
         var outcome = await fixture.Time.CompleteRealAsync(running, fixture.Transports.World);
         Assert.True(outcome.Completed, outcome.AbortReason);
 
