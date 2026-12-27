@@ -1,0 +1,110 @@
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>The scenarios of MP-04D run in full against scripted transports: every gesture is played by the script.</summary>
+public sealed class Mp04dScenarioTests
+{
+    private const string CommandId = "1500000000000000888";
+
+    private static string Token(int gesture) => FakeTokens.Interaction($"SyntheticMp04dToken{gesture}0123456789");
+
+    private static string Interaction(int gesture, JsonObject? extra = null)
+    {
+        var data = new JsonObject
+        {
+            ["id"] = $"15000000000000009{gesture:00}",
+            ["type"] = 2,
+            ["token"] = Token(gesture),
+            ["guild_id"] = Ids.G1,
+            ["channel_id"] = Ids.TempChannel,
+            ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+            ["data"] = new JsonObject { ["id"] = CommandId },
+        };
+        foreach (var (name, value) in extra ?? [])
+        {
+            data[name] = value?.DeepClone();
+        }
+
+        return Wire.Dispatch("INTERACTION_CREATE", 10 + gesture, data.ToJsonString());
+    }
+
+    private static ProbeRestResponse Answer(ProbeRestRequest request) =>
+        request switch
+        {
+            { Method.Method: "POST", RouteTemplate: var route } when route.EndsWith("/channels", StringComparison.Ordinal) => Replies.Json(
+                201,
+                $$"""{"id":"{{Ids.TempChannel}}"}"""
+            ),
+            { Method.Method: "POST", RouteTemplate: var route } when route.EndsWith("/commands", StringComparison.Ordinal) => Replies.Json(
+                201,
+                $$"""{"id":"{{CommandId}}"}"""
+            ),
+            { Method.Method: "DELETE" } => Replies.Json(200, "{}"),
+            _ => Replies.Empty(204),
+        };
+
+    /// <summary>Runs a whole scenario whose gestures are all the command of the run, and checks that no token is written.</summary>
+    private static async Task<(ScriptedTransport Transport, GatewayFixture Fixture)> PlayAsync(string id, int gestures)
+    {
+        var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
+        ScriptedWebSocketConnection? server = null;
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
+        var said = new List<string>();
+        var played = 0;
+        fixture.Say = text =>
+        {
+            said.Add(text);
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                server!.Push(Interaction(++played));
+            }
+        };
+        var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
+        var transport = new ScriptedTransport(Answer);
+
+        var outcome = await fixture.RunAsync(plan, transport: transport);
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Equal(gestures, played);
+        Assert.Equal(gestures, fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        Assert.DoesNotContain("inconclusive", fixture.Verdicts().Values);
+        var summary = SummaryWriter.Build(fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        for (var gesture = 1; gesture <= gestures; gesture++)
+        {
+            Assert.DoesNotContain(Token(gesture), fixture.Journal.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Token(gesture), summary, StringComparison.Ordinal);
+            Assert.All(said, line => Assert.DoesNotContain(Token(gesture), line, StringComparison.Ordinal));
+        }
+
+        return (transport, fixture);
+    }
+
+    [Fact]
+    public async Task Ur042_SendsBothCasesOnEveryRouteWithoutAddingOrDroppingAField()
+    {
+        var (transport, _) = await PlayAsync("UR-042", 2);
+
+        var exclusive = transport.Requests.Where(r => r.Step is "1.a" or "3.a" or "3.c" or "4.a").ToList();
+        Assert.Equal(4, exclusive.Count);
+        Assert.All(exclusive, request =>
+        {
+            var body = JsonNode.Parse(request.Body!)!;
+            var mentions = (body["data"] ?? body)["allowed_mentions"]!;
+            Assert.Equal("users", mentions["parse"]![0]!.GetValue<string>());
+            Assert.Equal("1", mentions["users"]![0]!.GetValue<string>());
+        });
+
+        var titled = transport.Requests.Where(r => r.Step is "2.a" or "3.b" or "3.d" or "4.b").ToList();
+        Assert.Equal(4, titled.Count);
+        Assert.All(titled, request =>
+        {
+            var body = JsonNode.Parse(request.Body!)!;
+            Assert.Equal(1025, (body["data"] ?? body)["attachments"]![0]!["title"]!.GetValue<string>().Length);
+        });
+    }
+}
