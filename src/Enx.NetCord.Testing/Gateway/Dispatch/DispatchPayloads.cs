@@ -40,7 +40,10 @@ internal sealed class MessageDeleteBulkPayload
     public string? GuildId { get; init; }
 }
 
-/// <summary>The partial emoji of a reaction event: <c>id</c> (<see langword="null"/> for a unicode emoji) and <c>name</c>.</summary>
+/// <summary>
+/// The partial emoji of a reaction event: <c>id</c> (<see langword="null"/> for a unicode emoji), <c>name</c>, and <c>animated</c> for an
+/// animated emoji.
+/// </summary>
 internal sealed class PartialEmojiPayload
 {
     /// <summary>Gets the custom emoji ID, or <see langword="null"/> for a unicode emoji (written as <c>null</c>).</summary>
@@ -50,6 +53,14 @@ internal sealed class PartialEmojiPayload
     /// <summary>Gets the unicode emoji, or the custom emoji's name.</summary>
     [JsonPropertyName("name")]
     public required string Name { get; init; }
+
+    /// <summary>
+    /// Gets whether the custom emoji is animated: « returned for animated emoji » (<c>emoji.mdx</c>, « Custom Emoji Examples »), so omitted
+    /// otherwise (the omission is a hypothesis, UR-077).
+    /// </summary>
+    [JsonPropertyName("animated")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Animated { get; init; }
 }
 
 /// <summary>The <c>d</c> of <c>MESSAGE_REACTION_ADD</c> (« Message Reaction Add Event Fields »).</summary>

@@ -1828,8 +1828,9 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
 - **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()`, choisi par
   `ReactionRoutes.AddOwn` (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des autres routes de
   réactions). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai (`ReactionWire`) ;
-  `ReactionAdded` porte l'emoji complet (les dispatchs `MESSAGE_REACTION_*` n'écrivent pas encore `animated`,
-  M3-03E).
+  `ReactionAdded`, `ReactionRemoved` et `ReactionEmojiCleared` portent l'emoji gardé par la réaction, pas celui
+  que nomme l'appelant ; leurs dispatchs écrivent `animated` selon la même règle ([`gateway.md`](gateway.md),
+  « Réactions »).
 - **Seed** : `SeedGuard.AddReaction` traduit `UnknownEmoji` en `InvalidOperationException` (table des messages de
   « Seed »). Un texte qui n'est pas un emoji reste une `ArgumentException`.
 - `ReactionEmoji.TryParse` ne juge que la forme.
@@ -1868,7 +1869,7 @@ routes et des events à implémenter (M4-REST-04, M3-03E) y figurent déjà.
 | nom de `name:id` ignoré ; la réaction porte le nom réel | hypothèse | UR-077 |
 | emoji d'une guilde sans le bot, ou `available: false` ⇒ `10014` ; emoji de l'application accepté | hypothèse | UR-077 ; MP-UR014B |
 | réaction existante rejointe sans résoudre l'emoji ; nom et `animated` figés à la création de la réaction | hypothèse | UR-077 |
-| `animated` écrit seulement s'il est vrai dans les réactions d'un message | hypothèse | UR-077 |
+| `animated` écrit seulement s'il est vrai dans les réactions d'un message et les events `MESSAGE_REACTION_*` | hypothèse ; présence pour un emoji animé documentée pour les events (`emoji.mdx`, « Custom Emoji Examples ») | UR-077 |
 | `GET …/reactions/{emoji_name}` d'un `name:id` inconnu ⇒ `[]` ; `DELETE` ⇒ 204 (comme une réaction absente) | hypothèse (observé pour un emoji Unicode inutilisé seulement, UR-014 § 1 et § 2) | UR-077 ; MP-UR014B |
 | à l'ajout, `10014` (emoji inconnu ou inutilisable) est rendu avant `30010` (21ᵉ emoji) | hypothèse | UR-077 |
 | nom d'emoji : 2 à 32 caractères (spec), parmi `A-Z a-z 0-9 _` ; un autre caractère ⇒ 400 `50035` `name` | longueur documentée ; jeu de caractères absent de la spec et des docs épinglées : hypothèse | UR-078 |

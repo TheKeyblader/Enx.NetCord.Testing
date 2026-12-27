@@ -104,5 +104,12 @@ internal static class ReactionDispatches
         );
     }
 
-    private static PartialEmojiPayload Emoji(ReactionEmoji emoji) => new() { Id = DispatchJson.OptionalId(emoji.Id), Name = emoji.Name };
+    // The facts carry the emoji the reaction stored when it was created, not the one a route named: its real name and animated.
+    private static PartialEmojiPayload Emoji(ReactionEmoji emoji) =>
+        new()
+        {
+            Id = DispatchJson.OptionalId(emoji.Id),
+            Name = emoji.Name,
+            Animated = emoji.Animated,
+        };
 }
