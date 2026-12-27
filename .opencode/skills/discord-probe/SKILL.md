@@ -305,10 +305,13 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
-  Community) : pas de clé de configuration facultative (une clé de `requires` absente fait refuser tout le
-  run), **sauf** quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
-  `Users:OtherBot`, `Users:Second`, UR-003 et UR-019) : elle est alors requise par ce scénario seul et
-  se déclare dans les prérequis du rapport. L'étape qui la lit est une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
+  Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
+  run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
+  `Users:OtherBot`, `Users:Second`, UR-003 et UR-019), elle est requise par ce scénario seul. Quand **une
+  seule étape** en a besoin, elle est **facultative** (`OptionalChannel`, `OptionalUser`) : absente de
+  `requires`, l'étape est `inconclusive` et le reste tourne ; dis-le par un `Deviation` (`plan` ne la liste
+  pas). Les deux se déclarent dans les prérequis du rapport. Sinon, l'étape qui fournit la précondition est
+  une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
   dépendent sont `inconclusive` d'elles-mêmes. Pour une création refusée dans une guilde non Community,
   l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression) ;
   pour un salon d'annonces, `guild without the NEWS feature`. Un **salon media** n'est pas créable par un

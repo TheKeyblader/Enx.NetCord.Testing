@@ -97,7 +97,8 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
 
 `ProbeConfiguration.FromPairs` reçoit des paires `Section:Clé` (user-secrets, puis variables
 `ENX_PROBE_*`, qui l'emportent). Clés : tableau de l'ADR 0015, § 6 ; `KnownKeys` liste celles
-que `configure` demande.
+que `configure` demande. `Channels:Media` (salon media de `$G1` créé à la main, un bot n'en crée
+pas) est facultative (UR-010 4).
 
 - Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
   une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
@@ -250,6 +251,12 @@ internal sealed class Ur900Example : IProbeScenario
   `probe-<objet>-<run>`. `replaces: "CH1"` déclare la substitution générale.
 - `GuildWithoutBot(alias)` rend la même `Ref` que `Guild(alias)` et déclare que le bot ne doit pas
   être membre de cette guilde au lancement ; `plan` l'écrit sur une ligne `absent`.
+- `OptionalChannel(alias)` et `OptionalUser(alias)` rendent la même `Ref` que `Channel` et `User`,
+  mais la clé est retirée de `Requires` : `run` ne la refuse pas quand elle manque, les étapes qui
+  l'envoient sont `inconclusive` (`RunState.Resolve` : `$Media is not configured (Channels:Media)`)
+  et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
+  Utilisées par UR-001 10.5 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
+  pas dans `requires`, le scénario les dit par un `Deviation`.
 
 ### Déclencheurs d'une étape
 

@@ -595,6 +595,30 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal([new KeyValuePair<string, string>("limit", "1")], harness.Request("4.b").Query);
     }
 
+    // --- Optional keys ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task OptionalKey_IsNotRequired_AndItsStepIsInconclusiveWithoutIt_WhileTheRestRuns()
+    {
+        var plan = ScenarioPlans.Build(
+            new Inline(s =>
+            {
+                s.Step("1", "send to the optional channel")
+                    .Rest(HttpMethod.Get, $"/channels/{s.OptionalChannel("Media")}")
+                    .Expect(Expect.Status(200));
+                s.Step("2", "read").Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}").Expect(Expect.Status(200));
+            })
+        );
+        var harness = ScenarioHarness.Create(_ => Replies.Json(200, "{}"));
+
+        await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Guilds:G1"], plan.Requires);
+        Assert.Equal("inconclusive", harness.Verdicts()["1"]);
+        Assert.Equal("match", harness.Verdicts()["2"]);
+        Assert.Equal("2", Assert.Single(harness.Transport.Requests).Step);
+    }
+
     // --- The cleanup of a value ---------------------------------------------------------------------------------------
 
     [Fact]

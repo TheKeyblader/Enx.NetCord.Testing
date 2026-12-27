@@ -133,6 +133,7 @@ internal sealed partial class ProbeConfiguration
         ("Users:OtherBot", "ID of another bot", false),
         ("SecondBot:ApplicationId", "optional second bot application (its token is typed at launch)", false),
         ("UserAgentUrl", "URL put in the User-Agent (default: a neutral one)", false),
+        ("Channels:Media", "a media channel of $G1 created by hand, which a bot cannot create ($Media)", false),
     ];
 
     private IEnumerable<KeyValuePair<string, string>> Section(string section) =>

@@ -16,6 +16,7 @@ internal sealed partial class ScenarioBuilder
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
     private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _optional = new(StringComparer.Ordinal);
 
     /// <summary>Plain references the plan was given (kept to compute the requirements).</summary>
     private readonly Dictionary<string, Ref> _configured = new(StringComparer.Ordinal);
@@ -39,6 +40,22 @@ internal sealed partial class ScenarioBuilder
 
     /// <summary>A configured user (<c>Operator</c>, <c>Second</c>, <c>OtherBot</c>).</summary>
     public Ref User(string alias) => Configured("Users", alias, "$" + alias);
+
+    /// <summary>
+    /// A configured channel the run does <b>not</b> require: without its key, the steps that send it are inconclusive and the
+    /// rest of the scenario runs. For a resource that only a human can create (a media channel). A key that is set is
+    /// validated and guarded like any other.
+    /// </summary>
+    public Ref OptionalChannel(string alias) => Optional(Channel(alias));
+
+    /// <summary>A configured user the run does <b>not</b> require, like <see cref="OptionalChannel"/>.</summary>
+    public Ref OptionalUser(string alias) => Optional(User(alias));
+
+    private Ref Optional(Ref reference)
+    {
+        _optional.Add(reference.ConfigurationKey!);
+        return reference;
+    }
 
     /// <summary>The application (<c>$APP</c>).</summary>
     public Ref Application { get; } = new(RefKind.Application, "$APP", "ApplicationId");
@@ -226,6 +243,7 @@ internal sealed partial class ScenarioBuilder
             }
         }
 
+        requires.ExceptWith(_optional);
         return new ProbePlan(
             id,
             title,
