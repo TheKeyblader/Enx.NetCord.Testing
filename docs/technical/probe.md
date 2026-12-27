@@ -671,7 +671,7 @@ refuser quel que soit le sort de `verification_level` ; il n'y a donc pas de `Cl
 restauration. Si la guilde changeait quand même (alternative « the guild was changed »), le nom et
 le niveau à remettre sont dans la réponse de 22.a au journal ; seul le niveau est observé.
 24.i et 24.j renvoient 21.b et 21.c au forum créé en 24.e.
-Les étapes 14 à 24 attendent ce que fait le fake, jamais observé ailleurs que ci-dessus.
+Sauf mention contraire ci-dessus, les attendus des étapes 14 à 24 sont des hypothèses du fake, pas des observations.
 UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé) et nomme « CHANNEL_PARENT_INVALID
 (current fake, before PAR-REST-02A) ».
 UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et

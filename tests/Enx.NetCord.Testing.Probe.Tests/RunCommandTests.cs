@@ -123,6 +123,22 @@ public sealed class RunCommandTests
         Assert.False(Directory.Exists(directory.Path) && Directory.GetFiles(directory.Path).Length > 0);
     }
 
+    [Theory]
+    [InlineData("y", ExitCodes.Completed)]
+    [InlineData("n", ExitCodes.Refused)]
+    public async Task RunAsync_ScenarioWithoutCosts_AsksYesOrNo(string answer, int expected)
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-904", s => s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}"));
+        var (services, console, transport, _) = Create(directory.Path, scenarios: [scenario], answers: answer);
+
+        var code = await ProbeApp.RunAsync(["run", "UR-904"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, code);
+        Assert.Equal("Run UR-904? [y/N] ", Assert.Single(console.Prompts));
+        Assert.Equal(expected == ExitCodes.Completed, transport.Requests.Any(r => r.Path == $"/channels/{Ids.CH1}"));
+    }
+
     [Fact]
     public async Task RunAsync_ScenarioWithDeclaredCosts_NeedsTheTypedScenarioId()
     {

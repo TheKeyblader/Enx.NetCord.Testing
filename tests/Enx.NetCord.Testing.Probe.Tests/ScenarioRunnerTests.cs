@@ -172,7 +172,7 @@ public sealed class ScenarioRunnerTests
             "101500",
             steps,
             "1.0.0+test",
-            "none (122 requests, about 61 s, 0 IDENTIFY)",
+            "quota channels-create: 19 (no documented limit: Discord may rate-limit the creation of channels in a guild) (127 requests, about 64 s, 0 IDENTIFY)",
             new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" },
             Ids.Bot
         );
