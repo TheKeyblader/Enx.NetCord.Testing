@@ -605,7 +605,8 @@ autres dispatchs).
   `PATCH /channels/{channel_id}` accepté d'un salon de guilde produit un `CHANNEL_UPDATE`, avec ou sans changement
   (observé, UR-010) ; un group DM, seulement si son nom ou son icône change. Sans date de pin, l'objet salon (group DM
   compris) **omet** `last_pin_timestamp`, même si le salon a déjà eu des pins, au contraire de `CHANNEL_PINS_UPDATE`
-  et de `GUILD_CREATE` (UR-142 ; « `GUILD_CREATE` »).
+  et de `GUILD_CREATE` (UR-142 ; « `GUILD_CREATE` »). Une catégorie n'a pas de `nsfw` (`CategoryChannelResponse`),
+  extrapolé de la réponse d'un `PATCH` (UR-010).
 - `CHANNEL_*` d'un group DM : `PrivateGroupChannelResponse` (`UserWire.ToGroupDmChannel`, l'objet de
   `GET /channels/{channel_id}`) avec `recipients` (le bot n'y figure pas), sans `guild_id`. NetCord le lit comme
   un `UnknownGuildChannel` de guilde 0, sans cache.
