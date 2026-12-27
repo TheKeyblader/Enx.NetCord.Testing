@@ -2030,6 +2030,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : si Discord accepte en retirant ou en remplaçant le caractère, faire de même dans `Rest/RestJson.cs` pour le seul cas concerné ; aligner `InvalidUnicodeBodyTests`, `errors.md` `50109`, `rest-pipeline.md` et E20.
 - **Réponse** : _(à remplir)_
 
+### UR-163 — Mentions d'un message Components V2 (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-MENTIONS-V2 (`fd0e1b0`, `98373a7`, merge `123833c`)
+- **Concerne** : `POST /channels/{channel_id}/messages`, `PATCH /channels/{channel_id}/messages/{message_id}` (`rest.md`), `callback:4`, `callback:7` (`interactions.md`) ; tests `ComponentsV2MentionsTests` (dont `ModifyMessageAsync_EmptyContentAloneOnAComponentsV2Message_ReadsTheStoredComponentsAgain`), `ComponentsV2MentionsInteractionTests` ; `docs/technical/state.md`, « Texte lu pour les mentions »
+- **Hypothèse / décision** : `message.mdx` dit que les mentions d'un message V2 viennent du contenu de ses composants. Deux points restent supposés. (a) Seuls les Text Display mentionnent ; les libellés, placeholders et descriptions de médias ne mentionnent pas. (b) Un `PATCH` qui n'envoie que `content` vide ou `null` sur un message V2 relit les mentions dans les composants stockés, selon l'`allowed_mentions` de ce `PATCH` ou le défaut.
+- **Procédure** : `$CH1`, bot avec `SEND_MESSAGES`, deux comptes humains `$A` et `$B` membres de `$G1`. Messages avec `flags: 32768`, sans `allowed_mentions` sauf indication. Noter `mentions` après chaque appel.
+  1. `POST` : un Text Display `<@$A>` et une section (Text Display « texte ») dont le bouton accessoire a le libellé `<@$B>`.
+  2. `POST` : une galerie dont un média a la description `<@$B>`, et une rangée avec un menu dont le placeholder et le libellé d'une option sont `<@$B>`.
+  3. `POST` : un Text Display `<@$A>` avec `allowed_mentions: {"parse":[]}` ; puis `PATCH` de ce message avec `{"content":null}`.
+- **Résultat attendu** : 1 ⇒ `[$A]` ; 2 ⇒ `[]` ; 3 ⇒ `[]` à la création, puis `[$A]`.
+- **Si différent** : 1 ou 2 ⇒ ajouter les textes concernés à `MentionTextsOf`. 3 reste `[]` ⇒ sur un message V2, ne reconstruire qu'à l'envoi de `components`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
