@@ -35,7 +35,8 @@ modifié) ; le journal la porte.
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
-UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092.
+UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080 (lectures seules),
+UR-081, UR-089, UR-092.
 
 ## Commandes
 
@@ -105,7 +106,9 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
 `ProbeConfiguration.FromPairs` reçoit des paires `Section:Clé` (user-secrets, puis variables
 `ENX_PROBE_*`, qui l'emportent). Clés : tableau de l'ADR 0015, § 6 ; `KnownKeys` liste celles
 que `configure` demande. `Channels:Media` (salon media de `$G1` créé à la main, un bot n'en crée
-pas) est facultative (UR-010 4 ; `4.0` en relit le type).
+pas) est facultative (UR-010 4 ; `4.0` en relit le type). `Guilds:G5` (seconde guilde du bot, avec au
+moins un emoji personnalisé) l'est aussi (UR-014 9.l, UR-078 6) ; la même valeur que `Guilds:G1` est
+refusée.
 
 - Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
   une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
@@ -150,8 +153,11 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   privilégiés, `remaining` et `max_concurrency`, shard de chaque guilde pour deux shards,
   scénarios lançables (clés présentes et guildes conformes à `Preflight.GuildProblem`, sinon
   `warn` avec la raison).
-- `sweep` liste salons, rôles et commandes de guilde `probe-…` (`probe…` pour une commande) des
-  guildes du bot, puis les supprime après un `y` ; il écrit aussi son journal (`sweep-….jsonl`).
+- `sweep` liste salons, rôles, commandes de guilde, emojis et stickers des guildes du bot, puis les
+  emojis de l'application, puis les supprime après un `y` ; il écrit aussi son journal
+  (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
+  (emoji, dont le nom n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans
+  égard à la casse : un « probe_x » de l'utilisateur n'est pas touché.
 
 ## Transport REST
 
@@ -208,7 +214,9 @@ connu (`RunState.Received`), `RequestFactory` pose `InteractionReceivedAt` et l'
 **Multipart** (`StepBuilder.Files`, `ProbeFile`) : `HandlerRestTransport` envoie
 `multipart/form-data`, `payload_json` (le corps JSON de l'étape) puis `files[n]`. Le contenu d'un
 fichier est un court texte du scénario ou des octets engendrés à l'envoi (`ProbeFile.Generated`,
-64 Mio au plus) : rien n'est lu sur le disque. La garde des cibles et le journal ne lisent que
+64 Mio au plus) : rien n'est lu sur le disque. Un formulaire à champs nommés, comme la création d'un
+sticker (`name`, `description`, `tags`, `file`, ce dernier binaire), ne peut pas être envoyé : ces
+étapes d'UR-080 sont `NotAutomated`. La garde des cibles et le journal ne lisent que
 `payload_json` ; `request_body` vaut `{payload_json, files: [{name, filename, content_type, size}]}`.
 Le délai d'une tentative gagne 1 s par Mio de corps.
 
@@ -292,6 +300,9 @@ internal sealed class Ur900Example : IProbeScenario
   pas dans `requires`, le scénario les dit par un `Deviation`. Une clé demandée à la fois comme
   obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`), tout comme
   la clé facultative d'un compte dont une étape humaine attend le geste (`ScenarioBuilder.Build`).
+- `OptionalGuild(alias)` (`Model/ScenarioBuilder.OptionalGuild.cs`) fait de même pour une guilde :
+  configurée, elle est dans la liste blanche comme toute `Guilds:*` ; `Preflight.RequireGuilds` ne
+  l'exige pas. Utilisée par UR-014 9.l et UR-078 6 (`Guilds:G5`).
 
 ### Déclencheurs d'une étape
 
@@ -488,7 +499,15 @@ Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il r
 (`SweepCanFind`) : un salon, un rôle ou une commande de guilde créés par un `POST` sous un nom
 `probe-…` (`probe` pour une commande). Sinon (DM, timeout, mute, ajout d'un membre, message,
 réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
-la création temporaire) et la requête qui défait.
+la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît pas les emojis ni les
+stickers : pour un emoji dont la création a été coupée, le geste dit à tort que `sweep` ne le trouve
+pas (il le liste, « Contrôles avant exécution »).
+
+**Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`, seule source) : un PNG, un GIF animé et un
+WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
+d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`), `plan` abrège le
+remplissage. **Exception** : le corps d'UR-078 4 dépasse 256 Kio et `BodySanitizer.Body` le tronque
+avant de remplacer l'image ; le début de son base64 (surtout du remplissage) reste au journal.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
 tout si le nettoyage inscrit par une autre étape envoie cette même requête (le timeout retiré
@@ -909,7 +928,12 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
 | UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
 | UR-011 | 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 4.c, 7.j, 7.k, 10.c à 10.e, 11, 12.a et 12.b n'ont jamais été observés |
-| UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
+| UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
+| UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
+| UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu, jamais observé ; avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
+| UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu, jamais observé |
+| UR-080 | 4.a à 4.d et 5 (formulaire multipart que l'outil n'envoie pas) ; 6 (sticker d'une guilde sans le bot) | aucun connu, jamais observé |
+| UR-081 | 7.b si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») |
@@ -1160,6 +1184,42 @@ UR-024 se termine par ses étapes 3.a et 3.b (la limite de 250 rôles) : elles v
 autres pour que `--steps` puisse les laisser. Un 429 de plus de cinq minutes n'est pas attendu par
 le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a `inconclusive`.
 
+### Effets qui restent après un run (MP-UR077)
+
+Chaque emoji et chaque rôle créés par UR-077, UR-078, UR-079 et UR-081 sont supprimés à la fin, y
+compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni sticker
+antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
+créations comptées dans le quota propre aux routes d'emojis, et le sticker déposé à la main pour
+UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`).
+
+**Lecture d'UR-081 2, 3 et 7.a** : seul l'élément `[0]` de `emojis` ou `stickers` est contrôlé, et
+`$G1` peut en porter d'autres. Chercher celui de la run (`probe_ur081_…`, `probe-ur081`) dans les
+observations « emojis » (2, 3) et « stickers of the event » (7.a), ou dans la frame du journal quand
+une alternative a répondu (elle n'observe rien en 2 et 3). La capture de 7.a lit aussi `[0]` : 7.b
+peut lire un autre sticker ; 6.a, 6.b, 6.c et 7.c jugent de même le premier élément.
+
+**Gestes à passer** : UR-077 4.a est demandé même si 0.a n'a pas créé l'emoji, et UR-081 7.d même
+sans sticker déposé à 7.a (un geste ne dépend d'aucune capture) ; la consigne dit de taper `skip`.
+
+Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS`, et de
+`MANAGE_ROLES` pour UR-081 ; UR-081 demande un emplacement de sticker libre.
+
+### Attendus des emojis et stickers que le fake ne fait pas
+
+Le fake ne livre que la liste des emojis d'une guilde, l'objet guilde et la règle des réactions
+(M4-REST-04A). Les attendus suivants viennent de la spec, des docs et de l'hypothèse du point ; il
+n'y a donc pas d'alternative « current fake », le fake répondant « non implémenté » :
+
+| Étapes | Route ou event | Tâche |
+| --- | --- | --- |
+| UR-077 0.a à 0.c, 5.b, 4.b ; UR-078 (sauf 0 et 1.c) ; UR-081 2, 3, 5, 8 | créer, lire, modifier, supprimer un emoji de guilde ou d'application | M4-REST-04 |
+| UR-077 2 (réaction avec l'emoji d'application `$AE`) | suppose la création d'un emoji d'application | M4-REST-04 |
+| UR-077 4.c à 4.f (emoji supprimé : réaction, lecture, retraits) et 5.c (ancien nom après renommage) | supposent la suppression et le renommage d'un emoji | M4-REST-04 |
+| UR-081 7.b et 7.c (lire un sticker, `stickers` de l'objet guilde) | routes et seed des stickers | M4-REST-04 |
+| UR-079 | routes des emojis d'application | M4-REST-04 |
+| UR-080 1 à 3 | routes des stickers | M4-REST-04 |
+| UR-081 2 à 4, 7, 8 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` | M3-03E |
+
 ### Attendus d'ordre qui ne sont pas encore le fake
 
 Libellés communs (`Scenarios/ScenarioLabels.cs`) :
@@ -1224,6 +1284,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 4 : inviter le bot, l'outil affiche l'URL OAuth2 | pas d'URL affichée ; UR-002 1 et 2 restent `NotAutomated` | MP-04B |
 | § 4 : `TempCategory` | absent | avec le premier scénario qui en a besoin |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
+| restes `probe-…` retirés par `sweep` | il couvre aussi les emojis (guilde, application) et les stickers ; les emojis s'appellent `probe_…`, leur nom n'ayant pas de tiret | — |
 
 ## Exceptions nommées et garde des mentions — à implémenter (MP-01J)
 

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
@@ -8,11 +9,21 @@ using Enx.NetCord.Testing.Probe.Rest;
 namespace Enx.NetCord.Testing.Probe.Commands;
 
 /// <summary><c>sweep</c>: removes the leftovers named <c>probe-…</c> of an interrupted run. Only the user starts it.</summary>
-internal static class SweepCommand
+internal static partial class SweepCommand
 {
     private sealed record Leftover(string Kind, string Name, string DeletePath, string Template);
 
-    /// <summary>Lists the channels, roles and guild commands <c>probe-…</c> of the whitelisted guilds, then deletes them after confirmation.</summary>
+    [GeneratedRegex(@"^probe_ur\d{3}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EmojiOfARun();
+
+    // A sticker takes a hyphen: a human uploads probe-ur081 (UR-081 7.a).
+    [GeneratedRegex(@"^probe[-_]ur\d{3}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StickerOfARun();
+
+    /// <summary>
+    /// Lists the channels and roles <c>probe-…</c>, the commands <c>probe…</c> and the emojis and stickers named after a point
+    /// (<c>probe_urNNN…</c>) of the whitelisted guilds, and the application emojis of that name, then deletes them after confirmation.
+    /// </summary>
     public static async Task<int> RunAsync(ProbeServices services, CancellationToken cancellationToken)
     {
         if (services.OpenSession is null)
@@ -36,6 +47,25 @@ internal static class SweepCommand
         foreach (var guild in bot.GuildIds)
         {
             await CollectAsync(session, guild, leftovers, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (session.Configuration.ApplicationId is { } application)
+        {
+            // Not of a guild: read once.
+            var emojis = await Preflight
+                .GetAsync(session, $"/applications/{application}/emojis", cancellationToken, "sweep")
+                .ConfigureAwait(false);
+            foreach (var item in ((emojis as JsonObject)?["items"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                Add(
+                    session,
+                    leftovers,
+                    "application emoji",
+                    item,
+                    id => $"/applications/{application}/emojis/{id}",
+                    "/applications/{app}/emojis/{id}"
+                );
+            }
         }
 
         if (leftovers.Count == 0)
@@ -101,6 +131,20 @@ internal static class SweepCommand
             Add(session, leftovers, "role", item, id => $"/guilds/{guild}/roles/{id}", "/guilds/{guild}/roles/{id}");
         }
 
+        var emojis =
+            await Preflight.GetAsync(session, $"/guilds/{guild}/emojis", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
+        foreach (var item in emojis?.OfType<JsonObject>() ?? [])
+        {
+            Add(session, leftovers, "emoji", item, id => $"/guilds/{guild}/emojis/{id}", "/guilds/{guild}/emojis/{id}");
+        }
+
+        var stickers =
+            await Preflight.GetAsync(session, $"/guilds/{guild}/stickers", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
+        foreach (var item in stickers?.OfType<JsonObject>() ?? [])
+        {
+            Add(session, leftovers, "sticker", item, id => $"/guilds/{guild}/stickers/{id}", "/guilds/{guild}/stickers/{id}");
+        }
+
         if (session.Configuration.ApplicationId is { } application)
         {
             var commands =
@@ -132,8 +176,16 @@ internal static class SweepCommand
     {
         var name = item["name"]?.ToString() ?? string.Empty;
         var id = item["id"]?.ToString();
-        var prefix = kind == "command" ? "probe" : "probe-";
-        if (id is null || !name.StartsWith(prefix, StringComparison.Ordinal))
+        // Emojis and stickers are the user's to name too, and "probe_x" can be theirs: the number of a point is asked for. An emoji
+        // name takes no hyphen, and the case of UR-079 1.c (probe_UR079_) is kept.
+        var ours = kind switch
+        {
+            "command" => name.StartsWith("probe", StringComparison.Ordinal),
+            "emoji" or "application emoji" => EmojiOfARun().IsMatch(name),
+            "sticker" => StickerOfARun().IsMatch(name),
+            _ => name.StartsWith("probe-", StringComparison.Ordinal),
+        };
+        if (id is null || !ours)
         {
             return;
         }
