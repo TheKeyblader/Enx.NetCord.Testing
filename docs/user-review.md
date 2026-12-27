@@ -2269,6 +2269,35 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `UpdateChannel`, `UpdateChannelPositions` ou `CreateGuildChannel`, tests et matrices.
 - **Réponse** : _(à remplir)_
 
+### UR-179 — Refus d'un sticker à l'envoi : `50081` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03E (`b4b9ccd`)
+- **Concerne** : `POST /channels/{channel_id}/messages`, `50081` ; `StickerMessageTests.SendMessageAsync_StickerTheMessageCannotTake_Is50081AndWritesNothing`, `…_InvalidStickerAndAnotherRefusal_AnswersTheOtherOne`, `…_RepeatedStickerId_KeepsEachOccurrence`
+- **Hypothèse / décision** : 400 `50081` pour un ID inconnu, d'une autre guilde, non `available`, ou en DM ; un ID répété est accepté ; une réponse à un message inconnu passe avant. Les docs disent seulement « stickers in the server » et donnent le code. Les stickers standard (packs), absents du fake, reçoivent aussi `50081`.
+- **Procédure** : `POST /channels/{id}/messages` avec `sticker_ids` : (1) un ID inventé ; (2) un sticker d'une autre guilde du bot ; (3) un sticker indisponible, si la guilde en a un ; (4) un sticker de guilde en DM ; (5) deux fois le même ID ; (6) un ID inventé avec une réponse à un message inconnu ; (7) un ID lu dans `GET /sticker-packs`.
+- **Résultat attendu** : 1 à 4 ⇒ 400 `50081`, aucun message ; 5 ⇒ 200, deux `sticker_items` ; 6 ⇒ `50035` à `message_reference` ; 7 ⇒ `50081` dans le fake, inconnu chez Discord.
+- **Si différent** : `ResolveMessageStickers`, tests, `errors.md`, `rest.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-180 — Stickers à l'édition et après suppression : `50080` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03E (`b4b9ccd`, `88ba06c`) ; choix de `50080` plutôt qu'une édition ignorée : orchestrateur, sur avis de la revue
+- **Concerne** : `PATCH /channels/{channel_id}/messages/{message_id}`, `callback:7`, `50080`, `50006`, `50035`, `50005` ; `StickerMessageTests` (`SendRequest_Patch…`, `GetMessageAsync_StickerRenamedThenDeleted_StillShowsItAsItWasSent`)
+- **Hypothèse / décision** : une édition n'ajoute ni ne remplace de sticker. Une autre liste non vide ⇒ 400 `50080` ; la même liste (mêmes ID, même ordre) est sans effet ; `[]` ou `null` retire. Le message garde l'`id`, le nom et le format copiés à l'envoi. Le code est documenté ; son emploi, son statut et son rang ne le sont pas.
+- **Procédure** : stickers S1 et S2 de la guilde, requêtes `curl` (NetCord n'a pas `sticker_ids` à l'édition). Envoyer A (texte et S1), B (texte seul), C (S1 seul), D (texte et S2).
+  1. `PATCH` A `sticker_ids: [S2]`, puis relire.
+  2. `PATCH` A `sticker_ids: [S1]`.
+  3. `PATCH` B `sticker_ids: [S1]`.
+  4. `PATCH` A `flags: 32768`, `content: null` et un composant texte, sans `sticker_ids`.
+  5. `PATCH` A `sticker_ids: []`, puis relire.
+  6. `PATCH` C `sticker_ids: []`.
+  7. Renommer S2 et relire D ; supprimer S2 et relire D ; `PATCH` D `sticker_ids: [S2]`.
+- **Résultat attendu** : 1 ⇒ 400 `50080`, A inchangé, aucun `MESSAGE_UPDATE` ; 2 ⇒ 200, S1 gardé ; 3 ⇒ 400 `50080` ; 4 ⇒ 400 `50035` à `sticker_ids` ; 5 ⇒ 200, `sticker_items` absent ; 6 ⇒ 400 `50006` ; 7 ⇒ ancien nom rendu à chaque relecture, puis 200.
+- **Si différent** : `EditMessage` (`FakeDiscordState.Messages.cs`), copie des stickers, tests, `rest.md`, `errors.md`, `rest-validation.md`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
