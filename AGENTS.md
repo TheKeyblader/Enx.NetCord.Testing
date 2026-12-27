@@ -260,8 +260,7 @@ l'orchestrateur a créée : `worktree_create` part d'une HEAD détachée) :
 2. Vérifie ensuite avec `pwd` et `git branch --show-current` que tu es dans le worktree et sur
    la branche attendue. Sinon, arrête-toi et signale-le dans ton rapport, sans rien écrire.
 3. Si la tâche touche du code, lance `dotnet tool restore` une fois : un nouveau worktree n'a pas
-   encore CSharpier. Exception : `reviewer` et `discord-prober`, dont la liste blanche n'a pas
-   `dotnet tool` ; l'orchestrateur lance CSharpier à leur place.
+   encore CSharpier.
 4. Travaille, builde, teste et **commite** dans le worktree (Conventional Commits, ID de tâche).
    N'écris jamais dans le checkout principal, ne fusionne pas, ne supprime pas le worktree :
    c'est le rôle de l'orchestrateur.
