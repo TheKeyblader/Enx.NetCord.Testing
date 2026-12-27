@@ -1506,8 +1506,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
   (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
   `UnknownMessageReference` si la réponse doit échouer) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
-  l'ID, les pièces jointes, l'entité, les mentions (reconstruites du contenu), `last_message_id` (le plus grand
-  ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
+  l'ID, les pièces jointes, l'entité, les mentions (lues dans son texte : « Texte lu pour les mentions »),
+  `last_message_id` (le plus grand ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
   vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
   stocké après `ResolveComponentMedia` : la route et le seed envoient le tableau normalisé ; une entrée sans composants
@@ -1577,6 +1577,19 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
   `JsonElement?` : une entrée d'édition sans liste passe `null`).
+- **Texte lu pour les mentions** (`MentionTextsOf`, `FakeDiscordState.Messages.cs`, seule sélection, commune à
+  tous les chemins) : le `content` du message ; pour un message `IS_COMPONENTS_V2`, qui n'en a pas, le `content`
+  de chacun de ses Text Display (type 10), à toute profondeur (conteneur, section), dans l'ordre du document
+  (`MessageComponents.TextDisplayContents`, qui sert aussi au total des 4 000 caractères). Chaque texte est lu
+  seul : une mention ne s'étend pas sur deux composants. `mentions` et `mention_roles` suivent l'ordre du document,
+  sans doublon. Un message qui n'est pas V2 ne lit que `content`, rangées de composants comprises (elles n'ont pas
+  de Text Display).
+
+  | Texte | Mentionne | Source |
+  | --- | --- | --- |
+  | Text Display d'un message V2 | oui | documenté (`components/reference.mdx`, « Text Display » ; `message.mdx`, « Allowed Mentions Object », « Edit Message ») |
+  | libellés de boutons et d'options, placeholders, descriptions de miniature et de galerie | non | hypothèse : aucune page ne les dit notifiants (`message.mdx` parle du « content of components ») |
+
 - **Mentions par défaut** (`ApplyMentions`, `FakeDiscordState.Messages.cs`, seule écriture de `mentions`,
   `mention_roles` et `mention_everyone`). Sans `allowed_mentions`, `DefaultAllowedMentions(message)` donne le défaut du
   **message écrit**, jamais celui de la route (`message.mdx`, « Default Settings for Allowed Mentions ») :
@@ -1594,14 +1607,16 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
   restent nuls ou faux pour tout autre message (forward, message système de pin, message d'interaction, référence
-  abandonnée avec `fail_if_not_exists` faux). Trois chemins reconstruisent les mentions, tous par cette méthode :
-  `EditMessage` (route de salon et seed), `ApplyInteractionEditUnderLock` (éditions par jeton) et
-  `UpdateSourceMessageUnderLock` (callback 7) ; les deux derniers atteignent une réponse du bot quand une interaction
-  sur son composant en fait la réponse originale. Tous trois ne le font que si `content` est envoyé (vide compris) :
-  sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. Limite : pour un message Components V2,
-  Discord reconstruit les mentions d'après `components` ; non modélisé (PAR-REST-MENTIONS-V2). `ApplyMentions` lit le
-  contenu selon l'`allowed_mentions` de l'édition, sinon selon le défaut du message (ci-dessus), quoi qu'ait permis la
-  création, puis ajoute l'auteur cité :
+  abandonnée avec `fail_if_not_exists` faux). Trois chemins éditent un message, tous passent par cette méthode après
+  avoir écrit contenu, composants et drapeaux : `EditMessage` (route de salon et seed),
+  `ApplyInteractionEditUnderLock` (éditions par jeton) et `UpdateSourceMessageUnderLock` (callback 7) ; les deux
+  derniers atteignent une réponse du bot quand une interaction sur son composant en fait la réponse originale. Les
+  mentions ne sont reconstruites que si l'édition réécrit le texte : elle envoie `content` (vide ou `null` compris),
+  ou elle envoie `components` à un message qui est Components V2 **après** elle (message déjà V2, ou que l'édition
+  fait passer en V2). Sinon elles restent, quoi que dise l'`allowed_mentions` de l'édition : en particulier, les
+  seuls `components` d'un message non V2 ne reconstruisent rien. `ApplyMentions` lit le texte (ci-dessus) selon
+  l'`allowed_mentions` de l'édition, sinon selon le défaut du message, quoi qu'ait permis la création, puis ajoute
+  l'auteur cité :
 
   | `allowed_mentions` de l'édition | auteur cité dans `mentions` (hors contenu) |
   | --- | --- |
@@ -1610,7 +1625,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 
   Une édition ne change pas ce qui est gardé : après une édition qui retire ou ajoute le ping, la suivante sans
   `allowed_mentions` revient au choix de la création. `EditMessageContent`, `CrosspostMessage` et les pins ne touchent
-  pas aux mentions.
+  pas aux mentions. Tests des messages V2 : `Rest/Messages/ComponentsV2MentionsTests`,
+  `Interactions/ComponentsV2MentionsInteractionTests`.
 
   **Hypothèse, à confirmer (UR-161)** : le sort de l'auteur cité à une édition sans `allowed_mentions`. Lecture
   contraire de `message.mdx` : « Edit Message » y applique les permissions par défaut, sans égard pour
