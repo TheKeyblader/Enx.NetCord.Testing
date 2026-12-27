@@ -103,7 +103,8 @@ que `configure` demande.
 - Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
   une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
   (`ApplicationId`, `SecondBot:ApplicationId`, `Guilds:*`, `Channels:*`, `Users:*`) qui n'est
-  pas un Snowflake de 15 à 20 chiffres.
+  pas un Snowflake de 15 à 20 chiffres ; `Guilds:G3` égale à une autre clé `Guilds:*` (UR-025 fait
+  quitter `$G3` au bot : une recopie lui ferait quitter une guilde encore utile).
 - Vues : `WhitelistedGuilds` (toutes les `Guilds:*`), `ConfiguredUsers`, `ConfiguredChannels`,
   `Operator`, `NonGuildIds`, `Aliases` (ID → `$G1`, `$APP`…), `Missing(requires)`.
 - `ConfigureCommand` refuse une saisie qui ressemble à un jeton, valide l'ensemble fusionné
@@ -272,17 +273,29 @@ internal sealed class Ur900Example : IProbeScenario
 écrit par `plan`, donc compté dans `plan_hash`). Le marquage est explicite, pas déduit du numéro
 `0.x` : plusieurs étapes `0.x` ont un `mismatch` connu qui ne doit rien bloquer (UR-010 0.a,
 0.b, 0.d, 0.e, « guild without … ») et d'autres ne conditionnent que les étapes qui citent leur
-capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux étapes sont marquées : UR-019 0.a
-(si `$Second` n'est pas lisible dans `$G1`, les requêtes suivantes ne prouvent rien) et UR-030 0.a
-(un bot déjà en timeout rend 2 illisible, et le nettoyage de 1 lèverait un timeout posé par
-quelqu'un).
+capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marquer une étape :
 
-**Pas de précondition devant les `PUT` de commandes** (UR-048 7, UR-051 5). L'attendu ne sait lire
-que des chemins : il ne peut pas dire « aucune commande hors celles du run », et juste avant le
-`PUT` les commandes du run sont là. Une précondition « liste vide » sur 0.a arrêterait toutes les
-étapes, pour un risque que seules les dernières portent. À la place : le `PUT` est en dernier, sous
-son numéro ; le coût dit avant la confirmation ce qui serait perdu et comment le voir
-(`--steps 0.a`, puis l'observation dans le résumé) ou l'éviter (`--steps`).
+- la suite ne prouve rien sans elle : UR-019 0.a (`$Second` lisible dans `$G1`) ;
+- une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**, ce que l'ADR 0015
+  § 7.4 interdit (l'outil ne supprime que ce qu'il a créé) :
+
+| Étape marquée | État qui arrête le run | Ce qui le supprimerait |
+| --- | --- | --- |
+| UR-027 0.a, 0.b | un ban d'`$OtherBot` ou de `$Second` | 2 et les nettoyages de 1, 3 et 5 |
+| UR-028 0.a | un surnom ou une date de timeout de `$Second` | les nettoyages de 3.b et 4.timeout |
+| UR-030 0.a | une date de timeout du bot (qui rendrait aussi 2 illisible) | le nettoyage de 1 |
+| UR-030 3.a | une date de timeout de `$Second` | le nettoyage de 3.b |
+| UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) |
+| UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe |
+
+`--steps` sans l'étape marquée contourne la garde : chaque `Cost.Destructive` concerné le dit,
+`RunCommand.Confirm` n'affichant que les coûts. Une liste de commandes vide est exigée en entier
+(l'attendu ne sait pas dire « aucune commande hors celles du run ») : pour garder des commandes, on
+lance sans 0.a ni le `PUT` (UR-048 : `--steps 0.b,1,2,3,4,5,6,8,9` ; UR-051 : `--steps 1,2,3`, 4
+lisant `[0]`). Discord peut rendre une date de timeout **passée** pour un membre libre (`guild.mdx`) :
+l'attendu ne compare pas de dates, la garde arrête donc aussi sur elle ; l'observation de l'étape la
+montre, et `--steps` sans la garde relance. UR-028 capture les noms en 0.b, à part de la garde, pour
+que ce relancement les garde.
 
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
@@ -761,8 +774,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : la garde refuse), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
-| UR-028 | 0.b et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
-| UR-030 | aucun ; le bot a `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE` | aucun connu |
+| UR-028 | 0.b (verdict) et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
+| UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
 | UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, la limite de 15 arrive plus tôt (alternative de 5.x) |
 | UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
@@ -841,11 +854,11 @@ UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le memb
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
 | UR-024 | les rôles du run sont supprimés ; 3.a consomme 250 créations de rôles (Discord peut plafonner les créations par jour, non documenté) : `--steps` sans `3.a` et `3.b` les évite | `sweep` retire les rôles `probe-…` d'un run interrompu |
-| UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles) : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés ; 2 lèverait un ban posé à la main avant le run | observation « roles before the run » de 0.c |
-| UR-028 | un surnom que `$Second` avait avant le run est **retiré** (3.b pose `probe-nick-…`, le nettoyage met `null`) ; le rôle créé est supprimé, le timeout de cinq minutes levé (un timeout antérieur aussi) | observation « nickname before the run » de 0.a |
-| UR-030 | aucun si le timeout est refusé. S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`) | — |
-| UR-048 | les commandes du run sont supprimées ; **7.c remplace la liste des commandes de `$G1`** (`PUT`) : celles que le run n'a pas créées sont supprimées et pas remises (`--steps 0,1,2,3,4,5,6,8,9` l'évite) ; 24 créations du quota de 200 par jour et par guilde | observation « commands before the run » de 0.a |
-| UR-051 | les commandes du run sont supprimées ; 5 envoie un `PUT` d'une commande de 8001 caractères, attendu refusé : accepté, il remplacerait la liste des commandes de `$G1` (`--steps 0,1,2,3,4` l'évite) ; 4 créations du quota quotidien, jusqu'à 8 si Discord accepte ce qu'il devrait refuser | observation « commands before the run » de 0.a |
+| UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles), et **les messages qu'il a écrits dans la dernière heure, dans tous les salons de `$G1`, sont purgés** : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés | observation « roles before the run » de 0.c |
+| UR-028 | aucun : le surnom posé est retiré, le rôle créé supprimé, le timeout de cinq minutes levé, et 0.a arrête le run si `$Second` avait un surnom ou un timeout | observations « … before the run » de 0.a |
+| UR-030 | aucun si le timeout est refusé (celui de `$Second`, 3.b, est levé). S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`), et 3.b est refusé | — |
+| UR-048 | les commandes du run sont supprimées (7.c remplace la liste de `$G1`, que 0.a veut vide) ; 24 créations du quota de 200 par jour et par guilde, jusqu'à 32 si Discord accepte ce qu'il devrait refuser | `sweep` retire les commandes `probe…` d'un run interrompu, que 0.a refuserait |
+| UR-051 | les commandes du run sont supprimées ; 4 créations du quota quotidien, jusqu'à 9 si Discord accepte ce qu'il devrait refuser | idem |
 | UR-025 | **le bot quitte `$G3`** (5.a), une guilde gardée pour cela : le réinviter à la main avant de relancer UR-025 ; `--steps 0,1,2,3,4,6,7` l'évite. Les autres scénarios ne l'utilisent pas | — (l'outil ne peut pas réinviter un bot) |
 
 **Une date relative au run.** Un plan est statique : il ne peut pas écrire « maintenant + 5
@@ -855,12 +868,22 @@ l'invitation est supprimée au nettoyage.
 
 UR-025 déclare ses étapes 5 après 6 et 7 : le départ d'une guilde ne se défait pas.
 
+**UR-030, validité du résultat.** Un 403 `50013` en 1 ne prouve le point que si le bot a
+`MODERATE_MEMBERS` et **pas** `ADMINISTRATOR` (Discord refuse le timeout d'un administrateur,
+`guild.mdx`). L'attendu ne lit pas un champ de bits : l'analyse le vérifie sur les rôles du bot (0.a)
+et les permissions des rôles de `$G1`, `@everyone` compris (0.c). 3.b est le témoin (le bot met
+`$Second` en timeout) ; il vient après 1 et 2 pour qu'une garde en 3.a ne les bloque pas.
+
+**UR-028, résumé.** 0.b capture le nom d'utilisateur et le nom d'affichage de `$Second` :
+`SummaryWriter` remplace ensuite chaque occurrence de ces textes par `{username}` et `{globalName}`,
+ce qui peut brouiller le résumé quand un nom est court ou courant. Le journal JSONL garde les valeurs.
+
 UR-024 1.b porte sa propre fenêtre : un déplacement d'`@everyone` accepté dispatcherait un
 `GUILD_ROLE_UPDATE` qui, sans elle, tomberait dans le `Never` de la fenêtre de 2.a.
 
 UR-024 se termine par ses étapes 3.a et 3.b (la limite de 250 rôles) : elles viennent après les
 autres pour que `--steps` puisse les laisser. Un 429 de plus de cinq minutes n'est pas attendu par
-le transport : il devient la réponse de l'itération, donc un écart de 3.a.
+le transport (`RestFailure.RateLimited`) : il arrête la série et rend 3.a `inconclusive`.
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 

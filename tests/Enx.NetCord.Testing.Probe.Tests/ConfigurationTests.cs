@@ -88,6 +88,19 @@ public sealed class ConfigurationTests
         Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([new(key, value)]));
     }
 
+    [Theory]
+    [InlineData("Guilds:G1")]
+    [InlineData("guilds:G4")]
+    public void FromPairs_TheGuildTheBotLeavesUnderAnotherKeyToo_IsRefused(string other)
+    {
+        var error = Assert.Throws<ProbeConfigurationException>(() =>
+            ProbeConfiguration.FromPairs([new(other, Ids.G1), new("Guilds:G3", Ids.G1)])
+        );
+
+        Assert.Contains(other, error.Message);
+        Assert.DoesNotContain(Ids.G1, error.Message);
+    }
+
     [Fact]
     public void Configuration_ExposesTheWhitelistTheUsersAndTheAliases()
     {

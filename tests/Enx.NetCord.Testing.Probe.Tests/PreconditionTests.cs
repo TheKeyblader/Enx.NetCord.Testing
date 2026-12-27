@@ -128,13 +128,25 @@ public sealed class PreconditionTests
     }
 
     [Fact]
-    public void Precondition_IsShownByPlanAndOnlyUr019AndUr030HaveOne()
+    public void Precondition_IsShownByPlanAndGuardsOnlyTheDeclaredSteps()
     {
         var marked = ScenarioCatalog
             .Default.All.Select(ScenarioPlans.Build)
             .SelectMany(p => p.Steps.Where(s => s.Precondition).Select(s => (p.Id, s.Number)));
 
-        Assert.Equal([("UR-019", "0.a"), ("UR-030", "0.a")], marked);
+        Assert.Equal(
+            [
+                ("UR-019", "0.a"),
+                ("UR-027", "0.a"),
+                ("UR-027", "0.b"),
+                ("UR-028", "0.a"),
+                ("UR-030", "0.a"),
+                ("UR-030", "3.a"),
+                ("UR-048", "0.a"),
+                ("UR-051", "0.a"),
+            ],
+            marked.OrderBy(m => m.Id, StringComparer.Ordinal)
+        );
         Assert.Contains(
             "precondition: the steps after it are sent only if it matches",
             Enx.NetCord.Testing.Probe.Plan.PlanRenderer.Render(ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!))

@@ -34,9 +34,9 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         var unknown = scenario.Unknown;
 
         scenario.Costs(
-            Cost.Quota("guild command creations of $G1", 24, "200 per day and guild"),
+            Cost.Quota("guild command creations of $G1", 24, "200 per day and guild; up to 32 if Discord accepts what it should refuse"),
             Cost.Destructive(
-                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. To see them before anything is written, run --steps 0.a alone and read its observation in the summary; --steps 0,1,2,3,4,5,6,8,9 leaves step 7 out"
+                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. 0.a stops the run when $G1 already holds commands; without 0.a (--steps) that guard does not play. To keep them, run --steps 0.b,1,2,3,4,5,6,8,9, which sends neither 0.a nor the PUTs of 7"
             )
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur048-… (the point allows either scope)");
@@ -57,9 +57,10 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("[0]", Json.Absent)
-                    .Or("$G1 already has commands: step 7 deletes them", Expect.Status(200).WithBody("[0].id", Json.Present))
+                    .Or("$G1 already has commands, which step 7 would delete", Expect.Status(200).WithBody("[0].id", Json.Present))
             )
-            .Observe("commands that step 7 would delete", "$");
+            .Observe("commands that step 7 would delete", "$")
+            .Precondition();
 
         scenario
             .Step("0.b", "create the slash command the next steps use")
@@ -115,7 +116,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
             "a name with a capital letter and a space",
             app,
             g1,
-            """{"name": "Probe Bad", "description": "probe"}""",
+            """{"name": "probe-ur048 Bad", "description": "probe"}""",
             "name",
             "STRING_TYPE_REGEX"
         );
@@ -130,7 +131,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
             .Step("4.c", "rename it to the name of the first")
             .Rest(HttpMethod.Patch, $"/applications/{app}/guilds/{g1}/commands/{second}")
             .Json($$"""{"name": "probe-ur048-a-<run>"}""")
-            .Expect(FormError("name", "APPLICATION_COMMAND_NAME_ALREADY_EXISTS"))
+            .Expect(FormError("name", "APPLICATION_COMMAND_NAME_ALREADY_EXISTS").Or("accepted", Expect.Status(200)))
             .Observe("errors tree", "errors");
         Refused(
             scenario,
@@ -216,7 +217,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         scenario
             .Step("8.a", "a user command with capital letters")
             .Rest(HttpMethod.Post, $"/applications/{app}/guilds/{g1}/commands")
-            .Json($$"""{"type": 2, "name": "Probe Case <run>"}""")
+            .Json($$"""{"type": 2, "name": "probe-ur048-Case-<run>"}""")
             .CaptureIfCreated("id", out var upper)
             .Cleanup(HttpMethod.Delete, $"/applications/{app}/guilds/{g1}/commands/{upper}")
             .Expect(Expect.Status(201));
@@ -224,7 +225,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         scenario
             .Step("8.b", "the same name in lower case: another command")
             .Rest(HttpMethod.Post, $"/applications/{app}/guilds/{g1}/commands")
-            .Json($$"""{"type": 2, "name": "probe case <run>"}""")
+            .Json($$"""{"type": 2, "name": "probe-ur048-case-<run>"}""")
             .CaptureIfCreated("id", out var lower)
             .Cleanup(HttpMethod.Delete, $"/applications/{app}/guilds/{g1}/commands/{lower}")
             .Expect(
@@ -315,6 +316,8 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
             .Step("7.a", "PUT two commands of the same name: refused whole")
             .Rest(HttpMethod.Put, $"/applications/{app}/guilds/{g1}/commands")
             .Json($$"""[{"name": "probe-ur048-p-<run>", "description": "d"}, {"name": "probe-ur048-p-<run>", "description": "d"}]""")
+            .CaptureIfCreated("[0].id", out var duplicate)
+            .Cleanup(HttpMethod.Delete, $"/applications/{app}/guilds/{g1}/commands/{duplicate}")
             .Expect(FormError("1.name", "APPLICATION_COMMAND_NAME_ALREADY_EXISTS").Or("accepted", Expect.Status(200)))
             .Observe("errors tree", "errors");
 

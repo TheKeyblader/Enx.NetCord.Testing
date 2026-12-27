@@ -34,11 +34,11 @@ internal sealed class Ur027Bans : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "1.a BANS $Second from $G1: the cleanup lifts the ban, but the account is no longer a member and its roles are lost. Invite it again by hand; --steps 0,2,3,4,5,7,8,9 leaves steps 1 and 6 out"
+                "1.a BANS $Second from $G1 and purges the messages $Second wrote in the last hour in every channel of $G1, which are not restored: the cleanup lifts the ban, but the account is no longer a member and its roles are lost. Invite it again by hand; --steps 0,2,3,4,5,7,8,9 leaves steps 1 and 6 out"
             ),
             Cost.Destructive("3 and 5 ban $OtherBot (not a member of $G1) and the cleanup lifts the ban"),
             Cost.Destructive(
-                "2 lifts the ban of $OtherBot, which 0.a expects not to exist: a ban placed by hand before the run would be lifted and not put back"
+                "2 and the cleanups of 1, 3 and 5 lift bans: 0.a and 0.b stop the run when $OtherBot or $Second is already banned. Without 0.a and 0.b (--steps) that guard does not play, and a ban placed before the run is lifted and not put back"
             )
         );
         scenario.Deviation(
@@ -60,15 +60,18 @@ internal sealed class Ur027Bans : IProbeScenario
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS, GUILD_MODERATION, GUILD_MESSAGES)").Connect(bot);
 
+        // The run lifts every ban of these two accounts, so it only goes on when neither is banned yet (ADR 0015 (7)).
         scenario
             .Step("0.a", "check that $OtherBot is not banned")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/bans/{otherBot}")
-            .Expect(Expect.Status(404).Code(10026).Or("the account is already banned", Expect.Status(200)));
+            .Expect(Expect.Status(404).Code(10026).Or("the account is already banned", Expect.Status(200)))
+            .Precondition();
 
         scenario
             .Step("0.b", "check that $Second is not banned")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/bans/{second}")
-            .Expect(Expect.Status(404).Code(10026).Or("the account is already banned", Expect.Status(200)));
+            .Expect(Expect.Status(404).Code(10026).Or("the account is already banned", Expect.Status(200)))
+            .Precondition();
 
         scenario
             .Step("0.c", "read the member $Second: its roles, to give them back by hand")
@@ -88,6 +91,7 @@ internal sealed class Ur027Bans : IProbeScenario
             .Step("3.a", "ban a user who is not a member, with a reason")
             .Rest(HttpMethod.Put, $"/guilds/{g1}/bans/{otherBot}")
             .Header("X-Audit-Log-Reason", "test")
+            .Json($$"""{}""")
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/bans/{otherBot}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
@@ -98,6 +102,7 @@ internal sealed class Ur027Bans : IProbeScenario
             .Step("3.b", "ban the same user again with another reason")
             .Rest(HttpMethod.Put, $"/guilds/{g1}/bans/{otherBot}")
             .Header("X-Audit-Log-Reason", "other")
+            .Json($$"""{}""")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, window =>
                 window
@@ -191,7 +196,10 @@ internal sealed class Ur027Bans : IProbeScenario
                         Dispatch.Named("GUILD_BAN_ADD").Where("user.id", Json.Is(second))
                     )
                     .Or("GUILD_BAN_ADD comes first", other =>
-                        other.InOrder(Dispatch.Named("GUILD_BAN_ADD"), Dispatch.Named("GUILD_MEMBER_REMOVE"))
+                        other.InOrder(
+                            Dispatch.Named("GUILD_BAN_ADD").Where("user.id", Json.Is(second)),
+                            Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(second))
+                        )
                     )
             );
 

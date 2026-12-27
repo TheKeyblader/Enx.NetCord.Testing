@@ -60,6 +60,22 @@ internal sealed partial class ProbeConfiguration
             values[key] = value.Trim();
         }
 
+        // UR-025 makes the bot leave $G3: the same guild copied under another key would make it leave a guild that is still needed.
+        if (
+            values.TryGetValue("Guilds:G3", out var left)
+            && values.FirstOrDefault(p =>
+                p.Value == left
+                && p.Key.StartsWith("Guilds:", StringComparison.OrdinalIgnoreCase)
+                && !p.Key.Equals("Guilds:G3", StringComparison.OrdinalIgnoreCase)
+            )
+                is { Key: { } other }
+        )
+        {
+            throw new ProbeConfigurationException(
+                $"The configuration keys 'Guilds:G3' and '{other}' name the same guild: UR-025 makes the bot leave $G3, so give it a guild of its own."
+            );
+        }
+
         return new ProbeConfiguration(values);
     }
 

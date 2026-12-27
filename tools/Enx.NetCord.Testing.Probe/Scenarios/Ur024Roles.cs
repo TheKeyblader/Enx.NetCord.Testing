@@ -77,6 +77,7 @@ internal sealed class Ur024Roles : IProbeScenario
                     .Status(400)
                     .Code(50028)
                     .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
+                    .Or("unknown role", Expect.Status(404).Code(10011))
                     .Or("accepted", Expect.Status(204))
             )
             .Observe("error message", "message");

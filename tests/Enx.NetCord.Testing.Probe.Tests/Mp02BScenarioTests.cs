@@ -40,6 +40,12 @@ public sealed partial class Mp02BScenarioTests
                     : Error(400, 30005, "Maximum number of guild roles reached (250)");
             }
 
+            // $Second has no display name to capture unless the test gives one.
+            if (id == "UR-028" && request.Step == "0.b" && !replica.Overrides.ContainsKey("0.b"))
+            {
+                return Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}","username":"second","global_name":"Second"}}""");
+            }
+
             // The replica does not give a captured secret (the invite code): the test answers the creation of the invite.
             if (((id == "UR-030" && request.Step == "0.b") || (id == "UR-028" && request.Step == "4.invite")) && !request.IsCleanup)
             {
@@ -176,9 +182,20 @@ public sealed partial class Mp02BScenarioTests
     [Fact]
     public async Task Ur025_PagesInAscendingOrder_AreANamedAlternative()
     {
-        var (harness, _) = await RunAsync("UR-025", replica => replica.Overrides["1.a"] = Replies.Json(200, "[]"));
+        const string First = "100000000000000011";
+        const string Second = "100000000000000012";
+        const string Third = "100000000000000013";
+        static ProbeRestResponse Page(params string[] guilds) =>
+            Replies.Json(200, "[" + string.Join(',', guilds.Select(g => $$"""{"id":"{{g}}","name":"guild"}""")) + "]");
+
+        var (harness, _) = await RunAsync("UR-025", replica =>
+        {
+            replica.Overrides["0.a"] = Page(First, Second, Third);
+            replica.Overrides["1.a"] = Page(First, Second);
+        });
 
         Assert.Equal("mismatch", harness.Verdicts()["1.a"]);
+        Assert.Equal("ascending pages (NetCord's Before pagination would be wrong on this route)", harness.AlternativeOf("1.a"));
     }
 
     [Fact]
@@ -206,6 +223,16 @@ public sealed partial class Mp02BScenarioTests
         Assert.Contains($"/guilds/{Ids.G1}/bans/{Ids.Second}", lifted);
         Assert.Contains($"/guilds/{Ids.G1}/bans/{Ids.OtherBot}", lifted);
         Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur027_EveryBanCarriesABody()
+    {
+        var (harness, _) = await RunAsync("UR-027");
+
+        var bans = harness.Transport.Requests.Where(r => r.Method == HttpMethod.Put && r.Path.Contains("/bans/")).ToList();
+        Assert.Equal(3, bans.Count);
+        Assert.All(bans, r => Assert.False(string.IsNullOrEmpty(r.Body), $"{r.Step} has no body"));
     }
 
     [Fact]
@@ -252,7 +279,7 @@ public sealed partial class Mp02BScenarioTests
     public async Task Ur028_AMemberWithoutADisplayName_LeavesOnlyItsStepsInconclusive()
     {
         var (harness, _) = await RunAsync("UR-028", replica =>
-            replica.Overrides["0.b"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}","global_name":null}}""")
+            replica.Overrides["0.b"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}","username":"second","global_name":null}}""")
         );
 
         var verdicts = harness.Verdicts();
@@ -346,6 +373,56 @@ public sealed partial class Mp02BScenarioTests
 
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Put);
         Assert.Empty(outcome.CleanupFailures);
+    }
+
+    // --- The guards ---------------------------------------------------------------------------------------------------
+
+    public static TheoryData<string, string, string> StatesFromBeforeTheRun =>
+        new()
+        {
+            { "UR-027", "0.a", $$$"""{"user":{"id":"{{{Ids.OtherBot}}}"},"reason":null}""" },
+            { "UR-027", "0.b", $$$"""{"user":{"id":"{{{Ids.Second}}}"},"reason":null}""" },
+            { "UR-028", "0.a", $$$"""{"user":{"id":"{{{Ids.Second}}}"},"nick":"mine","roles":[]}""" },
+            {
+                "UR-028",
+                "0.a",
+                $$$"""{"user":{"id":"{{{Ids.Second}}}"},"communication_disabled_until":"2030-01-01T00:00:00+00:00","roles":[]}"""
+            },
+            { "UR-030", "0.a", """{"communication_disabled_until":"2000-01-01T00:00:00+00:00"}""" },
+            { "UR-048", "0.a", """[{"id":"100000000000000021","name":"mine"}]""" },
+            { "UR-051", "0.a", """[{"id":"100000000000000021","name":"mine"}]""" },
+        };
+
+    [Theory]
+    [MemberData(nameof(StatesFromBeforeTheRun))]
+    public async Task Guard_AStateFromBeforeTheRun_StopsTheRunBeforeAnythingChangesIt(string id, string step, string body)
+    {
+        var (harness, outcome) = await RunAsync(id, replica => replica.Overrides[step] = Replies.Json(200, body));
+
+        var guard = harness.Transport.Requests.FindIndex(r => r.Step == step);
+        Assert.True(guard >= 0);
+        // After the guard, only the removal of what the setup of the run had already created.
+        Assert.All(harness.Transport.Requests.Skip(guard + 1), r => Assert.True(r.IsCleanup, $"{r.Method} {r.Path} was sent"));
+        Assert.DoesNotContain(harness.Transport.Requests.Where(r => r.IsCleanup), r =>
+            r.Method == HttpMethod.Patch || r.Path.Contains("/bans/") || r.Path.Contains("/commands")
+        );
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur030_ATimeoutOfSecondBeforeTheRun_KeepsOnlyTheWitnessFromRunning()
+    {
+        var (harness, _) = await RunAsync("UR-030", replica =>
+            replica.Overrides["3.a"] = Replies.Json(
+                200,
+                $$$"""{"user":{"id":"{{{Ids.Second}}}"},"communication_disabled_until":"2030-01-01T00:00:00+00:00"}"""
+            )
+        );
+
+        Assert.Contains(harness.Transport.Requests, r => r.Step == "1" && !r.IsCleanup);
+        Assert.DoesNotContain(harness.Transport.Requests, r =>
+            r.Method == HttpMethod.Patch && r.Path == $"/guilds/{Ids.G1}/members/{Ids.Second}"
+        );
     }
 
     [GeneratedRegex(@"\d{15,}")]

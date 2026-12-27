@@ -29,11 +29,11 @@ internal sealed class Ur028MembersSearch : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: a nickname $Second had before is not put back"
+                "3.b gives $Second the nickname probe-nick-… and the cleanup REMOVES the nickname: 0.a stops the run when $Second already has one. Without 0.a (--steps) that guard does not play, and a nickname $Second had is removed and not put back"
             ),
             Cost.Destructive("3.h creates a role probe-ur028-… and gives it to $Second; the cleanup deletes the role"),
             Cost.Destructive(
-                "4.timeout puts $Second in timeout for five minutes; the cleanup lifts it (a timeout $Second already had is lifted too, and not put back)"
+                "4.timeout puts $Second in timeout for five minutes and the cleanup lifts it: 0.a stops the run when $Second has a timeout date, a past one included. Without 0.a (--steps) that guard does not play, and a timeout someone placed is lifted and not put back"
             )
         );
         scenario.Deviation(
@@ -44,23 +44,40 @@ internal sealed class Ur028MembersSearch : IProbeScenario
         );
         scenario.Deviation("2: the default page of 25 shows only in a guild of more than 25 members");
         scenario.Deviation(
-            "3: the exact username and display name are read from $Second (0.a, 0.b); the prefix and the case are tested on a nickname the run sets, since a prefix of a name read at run time cannot be written"
+            "3: the exact username and display name are read from $Second (0.b); the prefix and the case are tested on a nickname the run sets, since a prefix of a name read at run time cannot be written"
         );
         scenario.Deviation(
             "4: $Second is put in timeout by the run, until the expires_at of a five-minute invite on a temporary channel (a plan cannot write a date relative to the run); 4.f is added"
         );
 
+        scenario.Deviation(
+            "0.b keeps the username and the display name of $Second as identifiers: the summary then replaces every occurrence of these texts by {username} and {globalName}, which can garble it when a name is short or a common word (the JSONL journal keeps the values)"
+        );
+
+        // The guard alone, so that --steps can leave it out and still read the names in 0.b.
         scenario
-            .Step("0.a", "read the member $Second: username, nickname and roles")
+            .Step("0.a", "check that $Second has no nickname and no timeout; read its roles")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
-            .Capture("user.username", out var username)
-            .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("user.id", Json.Is(second))
+                    .WithBody("nick", Json.AbsentOrNull)
+                    .WithBody("communication_disabled_until", Json.AbsentOrNull)
+                    .Or(
+                        "$Second has a nickname or a timeout date (Discord may keep a past one: read it below)",
+                        Expect.Status(200).WithBody("user.id", Json.Is(second))
+                    )
+            )
             .Observe("nickname before the run", "nick")
-            .Observe("roles before the run", "roles");
+            .Observe("timeout date before the run", "communication_disabled_until")
+            .Observe("roles before the run", "roles")
+            .Precondition();
 
         scenario
-            .Step("0.b", "read the display name of $Second (inconclusive when it has none)")
+            .Step("0.b", "read the username and the display name of $Second (inconclusive when it has no display name)")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
+            .Capture("user.username", out var username)
             .Capture("user.global_name", out var globalName)
             .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)));
 

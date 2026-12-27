@@ -299,6 +299,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   UR-019 0.a, UR-030 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
+  Marque-la aussi quand une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**
+  (ADR 0015 § 7.4) : ban, surnom, timeout, liste de commandes remplacée par un `PUT` (UR-027, UR-028,
+  UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
+  garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
+  besoin.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : pas de clé de configuration facultative (une clé de `requires` absente fait refuser tout le
   run), **sauf** quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
