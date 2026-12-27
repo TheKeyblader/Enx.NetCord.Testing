@@ -20,8 +20,8 @@ public sealed class MessageComponentsTests
 
     private static ButtonProperties Cancel() => new("cancel", "Cancel", ButtonStyle.Danger);
 
-    private static Task ClickAsync(FakeDiscord discord, string customId, ulong user, ulong message)
-        => discord.Interactions.Button(customId, user, message).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+    private static Task ClickAsync(FakeDiscord discord, string customId, ulong user, ulong message) =>
+        discord.Interactions.Button(customId, user, message).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
@@ -34,12 +34,9 @@ public sealed class MessageComponentsTests
 
         var sent = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties
-            {
-                Content = "Panel",
-                Components = [Row(Confirm()), new StringMenuProperties("menu", [new("A", "a")])],
-            },
-            cancellationToken: Ct);
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm()), new StringMenuProperties("menu", [new("A", "a")])] },
+            cancellationToken: Ct
+        );
 
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.Equal(2, sent.Components.Count);
@@ -108,7 +105,11 @@ public sealed class MessageComponentsTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        await client.Rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        await client.Rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var row = Assert.IsType<ActionRow>(Assert.Single(Assert.Single(created).Components));
@@ -124,8 +125,18 @@ public sealed class MessageComponentsTests
         using var rest = discord.CreateRestClient();
         var tooMany = "[" + string.Join(",", Enumerable.Repeat("""{"type":1,"components":[]}""", 41)) + "]";
 
-        var notArray = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"x","components":"nope"}""");
-        var many = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{tooMany}}}""");
+        var notArray = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"content":"x","components":"nope"}"""
+        );
+        var many = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"x","components":{{tooMany}}}"""
+        );
 
         AssertError(notArray, HttpStatusCode.BadRequest, 50035);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(notArray, "components")).Code);
@@ -143,13 +154,23 @@ public sealed class MessageComponentsTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Components = [Row(Cancel())], cancellationToken: Ct);
 
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
-        Assert.Equal("cancel", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(edited.Components)).Components)).CustomId);
-        Assert.Equal("cancel", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Equal(
+            "cancel",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(edited.Components)).Components)).CustomId
+        );
+        Assert.Equal(
+            "cancel",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId
+        );
         Assert.Equal("Panel", read.Content);
         Assert.NotNull(read.EditedAt);
         await ClickAsync(discord, "cancel", alice, sent.Id);
@@ -166,7 +187,11 @@ public sealed class MessageComponentsTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Components = [], cancellationToken: Ct);
 
@@ -182,10 +207,24 @@ public sealed class MessageComponentsTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
-        using var unchanged = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"content":"v2"}""");
-        using var cleared = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"components":null}""");
+        using var unchanged = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"content":"v2"}"""
+        );
+        using var cleared = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"components":null}"""
+        );
 
         Assert.Equal(1, unchanged.RootElement.GetProperty("components").GetArrayLength());
         Assert.Equal(0, cleared.RootElement.GetProperty("components").GetArrayLength());
@@ -199,12 +238,26 @@ public sealed class MessageComponentsTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
         var plain = await rest.SendMessageAsync(general.Id, "plain", cancellationToken: Ct);
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = string.Empty, cancellationToken: Ct);
-        var emptied = await SendRawFailingAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{plain.Id}", """{"content":""}""");
-        var cleared = await SendRawFailingAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{edited.Id}", """{"components":[]}""");
+        var emptied = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{plain.Id}",
+            """{"content":""}"""
+        );
+        var cleared = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{edited.Id}",
+            """{"components":[]}"""
+        );
 
         Assert.Equal(string.Empty, edited.Content);
         Assert.Single(edited.Components);
@@ -230,7 +283,11 @@ public sealed class MessageComponentsTests
         };
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var sent = await client.Rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await client.Rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
         await client.Rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Components = [Row(Cancel())], cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
@@ -254,7 +311,8 @@ public sealed class MessageComponentsTests
             rest,
             HttpMethod.Patch,
             $"/channels/{general.Id}/messages/{theirs}",
-            """{"components":[{"type":1,"components":[{"type":2,"style":1,"label":"x","custom_id":"x"}]}]}""");
+            """{"components":[{"type":1,"components":[{"type":2,"style":1,"label":"x","custom_id":"x"}]}]}"""
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50005);
     }

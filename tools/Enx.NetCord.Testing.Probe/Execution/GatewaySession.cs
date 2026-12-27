@@ -66,7 +66,10 @@ internal sealed class GatewaySession
         foreach (var mode in new[] { GatewayCompressionMode.Uncompressed, GatewayCompressionMode.ZLibStream })
         {
             var capture = new HandleCapture(handle.Label, _runtime);
-            var client = _runtime.Transports.CreateClient(new GatewayClientSpec(handle.Label, handle.Intents, handle.Shards, maxConcurrency, mode), capture);
+            var client = _runtime.Transports.CreateClient(
+                new GatewayClientSpec(handle.Label, handle.Intents, handle.Shards, maxConcurrency, mode),
+                capture
+            );
             var connected = new ConnectedHandle(capture, client);
             _handles[handle] = connected;
             failure = await StartAndWaitAsync(handle, connected, cancellationToken).ConfigureAwait(false);
@@ -79,11 +82,18 @@ internal sealed class GatewaySession
             // Nothing at all came in: the real Gateway may refuse compress=uncompressed (UR-060). Once, try NetCord's zlib stream.
             if (mode == GatewayCompressionMode.Uncompressed && !capture.HasInbound && capture.Closes > 0)
             {
-                _journal.Write("observation", step.Number, new JsonObject
-                {
-                    ["name"] = "compress=uncompressed",
-                    ["value"] = "no frame arrived with compress=uncompressed (" + failure + "): trying again once with the zlib stream, which the decorator of the compression journals (UR-060)",
-                });
+                _journal.Write(
+                    "observation",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["name"] = "compress=uncompressed",
+                        ["value"] =
+                            "no frame arrived with compress=uncompressed ("
+                            + failure
+                            + "): trying again once with the zlib stream, which the decorator of the compression journals (UR-060)",
+                    }
+                );
                 await DisposeQuietlyAsync(connected).ConfigureAwait(false);
                 _handles.Remove(handle);
                 continue;
@@ -112,23 +122,28 @@ internal sealed class GatewaySession
         var ready = frames.FindIndex(f => f.Frame is { Op: 0, Type: "READY" });
         var closes = capture.AllCloses().Count(c => c.By == "server");
         var accepted = mode == GatewayCompressionMode.Uncompressed && hello >= 0 && ready > hello && closes == 0;
-        var observed = mode == GatewayCompressionMode.ZLibStream
-            ? "compress=uncompressed was refused: the zlib stream of NetCord was used instead"
-            : accepted
-                ? "HELLO then READY arrived as JSON text, no closing"
-                : $"HELLO at {(hello >= 0 ? hello.ToString(CultureInfo.InvariantCulture) : "never")}, READY at {(ready >= 0 ? ready.ToString(CultureInfo.InvariantCulture) : "never")}, {closes} closing(s) by the server";
+        var observed =
+            mode == GatewayCompressionMode.ZLibStream ? "compress=uncompressed was refused: the zlib stream of NetCord was used instead"
+            : accepted ? "HELLO then READY arrived as JSON text, no closing"
+            : $"HELLO at {(hello >= 0 ? hello.ToString(CultureInfo.InvariantCulture) : "never")}, READY at {(ready >= 0 ? ready.ToString(CultureInfo.InvariantCulture) : "never")}, {closes} closing(s) by the server";
         var verdict = accepted ? Verdict.Match : Verdict.Mismatch;
         var reason = accepted ? null : "the real Gateway did not behave as compress=uncompressed (UR-060) assumes";
-        _journal.Write("expectation", step.Number, new JsonObject
-        {
-            ["subject"] = "gateway.compression",
-            ["handle"] = capture.Label,
-            ["expected_text"] = "compress=uncompressed accepted (UR-060): HELLO then READY in JSON text, no closing",
-            ["observed_text"] = observed,
-            ["verdict"] = verdict.ToJournal(),
-            ["reason"] = reason,
-            ["evidence"] = new JsonArray([.. new[] { hello, ready }.Where(i => i >= 0).Select(i => (JsonNode?)JsonValue.Create(frames[i].JournalSeq))]),
-        });
+        _journal.Write(
+            "expectation",
+            step.Number,
+            new JsonObject
+            {
+                ["subject"] = "gateway.compression",
+                ["handle"] = capture.Label,
+                ["expected_text"] = "compress=uncompressed accepted (UR-060): HELLO then READY in JSON text, no closing",
+                ["observed_text"] = observed,
+                ["verdict"] = verdict.ToJournal(),
+                ["reason"] = reason,
+                ["evidence"] = new JsonArray([
+                    .. new[] { hello, ready }.Where(i => i >= 0).Select(i => (JsonNode?)JsonValue.Create(frames[i].JournalSeq)),
+                ]),
+            }
+        );
         return (verdict, reason);
     }
 
@@ -138,7 +153,10 @@ internal sealed class GatewaySession
         var handle = step.Handle!;
         if (!_handles.TryGetValue(handle, out var connected))
         {
-            return (Verdict.Inconclusive, $"the gateway '{handle.Label}' was never started: the step that connects it failed or was not selected");
+            return (
+                Verdict.Inconclusive,
+                $"the gateway '{handle.Label}' was never started: the step that connects it failed or was not selected"
+            );
         }
 
         await CloseHandleAsync(connected, cancellationToken).ConfigureAwait(false);
@@ -146,13 +164,20 @@ internal sealed class GatewaySession
     }
 
     /// <summary>Evaluates the window of dispatches a step expects, on the frames that came in since <paramref name="mark"/>.</summary>
-    public async Task<(Verdict Verdict, string? Reason)> EvaluateDispatchesAsync(ProbeStep step, CaptureMark? mark, RunState state, CancellationToken cancellationToken)
+    public async Task<(Verdict Verdict, string? Reason)> EvaluateDispatchesAsync(
+        ProbeStep step,
+        CaptureMark? mark,
+        RunState state,
+        CancellationToken cancellationToken
+    )
     {
         var spec = step.Dispatches!;
         var expectedText = DispatchEvaluator.Text(spec.Expectation);
         if (!_handles.TryGetValue(spec.Handle, out var connected) || !connected.Connected || mark is null)
         {
-            return Inconclusive($"the gateway '{spec.Handle.Label}' is not connected: the step that connects it failed or was not selected");
+            return Inconclusive(
+                $"the gateway '{spec.Handle.Label}' is not connected: the step that connects it failed or was not selected"
+            );
         }
 
         HashSet<string> scope;
@@ -166,7 +191,8 @@ internal sealed class GatewaySession
         }
 
         var started = _runtime.Time.GetTimestamp();
-        var frames = await CollectWindowAsync(connected.Capture, mark.Value, spec.Expectation, scope, cancellationToken).ConfigureAwait(false);
+        var frames = await CollectWindowAsync(connected.Capture, mark.Value, spec.Expectation, scope, cancellationToken)
+            .ConfigureAwait(false);
         var elapsed = _runtime.Time.GetElapsedTime(started);
         var closes = connected.Capture.ClosesSince(mark.Value);
 
@@ -177,27 +203,41 @@ internal sealed class GatewaySession
         {
             // The connection ended during the window: what is missing may have been lost with it.
             verdict = Verdict.Inconclusive;
-            reason = $"a connection ended during the window ({string.Join(", ", closes.Select(c => "close " + (c.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code") + ", seq " + c.JournalSeq.ToString(CultureInfo.InvariantCulture)))}): {reason}";
+            reason =
+                $"a connection ended during the window ({string.Join(", ", closes.Select(c => "close " + (c.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code") + ", seq " + c.JournalSeq.ToString(CultureInfo.InvariantCulture)))}): {reason}";
         }
 
-        _journal.Write("expectation", step.Number, new JsonObject
-        {
-            ["subject"] = "gateway",
-            ["handle"] = spec.Handle.Label,
-            ["expected"] = result.Expected,
-            ["observed"] = result.Observed,
-            ["expected_text"] = result.ExpectedText,
-            ["observed_text"] = result.ObservedText,
-            ["verdict"] = verdict.ToJournal(),
-            ["alternative"] = result.Alternative,
-            ["reason"] = reason,
-            ["window_ms"] = DispatchEvaluator.Window(elapsed),
-            ["evidence"] = new JsonArray([.. result.Evidence.Distinct().Order().Select(seq => (JsonNode?)JsonValue.Create(seq))]),
-        });
+        _journal.Write(
+            "expectation",
+            step.Number,
+            new JsonObject
+            {
+                ["subject"] = "gateway",
+                ["handle"] = spec.Handle.Label,
+                ["expected"] = result.Expected,
+                ["observed"] = result.Observed,
+                ["expected_text"] = result.ExpectedText,
+                ["observed_text"] = result.ObservedText,
+                ["verdict"] = verdict.ToJournal(),
+                ["alternative"] = result.Alternative,
+                ["reason"] = reason,
+                ["window_ms"] = DispatchEvaluator.Window(elapsed),
+                ["evidence"] = new JsonArray([.. result.Evidence.Distinct().Order().Select(seq => (JsonNode?)JsonValue.Create(seq))]),
+            }
+        );
         var verdicts = new List<Verdict> { verdict };
         foreach (var (name, value) in result.Observations)
         {
-            _journal.Write("observation", step.Number, new JsonObject { ["name"] = name, ["path"] = name, ["value"] = value });
+            _journal.Write(
+                "observation",
+                step.Number,
+                new JsonObject
+                {
+                    ["name"] = name,
+                    ["path"] = name,
+                    ["value"] = value,
+                }
+            );
             verdicts.Add(Verdict.Observed);
         }
 
@@ -205,22 +245,30 @@ internal sealed class GatewaySession
 
         (Verdict, string?) Inconclusive(string why)
         {
-            _journal.Write("expectation", step.Number, new JsonObject
-            {
-                ["subject"] = "gateway",
-                ["handle"] = spec.Handle.Label,
-                ["expected_text"] = expectedText,
-                ["observed_text"] = null,
-                ["verdict"] = "inconclusive",
-                ["reason"] = why,
-                ["evidence"] = new JsonArray(),
-            });
+            _journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "gateway",
+                    ["handle"] = spec.Handle.Label,
+                    ["expected_text"] = expectedText,
+                    ["observed_text"] = null,
+                    ["verdict"] = "inconclusive",
+                    ["reason"] = why,
+                    ["evidence"] = new JsonArray(),
+                }
+            );
             return (Verdict.Inconclusive, why);
         }
     }
 
     /// <summary>Runs an exchange on a raw connection.</summary>
-    public async Task<(Verdict Verdict, string? Reason)> RunExchangeAsync(ProbeStep step, RunState state, CancellationToken cancellationToken)
+    public async Task<(Verdict Verdict, string? Reason)> RunExchangeAsync(
+        ProbeStep step,
+        RunState state,
+        CancellationToken cancellationToken
+    )
     {
         var exchange = step.Exchange!;
         var handle = exchange.Handle;
@@ -234,12 +282,18 @@ internal sealed class GatewaySession
         {
             if (connection is null)
             {
-                return Record(Verdict.Inconclusive, $"the raw connection '{handle.Label}' was never opened: the exchange that opens it failed or was not selected");
+                return Record(
+                    Verdict.Inconclusive,
+                    $"the raw connection '{handle.Label}' was never opened: the exchange that opens it failed or was not selected"
+                );
             }
 
             if (connection.ServerClose is { } closed)
             {
-                return Record(Verdict.Inconclusive, $"the server closed '{handle.Label}' between two exchanges (close {CloseCode(closed)}, seq {closed.JournalSeq.ToString(CultureInfo.InvariantCulture)}), so this exchange cannot run");
+                return Record(
+                    Verdict.Inconclusive,
+                    $"the server closed '{handle.Label}' between two exchanges (close {CloseCode(closed)}, seq {closed.JournalSeq.ToString(CultureInfo.InvariantCulture)}), so this exchange cannot run"
+                );
             }
         }
 
@@ -261,7 +315,12 @@ internal sealed class GatewaySession
                         connection.BeginExchange();
                         try
                         {
-                            await connection.OpenAsync(new Uri($"wss://{GatewayHostPolicy.DefaultHost}/{open.Query ?? "?v=10&encoding=json"}"), cancellationToken).ConfigureAwait(false);
+                            await connection
+                                .OpenAsync(
+                                    new Uri($"wss://{GatewayHostPolicy.DefaultHost}/{open.Query ?? "?v=10&encoding=json"}"),
+                                    cancellationToken
+                                )
+                                .ConfigureAwait(false);
                         }
                         catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException)
                         {
@@ -286,7 +345,13 @@ internal sealed class GatewaySession
                             broken = true;
                             Add(Verdict.Inconclusive, exception.Message, action);
                         }
-                        catch (Exception exception) when (exception is System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException or IOException)
+                        catch (Exception exception)
+                            when (exception
+                                    is System.Net.WebSockets.WebSocketException
+                                        or ObjectDisposedException
+                                        or InvalidOperationException
+                                        or IOException
+                            )
                         {
                             broken = true;
                             Add(Verdict.Inconclusive, $"the frame could not be sent: {exception.Message}", action);
@@ -300,7 +365,10 @@ internal sealed class GatewaySession
                             break;
                         }
 
-                        last = await ExpectAsync(expect.Expectation, connection, state, step, last, cancellationToken, verdicts, r => reason ??= r).ConfigureAwait(false);
+                        last = await ExpectAsync(expect.Expectation, connection, state, step, last, cancellationToken, verdicts, r =>
+                                reason ??= r
+                            )
+                            .ConfigureAwait(false);
                         break;
                     case RawAction.Collect collect:
                         if (connection is null)
@@ -314,14 +382,30 @@ internal sealed class GatewaySession
                     case RawAction.CaptureFromLast capture:
                         // A frame whose payload the journal drops is never captured from: the decision taken once, when the frame was received and
                         // journaled, is the one that travels with it (`Dropped`); the rule is never asked again, it learns as the run goes on.
-                        if (last is { Dropped: false } && JsonPath.TryGet(last.Value.Root, capture.Path, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
+                        if (
+                            last is { Dropped: false }
+                            && JsonPath.TryGet(last.Value.Root, capture.Path, out var node)
+                            && node is JsonValue value
+                            && value.TryGetValue<string>(out var text)
+                            && text.Length > 0
+                        )
                         {
                             state.Define(capture.Target, text);
-                            _journal.Write("resource", step.Number, new JsonObject { ["alias"] = capture.Target.Label, ["id"] = text, ["created"] = false });
+                            _journal.Write(
+                                "resource",
+                                step.Number,
+                                new JsonObject
+                                {
+                                    ["alias"] = capture.Target.Label,
+                                    ["id"] = text,
+                                    ["created"] = false,
+                                }
+                            );
                         }
                         else
                         {
-                            var why = $"capture '{capture.Path}' failed: the last frame has no such value, so the steps that use it are inconclusive";
+                            var why =
+                                $"capture '{capture.Path}' failed: the last frame has no such value, so the steps that use it are inconclusive";
                             _journal.Write("observation", step.Number, new JsonObject { ["name"] = "capture failed", ["value"] = why });
                             Add(Verdict.Inconclusive, why, action);
                         }
@@ -351,16 +435,20 @@ internal sealed class GatewaySession
         {
             verdicts.Add(verdict);
             reason ??= why;
-            _journal.Write("expectation", step.Number, new JsonObject
-            {
-                ["subject"] = "gateway.raw",
-                ["handle"] = handle.Label,
-                ["expected_text"] = expectation is null ? Describe(action) : FrameEvaluator.Text(expectation),
-                ["observed_text"] = null,
-                ["verdict"] = verdict.ToJournal(),
-                ["reason"] = why,
-                ["evidence"] = new JsonArray(),
-            });
+            _journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "gateway.raw",
+                    ["handle"] = handle.Label,
+                    ["expected_text"] = expectation is null ? Describe(action) : FrameEvaluator.Text(expectation),
+                    ["observed_text"] = null,
+                    ["verdict"] = verdict.ToJournal(),
+                    ["reason"] = why,
+                    ["evidence"] = new JsonArray(),
+                }
+            );
         }
 
         (Verdict, string?) Record(Verdict verdict, string why)
@@ -413,7 +501,8 @@ internal sealed class GatewaySession
         {
             await connected.Client.StartAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException and not ProbeAbortException and not OutOfMemoryException)
+        catch (Exception exception)
+            when (exception is not OperationCanceledException and not ProbeAbortException and not OutOfMemoryException)
         {
             startFailure = $"the client did not start ({exception.GetType().Name}: {exception.Message})";
         }
@@ -421,26 +510,30 @@ internal sealed class GatewaySession
         // Every wait goes through WaitUntilAsync, which reads the capture's version before the condition (see there): never write
         // `while (!condition) await WaitForChangeAsync(capture.Version, …)`, a change between the two is lost (MP-TEST-02).
         string? early = null;
-        var ready = await capture.WaitUntilAsync(
-            () =>
-            {
-                if (capture.ReadyShards.Count >= handle.Shards)
+        var ready = await capture
+            .WaitUntilAsync(
+                () =>
                 {
-                    return true;
-                }
+                    if (capture.ReadyShards.Count >= handle.Shards)
+                    {
+                        return true;
+                    }
 
-                _runtime.ThrowIfFailed();
-                if (capture.AllCloses().LastOrDefault() is { } close && close.Code is not null)
-                {
-                    early = $"READY was not reached: the connection was closed with code {close.Code} ({close.Description ?? "no reason"}, seq {close.JournalSeq.ToString(CultureInfo.InvariantCulture)})";
-                    return true;
-                }
+                    _runtime.ThrowIfFailed();
+                    if (capture.AllCloses().LastOrDefault() is { } close && close.Code is not null)
+                    {
+                        early =
+                            $"READY was not reached: the connection was closed with code {close.Code} ({close.Description ?? "no reason"}, seq {close.JournalSeq.ToString(CultureInfo.InvariantCulture)})";
+                        return true;
+                    }
 
-                early = startFailure;
-                return startFailure is not null;
-            },
-            ReadyBudget(handle),
-            cancellationToken).ConfigureAwait(false);
+                    early = startFailure;
+                    return startFailure is not null;
+                },
+                ReadyBudget(handle),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
         if (early is not null)
         {
             return early;
@@ -453,26 +546,34 @@ internal sealed class GatewaySession
 
         if (handle.Intents.HasFlag(GatewayIntents.Guilds))
         {
-            var allGuilds = await capture.WaitUntilAsync(
-                () =>
-                {
-                    if (capture.GuildCreates >= capture.ReadyGuilds)
+            var allGuilds = await capture
+                .WaitUntilAsync(
+                    () =>
                     {
-                        return true;
-                    }
+                        if (capture.GuildCreates >= capture.ReadyGuilds)
+                        {
+                            return true;
+                        }
 
-                    _runtime.ThrowIfFailed();
-                    return false;
-                },
-                GuildTimeout,
-                cancellationToken).ConfigureAwait(false);
+                        _runtime.ThrowIfFailed();
+                        return false;
+                    },
+                    GuildTimeout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
             if (!allGuilds)
             {
-                _journal.Write("observation", _runtime.CurrentStep, new JsonObject
-                {
-                    ["name"] = "guilds after READY",
-                    ["value"] = $"{capture.GuildCreates} of {capture.ReadyGuilds} GUILD_CREATE arrived within {GatewayRuntime.Seconds(GuildTimeout)} s",
-                });
+                _journal.Write(
+                    "observation",
+                    _runtime.CurrentStep,
+                    new JsonObject
+                    {
+                        ["name"] = "guilds after READY",
+                        ["value"] =
+                            $"{capture.GuildCreates} of {capture.ReadyGuilds} GUILD_CREATE arrived within {GatewayRuntime.Seconds(GuildTimeout)} s",
+                    }
+                );
             }
         }
 
@@ -484,7 +585,9 @@ internal sealed class GatewaySession
         try
         {
             await connected.Client.CloseAsync(cancellationToken).ConfigureAwait(false);
-            await connected.Capture.WaitUntilAsync(() => connected.Capture.Closes >= connected.Capture.Opens, EndTimeout, cancellationToken).ConfigureAwait(false);
+            await connected
+                .Capture.WaitUntilAsync(() => connected.Capture.Closes >= connected.Capture.Opens, EndTimeout, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -495,7 +598,13 @@ internal sealed class GatewaySession
         await DisposeQuietlyAsync(connected).ConfigureAwait(false);
     }
 
-    internal async Task<List<CapturedFrame>> CollectWindowAsync(HandleCapture capture, CaptureMark mark, DispatchExpectation expectation, HashSet<string> scope, CancellationToken cancellationToken)
+    internal async Task<List<CapturedFrame>> CollectWindowAsync(
+        HandleCapture capture,
+        CaptureMark mark,
+        DispatchExpectation expectation,
+        HashSet<string> scope,
+        CancellationToken cancellationToken
+    )
     {
         var started = _runtime.Time.GetTimestamp();
         var lastActivity = started;
@@ -535,7 +644,8 @@ internal sealed class GatewaySession
         RawEvent.Frame? last,
         CancellationToken cancellationToken,
         List<Verdict> verdicts,
-        Action<string?> setReason)
+        Action<string?> setReason
+    )
     {
         var wait = expectation.Kind == FrameKind.Quiet ? expectation.Duration : FrameTimeout;
 
@@ -557,14 +667,28 @@ internal sealed class GatewaySession
             break;
         }
 
-        var skippedText = skipped.Count == 0
-            ? string.Empty
-            : " (skipped: " + string.Join(", ", skipped.GroupBy(name => name).Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ×{g.Count()}")) + ")";
+        var skippedText =
+            skipped.Count == 0
+                ? string.Empty
+                : " (skipped: "
+                    + string.Join(", ", skipped.GroupBy(name => name).Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ×{g.Count()}"))
+                    + ")";
 
         if (expectation.Kind == FrameKind.Quiet)
         {
             var quiet = received is null;
-            WriteExpectation(step, expectation, (quiet ? "nothing" : DescribeEvent(received!)) + skippedText, quiet ? Verdict.Match : Verdict.Mismatch, null, quiet ? null : $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s", received is null ? [] : [received.JournalSeq], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject(), skipped);
+            WriteExpectation(
+                step,
+                expectation,
+                (quiet ? "nothing" : DescribeEvent(received!)) + skippedText,
+                quiet ? Verdict.Match : Verdict.Mismatch,
+                null,
+                quiet ? null : $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s",
+                received is null ? [] : [received.JournalSeq],
+                new JsonObject { ["expected"] = expectation.Describe() },
+                new JsonObject(),
+                skipped
+            );
             verdicts.Add(quiet ? Verdict.Match : Verdict.Mismatch);
             if (!quiet)
             {
@@ -577,14 +701,36 @@ internal sealed class GatewaySession
         if (received is null)
         {
             var why = $"nothing arrived within {GatewayRuntime.Seconds(wait)} s{skippedText}";
-            WriteExpectation(step, expectation, skippedText.Trim(), Verdict.Inconclusive, null, why, [], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject(), skipped);
+            WriteExpectation(
+                step,
+                expectation,
+                skippedText.Trim(),
+                Verdict.Inconclusive,
+                null,
+                why,
+                [],
+                new JsonObject { ["expected"] = expectation.Describe() },
+                new JsonObject(),
+                skipped
+            );
             verdicts.Add(Verdict.Inconclusive);
             setReason(why);
             return last;
         }
 
         var result = FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference));
-        WriteExpectation(step, expectation, result.ObservedText + skippedText, result.Verdict, result.Alternative, result.Reason, result.Evidence, result.Expected, result.Observed, skipped);
+        WriteExpectation(
+            step,
+            expectation,
+            result.ObservedText + skippedText,
+            result.Verdict,
+            result.Alternative,
+            result.Reason,
+            result.Evidence,
+            result.Expected,
+            result.Observed,
+            skipped
+        );
         verdicts.Add(result.Verdict);
         setReason(result.Reason);
         return received is RawEvent.Frame frame ? frame : last;
@@ -610,26 +756,49 @@ internal sealed class GatewaySession
             return false;
         }
 
-        return !(expectation.Kind == FrameKind.Op && expectation.Code == 0 && (expectation.Type is null || expectation.Type == dispatch.Type));
+        return !(
+            expectation.Kind == FrameKind.Op && expectation.Code == 0 && (expectation.Type is null || expectation.Type == dispatch.Type)
+        );
     }
 
-    private void WriteExpectation(ProbeStep step, FrameExpectation expectation, string? observedText, Verdict verdict, string? alternative, string? reason, IReadOnlyList<long> evidence, JsonObject expected, JsonObject observed, IReadOnlyList<string> skipped) =>
-        _journal.Write("expectation", step.Number, new JsonObject
-        {
-            ["subject"] = "gateway.raw",
-            ["handle"] = step.Exchange!.Handle.Label,
-            ["expected"] = expected,
-            ["observed"] = observed,
-            ["expected_text"] = FrameEvaluator.Text(expectation),
-            ["observed_text"] = observedText,
-            ["verdict"] = verdict.ToJournal(),
-            ["alternative"] = alternative,
-            ["reason"] = reason,
-            ["skipped"] = skipped.Count == 0 ? null : new JsonArray([.. skipped.Select(name => (JsonNode?)JsonValue.Create(name))]),
-            ["evidence"] = new JsonArray([.. evidence.Where(seq => seq != 0).Select(seq => (JsonNode?)JsonValue.Create(seq))]),
-        });
+    private void WriteExpectation(
+        ProbeStep step,
+        FrameExpectation expectation,
+        string? observedText,
+        Verdict verdict,
+        string? alternative,
+        string? reason,
+        IReadOnlyList<long> evidence,
+        JsonObject expected,
+        JsonObject observed,
+        IReadOnlyList<string> skipped
+    ) =>
+        _journal.Write(
+            "expectation",
+            step.Number,
+            new JsonObject
+            {
+                ["subject"] = "gateway.raw",
+                ["handle"] = step.Exchange!.Handle.Label,
+                ["expected"] = expected,
+                ["observed"] = observed,
+                ["expected_text"] = FrameEvaluator.Text(expectation),
+                ["observed_text"] = observedText,
+                ["verdict"] = verdict.ToJournal(),
+                ["alternative"] = alternative,
+                ["reason"] = reason,
+                ["skipped"] = skipped.Count == 0 ? null : new JsonArray([.. skipped.Select(name => (JsonNode?)JsonValue.Create(name))]),
+                ["evidence"] = new JsonArray([.. evidence.Where(seq => seq != 0).Select(seq => (JsonNode?)JsonValue.Create(seq))]),
+            }
+        );
 
-    private async Task CollectAsync(RawAction.Collect collect, RawGatewayConnection connection, ProbeStep step, List<Verdict> verdicts, CancellationToken cancellationToken)
+    private async Task CollectAsync(
+        RawAction.Collect collect,
+        RawGatewayConnection connection,
+        ProbeStep step,
+        List<Verdict> verdicts,
+        CancellationToken cancellationToken
+    )
     {
         var started = _runtime.Time.GetTimestamp();
         var seen = new JsonArray();
@@ -648,12 +817,16 @@ internal sealed class GatewaySession
             }
         }
 
-        _journal.Write("observation", step.Number, new JsonObject
-        {
-            ["name"] = collect.Name,
-            ["path"] = "frames",
-            ["value"] = seen.Count == 0 ? "nothing" : seen,
-        });
+        _journal.Write(
+            "observation",
+            step.Number,
+            new JsonObject
+            {
+                ["name"] = collect.Name,
+                ["path"] = "frames",
+                ["value"] = seen.Count == 0 ? "nothing" : seen,
+            }
+        );
         verdicts.Add(Verdict.Observed);
     }
 
@@ -665,7 +838,12 @@ internal sealed class GatewaySession
                 var data = new JsonObject
                 {
                     ["token"] = Token(identify.Token),
-                    ["properties"] = new JsonObject { ["os"] = "linux", ["browser"] = "probe", ["device"] = "probe" },
+                    ["properties"] = new JsonObject
+                    {
+                        ["os"] = "linux",
+                        ["browser"] = "probe",
+                        ["device"] = "probe",
+                    },
                 };
                 if (identify.Intents is { } intents)
                 {
@@ -705,33 +883,42 @@ internal sealed class GatewaySession
         }
     }
 
-    private string Token(TokenKind kind) => kind == TokenKind.Bot ? _runtime.Credentials.BotTokenForGateway() : GatewayConstants.InvalidToken;
+    private string Token(TokenKind kind) =>
+        kind == TokenKind.Bot ? _runtime.Credentials.BotTokenForGateway() : GatewayConstants.InvalidToken;
 
-    private long Seq(SeqSpec spec) => spec switch
-    {
-        SeqSpec.LiteralSeq literal => literal.Value,
-        SeqSpec.LastSeq last when _raws.TryGetValue(last.Handle, out var connection) && connection.LastSequence is { } value => value + last.Plus,
-        SeqSpec.LastSeq last => throw new UnresolvedException($"the connection '{last.Handle.Label}' has not received a sequence number: the step that opens it failed or was not selected"),
-        _ => throw new InvalidOperationException("Unknown seq spec " + spec.GetType().Name),
-    };
+    private long Seq(SeqSpec spec) =>
+        spec switch
+        {
+            SeqSpec.LiteralSeq literal => literal.Value,
+            SeqSpec.LastSeq last when _raws.TryGetValue(last.Handle, out var connection) && connection.LastSequence is { } value => value
+                + last.Plus,
+            SeqSpec.LastSeq last => throw new UnresolvedException(
+                $"the connection '{last.Handle.Label}' has not received a sequence number: the step that opens it failed or was not selected"
+            ),
+            _ => throw new InvalidOperationException("Unknown seq spec " + spec.GetType().Name),
+        };
 
-    private static string Describe(RawAction action) => action switch
-    {
-        RawAction.Open open => "open " + (open.Query ?? "?v=10&encoding=json"),
-        RawAction.Send send => "send " + send.Frame.Describe(),
-        RawAction.Collect collect => "collect " + collect.Name,
-        RawAction.CaptureFromLast capture => "capture " + capture.Path,
-        RawAction.Abort => "abort",
-        RawAction.CloseClient close => "close " + close.Code.ToString(CultureInfo.InvariantCulture),
-        _ => action.GetType().Name,
-    };
+    private static string Describe(RawAction action) =>
+        action switch
+        {
+            RawAction.Open open => "open " + (open.Query ?? "?v=10&encoding=json"),
+            RawAction.Send send => "send " + send.Frame.Describe(),
+            RawAction.Collect collect => "collect " + collect.Name,
+            RawAction.CaptureFromLast capture => "capture " + capture.Path,
+            RawAction.Abort => "abort",
+            RawAction.CloseClient close => "close " + close.Code.ToString(CultureInfo.InvariantCulture),
+            _ => action.GetType().Name,
+        };
 
-    private static string DescribeEvent(RawEvent received) => received switch
-    {
-        RawEvent.Close close => "close " + CloseCode(close),
-        RawEvent.Frame frame => frame.Value.Op is { } op ? $"op {op}{(frame.Value.Type is null ? string.Empty : " " + frame.Value.Type)}" : "a frame that is not a frame",
-        _ => "?",
-    };
+    private static string DescribeEvent(RawEvent received) =>
+        received switch
+        {
+            RawEvent.Close close => "close " + CloseCode(close),
+            RawEvent.Frame frame => frame.Value.Op is { } op
+                ? $"op {op}{(frame.Value.Type is null ? string.Empty : " " + frame.Value.Type)}"
+                : "a frame that is not a frame",
+            _ => "?",
+        };
 
     private static string CloseCode(RawEvent.Close close) => close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code";
 

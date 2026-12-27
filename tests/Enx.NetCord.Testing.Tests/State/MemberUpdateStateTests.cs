@@ -10,11 +10,10 @@ namespace Enx.NetCord.Testing.Tests.State;
 /// </summary>
 public sealed class MemberUpdateStateTests
 {
-    private static ulong AdministratorRole(FakeDiscord discord, ulong guildId)
-        => discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "Admins", Permissions: 1UL << 3)).Value.Id;
+    private static ulong AdministratorRole(FakeDiscord discord, ulong guildId) =>
+        discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "Admins", Permissions: 1UL << 3)).Value.Id;
 
-    private static UpdateMemberInput Timeout(ulong guildId, ulong userId)
-        => new(guildId, userId, TimeoutDuration: TimeSpan.FromHours(1));
+    private static UpdateMemberInput Timeout(ulong guildId, ulong userId) => new(guildId, userId, TimeoutDuration: TimeSpan.FromHours(1));
 
     [Fact]
     public async Task UpdateGuildMember_TimeoutOfTheBot_IsRefusedToTheBotCallerOnly()
@@ -124,12 +123,15 @@ public sealed class MemberUpdateStateTests
         using var subscription = discord.State.SubscribeGateway();
         var calls = ids.Calls;
 
-        StateFailureKind Add(MemberFixture fixture)
-            => newUser
+        StateFailureKind Add(MemberFixture fixture) =>
+            newUser
                 ? discord.State.CreateUserAndMember(StateCaller.Fixture, guild.Id, new CreateUserInput("alice"), fixture).Failure.Kind
-                : discord.State.AddMember(
-                    StateCaller.Fixture,
-                    new AddMemberInput(guild.Id, user, RoleIds: fixture.RoleIds, TimedOutFor: fixture.TimedOutFor)).Failure.Kind;
+                : discord
+                    .State.AddMember(
+                        StateCaller.Fixture,
+                        new AddMemberInput(guild.Id, user, RoleIds: fixture.RoleIds, TimedOutFor: fixture.TimedOutFor)
+                    )
+                    .Failure.Kind;
 
         Assert.Equal(StateFailureKind.UnknownRole, Add(new MemberFixture([424242])));
         Assert.Equal(StateFailureKind.MissingPermissions, Add(new MemberFixture([admins], TimedOutFor: TimeSpan.FromHours(1))));
@@ -160,7 +162,15 @@ public sealed class MemberUpdateStateTests
         var mods = guild.Role("mods");
         using var subscription = discord.State.SubscribeGateway();
 
-        guild.Member("alice", options: new() { RoleIds = [mods], Nickname = "Al", TimedOutFor = TimeSpan.FromHours(1) });
+        guild.Member(
+            "alice",
+            options: new()
+            {
+                RoleIds = [mods],
+                Nickname = "Al",
+                TimedOutFor = TimeSpan.FromHours(1),
+            }
+        );
 
         var changes = Drain(subscription);
         Assert.Equal(2, changes.Count);

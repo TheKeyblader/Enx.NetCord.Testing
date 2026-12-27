@@ -29,21 +29,22 @@ public sealed class InteractionDispatchAsyncTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>One request of each family, and the NetCord type the bot receives.</summary>
-    public static TheoryData<string, Type> Families => new()
-    {
-        { "slash", typeof(SlashCommandInteraction) },
-        { "autocomplete", typeof(AutocompleteInteraction) },
-        { "user", typeof(UserCommandInteraction) },
-        { "message", typeof(MessageCommandInteraction) },
-        { "button", typeof(ButtonInteraction) },
-        { "string menu", typeof(StringMenuInteraction) },
-        { "user menu", typeof(UserMenuInteraction) },
-        { "role menu", typeof(RoleMenuInteraction) },
-        { "mentionable menu", typeof(MentionableMenuInteraction) },
-        { "channel menu", typeof(ChannelMenuInteraction) },
-        { "displayed modal", typeof(ModalInteraction) },
-        { "test modal", typeof(ModalInteraction) },
-    };
+    public static TheoryData<string, Type> Families =>
+        new()
+        {
+            { "slash", typeof(SlashCommandInteraction) },
+            { "autocomplete", typeof(AutocompleteInteraction) },
+            { "user", typeof(UserCommandInteraction) },
+            { "message", typeof(MessageCommandInteraction) },
+            { "button", typeof(ButtonInteraction) },
+            { "string menu", typeof(StringMenuInteraction) },
+            { "user menu", typeof(UserMenuInteraction) },
+            { "role menu", typeof(RoleMenuInteraction) },
+            { "mentionable menu", typeof(MentionableMenuInteraction) },
+            { "channel menu", typeof(ChannelMenuInteraction) },
+            { "displayed modal", typeof(ModalInteraction) },
+            { "test modal", typeof(ModalInteraction) },
+        };
 
     /// <summary>The names of <see cref="Families"/>, for a test that receives nothing.</summary>
     public static TheoryData<string> FamilyNames => [.. Families.Select(row => row.Data.Item1)];
@@ -56,14 +57,16 @@ public sealed class InteractionDispatchAsyncTests
         private World()
         {
             var ids = new DefaultSnowflakeGenerator();
-            Discord = FakeDiscord.Create(new FakeDiscordOptions
-            {
-                SnowflakeGenerator = new ScriptedGenerator(timestamp =>
+            Discord = FakeDiscord.Create(
+                new FakeDiscordOptions
                 {
-                    Interlocked.Increment(ref _allocated);
-                    return ids.Next(timestamp);
-                }),
-            });
+                    SnowflakeGenerator = new ScriptedGenerator(timestamp =>
+                    {
+                        Interlocked.Increment(ref _allocated);
+                        return ids.Next(timestamp);
+                    }),
+                }
+            );
             Guild = Discord.Seed.Guild("Test", id: OddGuildId);
             General = Guild.TextChannel("general");
             Alice = Guild.Member("alice");
@@ -99,7 +102,8 @@ public sealed class InteractionDispatchAsyncTests
                 world.Alice,
                 world.General.Id,
                 new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]),
-                new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]));
+                new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")])
+            );
             world.EntityPanel = await ComponentInteractionTests.PanelAsync(
                 world.Discord,
                 world.Alice,
@@ -107,33 +111,46 @@ public sealed class InteractionDispatchAsyncTests
                 new UserMenuProperties("who"),
                 new RoleMenuProperties("role"),
                 new MentionableMenuProperties("mention"),
-                new ChannelMenuProperties("where"));
-            world.Form = await world.Ping().ExecuteAsync(
-                i => i.SendResponseAsync(
-                    InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
-                    cancellationToken: Ct),
-                cancellationToken: Ct);
+                new ChannelMenuProperties("where")
+            );
+            world.Form = await world
+                .Ping()
+                .ExecuteAsync(
+                    i =>
+                        i.SendResponseAsync(
+                            InteractionCallback.Modal(
+                                new ModalProperties(
+                                    "form",
+                                    "Form",
+                                    [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                                )
+                            ),
+                            cancellationToken: Ct
+                        ),
+                    cancellationToken: Ct
+                );
             return world;
         }
 
         public SlashCommandRequest Ping() => Discord.Interactions.SlashCommand("ping", Alice, General.Id);
 
-        public InteractionRequest Request(string family) => family switch
-        {
-            "slash" => Ping().WithUser("who", Alice).WithString("text", "é <hello>"),
-            "autocomplete" => Ping().WithInteger("count", 3).Autocomplete("text", "hel"),
-            "user" => Discord.Interactions.UserCommand("Inspect", Alice, General.Id, Alice),
-            "message" => Discord.Interactions.MessageCommand("Quote", Alice, Panel),
-            "button" => Discord.Interactions.Button("confirm", Alice, Panel),
-            "string menu" => Discord.Interactions.StringMenu("color", Alice, Panel, "blue"),
-            "user menu" => Discord.Interactions.UserMenu("who", Alice, EntityPanel, Alice),
-            "role menu" => Discord.Interactions.RoleMenu("role", Alice, EntityPanel, Mods),
-            "mentionable menu" => Discord.Interactions.MentionableMenu("mention", Alice, EntityPanel, Mods),
-            "channel menu" => Discord.Interactions.ChannelMenu("where", Alice, EntityPanel, General.Id),
-            "displayed modal" => Discord.Interactions.ModalSubmit(Form).WithText("name", "Alice"),
-            "test modal" => Discord.Interactions.ModalSubmit("feedback", Alice, General.Id).WithText("comment", "Great bot"),
-            _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown family."),
-        };
+        public InteractionRequest Request(string family) =>
+            family switch
+            {
+                "slash" => Ping().WithUser("who", Alice).WithString("text", "é <hello>"),
+                "autocomplete" => Ping().WithInteger("count", 3).Autocomplete("text", "hel"),
+                "user" => Discord.Interactions.UserCommand("Inspect", Alice, General.Id, Alice),
+                "message" => Discord.Interactions.MessageCommand("Quote", Alice, Panel),
+                "button" => Discord.Interactions.Button("confirm", Alice, Panel),
+                "string menu" => Discord.Interactions.StringMenu("color", Alice, Panel, "blue"),
+                "user menu" => Discord.Interactions.UserMenu("who", Alice, EntityPanel, Alice),
+                "role menu" => Discord.Interactions.RoleMenu("role", Alice, EntityPanel, Mods),
+                "mentionable menu" => Discord.Interactions.MentionableMenu("mention", Alice, EntityPanel, Mods),
+                "channel menu" => Discord.Interactions.ChannelMenu("where", Alice, EntityPanel, General.Id),
+                "displayed modal" => Discord.Interactions.ModalSubmit(Form).WithText("name", "Alice"),
+                "test modal" => Discord.Interactions.ModalSubmit("feedback", Alice, General.Id).WithText("comment", "Great bot"),
+                _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown family."),
+            };
 
         /// <summary>Blocks the calling handler, without suspending it, until the exception of another handler is kept with the interaction.</summary>
         public void BlockUntilAFaultIsKept(ulong interactionId)
@@ -154,9 +171,17 @@ public sealed class InteractionDispatchAsyncTests
         Func<Interaction, ValueTask>? handler = null,
         Shard? shard = null,
         IGatewayLogger? logger = null,
-        GatewayIntents intents = GatewayIntents.Guilds)
+        GatewayIntents intents = GatewayIntents.Guilds
+    )
     {
-        var client = discord.CreateGatewayClient(new() { Intents = intents, Shard = shard, Logger = logger });
+        var client = discord.CreateGatewayClient(
+            new()
+            {
+                Intents = intents,
+                Shard = shard,
+                Logger = logger,
+            }
+        );
         if (handler is not null)
         {
             client.InteractionCreate += handler;
@@ -167,14 +192,20 @@ public sealed class InteractionDispatchAsyncTests
         return client;
     }
 
-    private static async ValueTask PongAsync(Interaction interaction)
-        => await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+    private static async ValueTask PongAsync(Interaction interaction) =>
+        await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
 
     [Theory, MemberData(nameof(Families))]
     [Parity("harness:gateway-dispatch"), Parity("INTERACTION_CREATE")]
     [Parity("interaction:2/chat_input"), Parity("interaction:2/user"), Parity("interaction:2/message")]
     [Parity("interaction:3/button"), Parity("interaction:3/string_select"), Parity("interaction:3/user_select")]
-    [Parity("interaction:3/role_select"), Parity("interaction:3/mentionable_select"), Parity("interaction:3/channel_select"), Parity("interaction:4"), Parity("interaction:5")]
+    [
+        Parity("interaction:3/role_select"),
+        Parity("interaction:3/mentionable_select"),
+        Parity("interaction:3/channel_select"),
+        Parity("interaction:4"),
+        Parity("interaction:5")
+    ]
     public async Task DispatchAsync_EachFamily_IsReceivedWithThePayloadOfTheDirectPath(string family, Type expected)
     {
         await using var world = await World.CreateAsync();
@@ -196,8 +227,12 @@ public sealed class InteractionDispatchAsyncTests
         // Only the ID and the token distinguish it from a direct execution of the same gesture.
         var frame = Assert.Single(world.Discord.GatewayServer.Frames.Snapshot(), frame => frame.EventName == "INTERACTION_CREATE");
         var (_, direct) = world.Discord.Interactions.Materialize(world.Request(family), InteractionDelivery.Direct);
-        Assert.True(JsonNode.DeepEquals(
-            WithoutIdentity(Encoding.UTF8.GetString(direct)), WithoutIdentity(frame.ReadPayload()!.Value.GetProperty("d").GetRawText())));
+        Assert.True(
+            JsonNode.DeepEquals(
+                WithoutIdentity(Encoding.UTF8.GetString(direct)),
+                WithoutIdentity(frame.ReadPayload()!.Value.GetProperty("d").GetRawText())
+            )
+        );
 
         static JsonObject WithoutIdentity(string payload)
         {
@@ -221,7 +256,8 @@ public sealed class InteractionDispatchAsyncTests
                 received.Enqueue(interaction);
                 return default;
             },
-            new Shard(0, 2));
+            new Shard(0, 2)
+        );
         var request = world.Request(family);
         var before = world.Mark;
 
@@ -355,7 +391,13 @@ public sealed class InteractionDispatchAsyncTests
             {
                 AutocompleteInteraction => InteractionCallback.Autocomplete([new("Hello", "hello")]),
                 ModalInteraction modal => InteractionCallback.Message($"thanks for {modal.Data.CustomId}"),
-                _ => InteractionCallback.Modal(new ModalProperties("survey", "Survey", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
+                _ => InteractionCallback.Modal(
+                    new ModalProperties(
+                        "survey",
+                        "Survey",
+                        [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                    )
+                ),
             };
             await interaction.SendResponseAsync(callback, cancellationToken: Ct);
         });
@@ -405,7 +447,8 @@ public sealed class InteractionDispatchAsyncTests
                 received.Enqueue(interaction);
                 await PongAsync(interaction);
             },
-            new Shard(0, 2));
+            new Shard(0, 2)
+        );
 
         var result = await world.Discord.Interactions.SlashCommand("ping", world.Alice, dm.Id).DispatchAsync(Ct);
 
@@ -571,7 +614,8 @@ public sealed class InteractionDispatchAsyncTests
         Assert.Collection(
             thrown.InnerExceptions,
             e => Assert.Equal("first", Assert.IsType<NotSupportedException>(e).Message),
-            e => Assert.Equal("second", Assert.IsType<FormatException>(e).Message));
+            e => Assert.Equal("second", Assert.IsType<FormatException>(e).Message)
+        );
     }
 
     // The client of the first session fails last: the order is that of the sessions, not of the failures.
@@ -588,7 +632,9 @@ public sealed class InteractionDispatchAsyncTests
             world.BlockUntilAFaultIsKept(interaction.Id);
             throw new NotSupportedException("first");
         });
-        using IDisposable second = sharded ? await StartShardedAsync() : await StartAsync(world.Discord, _ => throw new NotSupportedException("second"));
+        using IDisposable second = sharded
+            ? await StartShardedAsync()
+            : await StartAsync(world.Discord, _ => throw new NotSupportedException("second"));
 
         var thrown = await Assert.ThrowsAsync<AggregateException>(() => world.Ping().DispatchAsync(Ct));
 
@@ -612,7 +658,12 @@ public sealed class InteractionDispatchAsyncTests
     {
         await using var world = await World.CreateAsync();
         var logger = new ExceptionLogger();
-        using var client = await StartAsync(world.Discord, PongAsync, logger: logger, intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        using var client = await StartAsync(
+            world.Discord,
+            PongAsync,
+            logger: logger,
+            intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages
+        );
         client.MessageCreate += _ => throw new NotSupportedException("message");
 
         var result = await world.Ping().DispatchAsync(Ct);
@@ -650,7 +701,10 @@ public sealed class InteractionDispatchAsyncTests
         using var release = new ManualResetEventSlim();
         var entered = Signal();
         using var client = await StartAsync(
-            world.Discord, _ => throw new NotSupportedException("boom"), intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+            world.Discord,
+            _ => throw new NotSupportedException("boom"),
+            intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages
+        );
         client.MessageCreate += _ =>
         {
             entered.SetResult();
@@ -692,7 +746,9 @@ public sealed class InteractionDispatchAsyncTests
 
         var dispatch = world.Ping().DispatchAsync(cancellation.Token);
         var id = await received.Task.WaitAsync(Guard, Ct);
-        await Assert.ThrowsAsync<NotSupportedException>(() => world.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            world.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct)
+        );
         Assert.False(dispatch.IsCompleted);
         if (canceled)
         {
@@ -782,7 +838,11 @@ public sealed class InteractionDispatchAsyncTests
 
         var received = await ReceiveDispatchAsync(connection, "INTERACTION_CREATE");
         Assert.Contains($"GetResult({received.GetProperty("id").GetString()})", error.Message, StringComparison.Ordinal);
-        Assert.Contains("does not settle", Assert.IsType<InvalidOperationException>(error.InnerException).Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "does not settle",
+            Assert.IsType<InvalidOperationException>(error.InnerException).Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact, Parity("harness:gateway-dispatch")]

@@ -25,12 +25,13 @@ internal sealed partial class FakeDiscordState
     /// <summary>Projects a guild; its <see cref="GuildSnapshot.OwnerId"/> is the stored owner every reader reports. Call only under the lock.</summary>
     private static GuildSnapshot SnapshotOf(GuildEntity guild) => guild.ToSnapshot();
 
-    private GuildDetails DetailsOf(GuildEntity guild)
-        => new(
+    private GuildDetails DetailsOf(GuildEntity guild) =>
+        new(
             SnapshotOf(guild),
             [.. guild.RoleIds.Select(id => _roles[id].ToSnapshot())],
             guild.MemberUserIds.Count,
-            PresenceCountUnderLock(guild));
+            PresenceCountUnderLock(guild)
+        );
 
     /// <summary>
     /// Projects a complete guild of which the bot is a member (ADR 0009, § 5): the single shape of <c>GUILD_CREATE</c>. Channels by
@@ -41,8 +42,8 @@ internal sealed partial class FakeDiscordState
     /// <returns>The projection.</returns>
     private GuildProjection ProjectGuildUnderLock(GuildEntity guild, ulong botId)
     {
-        var members = guild.MemberUserIds
-            .Select(userId => _members[(guild.Id, userId)])
+        var members = guild
+            .MemberUserIds.Select(userId => _members[(guild.Id, userId)])
             .OrderBy(member => member.Ordinal)
             .Select(member => new MemberDetails(member.ToSnapshot(), _users[member.UserId].ToSnapshot()))
             .ToImmutableArray();
@@ -52,7 +53,8 @@ internal sealed partial class FakeDiscordState
             members,
             members.First(member => member.Member.UserId == botId),
             VoiceStatesOfUnderLock(guild.Id),
-            PresencesOfUnderLock(guild.Id));
+            PresencesOfUnderLock(guild.Id)
+        );
     }
 
     /// <summary>
@@ -82,8 +84,20 @@ internal sealed partial class FakeDiscordState
             var refusal = CheckGuildChannelReference(guild, input.AfkChannel, "afk_channel_id", current.AfkChannelId, voice: true)
                 ?? CheckGuildChannelReference(guild, input.SystemChannel, "system_channel_id", current.SystemChannelId, voice: false)
                 ?? CheckGuildChannelReference(guild, input.RulesChannel, "rules_channel_id", current.RulesChannelId, voice: false)
-                ?? CheckGuildChannelReference(guild, input.PublicUpdatesChannel, "public_updates_channel_id", current.PublicUpdatesChannelId, voice: false)
-                ?? CheckGuildChannelReference(guild, input.SafetyAlertsChannel, "safety_alerts_channel_id", current.SafetyAlertsChannelId, voice: false);
+                ?? CheckGuildChannelReference(
+                    guild,
+                    input.PublicUpdatesChannel,
+                    "public_updates_channel_id",
+                    current.PublicUpdatesChannelId,
+                    voice: false
+                )
+                ?? CheckGuildChannelReference(
+                    guild,
+                    input.SafetyAlertsChannel,
+                    "safety_alerts_channel_id",
+                    current.SafetyAlertsChannelId,
+                    voice: false
+                );
             if (refusal is { } failure)
             {
                 return failure;
@@ -119,7 +133,9 @@ internal sealed partial class FakeDiscordState
                 SystemChannelId = input.SystemChannel.IsSet ? input.SystemChannel.Value : current.SystemChannelId,
                 SystemChannelFlags = input.SystemChannelFlags ?? current.SystemChannelFlags,
                 RulesChannelId = input.RulesChannel.IsSet ? input.RulesChannel.Value : current.RulesChannelId,
-                PublicUpdatesChannelId = input.PublicUpdatesChannel.IsSet ? input.PublicUpdatesChannel.Value : current.PublicUpdatesChannelId,
+                PublicUpdatesChannelId = input.PublicUpdatesChannel.IsSet
+                    ? input.PublicUpdatesChannel.Value
+                    : current.PublicUpdatesChannelId,
                 SafetyAlertsChannelId = input.SafetyAlertsChannel.IsSet ? input.SafetyAlertsChannel.Value : current.SafetyAlertsChannelId,
                 PremiumProgressBarEnabled = input.PremiumProgressBarEnabled ?? current.PremiumProgressBarEnabled,
                 SplashHash = input.Splash.IsSet ? input.Splash.Value : current.SplashHash,
@@ -150,9 +166,11 @@ internal sealed partial class FakeDiscordState
             return null;
         }
 
-        if (_channels.TryGetValue(id, out var channel)
+        if (
+            _channels.TryGetValue(id, out var channel)
             && channel.GuildId == guild.Id
-            && (voice ? channel.Kind == ChannelKind.GuildVoice : channel.Kind is ChannelKind.GuildText or ChannelKind.GuildAnnouncement))
+            && (voice ? channel.Kind == ChannelKind.GuildVoice : channel.Kind is ChannelKind.GuildText or ChannelKind.GuildAnnouncement)
+        )
         {
             return null;
         }
@@ -257,10 +275,12 @@ internal sealed partial class FakeDiscordState
             {
                 var entry = entries[index];
                 var channel = _channels[entry.ChannelId];
-                if (entry.Parent.IsSet
+                if (
+                    entry.Parent.IsSet
                     && entry.Parent.Value != channel.ParentId
                     && entry.Parent.Value is { } parentId
-                    && CheckParent(guild, channel.Kind, parentId) is { } parentFailure)
+                    && CheckParent(guild, channel.Kind, parentId) is { } parentFailure
+                )
                 {
                     return parentFailure with { Index = index }; // the REST layer reports it at `N.parent_id`
                 }

@@ -199,7 +199,9 @@ public sealed class SeedRemoveMemberTests
 
         var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildAsync(guild.Id, cancellationToken: Ct));
         AssertError(hidden, HttpStatusCode.NotFound, 10004);
-        var send = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hello" }, cancellationToken: Ct));
+        var send = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hello" }, cancellationToken: Ct)
+        );
         AssertError(send, HttpStatusCode.Forbidden, 50001);
         var channel = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(general.Id, cancellationToken: Ct));
         AssertError(channel, HttpStatusCode.Forbidden, 50001);
@@ -242,16 +244,22 @@ public sealed class SeedRemoveMemberTests
         var alice = guild.Member("alice");
 
         // The bot is removed while the interaction is in flight: the callback route is scoped by the token, not by the membership (04B, § 2).
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            guild.RemoveMember(discord.ApplicationId);
-            await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    guild.RemoveMember(discord.ApplicationId);
+                    await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("pong", result.Response?.Content);
         Assert.Empty(result.RejectedCallbacks);
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
         Assert.Contains("where the application is not installed", refused.Message, StringComparison.Ordinal);
     }
 
@@ -262,7 +270,9 @@ public sealed class SeedRemoveMemberTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var itself = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
+        var itself = await Assert.ThrowsAsync<RestException>(() =>
+            rest.KickGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)
+        );
         var owner = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct));
 
         AssertError(itself, HttpStatusCode.Forbidden, 50013);

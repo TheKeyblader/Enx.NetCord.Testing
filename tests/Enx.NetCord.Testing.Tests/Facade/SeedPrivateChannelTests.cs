@@ -282,7 +282,10 @@ public sealed class SeedPrivateChannelTests
 
         Assert.Equal((5001UL, 5001UL), (fresh.Id, sameAgain.Id));
         var thrown = Assert.Throws<InvalidOperationException>(() => discord.Seed.DMChannelBetween(bob, alice, id: 5002));
-        Assert.Equal($"The DM channel between users {bob} and {alice} is already open as 5001; the explicit ID 5002 cannot apply to it.", thrown.Message);
+        Assert.Equal(
+            $"The DM channel between users {bob} and {alice} is already open as 5001; the explicit ID 5002 cannot apply to it.",
+            thrown.Message
+        );
         Assert.Throws<InvalidOperationException>(() => discord.Seed.DMChannelBetween(alice, discord.Seed.User("carol"), id: 5001));
     }
 
@@ -348,7 +351,11 @@ public sealed class SeedPrivateChannelTests
         Assert.Equal(("recipients", "recipients", "recipients"), (none.ParamName, tooMany.ParamName, listsBot.ParamName));
         Assert.StartsWith(Bounds, none.Message, StringComparison.Ordinal);
         Assert.StartsWith(Bounds, tooMany.Message, StringComparison.Ordinal);
-        Assert.StartsWith("The bot is not part of this group DM: it cannot be one of its recipients.", listsBot.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The bot is not part of this group DM: it cannot be one of its recipients.",
+            listsBot.Message,
+            StringComparison.Ordinal
+        );
         Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([alice, alice], withBot: false));
         Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([alice, 424242], withBot: false));
         Assert.Empty(discord.State.TakeProjection().Channels);
@@ -365,7 +372,8 @@ public sealed class SeedPrivateChannelTests
         var carol = discord.Seed.User("carol");
         var channel = group ? discord.Seed.GroupDMChannel([alice, bob], withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
         var hello = channel.Message("hello", alice);
-        var expected = $"The user is not a participant of private channel {channel.Id}: the bot is not part of this channel, only its participants write, react or pin in it.";
+        var expected =
+            $"The user is not a participant of private channel {channel.Id}: the bot is not part of this channel, only its participants write, react or pin in it.";
 
         foreach (var outsider in new[] { carol, discord.ApplicationId })
         {
@@ -389,6 +397,7 @@ public sealed class SeedPrivateChannelTests
 
         Assert.Equal(
             $"The user is not a participant of private channel {dm.Id}: only the bot and the recipients of a DM or group DM write or react in it.",
-            thrown.Message);
+            thrown.Message
+        );
     }
 }

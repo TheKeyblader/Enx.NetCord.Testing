@@ -12,12 +12,17 @@ internal static partial class BodySanitizer
 
     private static readonly HashSet<string> RequestHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Content-Type", "X-Audit-Log-Reason", "X-Discord-Locale", "Accept-Language",
+        "Content-Type",
+        "X-Audit-Log-Reason",
+        "X-Discord-Locale",
+        "Accept-Language",
     };
 
     private static readonly HashSet<string> ResponseHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Content-Type", "Allow", "Retry-After",
+        "Content-Type",
+        "Allow",
+        "Retry-After",
     };
 
     /// <summary>Keeps the request headers of the inclusion list. <c>Authorization</c> is never among them.</summary>
@@ -26,7 +31,9 @@ internal static partial class BodySanitizer
 
     /// <summary>Keeps the response headers of the inclusion list: a few fixed ones and every <c>X-RateLimit-*</c>.</summary>
     public static JsonObject ResponseHeaderObject(IEnumerable<KeyValuePair<string, string>> headers) =>
-        HeaderObject(headers, name => ResponseHeaders.Contains(name) || name.StartsWith("X-RateLimit-", StringComparison.OrdinalIgnoreCase));
+        HeaderObject(headers, name =>
+            ResponseHeaders.Contains(name) || name.StartsWith("X-RateLimit-", StringComparison.OrdinalIgnoreCase)
+        );
 
     /// <summary>
     /// The body as a journal value: parsed JSON when it is JSON, else the text; images in base64 replaced by their type
@@ -47,7 +54,12 @@ internal static partial class BodySanitizer
 
         if (text.Length > MaxBodyBytes)
         {
-            return new JsonObject { ["truncated"] = true, ["length"] = text.Length, ["head"] = Head(text) };
+            return new JsonObject
+            {
+                ["truncated"] = true,
+                ["length"] = text.Length,
+                ["head"] = Head(text),
+            };
         }
 
         try

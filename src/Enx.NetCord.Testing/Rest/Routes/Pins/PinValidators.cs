@@ -28,8 +28,8 @@ internal static class PinValidators
     /// <summary>Assembles the route of <c>PUT</c> and <c>DELETE …/messages/pins/{message_id}</c>.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="PinRoute"/> payload.</returns>
-    public static RestValidation ValidatePinRoute(FakeRestRequest request)
-        => RestValidation.Valid(new PinRoute(request.Scope.Id, request.GetRouteId("message_id")));
+    public static RestValidation ValidatePinRoute(FakeRestRequest request) =>
+        RestValidation.Valid(new PinRoute(request.Scope.Id, request.GetRouteId("message_id")));
 
     /// <summary>Assembles the request of <c>GET …/messages/pins</c> from its channel and the query <see cref="ReadWindow"/> parsed.</summary>
     /// <param name="request">The request.</param>

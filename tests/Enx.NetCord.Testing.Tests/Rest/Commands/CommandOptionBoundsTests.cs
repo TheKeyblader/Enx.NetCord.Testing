@@ -21,11 +21,18 @@ public sealed class CommandOptionBoundsTests
     private static async Task<RestException> SendCreateFailsAsync(FakeDiscord discord, string optionJson)
     {
         using var rest = discord.CreateRestClient();
-        return await Assert.ThrowsAsync<RestException>(async () => await rest.SendRequestAsync(
-            HttpMethod.Post,
-            new StringContent("{\"name\":\"greet\",\"description\":\"d\",\"options\":[" + optionJson + "]}", Encoding.UTF8, "application/json"),
-            $"/applications/{discord.ApplicationId}/commands",
-            cancellationToken: Ct));
+        return await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent(
+                    "{\"name\":\"greet\",\"description\":\"d\",\"options\":[" + optionJson + "]}",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+                $"/applications/{discord.ApplicationId}/commands",
+                cancellationToken: Ct
+            )
+        );
     }
 
     [Theory]
@@ -34,15 +41,25 @@ public sealed class CommandOptionBoundsTests
     [InlineData(ApplicationCommandOptionType.Integer, 10, 5)]
     [InlineData(ApplicationCommandOptionType.Integer, 1, 0)]
     [InlineData(ApplicationCommandOptionType.Double, 2.5, 1.5)]
-    public async Task CreateGlobalApplicationCommandAsync_MinValueAboveMaxValue_Returns50035OnMaxValue(ApplicationCommandOptionType type, double min, double max)
+    public async Task CreateGlobalApplicationCommandAsync_MinValueAboveMaxValue_Returns50035OnMaxValue(
+        ApplicationCommandOptionType type,
+        double min,
+        double max
+    )
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGlobalApplicationCommandAsync(
-            discord.ApplicationId,
-            new SlashCommandProperties("greet", "d") { Options = [new ApplicationCommandOptionProperties(type, "n", "d") { MinValue = min, MaxValue = max }] },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("greet", "d")
+                {
+                    Options = [new ApplicationCommandOptionProperties(type, "n", "d") { MinValue = min, MaxValue = max }],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         var error = Assert.Single(FieldErrors(exception, "options", "0", "max_value"));
         Assert.Equal("NUMBER_TYPE_MIN", error.Code);
@@ -58,7 +75,8 @@ public sealed class CommandOptionBoundsTests
 
         var exception = await SendCreateFailsAsync(
             discord,
-            """{"type":4,"name":"n","description":"d","min_value":2000000000000000,"max_value":1000000000000000}""");
+            """{"type":4,"name":"n","description":"d","min_value":2000000000000000,"max_value":1000000000000000}"""
+        );
 
         var error = Assert.Single(FieldErrors(exception, "options", "0", "max_value"));
         Assert.Equal("int value should be greater than or equal to 2000000000000000.", error.Message);
@@ -69,15 +87,23 @@ public sealed class CommandOptionBoundsTests
     [InlineData(ApplicationCommandOptionType.Integer, 5, 5)]
     [InlineData(ApplicationCommandOptionType.Integer, -3, 7)]
     [InlineData(ApplicationCommandOptionType.Double, 0.5, 0.5)]
-    public async Task CreateGlobalApplicationCommandAsync_MinValueNotAboveMaxValue_IsAccepted(ApplicationCommandOptionType type, double min, double max)
+    public async Task CreateGlobalApplicationCommandAsync_MinValueNotAboveMaxValue_IsAccepted(
+        ApplicationCommandOptionType type,
+        double min,
+        double max
+    )
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
         var created = await rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId,
-            new SlashCommandProperties("greet", "d") { Options = [new ApplicationCommandOptionProperties(type, "n", "d") { MinValue = min, MaxValue = max }] },
-            cancellationToken: Ct);
+            new SlashCommandProperties("greet", "d")
+            {
+                Options = [new ApplicationCommandOptionProperties(type, "n", "d") { MinValue = min, MaxValue = max }],
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal((min, max), (created.Options[0].MinValue, created.Options[0].MaxValue));
     }
@@ -100,7 +126,8 @@ public sealed class CommandOptionBoundsTests
                     new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "high", "d") { MaxValue = -100 },
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal([100.0, null], [created.Options[0].MinValue, created.Options[0].MaxValue]);
         Assert.Equal([null, -100.0], [created.Options[1].MinValue, created.Options[1].MaxValue]);
@@ -114,13 +141,23 @@ public sealed class CommandOptionBoundsTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGlobalApplicationCommandAsync(
-            discord.ApplicationId,
-            new SlashCommandProperties("greet", "d")
-            {
-                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "s", "d") { MinLength = 10, MaxLength = 5 }],
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("greet", "d")
+                {
+                    Options =
+                    [
+                        new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "s", "d")
+                        {
+                            MinLength = 10,
+                            MaxLength = 5,
+                        },
+                    ],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "options", "0", "max_length")).Code);
     }
@@ -136,9 +173,13 @@ public sealed class CommandOptionBoundsTests
             discord.ApplicationId,
             new SlashCommandProperties("greet", "d")
             {
-                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "s", "d") { MinLength = 5, MaxLength = 5 }],
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "s", "d") { MinLength = 5, MaxLength = 5 },
+                ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal((5, 5), (created.Options[0].MinLength, created.Options[0].MaxLength));
     }
@@ -152,17 +193,27 @@ public sealed class CommandOptionBoundsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.BulkOverwriteGuildApplicationCommandsAsync(
-            discord.ApplicationId,
-            guild.Id,
-            [
-                new SlashCommandProperties("fine", "d"),
-                new SlashCommandProperties("broken", "d")
-                {
-                    Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "n", "d") { MinValue = 3, MaxValue = 2 }],
-                },
-            ],
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BulkOverwriteGuildApplicationCommandsAsync(
+                discord.ApplicationId,
+                guild.Id,
+                [
+                    new SlashCommandProperties("fine", "d"),
+                    new SlashCommandProperties("broken", "d")
+                    {
+                        Options =
+                        [
+                            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "n", "d")
+                            {
+                                MinValue = 3,
+                                MaxValue = 2,
+                            },
+                        ],
+                    },
+                ],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "1", "options", "0", "max_value")).Code);
     }
@@ -174,13 +225,27 @@ public sealed class CommandOptionBoundsTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGlobalApplicationCommandAsync(
+        var created = await rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId,
-            created.Id,
-            options => options.Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "n", "d") { MinValue = 3, MaxValue = 2 }],
-            cancellationToken: Ct));
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                created.Id,
+                options =>
+                    options.Options = [
+                        new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "n", "d")
+                        {
+                            MinValue = 3,
+                            MaxValue = 2,
+                        },
+                    ],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "options", "0", "max_value")).Code);
         Assert.Empty((await rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct)).Options);
@@ -213,9 +278,13 @@ public sealed class CommandOptionBoundsTests
             discord.ApplicationId,
             new SlashCommandProperties("greet", "d")
             {
-                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "d") { ChannelTypes = types }],
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "d") { ChannelTypes = types },
+                ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(types, created.Options[0].ChannelTypes);
     }
@@ -231,7 +300,10 @@ public sealed class CommandOptionBoundsTests
     {
         await using var discord = FakeDiscord.Create();
 
-        var exception = await SendCreateFailsAsync(discord, "{\"type\":7,\"name\":\"where\",\"description\":\"d\",\"channel_types\":[" + channelType + "]}");
+        var exception = await SendCreateFailsAsync(
+            discord,
+            "{\"type\":7,\"name\":\"where\",\"description\":\"d\",\"channel_types\":[" + channelType + "]}"
+        );
 
         var error = Assert.Single(FieldErrors(exception, "options", "0", "channel_types", "0"));
         Assert.Equal("BASE_TYPE_CHOICES", error.Code);
@@ -257,14 +329,18 @@ public sealed class CommandOptionBoundsTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(async () => await rest.SendRequestAsync(
-            HttpMethod.Put,
-            new StringContent(
-                """[{"name":"greet","description":"d","options":[{"type":7,"name":"where","description":"d","channel_types":[0,42]}]}]""",
-                Encoding.UTF8,
-                "application/json"),
-            $"/applications/{discord.ApplicationId}/commands",
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(
+                HttpMethod.Put,
+                new StringContent(
+                    """[{"name":"greet","description":"d","options":[{"type":7,"name":"where","description":"d","channel_types":[0,42]}]}]""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+                $"/applications/{discord.ApplicationId}/commands",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "0", "options", "0", "channel_types", "1")).Code);
     }

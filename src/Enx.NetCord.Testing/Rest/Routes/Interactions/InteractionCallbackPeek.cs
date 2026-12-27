@@ -42,14 +42,13 @@ internal static class InteractionCallbackPeek
     /// <summary>Reads the attempted callback type of a request body with indulgence.</summary>
     /// <param name="body">The body as sent, or <see langword="null"/> when there is none.</param>
     /// <returns>The type, or <see langword="null"/> when the body cannot be read or has no integer <c>type</c>.</returns>
-    public static int? PeekType(RestRequestBody? body)
-        => body is null ? null : TypeOf(ReadJson(body.Content, body.ContentType));
+    public static int? PeekType(RestRequestBody? body) => body is null ? null : TypeOf(ReadJson(body.Content, body.ContentType));
 
-    private static int? TypeOf(JsonElement? request)
-        => request is { ValueKind: JsonValueKind.Object } root
-            && root.TryGetProperty("type", out var type)
-            && type.ValueKind == JsonValueKind.Number
-            && type.TryGetInt32(out var value)
-                ? value
-                : null;
+    private static int? TypeOf(JsonElement? request) =>
+        request is { ValueKind: JsonValueKind.Object } root
+        && root.TryGetProperty("type", out var type)
+        && type.ValueKind == JsonValueKind.Number
+        && type.TryGetInt32(out var value)
+            ? value
+            : null;
 }

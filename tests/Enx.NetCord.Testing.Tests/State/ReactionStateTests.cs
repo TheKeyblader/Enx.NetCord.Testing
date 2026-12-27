@@ -170,12 +170,24 @@ public sealed class ReactionStateTests
         var (state, channel, alice, messageId) = Arrange();
         for (var i = 0; i < FakeDiscordState.MaxDistinctReactions; i++)
         {
-            state.AddReaction(StateCaller.Fixture, channel.Id, messageId, new ReactionEmoji(char.ConvertFromUtf32(0x1F600 + i), null), alice.Id);
+            state.AddReaction(
+                StateCaller.Fixture,
+                channel.Id,
+                messageId,
+                new ReactionEmoji(char.ConvertFromUtf32(0x1F600 + i), null),
+                alice.Id
+            );
         }
 
         var refused = state.AddReaction(StateCaller.Fixture, channel.Id, messageId, new ReactionEmoji("🚀", null), alice.Id);
         var other = state.CreateUser(new CreateUserInput("bob"));
-        var existing = state.AddReaction(StateCaller.Fixture, channel.Id, messageId, new ReactionEmoji(char.ConvertFromUtf32(0x1F600), null), other.Id);
+        var existing = state.AddReaction(
+            StateCaller.Fixture,
+            channel.Id,
+            messageId,
+            new ReactionEmoji(char.ConvertFromUtf32(0x1F600), null),
+            other.Id
+        );
 
         Assert.Equal(StateFailureKind.MaxReactions, refused.Failure.Kind);
         Assert.True(existing.Value);
@@ -252,8 +264,12 @@ public sealed class ReactionStateTests
         }
 
         var all = state.ListReactionUsers(StateCaller.Fixture, channel.Id, messageId, Thumbs, burst: false, after: null, limit: 10).Value;
-        var page = state.ListReactionUsers(StateCaller.Fixture, channel.Id, messageId, Thumbs, burst: false, after: alice.Id, limit: 1).Value;
-        var beyond = state.ListReactionUsers(StateCaller.Fixture, channel.Id, messageId, Thumbs, burst: false, after: ulong.MaxValue, limit: 10).Value;
+        var page = state
+            .ListReactionUsers(StateCaller.Fixture, channel.Id, messageId, Thumbs, burst: false, after: alice.Id, limit: 1)
+            .Value;
+        var beyond = state
+            .ListReactionUsers(StateCaller.Fixture, channel.Id, messageId, Thumbs, burst: false, after: ulong.MaxValue, limit: 10)
+            .Value;
 
         Assert.Equal([alice.Id, bob.Id, carol.Id], all.Select(u => u.Id));
         Assert.Equal([bob.Id], page.Select(u => u.Id));
@@ -280,7 +296,8 @@ public sealed class ReactionStateTests
         Assert.Collection(
             Drain(subscription),
             change => Assert.IsType<ReactionEmojiCleared>(change),
-            change => Assert.IsType<ReactionsCleared>(change));
+            change => Assert.IsType<ReactionsCleared>(change)
+        );
     }
 
     [Fact]
@@ -289,7 +306,9 @@ public sealed class ReactionStateTests
         var state = NewState();
         var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
         var guild = state.CreateGuild(new CreateGuildInput("Elsewhere", WithBot: false)).Value.Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "secret")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "secret"))
+            .Value;
         var alice = state.CreateUser(new CreateUserInput("alice"));
         var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "hidden")).Value;
 
@@ -305,7 +324,9 @@ public sealed class ReactionStateTests
         var state = NewState();
         var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
         var guild = state.CreateGuild(new CreateGuildInput("Test", WithBot: true)).Value.Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var alice = state.CreateUser(new CreateUserInput("alice"));
         var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "hello")).Value;
         state.AddReaction(StateCaller.Fixture, channel.Id, message.Id, Thumbs, alice.Id);

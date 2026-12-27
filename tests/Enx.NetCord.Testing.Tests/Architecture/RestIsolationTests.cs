@@ -75,8 +75,10 @@ public sealed class RestIsolationTests
             .Where(method => method.GetParameters().All(parameter => parameter.ParameterType != typeof(StateCaller)))
             .Select(method => method.Name);
         var properties = type.GetProperties(InstanceMembers)
-            .Where(property => property.GetMethod is { } getter && IsVisible(getter.IsPublic, getter.IsAssembly, getter.IsFamilyOrAssembly)
-                || property.SetMethod is { } setter && IsVisible(setter.IsPublic, setter.IsAssembly, setter.IsFamilyOrAssembly))
+            .Where(property =>
+                property.GetMethod is { } getter && IsVisible(getter.IsPublic, getter.IsAssembly, getter.IsFamilyOrAssembly)
+                || property.SetMethod is { } setter && IsVisible(setter.IsPublic, setter.IsAssembly, setter.IsFamilyOrAssembly)
+            )
             .Where(property => property.GetIndexParameters().All(parameter => parameter.ParameterType != typeof(StateCaller)))
             .Select(property => property.Name);
         var fields = type.GetFields(InstanceMembers)
@@ -86,8 +88,7 @@ public sealed class RestIsolationTests
         return methods.Concat(properties).Concat(fields).Except(AllowedUnguardedMembers).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static bool IsVisible(bool isPublic, bool isAssembly, bool isFamilyOrAssembly) =>
-        isPublic || isAssembly || isFamilyOrAssembly;
+    private static bool IsVisible(bool isPublic, bool isAssembly, bool isFamilyOrAssembly) => isPublic || isAssembly || isFamilyOrAssembly;
 
     private static IReadOnlySet<string> Forbidden { get; } = ForbiddenMembers();
 
@@ -106,8 +107,9 @@ public sealed class RestIsolationTests
         Assert.True(
             violations.Count == 0,
             "Rest/ must resolve guilds and channels through GuildAccess as StateCaller.Bot (ADR 0004, amendment 04B):"
-            + Environment.NewLine
-            + string.Join(Environment.NewLine, violations));
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, violations)
+        );
     }
 
     [Fact]
@@ -135,17 +137,19 @@ public sealed class RestIsolationTests
     {
         Assert.DoesNotContain(nameof(FakeDiscordState.GetGuild), Forbidden);
         Assert.DoesNotContain(nameof(FakeDiscordState.CreateMessage), Forbidden);
-        Assert.All(
-            AllowedUnguardedMembers,
-            name => Assert.True(
+        Assert.All(AllowedUnguardedMembers, name =>
+            Assert.True(
                 typeof(FakeDiscordState).GetMember(name, InstanceMembers).Length > 0,
-                $"'{name}' is in the allowlist but is no longer a FakeDiscordState member: remove it."));
+                $"'{name}' is in the allowlist but is no longer a FakeDiscordState member: remove it."
+            )
+        );
     }
 
     [Fact]
     public void FakeDiscordState_Indexers_DoNotExist()
     {
-        var indexers = typeof(FakeDiscordState).GetProperties(InstanceMembers)
+        var indexers = typeof(FakeDiscordState)
+            .GetProperties(InstanceMembers)
             .Where(property => property.GetIndexParameters().Length > 0)
             .Where(property => property.GetMethod is { IsPrivate: false } || property.SetMethod is { IsPrivate: false })
             .Select(property => property.Name)
@@ -154,13 +158,15 @@ public sealed class RestIsolationTests
         Assert.True(
             indexers.Count == 0,
             "An indexer would escape the scanner (state[id] never spells the member name): pass through a method taking a StateCaller instead. Found: "
-            + string.Join(", ", indexers));
+                + string.Join(", ", indexers)
+        );
     }
 
     [Fact]
     public void ForbiddenMembers_NonMethodMembersOfTheState_AreForbiddenExceptClock()
     {
-        var nonMethods = typeof(FakeDiscordState).GetMembers(InstanceMembers)
+        var nonMethods = typeof(FakeDiscordState)
+            .GetMembers(InstanceMembers)
             .Where(member => member is PropertyInfo or FieldInfo)
             .Where(member => member is not FieldInfo { IsPrivate: true } and not FieldInfo { IsFamily: true })
             .Where(member => member is not PropertyInfo { GetMethod.IsPrivate: true, SetMethod: null or { IsPrivate: true } })
@@ -185,7 +191,10 @@ public sealed class RestIsolationTests
     [InlineData("var c = (global::Enx.NetCord.Testing.State.StateCaller)1;", "(global::Enx.NetCord.Testing.State.StateCaller)")]
     [InlineData("var c = (StateCaller?)1;", "(StateCaller?)")]
     [InlineData("var c = default(StateCaller);", "(StateCaller)")]
-    [InlineData("using static global::Enx.NetCord.Testing.State.StateCaller;", "using static global::Enx.NetCord.Testing.State.StateCaller;")]
+    [InlineData(
+        "using static global::Enx.NetCord.Testing.State.StateCaller;",
+        "using static global::Enx.NetCord.Testing.State.StateCaller;"
+    )]
     [InlineData("var g = state.FindGuild(id);", ".FindGuild")]
     [InlineData("var g = state?.FindChannel(id);", ".FindChannel")]
     [InlineData("var g = state\n    .FindMember(a, b);", ".FindMember")]
@@ -227,7 +236,16 @@ public sealed class RestIsolationTests
 
         var violation = Assert.Single(ScanSample(source));
 
-        Assert.Equal(new RestIsolationViolation("Sample.cs", 12, "Second", "calls a FakeDiscordState member that bypasses GuildAccess", ".FindMessage"), violation);
+        Assert.Equal(
+            new RestIsolationViolation(
+                "Sample.cs",
+                12,
+                "Second",
+                "calls a FakeDiscordState member that bypasses GuildAccess",
+                ".FindMessage"
+            ),
+            violation
+        );
         Assert.Equal("Sample.cs:12 [Second] calls a FakeDiscordState member that bypasses GuildAccess: .FindMessage", violation.ToString());
     }
 

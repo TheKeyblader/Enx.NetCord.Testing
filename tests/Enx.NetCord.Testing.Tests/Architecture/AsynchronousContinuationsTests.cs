@@ -28,29 +28,41 @@ public sealed partial class AsynchronousContinuationsTests
     {
         var root = RestIsolationScanner.FindRepositoryRoot();
         var src = Path.Combine(root, "src");
-        var files = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !Path.GetRelativePath(src, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment is "bin" or "obj"))
+        var files = Directory
+            .EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Where(path =>
+                !Path.GetRelativePath(src, path)
+                    .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => segment is "bin" or "obj")
+            )
             .Order(StringComparer.Ordinal)
             .ToList();
         Assert.NotEmpty(files);
 
-        var sources = files.Select(path => (File: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: RestIsolationScanner.Sanitize(
-            File.ReadAllText(path, Encoding.UTF8)))).ToList();
+        var sources = files
+            .Select(path =>
+                (
+                    File: Path.GetRelativePath(root, path).Replace('\\', '/'),
+                    Code: RestIsolationScanner.Sanitize(File.ReadAllText(path, Encoding.UTF8))
+                )
+            )
+            .ToList();
         var declared = DeclaredNames(sources.Select(s => s.Code));
         var creations = sources.SelectMany(s => Scan(s.File, s.Code, declared)).ToList();
 
         // The scan sees the known creations: the state's signal and the relay of a wait (amendment 07C), the journal's signal, the virtual
         // delay of the pipeline, the pending receive of the fake WebSocket and the waiter of a Gateway flush.
-        foreach (var expected in new[]
-        {
-            "State/FakeDiscordState.Interactions.cs",
-            "Interactions/FakeDiscordInteractions.cs",
-            "Rest/RestJournal.cs",
-            "Rest/RestPipeline.cs",
-            "Gateway/FakeWebSocketConnection.cs",
-            "Gateway/FakeGatewayServer.cs",
-        })
+        foreach (
+            var expected in new[]
+            {
+                "State/FakeDiscordState.Interactions.cs",
+                "Interactions/FakeDiscordInteractions.cs",
+                "Rest/RestJournal.cs",
+                "Rest/RestPipeline.cs",
+                "Gateway/FakeWebSocketConnection.cs",
+                "Gateway/FakeGatewayServer.cs",
+            }
+        )
         {
             Assert.Contains(creations, c => c.File.EndsWith(expected, StringComparison.Ordinal));
         }
@@ -59,7 +71,9 @@ public sealed partial class AsynchronousContinuationsTests
         Assert.True(
             violations.Count == 0,
             $"Every TaskCompletionSource of src/ is created with TaskCreationOptions.{Option} (ADR 0007, amendment 07C):"
-                + Environment.NewLine + string.Join(Environment.NewLine, violations));
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, violations)
+        );
     }
 
     [Theory]
@@ -80,7 +94,9 @@ public sealed partial class AsynchronousContinuationsTests
 
     [Theory]
     [InlineData("var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);")]
-    [InlineData("var t = new TaskCompletionSource<int>(state, TaskCreationOptions.RunContinuationsAsynchronously | TaskCreationOptions.AttachedToParent);")]
+    [InlineData(
+        "var t = new TaskCompletionSource<int>(state, TaskCreationOptions.RunContinuationsAsynchronously | TaskCreationOptions.AttachedToParent);"
+    )]
     [InlineData("private readonly TaskCompletionSource _t = new(TaskCreationOptions.RunContinuationsAsynchronously);")]
     [InlineData("TaskCompletionSource<int> pending; pending = new(TaskCreationOptions.RunContinuationsAsynchronously);")]
     [InlineData("private static TaskCompletionSource Make() => new(TaskCreationOptions.RunContinuationsAsynchronously);")]
@@ -97,8 +113,7 @@ public sealed partial class AsynchronousContinuationsTests
     [InlineData("var relay = (TaskCompletionSource)state!; relay.TrySetResult();")]
     [InlineData("TaskCompletionSource<int> pending; var other = new();")]
     [InlineData("var source = new ValueTaskCompletionSource();")]
-    public void Scan_NoCreationOfATaskCompletionSource_ReportsNothing(string source)
-        => Assert.Empty(Scan("Sample.cs", source));
+    public void Scan_NoCreationOfATaskCompletionSource_ReportsNothing(string source) => Assert.Empty(Scan("Sample.cs", source));
 
     [Fact]
     public void Scan_FieldDeclaredInAnotherFileOfAPartialClass_IsReported()
@@ -115,7 +130,9 @@ public sealed partial class AsynchronousContinuationsTests
     public void Scan_SameNameDeclaredAsTaskCompletionSourceInAnotherType_ReportsNothing()
     {
         var journal = RestIsolationScanner.Sanitize("sealed class Journal { private TaskCompletionSource _attached = Make(); }");
-        var recording = RestIsolationScanner.Sanitize("sealed class Recording { private readonly Dictionary<int, int> _attached = new(comparer); }");
+        var recording = RestIsolationScanner.Sanitize(
+            "sealed class Recording { private readonly Dictionary<int, int> _attached = new(comparer); }"
+        );
 
         Assert.Empty(Scan("Recording.cs", recording, DeclaredNames([journal, recording])));
     }
@@ -210,7 +227,12 @@ public sealed partial class AsynchronousContinuationsTests
         var end = openParenthesis;
         for (; end < code.Length; end++)
         {
-            depth += code[end] switch { '(' => 1, ')' => -1, _ => 0 };
+            depth += code[end] switch
+            {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
             if (depth == 0)
             {
                 break;

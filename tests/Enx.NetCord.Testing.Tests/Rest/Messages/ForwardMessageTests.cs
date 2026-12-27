@@ -25,15 +25,19 @@ public sealed class ForwardMessageTests
         var general = guild.TextChannel("general");
         var archive = guild.TextChannel("archive");
         using var rest = discord.CreateRestClient();
-        var original = (await rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Content = "original words", Embeds = [new EmbedProperties { Title = "T" }] },
-            cancellationToken: Ct)).Id;
+        var original = (
+            await rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { Content = "original words", Embeds = [new EmbedProperties { Title = "T" }] },
+                cancellationToken: Ct
+            )
+        ).Id;
 
         var forward = await rest.SendMessageAsync(
             archive.Id,
             new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(archive.Id, forward.Id, cancellationToken: Ct);
 
         foreach (var message in new[] { forward, read })
@@ -68,15 +72,28 @@ public sealed class ForwardMessageTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            $$$"""{"message_reference":{"type":1,"message_id":"{{{original}}}","channel_id":"{{{general.Id}}}"}}""");
+            $$$"""{"message_reference":{"type":1,"message_id":"{{{original}}}","channel_id":"{{{general.Id}}}"}}"""
+        );
 
         Assert.False(forward.RootElement.TryGetProperty("referenced_message", out _));
         var reference = forward.RootElement.GetProperty("message_reference");
         Assert.Equal(1, reference.GetProperty("type").GetInt32());
         var snapshot = Assert.Single(forward.RootElement.GetProperty("message_snapshots").EnumerateArray()).GetProperty("message");
         Assert.Equal(
-            ["attachments", "components", "content", "edited_timestamp", "embeds", "flags", "mention_roles", "mentions", "timestamp", "type"],
-            snapshot.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            [
+                "attachments",
+                "components",
+                "content",
+                "edited_timestamp",
+                "embeds",
+                "flags",
+                "mention_roles",
+                "mentions",
+                "timestamp",
+                "type",
+            ],
+            snapshot.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)
+        );
     }
 
     [Fact]
@@ -90,7 +107,10 @@ public sealed class ForwardMessageTests
         using var rest = discord.CreateRestClient();
         var original = await rest.SendMessageAsync(general.Id, "v1", cancellationToken: Ct);
         var forward = await rest.SendMessageAsync(
-            archive.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) }, cancellationToken: Ct);
+            archive.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) },
+            cancellationToken: Ct
+        );
 
         await rest.ModifyMessageAsync(general.Id, original.Id, o => o.Content = "v2", cancellationToken: Ct);
         await rest.DeleteMessageAsync(general.Id, original.Id, cancellationToken: Ct);
@@ -112,10 +132,14 @@ public sealed class ForwardMessageTests
         var original = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "file", Attachments = [new AttachmentProperties("a.txt", new MemoryStream([1, 2]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var forward = await rest.SendMessageAsync(
-            archive.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) }, cancellationToken: Ct);
+            archive.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) },
+            cancellationToken: Ct
+        );
 
         var attachment = Assert.Single(Assert.Single(forward.MessageSnapshots).Message.Attachments);
         Assert.Equal(original.Attachments[0].Id, attachment.Id);
@@ -134,10 +158,16 @@ public sealed class ForwardMessageTests
         var original = general.Message("first", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
         var once = await rest.SendMessageAsync(
-            archive.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            archive.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
 
         var twice = await rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(archive.Id, once.Id) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(archive.Id, once.Id) },
+            cancellationToken: Ct
+        );
 
         var snapshot = Assert.Single(twice.MessageSnapshots).Message;
         Assert.Equal(string.Empty, snapshot.Content);
@@ -157,7 +187,8 @@ public sealed class ForwardMessageTests
         var forward = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "look", MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("look", forward.Content);
         Assert.Equal("original", Assert.Single(forward.MessageSnapshots).Message.Content);
@@ -172,10 +203,13 @@ public sealed class ForwardMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, 999, failIfNotExists: false) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, 999, failIfNotExists: false) },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("MESSAGE_REFERENCE_UNKNOWN_MESSAGE", Assert.Single(FieldErrors(exception, "message_reference")).Code);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
@@ -193,10 +227,13 @@ public sealed class ForwardMessageTests
         var original = other.Message("there", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
     }
@@ -210,10 +247,13 @@ public sealed class ForwardMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(123456789, 1) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(123456789, 1) },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
@@ -230,10 +270,13 @@ public sealed class ForwardMessageTests
         var hidden = secret.Message("hidden", discord.Seed.User("eve"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(secret.Id, hidden) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(secret.Id, hidden) },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50001);
     }
@@ -246,7 +289,9 @@ public sealed class ForwardMessageTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1)).Value;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1))
+            .Value;
         using var rest = discord.CreateRestClient();
         var poll = await rest.SendMessageAsync(
             general.Id,
@@ -254,16 +299,21 @@ public sealed class ForwardMessageTests
             {
                 Poll = new MessagePollProperties(
                     new MessagePollMediaProperties { Text = "Q" },
-                    [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "A" })]),
+                    [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "A" })]
+                ),
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         foreach (var id in new[] { system.Id, poll.Id })
         {
-            var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-                general.Id,
-                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, id) },
-                cancellationToken: Ct));
+            var exception = await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendMessageAsync(
+                    general.Id,
+                    new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, id) },
+                    cancellationToken: Ct
+                )
+            );
 
             AssertError(exception, HttpStatusCode.BadRequest, 50021);
         }
@@ -281,13 +331,29 @@ public sealed class ForwardMessageTests
         using var rest = discord.CreateRestClient();
 
         var withoutChannel = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"message_reference":{"type":1,"message_id":"1"}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"message_reference":{"type":1,"message_id":"1"}}"""
+        );
         var nullChannel = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"message_reference":{"type":1,"message_id":"1","channel_id":null}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"message_reference":{"type":1,"message_id":"1","channel_id":null}}"""
+        );
         var badChannel = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"message_reference":{"type":1,"message_id":"1","channel_id":"x"}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"message_reference":{"type":1,"message_id":"1","channel_id":"x"}}"""
+        );
         var badType = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"message_reference":{"type":2,"message_id":"1","channel_id":"1"}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"message_reference":{"type":2,"message_id":"1","channel_id":"1"}}"""
+        );
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(withoutChannel, "message_reference", "channel_id")).Code);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(nullChannel, "message_reference", "channel_id")).Code);
@@ -308,7 +374,8 @@ public sealed class ForwardMessageTests
         var forward = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "look", MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, forward.Id, o => o.Content = string.Empty, cancellationToken: Ct);
 
@@ -329,7 +396,10 @@ public sealed class ForwardMessageTests
         using var subscription = discord.State.SubscribeGateway();
 
         await rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
 
         var created = Assert.IsType<MessageCreated>(Assert.Single(Drain(subscription)));
         Assert.Equal("original", created.Message.Forwarded!.Content);
@@ -351,7 +421,8 @@ public sealed class ForwardMessageTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            $$$"""{"content":"re","message_reference":{"message_id":"{{{original}}}"}}""");
+            $$$"""{"content":"re","message_reference":{"message_id":"{{{original}}}"}}"""
+        );
 
         Assert.Equal(0, reply.RootElement.GetProperty("message_reference").GetProperty("type").GetInt32());
         Assert.Equal("original", reply.RootElement.GetProperty("referenced_message").GetProperty("content").GetString());

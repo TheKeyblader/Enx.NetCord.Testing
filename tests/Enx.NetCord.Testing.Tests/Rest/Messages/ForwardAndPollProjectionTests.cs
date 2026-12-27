@@ -16,9 +16,11 @@ public sealed class ForwardAndPollProjectionTests
 {
     private const GatewayIntents GuildMessages = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent;
 
-    private static MessagePollProperties Poll() => new(
-        new MessagePollMediaProperties { Text = "Q" },
-        [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "A" })]);
+    private static MessagePollProperties Poll() =>
+        new(
+            new MessagePollMediaProperties { Text = "Q" },
+            [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "A" })]
+        );
 
     [Fact, Parity("MESSAGE_CREATE"), Parity("MESSAGE_UPDATE")]
     public async Task ForwardOfAMessageThatMentionsAUser_MessageCreateThenUpdateReachTheGatewayClientWithTheSnapshot()
@@ -46,7 +48,10 @@ public sealed class ForwardAndPollProjectionTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         var forward = await client.Rest.SendMessageAsync(
-            archive.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            archive.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
         await client.Rest.ModifyMessageAsync(archive.Id, forward.Id, o => o.Content = "look", cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
@@ -94,7 +99,10 @@ public sealed class ForwardAndPollProjectionTests
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
 
         await rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
 
         Assert.Equal(1, d.GetProperty("message_reference").GetProperty("type").GetInt32());
@@ -114,11 +122,17 @@ public sealed class ForwardAndPollProjectionTests
         var original = general.Message($"hi <@{alice}>", alice);
         using var rest = discord.CreateRestClient();
         var forward = await rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
 
         await rest.SendMessageAsync(
-            general.Id, new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(forward.Id) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(forward.Id) },
+            cancellationToken: Ct
+        );
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
 
         var referenced = d.GetProperty("referenced_message");
@@ -139,16 +153,22 @@ public sealed class ForwardAndPollProjectionTests
         var original = general.Message($"hi <@{alice}>", alice);
         using var rest = discord.CreateRestClient();
         var forward = await rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
         MessageCommandInteraction? received = null;
 
-        await discord.Interactions.MessageCommand("Bookmark", alice, forward.Id).ExecuteAsync(
-            i =>
-            {
-                received = Assert.IsType<MessageCommandInteraction>(i);
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Bookmark", alice, forward.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    received = Assert.IsType<MessageCommandInteraction>(i);
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         var target = received!.Data.TargetMessage;
         Assert.Equal(forward.Id, target.Id);

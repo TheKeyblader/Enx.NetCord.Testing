@@ -17,7 +17,10 @@ public sealed class InteractionAssertionMessageTests
         await using var f = Create();
         var result = await f.RunAsync(async i =>
         {
-            await i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }), cancellationToken: Ct);
+            await i.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }),
+                cancellationToken: Ct
+            );
             await i.SendFollowupMessageAsync("one", cancellationToken: Ct);
             await i.SendFollowupMessageAsync("two", cancellationToken: Ct);
         });
@@ -46,7 +49,11 @@ public sealed class InteractionAssertionMessageTests
 
         Assert.Contains("[ephemeral]  secret", exception.Message, StringComparison.Ordinal);
         Assert.Contains(lines, l => l.StartsWith("  #1 ", StringComparison.Ordinal) && l.Contains("one", StringComparison.Ordinal));
-        Assert.Contains($"  #1 POST /interactions/{result.InteractionId}/[redacted]/callback -> 204", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"  #1 POST /interactions/{result.InteractionId}/[redacted]/callback -> 204",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("Interactions.WaitForAsync", exception.Message, StringComparison.Ordinal);
     }
 
@@ -57,11 +64,16 @@ public sealed class InteractionAssertionMessageTests
         await using var f = Create();
         var result = await f.RunAsync(
             i => i.SendResponseAsync(InteractionCallback.DeferredMessage(MessageFlags.Ephemeral), cancellationToken: Ct),
-            Http);
+            Http
+        );
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveShownModal());
 
-        Assert.Contains("Initial response: DeferredMessage (5), deferred, ephemeral, via Inline", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "Initial response: DeferredMessage (5), deferred, ephemeral, via Inline",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.Contains("Response message: ", exception.Message, StringComparison.Ordinal);
         Assert.Contains("[ephemeral] [loading]", exception.Message, StringComparison.Ordinal);
     }
@@ -76,11 +88,20 @@ public sealed class InteractionAssertionMessageTests
             f.Clock.Advance(TimeSpan.FromSeconds(3));
             await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("late"), cancellationToken: Ct));
         });
-        var suggested = await f.Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel).Autocomplete("variant", "h").ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Autocomplete([new ApplicationCommandOptionChoiceProperties("harp", "v1"), new ApplicationCommandOptionChoiceProperties("horn", "v2")]),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var suggested = await f
+            .Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Autocomplete([
+                            new ApplicationCommandOptionChoiceProperties("harp", "v1"),
+                            new ApplicationCommandOptionChoiceProperties("horn", "v2"),
+                        ]),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         var first = Assert.Throws<FakeDiscordAssertionException>(() => refused.ShouldHaveShownModal());
         var second = Assert.Throws<FakeDiscordAssertionException>(() => suggested.ShouldHaveShownModal());

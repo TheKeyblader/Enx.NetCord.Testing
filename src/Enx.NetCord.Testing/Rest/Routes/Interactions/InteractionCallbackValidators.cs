@@ -52,7 +52,8 @@ internal static class InteractionCallbackValidators
         string? token,
         InteractionCallbackEntry entry,
         [NotNullWhen(true)] out InteractionCallbackInput? input,
-        [NotNullWhen(false)] out DiscordError? error)
+        [NotNullWhen(false)] out DiscordError? error
+    )
     {
         input = null;
         if (!MessageFormReaders.TryReadBody(body, out var document, out var files, out error))
@@ -71,9 +72,8 @@ internal static class InteractionCallbackValidators
                 return false;
             }
 
-            JsonElement? data = root.TryGetProperty("data", out var dataElement) && dataElement.ValueKind != JsonValueKind.Null
-                ? dataElement
-                : null;
+            JsonElement? data =
+                root.TryGetProperty("data", out var dataElement) && dataElement.ValueKind != JsonValueKind.Null ? dataElement : null;
             if (data is { ValueKind: not JsonValueKind.Object } && callbackType is not (1 or 6 or 12 or 13))
             {
                 errors.Add("data", "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
@@ -91,7 +91,11 @@ internal static class InteractionCallbackValidators
                 case InteractionCallbackKind.DeferredChannelMessageWithSource:
                 case InteractionCallbackKind.UpdateMessage:
                     message = ReadMessage(data, files, callbackType != InteractionCallbackKind.UpdateMessage, scope, out var hasOtherParts);
-                    if (errors.IsEmpty && callbackType == InteractionCallbackKind.ChannelMessageWithSource && IsEmpty(message, hasOtherParts))
+                    if (
+                        errors.IsEmpty
+                        && callbackType == InteractionCallbackKind.ChannelMessageWithSource
+                        && IsEmpty(message, hasOtherParts)
+                    )
                     {
                         error = DiscordError.EmptyMessage();
                         return false;
@@ -143,16 +147,30 @@ internal static class InteractionCallbackValidators
         return type;
     }
 
-    private static bool IsEmpty(InteractionMessageData message, bool hasOtherParts)
-        => string.IsNullOrEmpty(message.Content) && message.Embeds is not { Count: > 0 } && message.Attachments.Count == 0 && !hasOtherParts;
+    private static bool IsEmpty(InteractionMessageData message, bool hasOtherParts) =>
+        string.IsNullOrEmpty(message.Content) && message.Embeds is not { Count: > 0 } && message.Attachments.Count == 0 && !hasOtherParts;
 
     private static InteractionMessageData ReadMessage(
-        JsonElement? data, IReadOnlyDictionary<int, MultipartPart> files, bool creating, FormErrors scope, out bool hasOtherParts)
+        JsonElement? data,
+        IReadOnlyDictionary<int, MultipartPart> files,
+        bool creating,
+        FormErrors scope,
+        out bool hasOtherParts
+    )
     {
         hasOtherParts = false;
         if (data is not { } root)
         {
-            return new InteractionMessageData(null, false, false, null, null, null, MessageFormReaders.ReadFiles(files, new Dictionary<int, (string?, string?, string?)>(), scope), null);
+            return new InteractionMessageData(
+                null,
+                false,
+                false,
+                null,
+                null,
+                null,
+                MessageFormReaders.ReadFiles(files, new Dictionary<int, (string?, string?, string?)>(), scope),
+                null
+            );
         }
 
         var content = FormValidation.ReadNullableString(root, "content", scope, out var changeContent);
@@ -184,7 +202,14 @@ internal static class InteractionCallbackValidators
         // (MessageComponents.CheckEdited, phase 2), after the interaction itself has been resolved: nothing is judged here for it.
         if (creating)
         {
-            ComponentValidation.CheckLegacyFields(scope, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+            ComponentValidation.CheckLegacyFields(
+                scope,
+                mode,
+                !string.IsNullOrEmpty(content),
+                embedsPresent && embeds.Count > 0,
+                hasStickers: false,
+                hasPoll
+            );
         }
 
         return new InteractionMessageData(
@@ -195,7 +220,8 @@ internal static class InteractionCallbackValidators
             embedsPresent ? embeds : null,
             allowedMentions,
             MessageFormReaders.ReadFiles(files, metadata, scope),
-            retained)
+            retained
+        )
         {
             Components = normalized,
         };
@@ -315,7 +341,8 @@ internal static class InteractionCallbackValidators
                 scope.Add(
                     "components",
                     "BASE_TYPE_BAD_LENGTH",
-                    $"Must be between 1 and {MaxModalComponents.ToString(CultureInfo.InvariantCulture)} in length.");
+                    $"Must be between 1 and {MaxModalComponents.ToString(CultureInfo.InvariantCulture)} in length."
+                );
             }
         }
 
@@ -335,5 +362,4 @@ internal static class InteractionCallbackValidators
         var value = FormValidation.ReadOptionalString(root, name, errors);
         return value is not null && FormValidation.CheckLength(value, name, minLength, maxLength, errors) ? value : null;
     }
-
 }

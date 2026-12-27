@@ -59,7 +59,9 @@ public sealed class ServicesRegistrationTests
 
         await using var bot = await discord.Services().RegisterCommandsInGuild(guild.Id).AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        discord.Recorded.ShouldHaveRequestedOnce(GuildCommands, r => r.Path == $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands");
+        discord.Recorded.ShouldHaveRequestedOnce(GuildCommands, r =>
+            r.Path == $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands"
+        );
         discord.Recorded.ShouldNotHaveRequested(GlobalCommands);
         using var rest = discord.CreateRestClient();
         var registered = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
@@ -78,8 +80,9 @@ public sealed class ServicesRegistrationTests
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => discord.Services().RegisterCommandsInGuild(elsewhere.Id).AddApplicationCommands(Slash()).BuildAsync(Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            discord.Services().RegisterCommandsInGuild(elsewhere.Id).AddApplicationCommands(Slash()).BuildAsync(Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
@@ -96,11 +99,17 @@ public sealed class ServicesRegistrationTests
 
         await using var bot = await discord.Services().RegisterCommandsInGuild(guild.Id).AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        discord.Recorded.ShouldHaveRequestedOnce(GuildCommands, r => r.Path == $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands");
+        discord.Recorded.ShouldHaveRequestedOnce(GuildCommands, r =>
+            r.Path == $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands"
+        );
         using var rest = discord.CreateRestClient();
         var registered = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", alice, lobby), Ct);
-        Assert.EndsWith($"command {registered.Single(c => c.Name == "whoami").Id}", result.Interaction.Response!.Content, StringComparison.Ordinal);
+        Assert.EndsWith(
+            $"command {registered.Single(c => c.Name == "whoami").Id}",
+            result.Interaction.Response!.Content,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -117,7 +126,8 @@ public sealed class ServicesRegistrationTests
 
         Assert.Equal(
             [GlobalCommands, "POST /interactions/{interaction_id}/{interaction_token}/callback"],
-            discord.Recorded.Requests.Select(r => $"{r.Method} {r.RouteTemplate}"));
+            discord.Recorded.Requests.Select(r => $"{r.Method} {r.RouteTemplate}")
+        );
     }
 
     [Fact]
@@ -178,7 +188,9 @@ public sealed class ServicesRegistrationTests
         await bot.DisposeAsync();
         await bot.DisposeAsync();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct)
+        );
 
         // The fake stays usable: the harness disposed its own client only.
         await using var other = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);

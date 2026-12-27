@@ -19,7 +19,11 @@ internal static class VoiceDispatches
     public static GatewayDispatch UpdateOf(VoiceStateUpdated updated)
     {
         var payload = PayloadOf(updated.VoiceState, updated.Member);
-        return new(VoiceStateUpdate, updated.VoiceState.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.VoiceStatePayload));
+        return new(
+            VoiceStateUpdate,
+            updated.VoiceState.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.VoiceStatePayload)
+        );
     }
 
     /// <summary>
@@ -30,17 +34,18 @@ internal static class VoiceDispatches
     /// <returns>The payload.</returns>
     public static VoiceStatePayload PartialOf(VoiceStateSnapshot voiceState) => PayloadOf(voiceState, member: null);
 
-    private static VoiceStatePayload PayloadOf(VoiceStateSnapshot voiceState, MemberDetails? member) => new()
-    {
-        GuildId = member is null ? null : DispatchJson.Id(voiceState.GuildId),
-        ChannelId = DispatchJson.OptionalId(voiceState.ChannelId),
-        UserId = DispatchJson.Id(voiceState.UserId),
-        Member = member is null ? null : MemberWire.ToMember(member),
-        SessionId = voiceState.SessionId,
-        Deaf = voiceState.Deaf,
-        Mute = voiceState.Mute,
-        SelfDeaf = voiceState.SelfDeaf,
-        SelfMute = voiceState.SelfMute,
-        Suppress = voiceState.Suppress,
-    };
+    private static VoiceStatePayload PayloadOf(VoiceStateSnapshot voiceState, MemberDetails? member) =>
+        new()
+        {
+            GuildId = member is null ? null : DispatchJson.Id(voiceState.GuildId),
+            ChannelId = DispatchJson.OptionalId(voiceState.ChannelId),
+            UserId = DispatchJson.Id(voiceState.UserId),
+            Member = member is null ? null : MemberWire.ToMember(member),
+            SessionId = voiceState.SessionId,
+            Deaf = voiceState.Deaf,
+            Mute = voiceState.Mute,
+            SelfDeaf = voiceState.SelfDeaf,
+            SelfMute = voiceState.SelfMute,
+            Suppress = voiceState.Suppress,
+        };
 }

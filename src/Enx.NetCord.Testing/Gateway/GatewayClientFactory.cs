@@ -23,8 +23,12 @@ internal static class GatewayClientFactory
     /// <param name="token">The token the client authenticates with.</param>
     /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
     /// <returns>A new <see cref="GatewayClient"/>.</returns>
-    public static GatewayClient Create(RestPipelineContext context, FakeGatewayServer server, IEntityToken token, GatewayClientConfiguration? configuration)
-        => new(token, CreateConfiguration(context, server, configuration));
+    public static GatewayClient Create(
+        RestPipelineContext context,
+        FakeGatewayServer server,
+        IEntityToken token,
+        GatewayClientConfiguration? configuration
+    ) => new(token, CreateConfiguration(context, server, configuration));
 
     /// <summary>Creates a caller-owned sharded gateway client; every shard gets its own provider.</summary>
     /// <param name="context">The shared pipeline configuration.</param>
@@ -32,8 +36,12 @@ internal static class GatewayClientFactory
     /// <param name="token">The token the client and its shards authenticate with.</param>
     /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
     /// <returns>A new <see cref="ShardedGatewayClient"/>.</returns>
-    public static ShardedGatewayClient CreateSharded(RestPipelineContext context, FakeGatewayServer server, IEntityToken token, ShardedGatewayClientConfiguration? configuration)
-        => new(token, CreateShardedConfiguration(context, server, configuration));
+    public static ShardedGatewayClient CreateSharded(
+        RestPipelineContext context,
+        FakeGatewayServer server,
+        IEntityToken token,
+        ShardedGatewayClientConfiguration? configuration
+    ) => new(token, CreateShardedConfiguration(context, server, configuration));
 
     /// <summary>
     /// Builds the configuration of one gateway client from the caller's. Always the fake's: WebSocket provider (new per
@@ -47,7 +55,11 @@ internal static class GatewayClientFactory
     /// <param name="server">The fake's Gateway.</param>
     /// <param name="configuration">The bot's configuration, or <see langword="null"/> for NetCord's defaults.</param>
     /// <returns>A new configuration.</returns>
-    public static GatewayClientConfiguration CreateConfiguration(RestPipelineContext context, FakeGatewayServer server, GatewayClientConfiguration? configuration = null)
+    public static GatewayClientConfiguration CreateConfiguration(
+        RestPipelineContext context,
+        FakeGatewayServer server,
+        GatewayClientConfiguration? configuration = null
+    )
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(server);
@@ -60,7 +72,11 @@ internal static class GatewayClientFactory
             Hostname = context.Hostname,
 
             // The fallback NetCord makes on the logger of the client, which the wrapped one below would hide from it.
-            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration, configuration?.Logger as IRestLogger),
+            RestClientConfiguration = CreateRestConfiguration(
+                context,
+                configuration?.RestClientConfiguration,
+                configuration?.Logger as IRestLogger
+            ),
 
             // Time seams: the caller's when set, otherwise ones that never wait (ADR 0009, § 4).
             ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(provider),
@@ -91,7 +107,11 @@ internal static class GatewayClientFactory
     /// <param name="server">The fake's Gateway.</param>
     /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
     /// <returns>A new configuration.</returns>
-    public static ShardedGatewayClientConfiguration CreateShardedConfiguration(RestPipelineContext context, FakeGatewayServer server, ShardedGatewayClientConfiguration? configuration = null)
+    public static ShardedGatewayClientConfiguration CreateShardedConfiguration(
+        RestPipelineContext context,
+        FakeGatewayServer server,
+        ShardedGatewayClientConfiguration? configuration = null
+    )
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(server);
@@ -112,7 +132,8 @@ internal static class GatewayClientFactory
             Hostname = context.Hostname,
             RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
 
-            ReconnectStrategyFactory = shard => reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
+            ReconnectStrategyFactory = shard =>
+                reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
             RateLimiterProviderFactory = shard => rateLimiter?.Invoke(shard) ?? NullRateLimiterProvider.Instance,
             LatencyTimerFactory = shard => latency?.Invoke(shard) ?? new TimeProviderLatencyTimer(clock),
             MaxConcurrency = configuration?.MaxConcurrency ?? totalShardCount,
@@ -129,9 +150,10 @@ internal static class GatewayClientFactory
 
             // Without a shard, NetCord looks for the logger of the REST client: the caller's as is, so that it is found when it is an IRestLogger.
             // With one, NetCord built the provider of the shard before.
-            LoggerFactory = shard => shard is { } s
-                ? new FakeGatewayLogger(logger?.Invoke(shard), context, providers.GetValueOrDefault(s.Id))
-                : logger?.Invoke(null),
+            LoggerFactory = shard =>
+                shard is { } s
+                    ? new FakeGatewayLogger(logger?.Invoke(shard), context, providers.GetValueOrDefault(s.Id))
+                    : logger?.Invoke(null),
         };
     }
 
@@ -140,7 +162,11 @@ internal static class GatewayClientFactory
     /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger, or
     /// <paramref name="fallbackLogger"/> when that one is not set.
     /// </summary>
-    private static RestClientConfiguration CreateRestConfiguration(RestPipelineContext context, RestClientConfiguration? caller, IRestLogger? fallbackLogger = null)
+    private static RestClientConfiguration CreateRestConfiguration(
+        RestPipelineContext context,
+        RestClientConfiguration? caller,
+        IRestLogger? fallbackLogger = null
+    )
     {
         var fake = RestClientFactory.CreateConfiguration(context);
         return new()

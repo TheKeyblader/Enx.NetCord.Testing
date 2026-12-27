@@ -32,11 +32,15 @@ public sealed class GlobalCommandRouteTests
                 ],
                 DefaultGuildPermissions = Permissions.ManageGuild,
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var request = discord.Recorded.ShouldHaveRequestedOnce("POST /applications/{application_id}/commands");
         Assert.Equal(HttpStatusCode.Created, request.StatusCode);
-        Assert.Equal((discord.ApplicationId, ApplicationCommandType.ChatInput, "greet", "Say hello"), (created.ApplicationId, created.Type, created.Name, created.Description));
+        Assert.Equal(
+            (discord.ApplicationId, ApplicationCommandType.ChatInput, "greet", "Say hello"),
+            (created.ApplicationId, created.Type, created.Name, created.Description)
+        );
         Assert.Equal(Permissions.ManageGuild, created.DefaultGuildPermissions);
         Assert.Equal(["who", "loud"], created.Options.Select(o => o.Name));
         Assert.True(created.Options[0].Required);
@@ -52,9 +56,17 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var first = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var first = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var second = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hi") { Nsfw = true }, cancellationToken: Ct);
+        var second = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hi") { Nsfw = true },
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests[^1].StatusCode);
         Assert.Equal(first.Id, second.Id);
@@ -70,9 +82,17 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var first = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var first = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var second = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var second = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests[^1].StatusCode);
         Assert.Equal((first.Id, first.Version), (second.Id, second.Version));
@@ -85,9 +105,21 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var slash = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("report", "Report"), cancellationToken: Ct);
-        var user = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("report"), cancellationToken: Ct);
-        var message = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new MessageCommandProperties("Report Message"), cancellationToken: Ct);
+        var slash = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("report", "Report"),
+            cancellationToken: Ct
+        );
+        var user = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new UserCommandProperties("report"),
+            cancellationToken: Ct
+        );
+        var message = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new MessageCommandProperties("Report Message"),
+            cancellationToken: Ct
+        );
 
         Assert.Equal(3, new[] { slash.Id, user.Id, message.Id }.Distinct().Count());
         Assert.Equal((ApplicationCommandType.User, ""), (user.Type, user.Description));
@@ -106,7 +138,8 @@ public sealed class GlobalCommandRouteTests
         var created = await rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId,
             new EntryPointCommandProperties("launch", "Launch the activity", EntryPointCommandHandler.DiscordLaunchActivity),
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(ApplicationCommandType.EntryPoint, created.Type);
         await rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
@@ -134,9 +167,22 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("zebra", "z"), cancellationToken: Ct);
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("alpha", "a"), cancellationToken: Ct);
-        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("local", "l"), cancellationToken: Ct);
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("zebra", "z"),
+            cancellationToken: Ct
+        );
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("alpha", "a"),
+            cancellationToken: Ct
+        );
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("local", "l"),
+            cancellationToken: Ct
+        );
 
         var commands = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
 
@@ -161,11 +207,16 @@ public sealed class GlobalCommandRouteTests
                     {
                         MinValue = 2,
                         MaxValue = 100,
-                        Choices = [new ApplicationCommandOptionChoiceProperties("six", 6), new ApplicationCommandOptionChoiceProperties("twenty", 20)],
+                        Choices =
+                        [
+                            new ApplicationCommandOptionChoiceProperties("six", 6),
+                            new ApplicationCommandOptionChoiceProperties("twenty", 20),
+                        ],
                     },
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var command = await rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
 
@@ -184,7 +235,9 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10063), (exception.StatusCode, exception.Error!.Code));
     }
@@ -197,9 +250,16 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var local = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("local", "l"), cancellationToken: Ct);
+        var local = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("local", "l"),
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, local.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, local.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
     }
@@ -212,7 +272,9 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId + 1, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId + 1, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
@@ -225,8 +287,12 @@ public sealed class GlobalCommandRouteTests
         using var rest = discord.CreateRestClient();
         var created = await rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId,
-            new SlashCommandProperties("greet", "Say hello") { Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "who", "Who")] },
-            cancellationToken: Ct);
+            new SlashCommandProperties("greet", "Say hello")
+            {
+                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "who", "Who")],
+            },
+            cancellationToken: Ct
+        );
 
         var modified = await rest.ModifyGlobalApplicationCommandAsync(
             discord.ApplicationId,
@@ -236,7 +302,8 @@ public sealed class GlobalCommandRouteTests
                 o.Description = "Say hi";
                 o.Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.User, "target", "Target")];
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(created.Id, modified.Id);
         Assert.NotEqual(created.Version, modified.Version);
@@ -250,9 +317,18 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var modified = await rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Description = "Say hello", cancellationToken: Ct);
+        var modified = await rest.ModifyGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            created.Id,
+            o => o.Description = "Say hello",
+            cancellationToken: Ct
+        );
 
         Assert.Equal(created.Version, modified.Version);
     }
@@ -263,9 +339,18 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var modified = await rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "welcome", cancellationToken: Ct);
+        var modified = await rest.ModifyGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            created.Id,
+            o => o.Name = "welcome",
+            cancellationToken: Ct
+        );
 
         Assert.Equal("welcome", modified.Name);
         var all = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
@@ -280,7 +365,9 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, 424242, o => o.Nsfw = true, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, 424242, o => o.Nsfw = true, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
     }
@@ -292,10 +379,20 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
-        var other = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("wave", "Wave"), cancellationToken: Ct);
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
+        var other = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("wave", "Wave"),
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, other.Id, o => o.Name = "greet", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, other.Id, o => o.Name = "greet", cancellationToken: Ct)
+        );
 
         Assert.Equal("APPLICATION_COMMAND_NAME_ALREADY_EXISTS", Assert.Single(FieldErrors(exception, "name")).Code);
     }
@@ -307,9 +404,15 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct)
+        );
 
         Assert.Equal("STRING_TYPE_REGEX", Assert.Single(FieldErrors(exception, "name")).Code);
     }
@@ -320,14 +423,20 @@ public sealed class GlobalCommandRouteTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
         await rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
 
         var request = discord.Recorded.ShouldHaveRequestedOnce("DELETE /applications/{application_id}/commands/{command_id}");
         Assert.Equal(HttpStatusCode.NoContent, request.StatusCode);
         Assert.Empty(await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct));
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct)
+        );
         Assert.Equal(10063, exception.Error!.Code);
     }
 
@@ -339,7 +448,9 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10063), (exception.StatusCode, exception.Error!.Code));
     }
@@ -353,16 +464,29 @@ public sealed class GlobalCommandRouteTests
         using var rest = discord.CreateRestClient();
         for (var i = 0; i < 15; i++)
         {
-            await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties($"user {i}"), cancellationToken: Ct);
+            await rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new UserCommandProperties($"user {i}"),
+                cancellationToken: Ct
+            );
         }
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("one too many"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new UserCommandProperties("one too many"),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 30032), (exception.StatusCode, exception.Error!.Code));
 
         // A replacement is not a creation: the scope is full, yet the upsert of an existing name still works.
-        var again = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("user 3") { Nsfw = true }, cancellationToken: Ct);
+        var again = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new UserCommandProperties("user 3") { Nsfw = true },
+            cancellationToken: Ct
+        );
         Assert.True(again.Nsfw);
     }
 
@@ -373,8 +497,13 @@ public sealed class GlobalCommandRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateAnonymousRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("greet", "Say hello"),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
     }

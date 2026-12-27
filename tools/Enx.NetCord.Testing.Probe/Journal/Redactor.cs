@@ -189,7 +189,10 @@ internal sealed partial class Redactor
     {
         if (value.Length < MinimumSecretLength)
         {
-            throw new ArgumentException($"A secret shorter than {MinimumSecretLength} characters cannot be masked reliably.", nameof(value));
+            throw new ArgumentException(
+                $"A secret shorter than {MinimumSecretLength} characters cannot be masked reliably.",
+                nameof(value)
+            );
         }
     }
 

@@ -19,7 +19,10 @@ public sealed class PinStateTests
         var refused = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "p", Pinned: true));
 
         Assert.Equal(StateFailureKind.MaxPins, refused.Failure.Kind);
-        Assert.Equal(FakeDiscordState.MaxPinsPerChannel, state.ListPins(StateCaller.Fixture, channel.Id, before: null, limit: 1000).Value.Items.Length);
+        Assert.Equal(
+            FakeDiscordState.MaxPinsPerChannel,
+            state.ListPins(StateCaller.Fixture, channel.Id, before: null, limit: 1000).Value.Items.Length
+        );
     }
 
     [Fact]

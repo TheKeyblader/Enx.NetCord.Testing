@@ -43,9 +43,7 @@ public sealed class ServicesGuideTests
 
         var commands = new ApplicationCommandService<ApplicationCommandContext>();
         commands.AddModule<CommandModule>(); // the sample bot's module
-        await using var bot = await discord.Services()
-            .AddApplicationCommands(commands)
-            .BuildAsync(Ct);
+        await using var bot = await discord.Services().AddApplicationCommands(commands).BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
 
@@ -63,10 +61,7 @@ public sealed class ServicesGuideTests
         var commands = new ApplicationCommandService<ApplicationCommandContext>();
         commands.AddModule<CommandModule>();
 
-        await using var bot = await discord.Services()
-            .AddApplicationCommands(commands)
-            .ConnectGateway()
-            .BuildAsync(Ct);
+        await using var bot = await discord.Services().AddApplicationCommands(commands).ConnectGateway().BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
 
@@ -109,9 +104,7 @@ public sealed class ServicesGuideTests
 
         var commands = new CommandService<CommandContext>();
         commands.AddModule<TextModule>();
-        await using var bot = await discord.Services()
-            .AddCommands(commands, "!")
-            .BuildAsync(Ct);
+        await using var bot = await discord.Services().AddCommands(commands, "!").BuildAsync(Ct);
 
         var message = general.Message("!add 40 2", alice);
         var result = await bot.WaitForCommandAsync(message, Ct);
@@ -135,7 +128,8 @@ public sealed class ServicesGuideTests
         var commands = new CommandService<CommandContext>();
         commands.AddModule<TextModule>();
 
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .ConnectGateway(new() { Intents = GatewayIntents.AllNonPrivileged })
             .AddCommands(commands, "!")
             .BuildAsync(Ct);

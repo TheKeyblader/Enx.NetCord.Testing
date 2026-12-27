@@ -132,7 +132,9 @@ public sealed class GatewayCommandTests
         client.MessageCreate += async _ =>
         {
             discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError, client);
-            failure = await Record.ExceptionAsync(() => client.SendMessageAsync("""{"op":1,"d":3}"""u8.ToArray(), cancellationToken: Ct).AsTask());
+            failure = await Record.ExceptionAsync(() =>
+                client.SendMessageAsync("""{"op":1,"d":3}"""u8.ToArray(), cancellationToken: Ct).AsTask()
+            );
             Interlocked.Increment(ref sent);
         };
 
@@ -258,7 +260,9 @@ public sealed class GatewayCommandTests
         connection.Abort();
 
         var flush = discord.Gateway.FlushAsync(Ct);
-        var error = await Assert.ThrowsAsync<OperationCanceledException>(() => discord.Gateway.FlushAsync(new CancellationToken(canceled: true)));
+        var error = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            discord.Gateway.FlushAsync(new CancellationToken(canceled: true))
+        );
         Assert.Equal(7, GatewayTestSupport.Opcode(reconnect!));
         Assert.Contains("reconnection expected after the Reconnect (opcode 7) on connection #1", error.Message, StringComparison.Ordinal);
         Assert.False(flush.IsCompleted);
@@ -555,7 +559,8 @@ public sealed class GatewayCommandTests
             RestPipelineContext.DefaultHostname,
             TimeSpan.FromSeconds(45),
             GatewayIntents.MessageContent,
-            translate: _ => throw new FormatException("translation bug"));
+            translate: _ => throw new FormatException("translation bug")
+        );
         try
         {
             using var connection = server.CreateProvider().CreateConnection();
@@ -563,8 +568,9 @@ public sealed class GatewayCommandTests
             await GatewayTestSupport.IdentifyAsync(connection, discord);
             discord.Seed.User("alice");
 
-            var error = Assert.Throws<InvalidOperationException>(
-                () => new FakeDiscordGateway(server, discord.Token).Disconnect(DiscordGatewayCloseCode.UnknownError));
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                new FakeDiscordGateway(server, discord.Token).Disconnect(DiscordGatewayCloseCode.UnknownError)
+            );
 
             Assert.IsType<FormatException>(error.InnerException);
         }
@@ -609,7 +615,8 @@ public sealed class GatewayCommandTests
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord)
     {
         var client = discord.CreateGatewayClient(
-            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent });
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         return client;
@@ -617,7 +624,9 @@ public sealed class GatewayCommandTests
 
     /// <summary>Opens a raw connection of a provider, identifies and reads HELLO and READY.</summary>
     private static async Task<global::NetCord.Gateway.WebSockets.IWebSocketConnection> IdentifyAsync(
-        FakeDiscord discord, FakeWebSocketConnectionProvider provider)
+        FakeDiscord discord,
+        FakeWebSocketConnectionProvider provider
+    )
     {
         var connection = provider.CreateConnection();
         await connection.OpenAsync(GatewayTestSupport.DefaultUri, Ct);
@@ -640,5 +649,6 @@ public sealed class GatewayCommandTests
 
     private static IReadOnlyList<GatewayFrameEntry> Frames(FakeDiscord discord) => discord.GatewayServer.Frames.Snapshot();
 
-    private static List<GatewayFrameEntry> On(FakeDiscord discord, int connection) => [.. Frames(discord).Where(f => f.ConnectionNumber == connection)];
+    private static List<GatewayFrameEntry> On(FakeDiscord discord, int connection) =>
+        [.. Frames(discord).Where(f => f.ConnectionNumber == connection)];
 }

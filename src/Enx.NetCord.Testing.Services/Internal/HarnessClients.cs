@@ -36,7 +36,8 @@ internal sealed class HarnessClients
     /// <summary>Gets the intents a configuration requests: its own, or NetCord's default.</summary>
     /// <param name="configuration">The configuration, or <see langword="null"/>.</param>
     /// <returns>The intents.</returns>
-    public static GatewayIntents IntentsOf(GatewayClientConfiguration? configuration) => configuration?.Intents ?? GatewayIntents.AllNonPrivileged;
+    public static GatewayIntents IntentsOf(GatewayClientConfiguration? configuration) =>
+        configuration?.Intents ?? GatewayIntents.AllNonPrivileged;
 
     /// <summary>Creates the client of a transport.</summary>
     /// <param name="discord">The fake the client targets.</param>

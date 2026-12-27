@@ -10,7 +10,10 @@ public sealed class SeedMemberGatewayTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(GatewayClient Client, ConcurrentQueue<string> Events)> ConnectAsync(FakeDiscord discord, GatewayIntents intents)
+    private static async Task<(GatewayClient Client, ConcurrentQueue<string> Events)> ConnectAsync(
+        FakeDiscord discord,
+        GatewayIntents intents
+    )
     {
         var client = discord.CreateGatewayClient(new() { Intents = intents });
         await client.StartAsync(cancellationToken: Ct);
@@ -39,7 +42,15 @@ public sealed class SeedMemberGatewayTests
         using var disposable = client;
         var until = $"{Enx.NetCord.Testing.State.VirtualTimeProvider.DefaultNow.AddHours(1):O}";
 
-        var alice = guild.Member("alice", options: new() { RoleIds = [mods], Nickname = "Al", TimedOutFor = TimeSpan.FromHours(1) });
+        var alice = guild.Member(
+            "alice",
+            options: new()
+            {
+                RoleIds = [mods],
+                Nickname = "Al",
+                TimedOutFor = TimeSpan.FromHours(1),
+            }
+        );
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal([$"add {alice} [{mods}] Al {until}"], events);
         events.Clear();

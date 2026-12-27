@@ -43,7 +43,9 @@ internal sealed class GatewayHostPolicy
         {
             if (!_hosts.Contains(uri.Host))
             {
-                throw new ProbeGuardException($"The Gateway host '{uri.Host}' is neither {DefaultHost} nor the host of a resume_gateway_url received in this run: refused.");
+                throw new ProbeGuardException(
+                    $"The Gateway host '{uri.Host}' is neither {DefaultHost} nor the host of a resume_gateway_url received in this run: refused."
+                );
             }
         }
     }
@@ -188,7 +190,8 @@ internal sealed class GatewayRuntime
         ProbeCredentials credentials,
         TimeProvider time,
         GatewaySettings settings,
-        IdentifyPacer? pacer = null)
+        IdentifyPacer? pacer = null
+    )
     {
         Transports = transports;
         Journal = journal;
@@ -323,7 +326,8 @@ internal sealed class GatewayRuntime
             if (_identify + 1 > Settings.PlannedIdentify + Settings.Slack)
             {
                 _refused++;
-                _failure = $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
+                _failure =
+                    $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
                 _failureSignal.TrySetResult();
                 _pacer.Unclaim();
                 return false;
@@ -363,12 +367,16 @@ internal sealed class GatewayRuntime
                     // A complement under a millisecond is waited but not journaled: it says nothing to the analysis.
                     if (cause == "identify-spacing" || wait >= TimeSpan.FromMilliseconds(1))
                     {
-                        Journal.Write("gateway.wait", CurrentStep, new JsonObject
-                        {
-                            ["handle"] = handle,
-                            ["cause"] = cause,
-                            ["wait_ms"] = (long)wait.TotalMilliseconds,
-                        });
+                        Journal.Write(
+                            "gateway.wait",
+                            CurrentStep,
+                            new JsonObject
+                            {
+                                ["handle"] = handle,
+                                ["cause"] = cause,
+                                ["wait_ms"] = (long)wait.TotalMilliseconds,
+                            }
+                        );
                     }
 
                     if (!await DelayUnlessFailedAsync(wait, cancellationToken).ConfigureAwait(false))

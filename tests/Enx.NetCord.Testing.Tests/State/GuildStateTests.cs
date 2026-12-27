@@ -14,8 +14,8 @@ public sealed class GuildStateTests
         return (state, state.CreateGuild(new CreateGuildInput("g", WithBot: true)).Value.Guild, bot);
     }
 
-    private static ChannelSnapshot Channel(FakeDiscordState state, ulong guildId, ChannelKind kind, string name, ulong? parentId = null)
-        => state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, kind, name, ParentId: parentId)).Value;
+    private static ChannelSnapshot Channel(FakeDiscordState state, ulong guildId, ChannelKind kind, string name, ulong? parentId = null) =>
+        state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, kind, name, ParentId: parentId)).Value;
 
     [Theory]
     [InlineData("")]
@@ -53,18 +53,50 @@ public sealed class GuildStateTests
         var (state, guild, _) = NewGuildWithBot();
 
         // Everything wrong at once: the type is judged first, then the parent, then the name, then the topic.
-        var type = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)14, "", ParentId: 424242, Topic: new string('t', 5000)));
-        var parent = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "", ParentId: 424242, Topic: new string('t', 5000)));
-        var name = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "", Topic: new string('t', 5000)));
-        var topic = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "x", Topic: new string('t', 5000)));
+        var type = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, (ChannelKind)14, "", ParentId: 424242, Topic: new string('t', 5000))
+        );
+        var parent = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "", ParentId: 424242, Topic: new string('t', 5000))
+        );
+        var name = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "", Topic: new string('t', 5000))
+        );
+        var topic = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "x", Topic: new string('t', 5000))
+        );
         var bitrate = state.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Voice: new VoiceSettings(96001, 100, null, null)));
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Voice: new VoiceSettings(96001, 100, null, null))
+        );
         var userLimit = state.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildStageVoice, "s", Voice: new VoiceSettings(64000, 10001, null, null)));
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildStageVoice, "s", Voice: new VoiceSettings(64000, 10001, null, null))
+        );
 
         Assert.Equal(
-            [StateFailureKind.CannotExecuteOnChannelType, StateFailureKind.InvalidChannelParent, StateFailureKind.InvalidChannelName, StateFailureKind.InvalidChannelTopic, StateFailureKind.ChannelBitrateTooHigh, StateFailureKind.InvalidChannelUserLimit],
-            new[] { type.Failure.Kind, parent.Failure.Kind, name.Failure.Kind, topic.Failure.Kind, bitrate.Failure.Kind, userLimit.Failure.Kind });
+            [
+                StateFailureKind.CannotExecuteOnChannelType,
+                StateFailureKind.InvalidChannelParent,
+                StateFailureKind.InvalidChannelName,
+                StateFailureKind.InvalidChannelTopic,
+                StateFailureKind.ChannelBitrateTooHigh,
+                StateFailureKind.InvalidChannelUserLimit,
+            ],
+            new[]
+            {
+                type.Failure.Kind,
+                parent.Failure.Kind,
+                name.Failure.Kind,
+                topic.Failure.Kind,
+                bitrate.Failure.Kind,
+                userLimit.Failure.Kind,
+            }
+        );
         Assert.Equal(10000, userLimit.Failure.Limit);
         Assert.Empty(state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value);
     }
@@ -74,9 +106,18 @@ public sealed class GuildStateTests
     {
         var (state, guild, _) = NewGuildWithBot();
 
-        var forum = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "f", Topic: new string('t', 4096)));
-        var voice = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Topic: new string('t', 5000)));
-        var text = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "t", Topic: new string('t', 1025)));
+        var forum = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "f", Topic: new string('t', 4096))
+        );
+        var voice = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Topic: new string('t', 5000))
+        );
+        var text = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "t", Topic: new string('t', 1025))
+        );
 
         Assert.True(forum.IsSuccess);
         Assert.True(voice.IsSuccess); // a topic on a voice channel is ignored, not judged
@@ -89,8 +130,30 @@ public sealed class GuildStateTests
     {
         var (state, guild, _) = NewGuildWithBot();
 
-        var text = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "t", DefaultAutoArchiveDuration: 60, DefaultThreadRateLimitPerUser: 9)).Value;
-        var voice = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", DefaultAutoArchiveDuration: 60, DefaultThreadRateLimitPerUser: 9)).Value;
+        var text = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(
+                    guild.Id,
+                    ChannelKind.GuildText,
+                    "t",
+                    DefaultAutoArchiveDuration: 60,
+                    DefaultThreadRateLimitPerUser: 9
+                )
+            )
+            .Value;
+        var voice = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(
+                    guild.Id,
+                    ChannelKind.GuildVoice,
+                    "v",
+                    DefaultAutoArchiveDuration: 60,
+                    DefaultThreadRateLimitPerUser: 9
+                )
+            )
+            .Value;
 
         Assert.Equal((60, 9), (text.DefaultAutoArchiveDuration, text.DefaultThreadRateLimitPerUser));
         Assert.Equal((null, 0), (voice.DefaultAutoArchiveDuration, voice.DefaultThreadRateLimitPerUser));
@@ -191,8 +254,7 @@ public sealed class GuildStateTests
         var state = NewState(ids: ids);
         using var subscription = state.SubscribeGateway();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => state.CreateGuild(new CreateGuildInput("g", Id: IdAt(Start, 5))));
+        var exception = Assert.Throws<InvalidOperationException>(() => state.CreateGuild(new CreateGuildInput("g", Id: IdAt(Start, 5))));
 
         Assert.Contains("collides with the guild's explicit ID", exception.Message, StringComparison.Ordinal);
         Assert.Empty(Drain(subscription));
@@ -271,7 +333,10 @@ public sealed class GuildStateTests
         var (state, guild, _) = NewGuildWithBot();
         using var subscription = state.SubscribeGateway();
 
-        var result = state.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, Name: "g", AfkTimeout: GuildSettings.DefaultAfkTimeout, VerificationLevel: 0));
+        var result = state.UpdateGuild(
+            StateCaller.Bot,
+            new UpdateGuildInput(guild.Id, Name: "g", AfkTimeout: GuildSettings.DefaultAfkTimeout, VerificationLevel: 0)
+        );
 
         Assert.True(result.IsSuccess);
         Assert.Empty(Drain(subscription));
@@ -289,8 +354,12 @@ public sealed class GuildStateTests
 
         var accepted = state.UpdateGuild(
             StateCaller.Bot,
-            new UpdateGuildInput(guild.Id, AfkChannel: Change<ulong?>.To(voice.Id), SystemChannel: Change<ulong?>.To(news.Id)));
-        var categoryAsSystem = state.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, Name: "renamed", SystemChannel: Change<ulong?>.To(category.Id)));
+            new UpdateGuildInput(guild.Id, AfkChannel: Change<ulong?>.To(voice.Id), SystemChannel: Change<ulong?>.To(news.Id))
+        );
+        var categoryAsSystem = state.UpdateGuild(
+            StateCaller.Bot,
+            new UpdateGuildInput(guild.Id, Name: "renamed", SystemChannel: Change<ulong?>.To(category.Id))
+        );
         var forumAsRules = state.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, RulesChannel: Change<ulong?>.To(forum.Id)));
         var stageAsAfk = state.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, AfkChannel: Change<ulong?>.To(stage.Id)));
 
@@ -340,7 +409,9 @@ public sealed class GuildStateTests
                 guild.Id,
                 SystemChannel: Change<ulong?>.To(shared.Id),
                 RulesChannel: Change<ulong?>.To(shared.Id),
-                PublicUpdatesChannel: Change<ulong?>.To(other.Id)));
+                PublicUpdatesChannel: Change<ulong?>.To(other.Id)
+            )
+        );
         using var subscription = state.SubscribeGateway();
 
         state.DeleteChannel(StateCaller.Bot, shared.Id).ValueOrThrow();
@@ -368,11 +439,16 @@ public sealed class GuildStateTests
                 new ChannelPlacement(other.Id, null, Change<ulong?>.To(lobby.Id)),
                 new ChannelPlacement(other.Id, 4, Change<ulong?>.To(archive.Id)),
                 new ChannelPlacement(inside.Id, null, Change<ulong?>.To(lobby.Id)), // the current parent: no change
-            ]);
+            ]
+        );
         var two = state.UpdateChannelPositions(
             StateCaller.Bot,
             guild.Id,
-            [new ChannelPlacement(other.Id, null, Change<ulong?>.To(null)), new ChannelPlacement(third.Id, null, Change<ulong?>.To(lobby.Id))]);
+            [
+                new ChannelPlacement(other.Id, null, Change<ulong?>.To(null)),
+                new ChannelPlacement(third.Id, null, Change<ulong?>.To(lobby.Id)),
+            ]
+        );
 
         Assert.Equal(1, one.Value);
         var moved = state.FindChannel(other.Id)!;
@@ -388,7 +464,11 @@ public sealed class GuildStateTests
         var lobby = Channel(state, guild.Id, ChannelKind.GuildCategory, "lobby");
         var other = Channel(state, guild.Id, ChannelKind.GuildCategory, "other");
 
-        var result = state.UpdateChannelPositions(StateCaller.Bot, guild.Id, [new ChannelPlacement(other.Id, null, Change<ulong?>.To(lobby.Id))]);
+        var result = state.UpdateChannelPositions(
+            StateCaller.Bot,
+            guild.Id,
+            [new ChannelPlacement(other.Id, null, Change<ulong?>.To(lobby.Id))]
+        );
 
         Assert.Equal(StateFailureKind.ChannelCannotHaveParent, result.Failure.Kind);
     }
@@ -402,7 +482,8 @@ public sealed class GuildStateTests
         var result = state.UpdateChannelPositions(
             StateCaller.Bot,
             guild.Id,
-            [new ChannelPlacement(a.Id, 5, default), new ChannelPlacement(a.Id, 0, default)]); // back to where it was: no net change
+            [new ChannelPlacement(a.Id, 5, default), new ChannelPlacement(a.Id, 0, default)]
+        ); // back to where it was: no net change
 
         Assert.Equal(0, result.Value);
         Assert.Equal(0, state.FindChannel(a.Id)!.Position);
@@ -410,8 +491,8 @@ public sealed class GuildStateTests
 
     // ----- Application installed without the bot (amendment 04L) ------------------------------
 
-    private static bool IsInstalled(FakeDiscordState state, ulong botId, ulong guildId)
-        => state.ListApplicationCommands(StateCaller.Bot, botId, guildId).IsSuccess;
+    private static bool IsInstalled(FakeDiscordState state, ulong botId, ulong guildId) =>
+        state.ListApplicationCommands(StateCaller.Bot, botId, guildId).IsSuccess;
 
     [Fact]
     public void InstallApplication_GuildWithoutTheBot_IsTrueThenFalseAndPublishesOneFact()
@@ -478,9 +559,7 @@ public sealed class GuildStateTests
         state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, botId)).ValueOrThrow();
 
         // Hypothesis, to confirm (UR-135): the departure of the bot ends the installation, although it preceded the bot.
-        var gone = leaves
-            ? state.LeaveGuild(StateCaller.Bot, guild.Id)
-            : state.RemoveGuildMember(StateCaller.Fixture, guild.Id, botId);
+        var gone = leaves ? state.LeaveGuild(StateCaller.Bot, guild.Id) : state.RemoveGuildMember(StateCaller.Fixture, guild.Id, botId);
 
         Assert.True(gone.Value);
         Assert.False(IsInstalled(state, botId, guild.Id));

@@ -73,7 +73,11 @@ public sealed class GetMessagesTests
         var (general, ids, _, _) = SeedFive(discord);
         using var rest = discord.CreateRestClient();
 
-        var messages = await rest.GetMessagesAsync(general.Id, new PaginationProperties<ulong> { From = ids[3], Direction = PaginationDirection.Before }).ToListAsync(Ct);
+        var messages = await rest.GetMessagesAsync(
+                general.Id,
+                new PaginationProperties<ulong> { From = ids[3], Direction = PaginationDirection.Before }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([ids[2], ids[1], ids[0]], messages.Select(m => m.Id));
     }
@@ -86,7 +90,11 @@ public sealed class GetMessagesTests
         var (general, ids, _, _) = SeedFive(discord);
         using var rest = discord.CreateRestClient();
 
-        var messages = await rest.GetMessagesAsync(general.Id, new PaginationProperties<ulong> { From = ids[1], Direction = PaginationDirection.After }).ToListAsync(Ct);
+        var messages = await rest.GetMessagesAsync(
+                general.Id,
+                new PaginationProperties<ulong> { From = ids[1], Direction = PaginationDirection.After }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([ids[2], ids[3], ids[4]], messages.Select(m => m.Id));
     }
@@ -219,7 +227,12 @@ public sealed class GetMessagesTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages", query: $"?{query}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages",
+                query: $"?{query}",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, path)).Code);
@@ -236,12 +249,17 @@ public sealed class GetMessagesTests
         using var rest = discord.CreateRestClient();
 
         using var withBoth = await GetRawAsync(rest, $"/channels/{general.Id}/messages", $"?before={ids[1]}&after={ids[3]}");
-        using var withAll = await GetRawAsync(rest, $"/channels/{general.Id}/messages", $"?around={ids[1]}&before={ids[1]}&after={ids[3]}&limit=2");
+        using var withAll = await GetRawAsync(
+            rest,
+            $"/channels/{general.Id}/messages",
+            $"?around={ids[1]}&before={ids[1]}&after={ids[3]}&limit=2"
+        );
 
         Assert.Equal([ids[4].ToString()], withBoth.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
         Assert.Equal(
             [ids[1].ToString(), ids[0].ToString()],
-            withAll.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+            withAll.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString())
+        );
     }
 
     [Fact]
@@ -304,7 +322,9 @@ public sealed class GetMessagesTests
 
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(123456789, 1, cancellationToken: Ct));
         var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(secret.Id, hidden, cancellationToken: Ct));
-        var forbiddenUnknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(secret.Id, 1, cancellationToken: Ct));
+        var forbiddenUnknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageAsync(secret.Id, 1, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(forbidden, HttpStatusCode.Forbidden, 50001);
@@ -322,7 +342,11 @@ public sealed class GetMessagesTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/{"abc"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/{"abc"}",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);

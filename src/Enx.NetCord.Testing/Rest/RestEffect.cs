@@ -41,12 +41,18 @@ public sealed class RestEffect
 
         if (code == 50035)
         {
-            throw new ArgumentException("Invalid Form Body (50035) needs field details and cannot be injected as a simple error.", nameof(code));
+            throw new ArgumentException(
+                "Invalid Form Body (50035) needs field details and cannot be injected as a simple error.",
+                nameof(code)
+            );
         }
 
         if (!DiscordError.TryCreateSimple(status, code, out var error))
         {
-            throw new ArgumentException($"The status {(int)status} with code {code} is not a supported simple Discord error.", nameof(code));
+            throw new ArgumentException(
+                $"The status {(int)status} with code {code} is not a supported simple Discord error.",
+                nameof(code)
+            );
         }
 
         return new RestEffect(RestEffectKind.Error, error, 0, TimeSpan.Zero);
@@ -71,7 +77,11 @@ public sealed class RestEffect
     {
         if (duration < TimeSpan.Zero || duration > MaxDelay)
         {
-            throw new ArgumentOutOfRangeException(nameof(duration), duration, "The delay must be finite, non-negative and supported by a timer.");
+            throw new ArgumentOutOfRangeException(
+                nameof(duration),
+                duration,
+                "The delay must be finite, non-negative and supported by a timer."
+            );
         }
 
         return new RestEffect(RestEffectKind.Delay, null, 0, duration);

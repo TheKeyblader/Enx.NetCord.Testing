@@ -101,27 +101,45 @@ internal static class GuildWire
     /// <param name="channel">A guild channel (not a DM).</param>
     /// <returns>The union holding the one DTO.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The channel is not a guild channel.</exception>
-    public static GuildChannelUnion ToChannelUnion(ChannelSnapshot channel) => channel.Traits.Family switch
-    {
-        ChannelFamily.Text => new GuildChannelUnion { Text = ChannelWire.ToText(channel) },
-        ChannelFamily.Voice => new GuildChannelUnion { Voice = ChannelWire.ToVoice(channel) },
-        ChannelFamily.Category => new GuildChannelUnion { Category = ChannelWire.ToCategory(channel) },
-        ChannelFamily.Forum => new GuildChannelUnion { Forum = ChannelWire.ToForum(channel) },
-        _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
-    };
+    public static GuildChannelUnion ToChannelUnion(ChannelSnapshot channel) =>
+        channel.Traits.Family switch
+        {
+            ChannelFamily.Text => new GuildChannelUnion { Text = ChannelWire.ToText(channel) },
+            ChannelFamily.Voice => new GuildChannelUnion { Voice = ChannelWire.ToVoice(channel) },
+            ChannelFamily.Category => new GuildChannelUnion { Category = ChannelWire.ToCategory(channel) },
+            ChannelFamily.Forum => new GuildChannelUnion { Forum = ChannelWire.ToForum(channel) },
+            _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
+        };
 
     /// <summary>Renders a created guild channel as a <c>201</c> response with the DTO of its family.</summary>
     /// <param name="channel">A guild channel (not a DM).</param>
     /// <returns>The result.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The channel is not a guild channel.</exception>
-    public static RestResult RenderCreatedChannel(ChannelSnapshot channel) => channel.Traits.Family switch
-    {
-        ChannelFamily.Text => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToText(channel), FakeDiscordJsonContext.Default.TextChannelResponse),
-        ChannelFamily.Voice => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToVoice(channel), FakeDiscordJsonContext.Default.VoiceChannelResponse),
-        ChannelFamily.Category => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToCategory(channel), FakeDiscordJsonContext.Default.CategoryChannelResponse),
-        ChannelFamily.Forum => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToForum(channel), FakeDiscordJsonContext.Default.ForumChannelResponse),
-        _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
-    };
+    public static RestResult RenderCreatedChannel(ChannelSnapshot channel) =>
+        channel.Traits.Family switch
+        {
+            ChannelFamily.Text => RestResult.Json(
+                HttpStatusCode.Created,
+                ChannelWire.ToText(channel),
+                FakeDiscordJsonContext.Default.TextChannelResponse
+            ),
+            ChannelFamily.Voice => RestResult.Json(
+                HttpStatusCode.Created,
+                ChannelWire.ToVoice(channel),
+                FakeDiscordJsonContext.Default.VoiceChannelResponse
+            ),
+            ChannelFamily.Category => RestResult.Json(
+                HttpStatusCode.Created,
+                ChannelWire.ToCategory(channel),
+                FakeDiscordJsonContext.Default.CategoryChannelResponse
+            ),
+            ChannelFamily.Forum => RestResult.Json(
+                HttpStatusCode.Created,
+                ChannelWire.ToForum(channel),
+                FakeDiscordJsonContext.Default.ForumChannelResponse
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
+        };
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 

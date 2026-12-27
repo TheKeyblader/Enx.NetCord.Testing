@@ -55,7 +55,8 @@ public sealed class InteractionResult
         InteractionModal? modal,
         IReadOnlyList<ApplicationCommandOptionChoice>? autocompleteChoices,
         IReadOnlyList<RejectedInteractionCallback> rejectedCallbacks,
-        IReadOnlyList<RecordedRestRequest> requests)
+        IReadOnlyList<RecordedRestRequest> requests
+    )
     {
         InteractionId = interactionId;
         Callback = callback;
@@ -127,7 +128,13 @@ public sealed class InteractionResult
 /// <summary>Describes the accepted initial response to an interaction.</summary>
 public sealed class InteractionCallbackSnapshot
 {
-    internal InteractionCallbackSnapshot(InteractionCallbackType type, JsonElement? data, bool isDeferred, bool isEphemeral, InteractionCallbackEntry entry)
+    internal InteractionCallbackSnapshot(
+        InteractionCallbackType type,
+        JsonElement? data,
+        bool isDeferred,
+        bool isEphemeral,
+        InteractionCallbackEntry entry
+    )
     {
         Type = type;
         Data = data;
@@ -160,7 +167,13 @@ public sealed class InteractionCallbackSnapshot
 /// <summary>Describes an initial response attempt that was refused.</summary>
 public sealed class RejectedInteractionCallback
 {
-    internal RejectedInteractionCallback(InteractionCallbackType? type, HttpStatusCode statusCode, int errorCode, InteractionCallbackEntry entry, TimeSpan elapsed)
+    internal RejectedInteractionCallback(
+        InteractionCallbackType? type,
+        HttpStatusCode statusCode,
+        int errorCode,
+        InteractionCallbackEntry entry,
+        TimeSpan elapsed
+    )
     {
         Type = type;
         StatusCode = statusCode;

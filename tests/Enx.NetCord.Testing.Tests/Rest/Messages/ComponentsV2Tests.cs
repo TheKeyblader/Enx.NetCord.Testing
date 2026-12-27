@@ -40,13 +40,23 @@ public sealed class ComponentsV2Tests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var section = new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/cover.png") { Description = "cover", Spoiler = true })
+        var section = new ComponentSectionProperties(
+            new ComponentSectionThumbnailProperties("https://example.com/cover.png") { Description = "cover", Spoiler = true }
+        )
         {
             new TextDisplayProperties("# Title"),
             new TextDisplayProperties("body"),
         };
-        var gallery = new MediaGalleryProperties([new("attachment://game.zip") { Description = "inside", Spoiler = true }, new("https://example.com/b.png")]);
-        var container = new ComponentContainerProperties([section, gallery, new FileDisplayProperties("attachment://game.zip"), new ComponentSeparatorProperties { Divider = false, Spacing = ComponentSeparatorSpacingSize.Large }])
+        var gallery = new MediaGalleryProperties([
+            new("attachment://game.zip") { Description = "inside", Spoiler = true },
+            new("https://example.com/b.png"),
+        ]);
+        var container = new ComponentContainerProperties([
+            section,
+            gallery,
+            new FileDisplayProperties("attachment://game.zip"),
+            new ComponentSeparatorProperties { Divider = false, Spacing = ComponentSeparatorSpacingSize.Large },
+        ])
         {
             AccentColor = new Color(0x123456),
             Spoiler = true,
@@ -60,7 +70,8 @@ public sealed class ComponentsV2Tests
                 Attachments = [new AttachmentProperties("game.zip", new MemoryStream([1, 2, 3, 4]))],
                 Components = [container, new ComponentSeparatorProperties(), new TextDisplayProperties("footer")],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         using var read = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{sent.Id}");
 
         Assert.NotEqual(0, read.RootElement.GetProperty("flags").GetInt32() & 32768);
@@ -79,7 +90,10 @@ public sealed class ComponentsV2Tests
 
         var renderedSection = children[0];
         Assert.Equal(9, renderedSection.GetProperty("type").GetInt32());
-        Assert.Equal(["# Title", "body"], renderedSection.GetProperty("components").EnumerateArray().Select(text => text.GetProperty("content").GetString()));
+        Assert.Equal(
+            ["# Title", "body"],
+            renderedSection.GetProperty("components").EnumerateArray().Select(text => text.GetProperty("content").GetString())
+        );
         var thumbnail = renderedSection.GetProperty("accessory");
         Assert.Equal(11, thumbnail.GetProperty("type").GetInt32());
         Assert.Equal("cover", thumbnail.GetProperty("description").GetString());
@@ -116,7 +130,9 @@ public sealed class ComponentsV2Tests
         Assert.Equal(1, components[1].GetProperty("spacing").GetInt32());
 
         // Every media item has its own ID.
-        var ids = new[] { cover, uploaded, items[1].GetProperty("media"), file.GetProperty("file") }.Select(media => media.GetProperty("id").GetString()).ToArray();
+        var ids = new[] { cover, uploaded, items[1].GetProperty("media"), file.GetProperty("file") }
+            .Select(media => media.GetProperty("id").GetString())
+            .ToArray();
         Assert.Equal(ids.Length, ids.Distinct().Count());
     }
 
@@ -136,7 +152,8 @@ public sealed class ComponentsV2Tests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"flags":32768,"components":[{"type":17,"spoiler":1,"accent_color":"123","components":[{"type":14,"divider":"false","spacing":"2"},{"type":12,"items":[{"media":{"url":"https://example.com/a.png"},"spoiler":"true"}]},{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"spoiler":1,"media":{"url":"https://example.com/a.png"}}}]}]}""");
+            """{"flags":32768,"components":[{"type":17,"spoiler":1,"accent_color":"123","components":[{"type":14,"divider":"false","spacing":"2"},{"type":12,"items":[{"media":{"url":"https://example.com/a.png"},"spoiler":"true"}]},{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"spoiler":1,"media":{"url":"https://example.com/a.png"}}}]}]}"""
+        );
 
         var container = created.RootElement.GetProperty("components")[0];
         var children = container.GetProperty("components");
@@ -164,7 +181,8 @@ public sealed class ComponentsV2Tests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"flags":32768,"components":[{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"size":4,"media":{"url":"https://example.com/a.png","width":9}}},{"type":13,"file":{"url":"attachment://nothing.txt"},"name":"x","size":5}]}""");
+            """{"flags":32768,"components":[{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"size":4,"media":{"url":"https://example.com/a.png","width":9}}},{"type":13,"file":{"url":"attachment://nothing.txt"},"name":"x","size":5}]}"""
+        );
 
         var components = created.RootElement.GetProperty("components");
         var thumbnail = components[0].GetProperty("accessory");
@@ -193,17 +211,57 @@ public sealed class ComponentsV2Tests
         using var rest = discord.CreateRestClient();
         var text = new TextDisplayProperties("v2");
 
-        var content = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [text] }, cancellationToken: Ct));
-        var embeds = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Embeds = [new EmbedProperties { Title = "legacy" }], Components = [text] }, cancellationToken: Ct));
-        var poll = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+        var content = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
-                new MessageProperties { Flags = MessageFlags.IsComponentsV2, Poll = new MessagePollProperties(new MessagePollMediaProperties { Text = "q" }, [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "a" })]), Components = [text] },
-                cancellationToken: Ct));
-        var stickers = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"flags":32768,"sticker_ids":["1"],"components":[{"type":10,"content":"v2"}]}""");
-        var several = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"flags":32768,"content":"a","embeds":[{"title":"b"}],"components":[{"type":10,"content":"v2"}]}""");
+                new MessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Content = "legacy",
+                    Components = [text],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var embeds = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Embeds = [new EmbedProperties { Title = "legacy" }],
+                    Components = [text],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var poll = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Poll = new MessagePollProperties(
+                        new MessagePollMediaProperties { Text = "q" },
+                        [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "a" })]
+                    ),
+                    Components = [text],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var stickers = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"sticker_ids":["1"],"components":[{"type":10,"content":"v2"}]}"""
+        );
+        var several = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"content":"a","embeds":[{"title":"b"}],"components":[{"type":10,"content":"v2"}]}"""
+        );
 
         AssertLegacyField(content, "content");
         AssertLegacyField(embeds, "embeds");
@@ -227,7 +285,8 @@ public sealed class ComponentsV2Tests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"flags":32768,"content":"","embeds":[],"sticker_ids":[],"poll":null,"components":[{"type":10,"content":"v2"}]}""");
+            """{"flags":32768,"content":"","embeds":[],"sticker_ids":[],"poll":null,"components":[{"type":10,"content":"v2"}]}"""
+        );
 
         Assert.Equal("v2", created.RootElement.GetProperty("components")[0].GetProperty("content").GetString());
     }
@@ -242,8 +301,13 @@ public sealed class ComponentsV2Tests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        async Task<RestException> SendAsync(string components)
-            => await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"flags":32768,"components":{{components}}}""");
+        async Task<RestException> SendAsync(string components) =>
+            await SendRawFailingAsync(
+                rest,
+                HttpMethod.Post,
+                $"/channels/{general.Id}/messages",
+                $$"""{"flags":32768,"components":{{components}}}"""
+            );
 
         var noMedia = await SendAsync("""[{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11}}]""");
         var emptyGallery = await SendAsync("""[{"type":12,"items":[]}]""");
@@ -253,7 +317,10 @@ public sealed class ComponentsV2Tests
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(noMedia, "components", "0", "accessory", "media")).Code);
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(emptyGallery, "components", "0", "items")).Code);
-        Assert.Equal("FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED", Assert.Single(FieldErrors(externalFile, "components", "0", "file", "url")).Code);
+        Assert.Equal(
+            "FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED",
+            Assert.Single(FieldErrors(externalFile, "components", "0", "file", "url")).Code
+        );
         Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(spacing, "components", "0", "spacing")).Code);
         Assert.Equal("COMPONENT_ID_DUPLICATED", Assert.Single(FieldErrors(sameId, "components", "1", "id")).Code);
     }
@@ -268,29 +335,57 @@ public sealed class ComponentsV2Tests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var duplicated = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+        var duplicated = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
-                new MessageProperties { Content = "x", Components = [new StringMenuProperties("menu", [new("A", "same"), new("B", "same")])] },
-                cancellationToken: Ct));
-        var tooMany = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+                new MessageProperties
+                {
+                    Content = "x",
+                    Components = [new StringMenuProperties("menu", [new("A", "same"), new("B", "same")])],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var tooMany = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
-                new MessageProperties { Content = "x", Components = [new StringMenuProperties("menu", [new("A", "a"), new("B", "b")]) { MaxValues = 3 }] },
-                cancellationToken: Ct));
-        var defaults = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+                new MessageProperties
+                {
+                    Content = "x",
+                    Components = [new StringMenuProperties("menu", [new("A", "a"), new("B", "b")]) { MaxValues = 3 }],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var defaults = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
                 new MessageProperties { Content = "x", Components = [new UserMenuProperties("users") { DefaultValues = [1, 2] }] },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
         var accepted = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "x", Components = [new UserMenuProperties("users") { MaxValues = 2, DefaultValues = [1, 2] }] },
-            cancellationToken: Ct);
+            new MessageProperties
+            {
+                Content = "x",
+                Components = [new UserMenuProperties("users") { MaxValues = 2, DefaultValues = [1, 2] }],
+            },
+            cancellationToken: Ct
+        );
 
-        Assert.Equal("SELECT_COMPONENT_OPTION_VALUE_DUPLICATED", Assert.Single(FieldErrors(duplicated, "components", "0", "components", "0", "options", "1", "value")).Code);
-        Assert.Equal("SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS", Assert.Single(FieldErrors(tooMany, "components", "0", "components", "0", "max_values")).Code);
-        Assert.Equal("SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", Assert.Single(FieldErrors(defaults, "components", "0", "components", "0", "default_values")).Code);
+        Assert.Equal(
+            "SELECT_COMPONENT_OPTION_VALUE_DUPLICATED",
+            Assert.Single(FieldErrors(duplicated, "components", "0", "components", "0", "options", "1", "value")).Code
+        );
+        Assert.Equal(
+            "SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS",
+            Assert.Single(FieldErrors(tooMany, "components", "0", "components", "0", "max_values")).Code
+        );
+        Assert.Equal(
+            "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE",
+            Assert.Single(FieldErrors(defaults, "components", "0", "components", "0", "default_values")).Code
+        );
         Assert.Single(accepted.Components);
     }
 
@@ -305,20 +400,53 @@ public sealed class ComponentsV2Tests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "Panel", Embeds = [new EmbedProperties { Title = "t" }], Components = [new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary)])] },
-            cancellationToken: Ct);
+            new MessageProperties
+            {
+                Content = "Panel",
+                Embeds = [new EmbedProperties { Title = "t" }],
+                Components = [new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary)])],
+            },
+            cancellationToken: Ct
+        );
         var poll = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Poll = new MessagePollProperties(new MessagePollMediaProperties { Text = "q" }, [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "a" })]) },
-            cancellationToken: Ct);
+            new MessageProperties
+            {
+                Poll = new MessagePollProperties(
+                    new MessagePollMediaProperties { Text = "q" },
+                    [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "a" })]
+                ),
+            },
+            cancellationToken: Ct
+        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
         var pollRoute = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{poll.Id}");
 
         var flagOnly = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"flags":32768}""");
-        var contentOnly = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"flags":32768,"content":null,"components":[{"type":10,"content":"v2"}]}""");
-        var contentSent = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"flags":32768,"content":"still","embeds":[],"components":[{"type":10,"content":"v2"}]}""");
-        var stickers = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"flags":32768,"content":null,"embeds":[],"sticker_ids":["1"],"components":[{"type":10,"content":"v2"}]}""");
-        var pollMessage = await SendRawFailingAsync(rest, HttpMethod.Patch, pollRoute, """{"flags":32768,"components":[{"type":10,"content":"v2"}]}""");
+        var contentOnly = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":32768,"content":null,"components":[{"type":10,"content":"v2"}]}"""
+        );
+        var contentSent = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":32768,"content":"still","embeds":[],"components":[{"type":10,"content":"v2"}]}"""
+        );
+        var stickers = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":32768,"content":null,"embeds":[],"sticker_ids":["1"],"components":[{"type":10,"content":"v2"}]}"""
+        );
+        var pollMessage = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            pollRoute,
+            """{"flags":32768,"components":[{"type":10,"content":"v2"}]}"""
+        );
 
         Assert.Equal(LegacyCode, Assert.Single(FieldErrors(flagOnly, "content")).Code);
         Assert.Equal(LegacyCode, Assert.Single(FieldErrors(flagOnly, "embeds")).Code);
@@ -348,10 +476,16 @@ public sealed class ComponentsV2Tests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "Panel", Embeds = [new EmbedProperties { Title = "t" }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
 
-        using var edited = await SendRawAsync(rest, HttpMethod.Patch, route, """{"flags":32768,"content":null,"embeds":[],"components":[{"type":10,"content":"v2"}]}""");
+        using var edited = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":32768,"content":null,"embeds":[],"components":[{"type":10,"content":"v2"}]}"""
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
         Assert.Equal(32768, edited.RootElement.GetProperty("flags").GetInt32() & 32768);

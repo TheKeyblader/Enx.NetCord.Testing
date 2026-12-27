@@ -39,15 +39,15 @@ internal static class MessageDispatches
     /// <param name="created">The fact.</param>
     /// <param name="botId">The bot's user ID, for the exceptions of <c>MESSAGE_CONTENT</c>.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch CreateOf(MessageCreated created, ulong botId)
-        => Of(MessageCreate, created.Message, created.Author, created.AuthorMember, created.Users, botId, isUpdate: false);
+    public static GatewayDispatch CreateOf(MessageCreated created, ulong botId) =>
+        Of(MessageCreate, created.Message, created.Author, created.AuthorMember, created.Users, botId, isUpdate: false);
 
     /// <summary>Translates a changed message (edit, pin, unpin, crosspost…).</summary>
     /// <param name="edited">The fact.</param>
     /// <param name="botId">The bot's user ID, for the exceptions of <c>MESSAGE_CONTENT</c>.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch UpdateOf(MessageEdited edited, ulong botId)
-        => Of(MessageUpdate, edited.Message, edited.Author, edited.AuthorMember, edited.Users, botId, isUpdate: true);
+    public static GatewayDispatch UpdateOf(MessageEdited edited, ulong botId) =>
+        Of(MessageUpdate, edited.Message, edited.Author, edited.AuthorMember, edited.Users, botId, isUpdate: true);
 
     /// <summary>Translates a deleted message; an ephemeral one has no guild.</summary>
     /// <param name="deleted">The fact.</param>
@@ -75,7 +75,11 @@ internal static class MessageDispatches
             ChannelId = DispatchJson.Id(deleted.ChannelId),
             GuildId = DispatchJson.OptionalId(deleted.GuildId),
         };
-        return new(MessageDeleteBulk, deleted.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageDeleteBulkPayload));
+        return new(
+            MessageDeleteBulk,
+            deleted.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageDeleteBulkPayload)
+        );
     }
 
     /// <summary>Tells whether a message is an ephemeral interaction message.</summary>
@@ -90,7 +94,8 @@ internal static class MessageDispatches
         MemberSnapshot? authorMember,
         MessageUsers users,
         ulong botId,
-        bool isUpdate)
+        bool isUpdate
+    )
     {
         var guildId = IsEphemeral(message) ? null : message.GuildId;
         var member = guildId is null ? null : authorMember;
@@ -99,11 +104,16 @@ internal static class MessageDispatches
         var withoutIntent = MessageContentAccess.WithoutIntent(message, botId);
         return ReferenceEquals(withoutIntent, message)
             ? new(eventName, guildId, WriteMessage(message, author, member, users, guildId, isUpdate))
-            : GatewayDispatch.Shaped(
-                eventName,
-                guildId,
-                shape => WriteMessage(
-                    (shape.Intents & GatewayIntents.MessageContent) != 0 ? message : withoutIntent, author, member, users, guildId, isUpdate));
+            : GatewayDispatch.Shaped(eventName, guildId, shape =>
+                WriteMessage(
+                    (shape.Intents & GatewayIntents.MessageContent) != 0 ? message : withoutIntent,
+                    author,
+                    member,
+                    users,
+                    guildId,
+                    isUpdate
+                )
+            );
     }
 
     /// <summary>Writes the <c>d</c> of <c>MESSAGE_CREATE</c> or <c>MESSAGE_UPDATE</c>.</summary>
@@ -120,12 +130,15 @@ internal static class MessageDispatches
         MemberSnapshot? authorMember,
         MessageUsers users,
         ulong? guildId,
-        bool isUpdate)
+        bool isUpdate
+    )
     {
         var byId = users.Users.ToDictionary(u => u.Id);
         byId[author.Id] = author;
         var response = MessageWire.ToResponse(message, id => byId.GetValueOrDefault(id));
-        var members = guildId is null ? ImmutableDictionary<ulong, MemberSnapshot>.Empty : users.Members.ToImmutableDictionary(m => m.UserId);
+        var members = guildId is null
+            ? ImmutableDictionary<ulong, MemberSnapshot>.Empty
+            : users.Members.ToImmutableDictionary(m => m.UserId);
 
         var buffer = new ArrayBufferWriter<byte>(1024);
         using (var writer = new Utf8JsonWriter(buffer))
@@ -143,7 +156,10 @@ internal static class MessageDispatches
                 var user = byId.GetValueOrDefault(userId)
                     ?? throw new InvalidOperationException($"The mentioned user {userId} is not attached to the message fact.");
                 writer.WriteStartObject();
-                DispatchJson.CopyProperties(writer, JsonSerializer.SerializeToUtf8Bytes(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse));
+                DispatchJson.CopyProperties(
+                    writer,
+                    JsonSerializer.SerializeToUtf8Bytes(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse)
+                );
                 if (members.TryGetValue(userId, out var mentioned))
                 {
                     WritePartialMember(writer, mentioned);

@@ -33,7 +33,10 @@ public sealed class VoiceStateDispatchTests
         await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id) { SelfMute = true }, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
         var joined = Assert.Single(states);
-        Assert.Equal((guild.Id, (ulong?)lounge.Id, discord.ApplicationId, client.SessionId), (joined.GuildId, joined.ChannelId, joined.UserId, joined.SessionId));
+        Assert.Equal(
+            (guild.Id, (ulong?)lounge.Id, discord.ApplicationId, client.SessionId),
+            (joined.GuildId, joined.ChannelId, joined.UserId, joined.SessionId)
+        );
         Assert.Equal((true, false, false), (joined.IsSelfMuted, joined.IsSelfDeafened, joined.Suppressed));
         Assert.Equal(discord.ApplicationId, joined.User!.Id);
         Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
@@ -149,7 +152,10 @@ public sealed class VoiceStateDispatchTests
 
         var cached = client.Cache.Guilds[guild.Id];
         var state = Assert.Single(cached.VoiceStates).Value;
-        Assert.Equal((guild.Id, (ulong?)lounge.Id, true, joined.SessionId), (state.GuildId, state.ChannelId, state.IsSelfDeafened, state.SessionId));
+        Assert.Equal(
+            (guild.Id, (ulong?)lounge.Id, true, joined.SessionId),
+            (state.GuildId, state.ChannelId, state.IsSelfDeafened, state.SessionId)
+        );
         Assert.Equal([discord.ApplicationId], cached.Users.Keys);
     }
 
@@ -330,7 +336,13 @@ public sealed class VoiceStateDispatchTests
         using var client = await StartAsync(discord);
         var time = new FakeTimeProvider();
 
-        var join = client.JoinVoiceChannelAsync(guild.Id, lounge.Id, timeout: TimeSpan.FromSeconds(5), timeProvider: time, cancellationToken: Ct);
+        var join = client.JoinVoiceChannelAsync(
+            guild.Id,
+            lounge.Id,
+            timeout: TimeSpan.FromSeconds(5),
+            timeProvider: time,
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
         Assert.False(join.IsCompleted);
@@ -359,8 +371,8 @@ public sealed class VoiceStateDispatchTests
         Assert.Equal(4001, await GatewayTestSupport.ReceiveCloseAsync(connection));
     }
 
-    private static ValueTask SendAsync(IWebSocketConnection connection, string data)
-        => GatewayTestSupport.SendTextAsync(connection, $$"""{"op":4,"d":{{data}}}""");
+    private static ValueTask SendAsync(IWebSocketConnection connection, string data) =>
+        GatewayTestSupport.SendTextAsync(connection, $$"""{"op":4,"d":{{data}}}""");
 
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord, GatewayIntents intents = VoiceIntents)
     {

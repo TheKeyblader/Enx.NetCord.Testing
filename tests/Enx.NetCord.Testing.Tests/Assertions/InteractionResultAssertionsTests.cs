@@ -14,11 +14,10 @@ public sealed class InteractionResultAssertionsTests
 {
     private const string Parity = "harness:interaction-assertions";
 
-    private static ModalProperties Modal(string customId)
-        => new(customId, "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))]);
+    private static ModalProperties Modal(string customId) =>
+        new(customId, "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))]);
 
-    private static InteractionMessageProperties Ephemeral(string content)
-        => new() { Content = content, Flags = MessageFlags.Ephemeral };
+    private static InteractionMessageProperties Ephemeral(string content) => new() { Content = content, Flags = MessageFlags.Ephemeral };
 
     // --- ShouldHaveResponded --------------------------------------------------------------------------------------------------------
 
@@ -54,7 +53,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveResponded(InteractionCallbackType.Modal));
 
-        Assert.Contains($"Expected interaction {result.InteractionId} to have responded with Modal (9), but it responded with Message (4).", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"Expected interaction {result.InteractionId} to have responded with Modal (9), but it responded with Message (4).",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("Interactions.WaitForAsync", exception.Message, StringComparison.Ordinal);
     }
 
@@ -88,7 +91,11 @@ public sealed class InteractionResultAssertionsTests
 
         Assert.Contains("but every attempt was refused (1).", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Message (4) via Rest -> 404 (10062) after 3.2 s", exception.Message, StringComparison.Ordinal);
-        Assert.Contains($"POST /interactions/{result.InteractionId}/[redacted]/callback -> 404 (10062)", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"POST /interactions/{result.InteractionId}/[redacted]/callback -> 404 (10062)",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain(token, exception.Message, StringComparison.Ordinal);
     }
 
@@ -99,7 +106,9 @@ public sealed class InteractionResultAssertionsTests
         await using var f = Create();
         var result = await f.RunAsync(async i =>
         {
-            await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
+            await Assert.ThrowsAsync<RestException>(() =>
+                i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+            );
             await i.SendResponseAsync(InteractionCallback.Message("ok"), cancellationToken: Ct);
         });
 
@@ -146,8 +155,11 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldNotHaveResponded_OnlyARefusedAttempt_FailsCitingTheRefusal()
     {
         await using var f = Create();
-        var result = await f.RunAsync(i => Assert.ThrowsAsync<RestException>(
-            () => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)));
+        var result = await f.RunAsync(i =>
+            Assert.ThrowsAsync<RestException>(() =>
+                i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+            )
+        );
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldNotHaveResponded());
 
@@ -191,7 +203,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveRespondedWithMessage(m => m.Content == "Nope"));
 
-        Assert.Contains("to have responded with a message where m => m.Content == \"Nope\", but the response message does not satisfy the predicate.", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "to have responded with a message where m => m.Content == \"Nope\", but the response message does not satisfy the predicate.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.Contains("Response message: ", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Pong!", exception.Message, StringComparison.Ordinal);
     }
@@ -246,18 +262,26 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldHaveRespondedWithMessage_ModifyMessageOfAComponent_ReturnsTheComponentMessage()
     {
         await using var f = Create();
-        var panel = await f.RunAsync(i => i.SendResponseAsync(
-            InteractionCallback.Message(new InteractionMessageProperties
-            {
-                Content = "Panel",
-                Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
-            }),
-            cancellationToken: Ct));
+        var panel = await f.RunAsync(i =>
+            i.SendResponseAsync(
+                InteractionCallback.Message(
+                    new InteractionMessageProperties
+                    {
+                        Content = "Panel",
+                        Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+                    }
+                ),
+                cancellationToken: Ct
+            )
+        );
         var panelId = panel.ShouldHaveRespondedWithMessage().Id;
 
-        var result = await f.Discord.Interactions.Button("confirm", f.Alice, panelId).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await f
+            .Discord.Interactions.Button("confirm", f.Alice, panelId)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         var message = result.ShouldHaveRespondedWithMessage(m => m.Content == "Confirmed");
         Assert.Equal(panelId, message.Id);
@@ -269,18 +293,26 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldHaveRespondedWithMessage_DeferredUpdateOfAComponent_ReturnsTheComponentMessage()
     {
         await using var f = Create();
-        var panel = await f.RunAsync(i => i.SendResponseAsync(
-            InteractionCallback.Message(new InteractionMessageProperties
-            {
-                Content = "Panel",
-                Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
-            }),
-            cancellationToken: Ct));
+        var panel = await f.RunAsync(i =>
+            i.SendResponseAsync(
+                InteractionCallback.Message(
+                    new InteractionMessageProperties
+                    {
+                        Content = "Panel",
+                        Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+                    }
+                ),
+                cancellationToken: Ct
+            )
+        );
         var panelId = panel.ShouldHaveRespondedWithMessage().Id;
 
-        var result = await f.Discord.Interactions.Button("confirm", f.Alice, panelId).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await f
+            .Discord.Interactions.Button("confirm", f.Alice, panelId)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         var message = result.ShouldHaveRespondedWithMessage(m => m.Content == "Panel");
         Assert.Equal(panelId, message.Id);
@@ -313,7 +345,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveRespondedWithMessage());
 
-        Assert.Contains("the response message no longer exists (deleted, alone or with its channel).", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "the response message no longer exists (deleted, alone or with its channel).",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         result.ShouldHaveResponded();
     }
 
@@ -324,8 +360,9 @@ public sealed class InteractionResultAssertionsTests
         await using var f = Create();
         var result = await f.RunWithMessageAsync();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => result.ShouldHaveRespondedWithMessage(_ => throw new InvalidOperationException("from the test")));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            result.ShouldHaveRespondedWithMessage(_ => throw new InvalidOperationException("from the test"))
+        );
 
         Assert.Equal("from the test", exception.Message);
     }
@@ -409,7 +446,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFollowedUp(m => m.Content == "three"));
 
-        Assert.Contains("to have at least one followup where m => m.Content == \"three\", but found none.", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "to have at least one followup where m => m.Content == \"three\", but found none.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.Contains("Followups (2; * = match):", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("* #", exception.Message, StringComparison.Ordinal);
     }
@@ -521,7 +562,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveShownModal("WHY"));
 
-        Assert.Contains("to have shown a modal with custom ID 'WHY', but the modal shown has custom ID 'why'.", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "to have shown a modal with custom ID 'WHY', but the modal shown has custom ID 'why'.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.Contains("Modal: 'why' \"Why?\"", exception.Message, StringComparison.Ordinal);
     }
 
@@ -548,11 +593,20 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldHaveSuggestedChoices_Choices_ReturnsThemInOrder()
     {
         await using var f = Create();
-        var result = await f.Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel).Autocomplete("variant", "h").ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Autocomplete([new ApplicationCommandOptionChoiceProperties("harp", "v1"), new ApplicationCommandOptionChoiceProperties("horn", "v2")]),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await f
+            .Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Autocomplete([
+                            new ApplicationCommandOptionChoiceProperties("harp", "v1"),
+                            new ApplicationCommandOptionChoiceProperties("horn", "v2"),
+                        ]),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         var choices = result.ShouldHaveSuggestedChoices();
 
@@ -565,9 +619,10 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldHaveSuggestedChoices_EmptyList_Fails()
     {
         await using var f = Create();
-        var result = await f.Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel).Autocomplete("variant", "h").ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Autocomplete([]), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await f
+            .Discord.Interactions.SlashCommand("airhorn", f.Alice, f.Channel)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Autocomplete([]), cancellationToken: Ct), cancellationToken: Ct);
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveSuggestedChoices());
 
@@ -584,7 +639,11 @@ public sealed class InteractionResultAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveSuggestedChoices());
 
-        Assert.Contains("to have suggested autocomplete choices, but it responded with Message (4).", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "to have suggested autocomplete choices, but it responded with Message (4).",
+            exception.Message,
+            StringComparison.Ordinal
+        );
     }
 
     // --- Rejected callbacks ---------------------------------------------------------------------------------------------------------
@@ -596,7 +655,9 @@ public sealed class InteractionResultAssertionsTests
         await using var f = Create();
         var result = await f.RunAsync(async i =>
         {
-            await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
+            await Assert.ThrowsAsync<RestException>(() =>
+                i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+            );
             await i.SendResponseAsync(InteractionCallback.Message("ok"), cancellationToken: Ct);
             await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("again"), cancellationToken: Ct));
         });
@@ -614,8 +675,11 @@ public sealed class InteractionResultAssertionsTests
     public async Task ShouldHaveRejectedCallback_OtherCode_FailsListingTheActualRefusals()
     {
         await using var f = Create();
-        var result = await f.RunAsync(i => Assert.ThrowsAsync<RestException>(
-            () => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)));
+        var result = await f.RunAsync(i =>
+            Assert.ThrowsAsync<RestException>(() =>
+                i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+            )
+        );
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveRejectedCallback(10062));
 
@@ -647,8 +711,17 @@ public sealed class InteractionResultAssertionsTests
         using var interception = f.Discord.Rest.Intercept(CallbackRoute, RestEffect.RateLimited(3));
         var once = new RestRequestProperties { RateLimitHandling = RestRateLimitHandling.NoRetry };
 
-        var result = await f.RunAsync(i => Assert.ThrowsAsync<RestRateLimitedException>(
-            () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.DeferredMessage(), properties: once, cancellationToken: Ct)));
+        var result = await f.RunAsync(i =>
+            Assert.ThrowsAsync<RestRateLimitedException>(() =>
+                rest.SendInteractionResponseAsync(
+                    i.Id,
+                    i.Token,
+                    InteractionCallback.DeferredMessage(),
+                    properties: once,
+                    cancellationToken: Ct
+                )
+            )
+        );
 
         var refused = Assert.Single(result.ShouldHaveRejectedCallback(0));
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
@@ -661,8 +734,12 @@ public sealed class InteractionResultAssertionsTests
     {
         await using var f = Create();
         var result = await f.RunAsync(
-            async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)),
-            Http);
+            async i =>
+                Assert.Null(
+                    await i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+                ),
+            Http
+        );
 
         var refused = Assert.Single(result.ShouldHaveRejectedCallback(50006));
 

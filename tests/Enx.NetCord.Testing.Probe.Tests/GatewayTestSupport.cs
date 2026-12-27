@@ -10,7 +10,11 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 internal static class Wire
 {
     public static string Hello(int interval = 41250) =>
-        new JsonObject { ["op"] = 10, ["d"] = new JsonObject { ["heartbeat_interval"] = interval } }.ToJsonString();
+        new JsonObject
+        {
+            ["op"] = 10,
+            ["d"] = new JsonObject { ["heartbeat_interval"] = interval },
+        }.ToJsonString();
 
     public static string Ready(string session = "session-1", int sequence = 1, params string[] guilds)
     {
@@ -20,12 +24,29 @@ internal static class Wire
             list.Add(new JsonObject { ["id"] = guild, ["unavailable"] = true });
         }
 
-        var data = new JsonObject { ["session_id"] = session, ["resume_gateway_url"] = "wss://resume.discord.gg", ["guilds"] = list };
-        return new JsonObject { ["op"] = 0, ["s"] = sequence, ["t"] = "READY", ["d"] = data }.ToJsonString();
+        var data = new JsonObject
+        {
+            ["session_id"] = session,
+            ["resume_gateway_url"] = "wss://resume.discord.gg",
+            ["guilds"] = list,
+        };
+        return new JsonObject
+        {
+            ["op"] = 0,
+            ["s"] = sequence,
+            ["t"] = "READY",
+            ["d"] = data,
+        }.ToJsonString();
     }
 
     public static string Dispatch(string type, int sequence, string dataJson) =>
-        new JsonObject { ["op"] = 0, ["s"] = sequence, ["t"] = type, ["d"] = JsonNode.Parse(dataJson) }.ToJsonString();
+        new JsonObject
+        {
+            ["op"] = 0,
+            ["s"] = sequence,
+            ["t"] = type,
+            ["d"] = JsonNode.Parse(dataJson),
+        }.ToJsonString();
 
     public static string GuildCreate(string id, int sequence = 2) =>
         Dispatch("GUILD_CREATE", sequence, new JsonObject { ["id"] = id, ["name"] = "x" }.ToJsonString());
@@ -93,7 +114,10 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
         return ValueTask.CompletedTask;
     }
 
-    public async ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    public async ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(
+        Memory<byte> buffer,
+        CancellationToken cancellationToken = default
+    )
     {
         var item = await Inbox.ReadAsync(cancellationToken);
         if (item.Type == WebSocketMessageType.Close)
@@ -107,7 +131,12 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
         return new WebSocketConnectionReceiveResult(item.Data.Length, item.Type, item.EndOfMessage);
     }
 
-    public ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default)
+    public ValueTask SendAsync(
+        ReadOnlyMemory<byte> buffer,
+        WebSocketMessageType messageType,
+        WebSocketMessageFlags messageFlags,
+        CancellationToken cancellationToken = default
+    )
     {
         if (messageType == WebSocketMessageType.Text && messageFlags.HasFlag(WebSocketMessageFlags.EndOfMessage))
         {
@@ -119,9 +148,7 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
         return ValueTask.CompletedTask;
     }
 
-    public void Dispose()
-    {
-    }
+    public void Dispose() { }
 }
 
 /// <summary>A NetCord provider that gives the scripted connections it was given, in order.</summary>
@@ -142,7 +169,12 @@ internal sealed class ScriptedWebSocketProvider(Func<ScriptedWebSocketConnection
 /// receives), answers <c>HELLO</c> with an <c>IDENTIFY</c>, and lets the test play the server through <paramref name="serverScript"/>, which
 /// runs before the client reads: what it pushes and what it registers with <c>WhenSent</c> are there from the start.
 /// </summary>
-internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClientSpec spec, Action<ScriptedWebSocketConnection, int> serverScript, ScriptedWorld world) : IGatewayClientHandle
+internal sealed class ScriptedGatewayClient(
+    HandleCapture capture,
+    GatewayClientSpec spec,
+    Action<ScriptedWebSocketConnection, int> serverScript,
+    ScriptedWorld world
+) : IGatewayClientHandle
 {
     private readonly List<Task> _pumps = new();
     private readonly CancellationTokenSource _stop = new();
@@ -159,7 +191,12 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
         {
             var server = new ScriptedWebSocketConnection();
             Servers.Add(server);
-            var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), capture, shard, spec.Compression == GatewayCompressionMode.Uncompressed);
+            var provider = new CapturingWebSocketConnectionProvider(
+                new ScriptedWebSocketProvider(() => server),
+                capture,
+                shard,
+                spec.Compression == GatewayCompressionMode.Uncompressed
+            );
             var connection = provider.CreateConnection();
             Connections.Add(connection);
             await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json&compress=uncompressed"), cancellationToken);
@@ -210,8 +247,22 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
 
                 if (result.EndOfMessage && Encoding.UTF8.GetString(buffer, 0, result.Count).Contains("\"op\":10", StringComparison.Ordinal))
                 {
-                    var identify = new JsonObject { ["op"] = 2, ["d"] = new JsonObject { ["token"] = "placeholder", ["intents"] = (int)spec.Intents, ["shard"] = new JsonArray(shard, spec.Shards) } }.ToJsonString();
-                    var send = connection.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, _stop.Token);
+                    var identify = new JsonObject
+                    {
+                        ["op"] = 2,
+                        ["d"] = new JsonObject
+                        {
+                            ["token"] = "placeholder",
+                            ["intents"] = (int)spec.Intents,
+                            ["shard"] = new JsonArray(shard, spec.Shards),
+                        },
+                    }.ToJsonString();
+                    var send = connection.SendAsync(
+                        Encoding.UTF8.GetBytes(identify),
+                        WebSocketMessageType.Text,
+                        WebSocketMessageFlags.EndOfMessage,
+                        _stop.Token
+                    );
                     if (!send.IsCompleted)
                     {
                         // Held by the spacing of the IDENTIFY, a wait on the virtual clock: the clock must be able to move.
@@ -241,13 +292,9 @@ internal sealed class PassThroughCompression : IGatewayCompression
 
     public ReadOnlySpan<byte> Decompress(ReadOnlySpan<byte> payload) => payload.ToArray();
 
-    public void Initialize()
-    {
-    }
+    public void Initialize() { }
 
-    public void Dispose()
-    {
-    }
+    public void Dispose() { }
 }
 
 /// <summary>A raw socket that plays the server from a script.</summary>
@@ -372,7 +419,9 @@ internal static class TestWait
 
     /// <summary>The next event of a raw connection, awaited without moving the virtual clock: fails instead of hanging.</summary>
     public static async Task<RawEvent?> ReceivedAsync(this RawGatewayConnection connection) =>
-        await connection.NextAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).WaitAsync(Guard, TestContext.Current.CancellationToken);
+        await connection
+            .NextAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)
+            .WaitAsync(Guard, TestContext.Current.CancellationToken);
 
     public static async Task UntilAsync(Func<bool> condition)
     {

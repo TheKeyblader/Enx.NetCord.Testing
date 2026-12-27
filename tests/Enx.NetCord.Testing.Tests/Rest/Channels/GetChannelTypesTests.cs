@@ -14,8 +14,8 @@ public sealed class GetChannelTypesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<JsonDocument> GetRawAsync(RestClient rest, ulong id)
-        => await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/channels/{id}", cancellationToken: Ct), Ct);
+    private static async Task<JsonDocument> GetRawAsync(RestClient rest, ulong id) =>
+        await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/channels/{id}", cancellationToken: Ct), Ct);
 
     private static bool Has(JsonDocument json, string name) => json.RootElement.TryGetProperty(name, out _);
 
@@ -38,7 +38,9 @@ public sealed class GetChannelTypesTests
         Assert.Equal(JsonValueKind.Null, root.GetProperty("parent_id").ValueKind);
         Assert.False(root.GetProperty("nsfw").GetBoolean());
         Assert.Empty(root.GetProperty("permission_overwrites").EnumerateArray());
-        Assert.All(["topic", "last_message_id", "rate_limit_per_user", "bitrate", "available_tags"], name => Assert.False(Has(json, name), name));
+        Assert.All(["topic", "last_message_id", "rate_limit_per_user", "bitrate", "available_tags"], name =>
+            Assert.False(Has(json, name), name)
+        );
     }
 
     [Fact]
@@ -57,7 +59,10 @@ public sealed class GetChannelTypesTests
         using var rest = discord.CreateRestClient();
 
         Assert.Equal(lobby.Id, Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct)).ParentId);
-        Assert.Equal(lobby.Id, Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct)).ParentId);
+        Assert.Equal(
+            lobby.Id,
+            Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct)).ParentId
+        );
         Assert.Equal(lobby.Id, Assert.IsType<VoiceGuildChannel>(await rest.GetChannelAsync(voice.Id, cancellationToken: Ct)).ParentId);
         Assert.Equal(lobby.Id, Assert.IsType<StageGuildChannel>(await rest.GetChannelAsync(stage.Id, cancellationToken: Ct)).ParentId);
         Assert.Equal(lobby.Id, Assert.IsType<ForumGuildChannel>(await rest.GetChannelAsync(forum.Id, cancellationToken: Ct)).ParentId);
@@ -102,7 +107,9 @@ public sealed class GetChannelTypesTests
         Assert.Equal(2, root.GetProperty("type").GetInt32());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("rtc_region").ValueKind);
         Assert.Equal(JsonValueKind.Null, root.GetProperty("last_message_id").ValueKind);
-        Assert.All(["topic", "video_quality_mode", "default_thread_rate_limit_per_user", "available_tags"], name => Assert.False(Has(json, name), name));
+        Assert.All(["topic", "video_quality_mode", "default_thread_rate_limit_per_user", "available_tags"], name =>
+            Assert.False(Has(json, name), name)
+        );
     }
 
     [Fact]
@@ -149,8 +156,9 @@ public sealed class GetChannelTypesTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var media = discord.State.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery")).Value;
+        var media = discord
+            .State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))
+            .Value;
         using var rest = discord.CreateRestClient();
 
         var channel = await rest.GetChannelAsync(media.Id, cancellationToken: Ct);
@@ -167,7 +175,16 @@ public sealed class GetChannelTypesTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var memes = guild.TextChannel("memes", options: new() { Nsfw = true, Topic = "18+", Position = 7, Slowmode = 15 });
+        var memes = guild.TextChannel(
+            "memes",
+            options: new()
+            {
+                Nsfw = true,
+                Topic = "18+",
+                Position = 7,
+                Slowmode = 15,
+            }
+        );
         using var rest = discord.CreateRestClient();
 
         var read = Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(memes.Id, cancellationToken: Ct));
@@ -203,7 +220,14 @@ public sealed class GetChannelTypesTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Elsewhere", withBot: false);
         var lobby = guild.Category("Lobby");
-        ulong[] ids = [lobby.Id, guild.VoiceChannel("v").Id, guild.StageChannel("s").Id, guild.ForumChannel("f").Id, guild.AnnouncementChannel("a").Id];
+        ulong[] ids =
+        [
+            lobby.Id,
+            guild.VoiceChannel("v").Id,
+            guild.StageChannel("s").Id,
+            guild.ForumChannel("f").Id,
+            guild.AnnouncementChannel("a").Id,
+        ];
         using var rest = discord.CreateRestClient();
 
         foreach (var id in ids)

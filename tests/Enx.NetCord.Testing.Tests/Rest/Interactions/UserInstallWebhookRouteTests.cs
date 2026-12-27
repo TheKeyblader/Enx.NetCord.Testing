@@ -24,7 +24,12 @@ public sealed class UserInstallWebhookRouteTests
     }
 
     private static async Task<(ulong Id, Interaction Interaction)> RespondAsync(
-        FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties callback, bool userInstall = true)
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties callback,
+        bool userInstall = true
+    )
     {
         Interaction kept = null!;
         var request = discord.Interactions.SlashCommand("ping", user, channel);
@@ -34,13 +39,16 @@ public sealed class UserInstallWebhookRouteTests
                 kept = i;
                 return i.SendResponseAsync(callback, cancellationToken: Ct);
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return (result.InteractionId, kept);
     }
 
     private static async Task AssertLimitReachedAsync(Interaction interaction)
     {
-        var refused = await Assert.ThrowsAsync<RestException>(() => interaction.SendFollowupMessageAsync("one too many", cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync("one too many", cancellationToken: Ct)
+        );
         Assert.Equal((HttpStatusCode.BadRequest, 40094), (refused.StatusCode, refused.Error!.Code));
         Assert.Equal("This interaction has hit the maximum number of follow up messages", refused.Error.Message);
     }
@@ -180,7 +188,8 @@ public sealed class UserInstallWebhookRouteTests
             Assert.Equal(discord.ApplicationId, message.Author.Id);
             Assert.Equal(
                 new KeyValuePair<ApplicationIntegrationType, ulong>(ApplicationIntegrationType.UserInstall, alice),
-                Assert.Single(message.InteractionMetadata!.AuthorizingIntegrationOwners));
+                Assert.Single(message.InteractionMetadata!.AuthorizingIntegrationOwners)
+            );
             var refused = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel, message.Id, cancellationToken: Ct));
             Assert.Equal((HttpStatusCode.Forbidden, 50001), (refused.StatusCode, refused.Error!.Code));
         }
@@ -260,6 +269,7 @@ public sealed class UserInstallWebhookRouteTests
         Assert.Equal(response.Id, original.Id);
         Assert.Equal(
             new KeyValuePair<ApplicationIntegrationType, ulong>(ApplicationIntegrationType.GuildInstall, guild),
-            Assert.Single(original.InteractionMetadata!.AuthorizingIntegrationOwners));
+            Assert.Single(original.InteractionMetadata!.AuthorizingIntegrationOwners)
+        );
     }
 }

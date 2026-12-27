@@ -54,8 +54,13 @@ internal static class GatewayFrames
     /// <summary>Writes a Hello.</summary>
     /// <param name="heartbeatInterval">The interval, in whole milliseconds.</param>
     /// <returns>The frame.</returns>
-    public static GatewayFrame WriteHello(long heartbeatInterval)
-        => Write(Hello, Serialize(new HelloPayload { HeartbeatInterval = heartbeatInterval }, GatewayJsonContext.Default.HelloPayload), null, null);
+    public static GatewayFrame WriteHello(long heartbeatInterval) =>
+        Write(
+            Hello,
+            Serialize(new HelloPayload { HeartbeatInterval = heartbeatInterval }, GatewayJsonContext.Default.HelloPayload),
+            null,
+            null
+        );
 
     /// <summary>Writes a Heartbeat ACK.</summary>
     /// <returns>The frame.</returns>
@@ -75,7 +80,8 @@ internal static class GatewayFrames
     /// <param name="sequence">The sequence number, <c>s</c>.</param>
     /// <param name="data">The serialized <c>d</c>.</param>
     /// <returns>The frame.</returns>
-    public static GatewayFrame WriteDispatch(string eventName, int sequence, ReadOnlySpan<byte> data) => Write(Dispatch, data, sequence, eventName);
+    public static GatewayFrame WriteDispatch(string eventName, int sequence, ReadOnlySpan<byte> data) =>
+        Write(Dispatch, data, sequence, eventName);
 
     /// <summary>Serializes a payload with generated metadata.</summary>
     /// <typeparam name="T">The payload type.</typeparam>

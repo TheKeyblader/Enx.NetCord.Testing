@@ -14,7 +14,14 @@ namespace Enx.NetCord.Testing.Gateway;
 /// <param name="UserIds">The users, or <see langword="null"/>. They win over a query sent with them (hypothesis, UR-144).</param>
 /// <param name="Presences">Whether the presences are asked for.</param>
 /// <param name="Nonce">The nonce, or <see langword="null"/> when absent or invalid.</param>
-internal sealed record GuildMembersRequest(ulong GuildId, string? Query, int Limit, IReadOnlyList<ulong>? UserIds, bool Presences, string? Nonce)
+internal sealed record GuildMembersRequest(
+    ulong GuildId,
+    string? Query,
+    int Limit,
+    IReadOnlyList<ulong>? UserIds,
+    bool Presences,
+    string? Nonce
+)
 {
     /// <summary>The largest nonce, in UTF-8 bytes; a longer one is ignored.</summary>
     public const int MaxNonceBytes = 32;
@@ -30,25 +37,34 @@ internal sealed record GuildMembersRequest(ulong GuildId, string? Query, int Lim
     /// <returns>The request, or <see langword="null"/> when it is malformed.</returns>
     public static GuildMembersRequest? Read(JsonElement data)
     {
-        if (data.ValueKind != JsonValueKind.Object
+        if (
+            data.ValueKind != JsonValueKind.Object
             || !data.TryGetMember("guild_id", out var guild)
             || !guild.TryGetSnowflake(out var guildId)
-            || !data.TryGetFlag("presences", out var presences))
+            || !data.TryGetFlag("presences", out var presences)
+        )
         {
             return null;
         }
 
-        var nonce = data.TryGetValue("nonce", out var n) && n.GetStringOrNull() is { } text && Encoding.UTF8.GetByteCount(text) <= MaxNonceBytes ? text : null;
+        var nonce =
+            data.TryGetValue("nonce", out var n) && n.GetStringOrNull() is { } text && Encoding.UTF8.GetByteCount(text) <= MaxNonceBytes
+                ? text
+                : null;
         if (data.TryGetValue("user_ids", out var ids))
         {
             return ReadUserIds(ids) is { } userIds ? new GuildMembersRequest(guildId, null, 0, userIds, presences, nonce) : null;
         }
 
         // « one of query or user_ids », and a limit with a query.
-        return data.TryGetValue("query", out var q) && q.GetStringOrNull() is { } query
-            && data.TryGetValue("limit", out var l) && l.TryGetInt32Strict(out var limit) && limit >= 0
-                ? new GuildMembersRequest(guildId, query, limit, null, presences, nonce)
-                : null;
+        return
+            data.TryGetValue("query", out var q)
+            && q.GetStringOrNull() is { } query
+            && data.TryGetValue("limit", out var l)
+            && l.TryGetInt32Strict(out var limit)
+            && limit >= 0
+            ? new GuildMembersRequest(guildId, query, limit, null, presences, nonce)
+            : null;
     }
 
     /// <summary>Reads « snowflake or array of snowflakes ».</summary>
@@ -91,12 +107,14 @@ internal sealed record VoiceStateRequest(ulong GuildId, ulong? ChannelId, bool S
     /// <returns>The request, or <see langword="null"/> when it is malformed; <c>channel_id</c> must be present, even <c>null</c>.</returns>
     public static VoiceStateRequest? Read(JsonElement data)
     {
-        if (data.ValueKind != JsonValueKind.Object
+        if (
+            data.ValueKind != JsonValueKind.Object
             || !data.TryGetMember("guild_id", out var guild)
             || !guild.TryGetSnowflake(out var guildId)
             || !data.TryGetMember("channel_id", out var channel)
             || !data.TryGetFlag("self_mute", out var selfMute)
-            || !data.TryGetFlag("self_deaf", out var selfDeaf))
+            || !data.TryGetFlag("self_deaf", out var selfDeaf)
+        )
         {
             return null;
         }
@@ -119,19 +137,23 @@ internal static class PresenceUpdateRequest
     /// </summary>
     /// <param name="data">The presence.</param>
     /// <returns><see langword="true"/> when it is well formed.</returns>
-    public static bool IsValid(JsonElement data)
-        => data.ValueKind == JsonValueKind.Object
-            && data.TryGetMember("status", out var status)
-            && status.GetStringOrNull() is "online" or "dnd" or "idle" or "invisible" or "offline"
-            && (!data.TryGetValue("since", out var since) || (since.ValueKind == JsonValueKind.Number && since.TryGetInt64(out _)))
-            && data.TryGetFlag("afk", out _)
-            && (!data.TryGetValue("activities", out var activities)
-                || (activities.ValueKind == JsonValueKind.Array && activities.EnumerateArray().All(IsActivity)));
+    public static bool IsValid(JsonElement data) =>
+        data.ValueKind == JsonValueKind.Object
+        && data.TryGetMember("status", out var status)
+        && status.GetStringOrNull() is "online" or "dnd" or "idle" or "invisible" or "offline"
+        && (!data.TryGetValue("since", out var since) || (since.ValueKind == JsonValueKind.Number && since.TryGetInt64(out _)))
+        && data.TryGetFlag("afk", out _)
+        && (
+            !data.TryGetValue("activities", out var activities)
+            || (activities.ValueKind == JsonValueKind.Array && activities.EnumerateArray().All(IsActivity))
+        );
 
-    private static bool IsActivity(JsonElement activity)
-        => activity.ValueKind == JsonValueKind.Object
-            && activity.TryGetMember("name", out var name) && name.ValueKind == JsonValueKind.String
-            && activity.TryGetMember("type", out var type) && type.TryGetInt32Strict(out _);
+    private static bool IsActivity(JsonElement activity) =>
+        activity.ValueKind == JsonValueKind.Object
+        && activity.TryGetMember("name", out var name)
+        && name.ValueKind == JsonValueKind.String
+        && activity.TryGetMember("type", out var type)
+        && type.TryGetInt32Strict(out _);
 }
 
 /// <summary>Reads of the fields of a client message, on top of <see cref="GatewayJsonElementExtensions"/>; none throws.</summary>
@@ -142,8 +164,8 @@ internal static class GatewayClientMessageExtensions
     /// <param name="name">The property name.</param>
     /// <param name="value">The value.</param>
     /// <returns><see langword="true"/> when the property has a value.</returns>
-    public static bool TryGetValue(this JsonElement element, string name, out JsonElement value)
-        => element.TryGetMember(name, out value) && value.ValueKind != JsonValueKind.Null;
+    public static bool TryGetValue(this JsonElement element, string name, out JsonElement value) =>
+        element.TryGetMember(name, out value) && value.ValueKind != JsonValueKind.Null;
 
     /// <summary>Reads an optional boolean, <see langword="false"/> when absent or <c>null</c>.</summary>
     /// <param name="element">The object.</param>

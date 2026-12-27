@@ -122,7 +122,5 @@ internal sealed class NullRestAttemptSink : IRestAttemptSink
     public static NullRestAttemptSink Instance { get; } = new();
 
     /// <inheritdoc />
-    public void Record(RestAttempt attempt)
-    {
-    }
+    public void Record(RestAttempt attempt) { }
 }

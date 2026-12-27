@@ -42,7 +42,8 @@ internal sealed class RestInterceptionRegistry(RouteTable routes)
             {
                 throw new ArgumentException(
                     $"'{route}' is not an implemented REST operation; use the exact 'METHOD /template' key of an operation the fake implements.",
-                    nameof(route));
+                    nameof(route)
+                );
             }
 
             if (_pending.ContainsKey(route))

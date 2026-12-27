@@ -16,16 +16,19 @@ public sealed class SeedMessageComponentsGatewayTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
 
-        general.Message(string.Empty, discord.ApplicationId, options: new SeededMessageOptions
-        {
-            ComponentsV2 = true,
-            Components = [new TextDisplayProperties("hello")],
-        });
+        general.Message(
+            string.Empty,
+            discord.ApplicationId,
+            options: new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("hello")] }
+        );
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
 
         Assert.Equal(32768, d.GetProperty("flags").GetInt32());
         var component = Assert.Single(d.GetProperty("components").EnumerateArray());
-        Assert.Equal((10, 1, "hello"), (component.GetProperty("type").GetInt32(), component.GetProperty("id").GetInt32(), component.GetProperty("content").GetString()));
+        Assert.Equal(
+            (10, 1, "hello"),
+            (component.GetProperty("type").GetInt32(), component.GetProperty("id").GetInt32(), component.GetProperty("content").GetString())
+        );
     }
 
     [Fact, Parity("MESSAGE_CREATE")]

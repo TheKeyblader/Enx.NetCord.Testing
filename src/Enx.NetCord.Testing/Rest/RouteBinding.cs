@@ -70,7 +70,8 @@ internal sealed record RouteBinding(
     RestRefusalRecorder? RefusalRecorder = null,
     RouteScope? Scope = null,
     RestInteractionAttacher? InteractionAttacher = null,
-    RestQueryReader? QueryReader = null)
+    RestQueryReader? QueryReader = null
+)
 {
     /// <summary>Creates a binding from a synchronous handler.</summary>
     /// <param name="key">The operation key.</param>
@@ -88,6 +89,15 @@ internal sealed record RouteBinding(
         RestRefusalRecorder? refusalRecorder = null,
         RouteScope? scope = null,
         RestInteractionAttacher? interactionAttacher = null,
-        RestQueryReader? queryReader = null)
-        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope, interactionAttacher, queryReader);
+        RestQueryReader? queryReader = null
+    ) =>
+        new(
+            key,
+            (request, _) => ValueTask.FromResult(handler(request)),
+            validator,
+            refusalRecorder,
+            scope,
+            interactionAttacher,
+            queryReader
+        );
 }

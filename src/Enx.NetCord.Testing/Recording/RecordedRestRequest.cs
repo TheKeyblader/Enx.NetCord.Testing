@@ -21,7 +21,8 @@ public sealed class RecordedRestRequest
         IReadOnlyList<KeyValuePair<string, string>> query,
         JsonElement? requestBody,
         HttpStatusCode? statusCode,
-        JsonElement? responseBody)
+        JsonElement? responseBody
+    )
     {
         Method = method;
         Path = path;
@@ -81,7 +82,8 @@ public sealed class RecordedRestRequest
             Array.AsReadOnly(attempt.Query.ToArray()),
             ReadRequestBody(attempt),
             attempt.StatusCode,
-            ParseDetached(attempt.ResponseBody));
+            ParseDetached(attempt.ResponseBody)
+        );
     }
 
     private static JsonElement? ReadRequestBody(RestAttempt attempt)
@@ -100,10 +102,10 @@ public sealed class RecordedRestRequest
         return IsJsonMediaType(mediaType) ? ParseDetached(bytes) : null;
     }
 
-    private static bool IsJsonMediaType(string? mediaType)
-        => mediaType is null
-            || mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
-            || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
+    private static bool IsJsonMediaType(string? mediaType) =>
+        mediaType is null
+        || mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+        || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
 
     private static JsonElement? ParseDetached(ReadOnlyMemory<byte> json)
     {

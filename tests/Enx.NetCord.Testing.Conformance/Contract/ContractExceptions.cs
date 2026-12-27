@@ -23,7 +23,8 @@ internal static partial class ContractExceptions
             Justification: "The documented Message Interaction Structure of the deprecated 'interaction' object carries 'member?' (partial guild member) for a message sent in a guild, but the pinned spec schema declares only id, type, name, user and name_localized.",
             Reference: "developers/interactions/receiving-and-responding.mdx:219",
             Operation: "GET /channels/{channel_id}/messages/{message_id}",
-            Task: "M2-15B"),
+            Task: "M2-15B"
+        ),
     ];
 
     /// <summary>
@@ -44,7 +45,11 @@ internal static partial class ContractExceptions
     /// <param name="validator">The validator over the component schemas.</param>
     /// <param name="coversOperation">Whether an operation key is in the contract.</param>
     /// <returns>One line per problem; empty when the list is sound.</returns>
-    public static IReadOnlyList<string> Audit(IReadOnlyList<ContractException> exceptions, JsonSchemaValidator validator, Func<string, bool> coversOperation)
+    public static IReadOnlyList<string> Audit(
+        IReadOnlyList<ContractException> exceptions,
+        JsonSchemaValidator validator,
+        Func<string, bool> coversOperation
+    )
     {
         ArgumentNullException.ThrowIfNull(exceptions);
         ArgumentNullException.ThrowIfNull(validator);
@@ -86,13 +91,20 @@ internal static partial class ContractExceptions
             }
             else if (validator.Declares(schema, property))
             {
-                problems.Add(validator.AcceptsAnyProperty(schema)
-                    ? $"{label}: the spec accepts any property on this schema, remove the exception"
-                    : $"{label}: the spec now declares this property, remove the exception");
+                problems.Add(
+                    validator.AcceptsAnyProperty(schema)
+                        ? $"{label}: the spec accepts any property on this schema, remove the exception"
+                        : $"{label}: the spec now declares this property, remove the exception"
+                );
             }
         }
 
-        problems.AddRange(exceptions.GroupBy(static e => (e.Schema, e.Property)).Where(static g => g.Count() > 1).Select(static g => $"{g.Key.Schema}.{g.Key.Property}: registered more than once"));
+        problems.AddRange(
+            exceptions
+                .GroupBy(static e => (e.Schema, e.Property))
+                .Where(static g => g.Count() > 1)
+                .Select(static g => $"{g.Key.Schema}.{g.Key.Property}: registered more than once")
+        );
         return problems;
     }
 

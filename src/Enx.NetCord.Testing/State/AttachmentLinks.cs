@@ -21,8 +21,8 @@ internal static class AttachmentLinks
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="attachment">The attachment.</param>
     /// <returns>The path, with the file name escaped.</returns>
-    internal static string PathOf(ulong channelId, AttachmentValue attachment)
-        => $"/attachments/{channelId.ToString(CultureInfo.InvariantCulture)}/{attachment.Id.ToString(CultureInfo.InvariantCulture)}/{Uri.EscapeDataString(attachment.FileName)}";
+    internal static string PathOf(ulong channelId, AttachmentValue attachment) =>
+        $"/attachments/{channelId.ToString(CultureInfo.InvariantCulture)}/{attachment.Id.ToString(CultureInfo.InvariantCulture)}/{Uri.EscapeDataString(attachment.FileName)}";
 
     /// <summary>
     /// Rewrites the <c>attachment://filename</c> URLs of the images, thumbnails and footer and author icons of <paramref name="embeds"/> into the CDN
@@ -33,7 +33,11 @@ internal static class AttachmentLinks
     /// <param name="channelId">The channel of the message, which the URL names.</param>
     /// <param name="attachments">The attachments the message has once the request is applied.</param>
     /// <returns>The embeds to store.</returns>
-    internal static IReadOnlyList<EmbedValue> Rewrite(IReadOnlyList<EmbedValue> embeds, ulong channelId, IReadOnlyList<AttachmentValue> attachments)
+    internal static IReadOnlyList<EmbedValue> Rewrite(
+        IReadOnlyList<EmbedValue> embeds,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments
+    )
     {
         ArgumentNullException.ThrowIfNull(embeds);
         ArgumentNullException.ThrowIfNull(attachments);
@@ -45,13 +49,14 @@ internal static class AttachmentLinks
         return [.. embeds.Select(embed => Rewrite(embed, channelId, attachments))];
     }
 
-    private static EmbedValue Rewrite(EmbedValue embed, ulong channelId, IReadOnlyList<AttachmentValue> attachments) => embed with
-    {
-        Footer = embed.Footer is { } footer ? footer with { IconUrl = Resolve(footer.IconUrl, channelId, attachments) } : null,
-        Image = embed.Image is { } image ? image with { Url = Resolve(image.Url, channelId, attachments) } : null,
-        Thumbnail = embed.Thumbnail is { } thumbnail ? thumbnail with { Url = Resolve(thumbnail.Url, channelId, attachments) } : null,
-        Author = embed.Author is { } author ? author with { IconUrl = Resolve(author.IconUrl, channelId, attachments) } : null,
-    };
+    private static EmbedValue Rewrite(EmbedValue embed, ulong channelId, IReadOnlyList<AttachmentValue> attachments) =>
+        embed with
+        {
+            Footer = embed.Footer is { } footer ? footer with { IconUrl = Resolve(footer.IconUrl, channelId, attachments) } : null,
+            Image = embed.Image is { } image ? image with { Url = Resolve(image.Url, channelId, attachments) } : null,
+            Thumbnail = embed.Thumbnail is { } thumbnail ? thumbnail with { Url = Resolve(thumbnail.Url, channelId, attachments) } : null,
+            Author = embed.Author is { } author ? author with { IconUrl = Resolve(author.IconUrl, channelId, attachments) } : null,
+        };
 
     /// <summary>Finds the attachment an <c>attachment://filename</c> URL names.</summary>
     /// <param name="url">The URL as sent.</param>
@@ -70,6 +75,6 @@ internal static class AttachmentLinks
         return attachments.FirstOrDefault(attachment => attachment.FileName == name || attachment.FileName == unescaped);
     }
 
-    private static string? Resolve(string? url, ulong channelId, IReadOnlyList<AttachmentValue> attachments)
-        => Find(url, attachments) is { } attachment ? CdnHost + PathOf(channelId, attachment) : url;
+    private static string? Resolve(string? url, ulong channelId, IReadOnlyList<AttachmentValue> attachments) =>
+        Find(url, attachments) is { } attachment ? CdnHost + PathOf(channelId, attachment) : url;
 }

@@ -26,7 +26,9 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([alice], "Raid");
         using var rest = discord.CreateRestClient();
 
-        var renamed = Assert.IsType<GroupDMChannel>(await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid night", cancellationToken: Ct));
+        var renamed = Assert.IsType<GroupDMChannel>(
+            await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid night", cancellationToken: Ct)
+        );
 
         Assert.Equal("Raid night", renamed.Name);
         Assert.Equal("Raid night", Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).Name);
@@ -46,7 +48,10 @@ public sealed class ModifyGroupDmChannelTests
         await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid night", cancellationToken: Ct);
 
         var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
-        Assert.Equal((group.Id, "Raid night", ChannelKind.GroupDm, (ulong?)null), (change.Channel.Id, change.Channel.Name, change.Channel.Kind, change.Channel.GuildId));
+        Assert.Equal(
+            (group.Id, "Raid night", ChannelKind.GroupDm, (ulong?)null),
+            (change.Channel.Id, change.Channel.Name, change.Channel.Kind, change.Channel.GuildId)
+        );
     }
 
     [Fact]
@@ -58,7 +63,9 @@ public sealed class ModifyGroupDmChannelTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var unchanged = Assert.IsType<GroupDMChannel>(await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid", cancellationToken: Ct));
+        var unchanged = Assert.IsType<GroupDMChannel>(
+            await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "Raid", cancellationToken: Ct)
+        );
 
         Assert.Equal("Raid", unchanged.Name);
         Assert.Empty(Drain(subscription));
@@ -72,7 +79,9 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
         using var rest = discord.CreateRestClient();
 
-        var cleared = Assert.IsType<GroupDMChannel>(await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = string.Empty, cancellationToken: Ct));
+        var cleared = Assert.IsType<GroupDMChannel>(
+            await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = string.Empty, cancellationToken: Ct)
+        );
 
         Assert.Null(cleared.Name);
         Assert.Null(Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).Name);
@@ -90,7 +99,8 @@ public sealed class ModifyGroupDmChannelTests
         // NetCord never writes null: the body is built by hand (ADR 0014, § 4: null = unchanged, like M1-REST-02B2).
         using var json = await ReadJsonAsync(
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"name":null}"""), $"/channels/{group.Id}", cancellationToken: Ct),
-            Ct);
+            Ct
+        );
 
         Assert.Equal("Raid", json.RootElement.GetProperty("name").GetString());
         Assert.Empty(Drain(subscription));
@@ -109,7 +119,9 @@ public sealed class ModifyGroupDmChannelTests
         var hash = Assert.IsType<string>(set.IconHash);
         Assert.Equal(hash, Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).IconHash);
 
-        var removed = Assert.IsType<GroupDMChannel>(await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Icon = ImageProperties.Empty, cancellationToken: Ct));
+        var removed = Assert.IsType<GroupDMChannel>(
+            await rest.ModifyGroupDMChannelAsync(group.Id, o => o.Icon = ImageProperties.Empty, cancellationToken: Ct)
+        );
 
         Assert.Null(removed.IconHash);
         Assert.Equal(2, Drain(subscription).OfType<ChannelUpdated>().Count());
@@ -141,7 +153,8 @@ public sealed class ModifyGroupDmChannelTests
 
         using var json = await ReadJsonAsync(
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":null}"""), $"/channels/{group.Id}", cancellationToken: Ct),
-            Ct);
+            Ct
+        );
 
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("icon").ValueKind);
         Assert.Null(Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).IconHash);
@@ -157,8 +170,14 @@ public sealed class ModifyGroupDmChannelTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"name":"Renamed","icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"name":"Renamed","icon":"not an image"}"""),
+                $"/channels/{group.Id}",
+                cancellationToken: Ct
+            )
+        );
 
         var error = Assert.Single(FieldErrors(exception, "icon"));
         Assert.Equal("IMAGE_INVALID", error.Code);
@@ -176,8 +195,9 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":5}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":5}"""), $"/channels/{group.Id}", cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "icon")).Code);
     }
@@ -194,8 +214,9 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/{group.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/{group.Id}", cancellationToken: Ct)
+        );
 
         Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "icon")).Code);
     }
@@ -210,11 +231,18 @@ public sealed class ModifyGroupDmChannelTests
         using var rest = discord.CreateRestClient();
 
         using var guildJson = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":"not an image","topic":"hi"}"""), $"/channels/{general.Id}", cancellationToken: Ct),
-            Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"icon":"not an image","topic":"hi"}"""),
+                $"/channels/{general.Id}",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
         using var dmJson = await ReadJsonAsync(
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":"not an image"}"""), $"/channels/{dm.Id}", cancellationToken: Ct),
-            Ct);
+            Ct
+        );
 
         Assert.Equal("hi", guildJson.RootElement.GetProperty("topic").GetString());
         Assert.False(guildJson.RootElement.TryGetProperty("icon", out _));
@@ -234,8 +262,10 @@ public sealed class ModifyGroupDmChannelTests
                 HttpMethod.Patch,
                 Json("""{"name":"Raid night","topic":"x","position":3,"nsfw":true,"rate_limit_per_user":5}"""),
                 $"/channels/{group.Id}",
-                cancellationToken: Ct),
-            Ct);
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         var root = json.RootElement;
         Assert.Equal("Raid night", root.GetProperty("name").GetString());
@@ -254,8 +284,9 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = new string('x', 101), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = new string('x', 101), cancellationToken: Ct)
+        );
 
         // The bound is the spec's UpdateGroupDMRequestPartial.name (0-100); the message is deduced from it, to confirm (UR-022).
         var error = Assert.Single(FieldErrors(exception, "name"));
@@ -273,8 +304,14 @@ public sealed class ModifyGroupDmChannelTests
         var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json($$"""{"name":"{{new string('x', 101)}}"}"""), $"/channels/{dm.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json($$"""{"name":"{{new string('x', 101)}}"}"""),
+                $"/channels/{dm.Id}",
+                cancellationToken: Ct
+            )
+        );
 
         var error = Assert.Single(FieldErrors(exception, "name"));
         Assert.Equal(("BASE_TYPE_BAD_LENGTH", "Must be between 0 and 100 in length."), (error.Code, error.Message));
@@ -288,7 +325,9 @@ public sealed class ModifyGroupDmChannelTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGroupDMChannelAsync(123456789, o => o.Name = "x", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGroupDMChannelAsync(123456789, o => o.Name = "x", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -303,7 +342,9 @@ public sealed class ModifyGroupDmChannelTests
         using var rest = discord.CreateRestClient();
         await rest.DeleteChannelAsync(group.Id, cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "x", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = "x", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -320,12 +361,22 @@ public sealed class ModifyGroupDmChannelTests
 
         var tooLong = new string('n', 101);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
-                HttpMethod.Patch, Json($$"""{"name":"{{tooLong}}","icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
-        var wrongType = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
-                HttpMethod.Patch, Json("""{"name":5,"icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json($$"""{"name":"{{tooLong}}","icon":"not an image"}"""),
+                $"/channels/{group.Id}",
+                cancellationToken: Ct
+            )
+        );
+        var wrongType = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"name":5,"icon":"not an image"}"""),
+                $"/channels/{group.Id}",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "name")).Code);
         Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "icon")).Code);
@@ -349,8 +400,10 @@ public sealed class ModifyGroupDmChannelTests
                 HttpMethod.Patch,
                 Json("""{"name":"Raid night","rate_limit_per_user":-1,"nsfw":"x","type":99,"parent_id":"abc"}"""),
                 $"/channels/{group.Id}",
-                cancellationToken: Ct),
-            Ct);
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal("Raid night", json.RootElement.GetProperty("name").GetString());
     }
@@ -370,8 +423,10 @@ public sealed class ModifyGroupDmChannelTests
                 HttpMethod.Patch,
                 Json("""{"name":"x","rate_limit_per_user":-1,"type":99}"""),
                 $"/channels/{dm.Id}",
-                cancellationToken: Ct),
-            Ct);
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal(1, json.RootElement.GetProperty("type").GetInt32());
         Assert.False(json.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String);

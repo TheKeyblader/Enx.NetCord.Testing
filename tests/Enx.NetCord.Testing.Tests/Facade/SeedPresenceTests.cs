@@ -49,10 +49,9 @@ public sealed class SeedPresenceTests
         foreach (var activity in new[] { null!, new SeededActivity(string.Empty), new SeededActivity("chess", (UserActivityType)6) })
         {
             // Before the platforms, and before the unknown user.
-            AssertRefused(
-                "options",
-                ActivityMessage,
-                () => discord.Seed.SetPresence(424242, UserStatusType.Online, new() { Activities = [activity], Platforms = [(Platform)42] }));
+            AssertRefused("options", ActivityMessage, () =>
+                discord.Seed.SetPresence(424242, UserStatusType.Online, new() { Activities = [activity], Platforms = [(Platform)42] })
+            );
         }
     }
 
@@ -63,7 +62,9 @@ public sealed class SeedPresenceTests
 
         foreach (var platforms in new Platform[][] { [(Platform)42], [Platform.Web, Platform.Desktop, Platform.Web] })
         {
-            AssertRefused("options", PlatformMessage, () => discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Platforms = platforms }));
+            AssertRefused("options", PlatformMessage, () =>
+                discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Platforms = platforms })
+            );
         }
     }
 
@@ -72,8 +73,12 @@ public sealed class SeedPresenceTests
     {
         await using var discord = FakeDiscord.Create();
 
-        AssertRefused("options", OfflineMessage, () => discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Activities = [new("chess")] }));
-        AssertRefused("options", OfflineMessage, () => discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Platforms = [Platform.Web] }));
+        AssertRefused("options", OfflineMessage, () =>
+            discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Activities = [new("chess")] })
+        );
+        AssertRefused("options", OfflineMessage, () =>
+            discord.Seed.SetPresence(424242, UserStatusType.Offline, new() { Platforms = [Platform.Web] })
+        );
     }
 
     [Fact]
@@ -134,7 +139,12 @@ public sealed class SeedPresenceTests
         {
             activityReads++;
             yield return new SeededActivity("Rocket League");
-            yield return new SeededActivity("Custom Status", UserActivityType.Custom) { State = "brb", Details = "d", Url = "u" };
+            yield return new SeededActivity("Custom Status", UserActivityType.Custom)
+            {
+                State = "brb",
+                Details = "d",
+                Url = "u",
+            };
         }
 
         IEnumerable<Platform> Platforms()
@@ -154,7 +164,8 @@ public sealed class SeedPresenceTests
                 new ActivityValue("Rocket League", 0, null, null, null, VirtualTimeProvider.DefaultNow),
                 new ActivityValue("Custom Status", 4, "brb", "d", "u", VirtualTimeProvider.DefaultNow),
             ],
-            presence.Activities);
+            presence.Activities
+        );
         Assert.Equal([PresencePlatform.Desktop, PresencePlatform.Mobile, PresencePlatform.Web], presence.Platforms);
     }
 
@@ -244,7 +255,9 @@ public sealed class SeedPresenceTests
 
         discord.Seed.SetPresence(alice, UserStatusType.Online);
 
-        var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct));
+        var listed = Assert.Single(
+            await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct)
+        );
         Assert.Equal(1, listed.ApproximatePresenceCount);
     }
 
@@ -266,8 +279,8 @@ public sealed class SeedPresenceTests
         Assert.Equal(1, invite.ApproximatePresenceCount);
     }
 
-    private static PresenceValue? Read(FakeDiscord discord, ulong guildId, ulong userId)
-        => discord.State.FindGuildMembers(StateCaller.Fixture, guildId, [userId]).ValueOrThrow().Presences.SingleOrDefault()?.Presence;
+    private static PresenceValue? Read(FakeDiscord discord, ulong guildId, ulong userId) =>
+        discord.State.FindGuildMembers(StateCaller.Fixture, guildId, [userId]).ValueOrThrow().Presences.SingleOrDefault()?.Presence;
 
     private static void AssertRefused(string parameter, string message, Action action)
     {

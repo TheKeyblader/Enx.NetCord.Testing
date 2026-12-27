@@ -22,14 +22,25 @@ public sealed class SlashCommandValidationTests
     }
 
     /// <summary>Runs a request that must be refused, and checks that nothing reached the handler, the state's flow or the journal.</summary>
-    private static async Task<InvalidOperationException> RefusedAsync(FakeDiscord discord, Func<FakeDiscordInteractions, InteractionRequest> request)
+    private static async Task<InvalidOperationException> RefusedAsync(
+        FakeDiscord discord,
+        Func<FakeDiscordInteractions, InteractionRequest> request
+    )
     {
         var built = request(discord.Interactions);
         using var subscription = discord.State.SubscribeGateway();
         var calls = 0;
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => built.ExecuteAsync(_ => { calls++; return Task.CompletedTask; }, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            built.ExecuteAsync(
+                _ =>
+                {
+                    calls++;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(0, calls);
         Assert.Empty(Drain(subscription));
@@ -60,7 +71,9 @@ public sealed class SlashCommandValidationTests
         var carol = elsewhere.Member("carol");
         elsewhere.Member(discord.ApplicationId);
 
-        var result = await discord.Interactions.SlashCommand("ping", carol, channel.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", carol, channel.Id)
+            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
 
         Assert.NotEqual(0UL, result.InteractionId);
     }
@@ -117,7 +130,9 @@ public sealed class SlashCommandValidationTests
             await RefusedAsync(discord, i => i.ModalSubmit("form", alice, lobby.Id)),
         };
 
-        Assert.All(refusals, refusal => Assert.Contains("an interaction can only happen where messages can be sent", refusal.Message, StringComparison.Ordinal));
+        Assert.All(refusals, refusal =>
+            Assert.Contains("an interaction can only happen where messages can be sent", refusal.Message, StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -244,7 +259,14 @@ public sealed class SlashCommandValidationTests
 
         request.WithString("s", new string('x', 6000)).WithInteger("max", (1L << 53) - 1).WithNumber("big", 9007199254740992d);
         SlashCommandInteraction? slash = null;
-        await request.ExecuteAsync(i => { slash = (SlashCommandInteraction)i; return Task.CompletedTask; }, cancellationToken: Ct);
+        await request.ExecuteAsync(
+            i =>
+            {
+                slash = (SlashCommandInteraction)i;
+                return Task.CompletedTask;
+            },
+            cancellationToken: Ct
+        );
         Assert.Equal("9007199254740991", slash!.Data.Options[1].Value);
     }
 }

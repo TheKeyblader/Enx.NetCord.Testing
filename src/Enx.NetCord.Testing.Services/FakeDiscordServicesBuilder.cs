@@ -155,13 +155,17 @@ public sealed class FakeDiscordServicesBuilder
     /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
     /// </exception>
     public FakeDiscordServicesBuilder AddCommands<TContext>(
-        CommandService<TContext> service, Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength)
+        CommandService<TContext> service,
+        Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength
+    )
         where TContext : ICommandContext
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(getPrefixLength);
         ThrowIfBuilt();
-        return Add(TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(getPrefixLength), KnownCommandContext<TContext>()));
+        return Add(
+            TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(getPrefixLength), KnownCommandContext<TContext>())
+        );
     }
 
     /// <summary>Adds the text command service with a custom context, run for each received message that starts with the prefix.</summary>
@@ -180,7 +184,10 @@ public sealed class FakeDiscordServicesBuilder
     /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
     /// </exception>
     public FakeDiscordServicesBuilder AddCommands<TContext>(
-        CommandService<TContext> service, string prefix, Func<Message, GatewayClient, IServiceProvider?, TContext> createContext)
+        CommandService<TContext> service,
+        string prefix,
+        Func<Message, GatewayClient, IServiceProvider?, TContext> createContext
+    )
         where TContext : ICommandContext
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -209,7 +216,8 @@ public sealed class FakeDiscordServicesBuilder
     public FakeDiscordServicesBuilder AddCommands<TContext>(
         CommandService<TContext> service,
         Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength,
-        Func<Message, GatewayClient, IServiceProvider?, TContext> createContext)
+        Func<Message, GatewayClient, IServiceProvider?, TContext> createContext
+    )
         where TContext : ICommandContext
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -243,7 +251,8 @@ public sealed class FakeDiscordServicesBuilder
         var registration = KnownContexts.ApplicationCommands(service)
             ?? throw new NotSupportedException(
                 $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
-                + "AddApplicationCommands(service, createContext) for a Gateway bot, or to AddHttpApplicationCommands(service, createContext) for an HTTP bot.");
+                    + "AddApplicationCommands(service, createContext) for a Gateway bot, or to AddHttpApplicationCommands(service, createContext) for an HTTP bot."
+            );
         return Add(registration);
     }
 
@@ -262,15 +271,22 @@ public sealed class FakeDiscordServicesBuilder
     /// The builder was already used, the harness runs as an HTTP bot, or another application command service already receives the same interactions.
     /// </exception>
     public FakeDiscordServicesBuilder AddApplicationCommands<TInteraction, TContext>(
-        ApplicationCommandService<TContext> service, Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext)
+        ApplicationCommandService<TContext> service,
+        Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ApplicationCommandInteraction
         where TContext : IApplicationCommandContext
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(createContext);
         ThrowIfBuilt();
-        return Add(ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
-            service, InteractionTransport.Gateway, (interaction, clients, services) => createContext(interaction, clients.Gateway, services)));
+        return Add(
+            ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
+                service,
+                InteractionTransport.Gateway,
+                (interaction, clients, services) => createContext(interaction, clients.Gateway, services)
+            )
+        );
     }
 
     /// <summary>Adds an application command service with a custom context, run as an HTTP bot.</summary>
@@ -288,15 +304,22 @@ public sealed class FakeDiscordServicesBuilder
     /// The builder was already used, the harness runs as a Gateway bot, or another application command service already receives the same interactions.
     /// </exception>
     public FakeDiscordServicesBuilder AddHttpApplicationCommands<TInteraction, TContext>(
-        ApplicationCommandService<TContext> service, Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext)
+        ApplicationCommandService<TContext> service,
+        Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ApplicationCommandInteraction
         where TContext : IApplicationCommandContext
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(createContext);
         ThrowIfBuilt();
-        return Add(ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
-            service, InteractionTransport.Http, (interaction, clients, services) => createContext(interaction, clients.Rest, services)));
+        return Add(
+            ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
+                service,
+                InteractionTransport.Http,
+                (interaction, clients, services) => createContext(interaction, clients.Rest, services)
+            )
+        );
     }
 
     /// <summary>Adds a component interaction service (buttons, select menus, modals) whose context is a NetCord context.</summary>
@@ -330,7 +353,8 @@ public sealed class FakeDiscordServicesBuilder
         var registration = KnownContexts.ComponentInteractions(service)
             ?? throw new NotSupportedException(
                 $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
-                + "AddComponentInteractions(service, createContext) for a Gateway bot, or to AddHttpComponentInteractions(service, createContext) for an HTTP bot.");
+                    + "AddComponentInteractions(service, createContext) for a Gateway bot, or to AddHttpComponentInteractions(service, createContext) for an HTTP bot."
+            );
         return Add(registration);
     }
 
@@ -351,15 +375,22 @@ public sealed class FakeDiscordServicesBuilder
     /// interactions.
     /// </exception>
     public FakeDiscordServicesBuilder AddComponentInteractions<TInteraction, TContext>(
-        ComponentInteractionService<TContext> service, Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext)
+        ComponentInteractionService<TContext> service,
+        Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ComponentInteraction
         where TContext : IComponentInteractionContext
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(createContext);
         ThrowIfBuilt();
-        return Add(ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
-            service, InteractionTransport.Gateway, (interaction, clients, services) => createContext(interaction, clients.Gateway, services)));
+        return Add(
+            ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+                service,
+                InteractionTransport.Gateway,
+                (interaction, clients, services) => createContext(interaction, clients.Gateway, services)
+            )
+        );
     }
 
     /// <summary>Adds a component interaction service with a custom context, run as an HTTP bot.</summary>
@@ -378,15 +409,22 @@ public sealed class FakeDiscordServicesBuilder
     /// interactions.
     /// </exception>
     public FakeDiscordServicesBuilder AddHttpComponentInteractions<TInteraction, TContext>(
-        ComponentInteractionService<TContext> service, Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext)
+        ComponentInteractionService<TContext> service,
+        Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ComponentInteraction
         where TContext : IComponentInteractionContext
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(createContext);
         ThrowIfBuilt();
-        return Add(ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
-            service, InteractionTransport.Http, (interaction, clients, services) => createContext(interaction, clients.Rest, services)));
+        return Add(
+            ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+                service,
+                InteractionTransport.Http,
+                (interaction, clients, services) => createContext(interaction, clients.Rest, services)
+            )
+        );
     }
 
     /// <summary>Creates the client, connects it if asked, registers the application commands against the fake and returns the harness.</summary>
@@ -419,7 +457,8 @@ public sealed class FakeDiscordServicesBuilder
         if (_registrations.Count == 0 && _textCommands is null)
         {
             throw new InvalidOperationException(
-                "No service was added to the harness; add one with AddApplicationCommands, AddComponentInteractions or AddCommands.");
+                "No service was added to the harness; add one with AddApplicationCommands, AddComponentInteractions or AddCommands."
+            );
         }
 
         var transport = _transport ?? throw new InvalidOperationException("The services of the harness did not fix its transport.");
@@ -433,7 +472,8 @@ public sealed class FakeDiscordServicesBuilder
             {
                 throw new InvalidOperationException(
                     "Text commands are run from MESSAGE_CREATE, but the gateway configuration requests neither GuildMessages nor DirectMessages "
-                    + $"(intents: {intents}).");
+                        + $"(intents: {intents})."
+                );
             }
         }
 
@@ -458,7 +498,8 @@ public sealed class FakeDiscordServicesBuilder
                     manager.AddService(service);
                 }
 
-                await manager.RegisterCommandsAsync(clients.Rest, _discord.ApplicationId, _guildId, cancellationToken: cancellationToken)
+                await manager
+                    .RegisterCommandsAsync(clients.Rest, _discord.ApplicationId, _guildId, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -472,18 +513,20 @@ public sealed class FakeDiscordServicesBuilder
     }
 
     private static Func<Message, GatewayClient, IServiceProvider?, TContext> KnownCommandContext<TContext>()
-        where TContext : ICommandContext
-        => TextCommandRegistration.KnownContext<TContext>()
-            ?? throw new NotSupportedException(
-                $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
-                + "AddCommands(service, prefix, createContext) or to AddCommands(service, getPrefixLength, createContext).");
+        where TContext : ICommandContext =>
+        TextCommandRegistration.KnownContext<TContext>()
+        ?? throw new NotSupportedException(
+            $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
+                + "AddCommands(service, prefix, createContext) or to AddCommands(service, getPrefixLength, createContext)."
+        );
 
     private FakeDiscordServicesBuilder Add(TextCommandRegistration registration)
     {
         if (_textCommands is { } existing)
         {
             throw new InvalidOperationException(
-                $"The harness already has a text command service ({existing.Description}); a harness runs one. Create another harness for another service.");
+                $"The harness already has a text command service ({existing.Description}); a harness runs one. Create another harness for another service."
+            );
         }
 
         UseTransport(InteractionTransport.Gateway, registration.Description);
@@ -498,7 +541,8 @@ public sealed class FakeDiscordServicesBuilder
         {
             throw new InvalidOperationException(
                 $"The harness runs as {Describe(current)}, and {description} runs as {Describe(transport)}: "
-                + "a bot uses one transport. Create one harness per transport.");
+                    + "a bot uses one transport. Create one harness per transport."
+            );
         }
 
         _transport = transport;
@@ -512,15 +556,16 @@ public sealed class FakeDiscordServicesBuilder
         {
             throw new InvalidOperationException(
                 $"{registration.Description} would receive the same interactions as {existing.Description} "
-                + $"({registration.InteractionType.Name} and {existing.InteractionType.Name}): only one service may handle an interaction.");
+                    + $"({registration.InteractionType.Name} and {existing.InteractionType.Name}): only one service may handle an interaction."
+            );
         }
 
         _registrations.Add(registration);
         return this;
     }
 
-    private static string Describe(InteractionTransport transport)
-        => transport == InteractionTransport.Gateway ? "a Gateway bot" : "an HTTP bot";
+    private static string Describe(InteractionTransport transport) =>
+        transport == InteractionTransport.Gateway ? "a Gateway bot" : "an HTTP bot";
 
     private void ThrowIfBuilt()
     {

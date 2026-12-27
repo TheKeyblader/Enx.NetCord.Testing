@@ -10,4 +10,5 @@ internal sealed record UpdateUserInput(
     bool ChangeAvatar = false,
     string? AvatarHash = null,
     bool ChangeBanner = false,
-    string? BannerHash = null);
+    string? BannerHash = null
+);

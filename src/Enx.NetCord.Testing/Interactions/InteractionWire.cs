@@ -35,8 +35,8 @@ internal static class InteractionWire
     /// <param name="creation">The interaction and what it names.</param>
     /// <param name="applicationId">The ID of the fake's application.</param>
     /// <returns>The UTF-8 JSON bytes.</returns>
-    internal static byte[] Serialize(InteractionCreation creation, ulong applicationId)
-        => JsonSerializer.SerializeToUtf8Bytes(ToPayload(creation, applicationId), FakeDiscordJsonContext.Default.InteractionCreatePayload);
+    internal static byte[] Serialize(InteractionCreation creation, ulong applicationId) =>
+        JsonSerializer.SerializeToUtf8Bytes(ToPayload(creation, applicationId), FakeDiscordJsonContext.Default.InteractionCreatePayload);
 
     /// <summary>Projects an interaction to its wire DTO.</summary>
     /// <param name="creation">The interaction and what it names.</param>
@@ -57,7 +57,12 @@ internal static class InteractionWire
             Message = creation.SourceMessage is { } source ? ToMessage(source) : null,
             Guild = guild is null
                 ? null
-                : new InteractionGuildPayload { Id = Id(guild.Id), Features = [], Locale = guild.Settings.PreferredLocale },
+                : new InteractionGuildPayload
+                {
+                    Id = Id(guild.Id),
+                    Features = [],
+                    Locale = guild.Settings.PreferredLocale,
+                },
             GuildId = guild is null ? null : Id(guild.Id),
             Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.ChannelAppPermissions, creation.ChannelRecipients),
             ChannelId = Id(creation.Channel.Id),
@@ -128,9 +133,22 @@ internal static class InteractionWire
         List<InteractionDataOptionPayload>? options;
         if (interaction.SubcommandName is { } subcommand)
         {
-            var sub = new InteractionDataOptionPayload { Name = subcommand, Type = InteractionOptionType.SubCommand, Options = leaf };
+            var sub = new InteractionDataOptionPayload
+            {
+                Name = subcommand,
+                Type = InteractionOptionType.SubCommand,
+                Options = leaf,
+            };
             options = interaction.GroupName is { } group
-                ? [new InteractionDataOptionPayload { Name = group, Type = InteractionOptionType.SubCommandGroup, Options = [sub] }]
+                ?
+                [
+                    new InteractionDataOptionPayload
+                    {
+                        Name = group,
+                        Type = InteractionOptionType.SubCommandGroup,
+                        Options = [sub],
+                    },
+                ]
                 : [sub];
         }
         else
@@ -150,25 +168,26 @@ internal static class InteractionWire
         };
     }
 
-    private static InteractionDataOptionPayload ToOption(InteractionOptionInput option) => new()
-    {
-        Name = option.Name,
-        Type = option.Type,
+    private static InteractionDataOptionPayload ToOption(InteractionOptionInput option) =>
+        new()
+        {
+            Name = option.Name,
+            Type = option.Type,
 
-        // The focused option of an autocompletion carries the partial input as typed, a JSON string whatever the option type (to confirm, UR-085;
-        // the docs' example only shows a string option; discord-api-types types it as a string).
-        Value = option.Focused
-            ? InteractionOptionValue.OfString(option.String ?? string.Empty)
-            : option.Type switch
-            {
-                InteractionOptionType.String => InteractionOptionValue.OfString(option.String ?? string.Empty),
-                InteractionOptionType.Integer => InteractionOptionValue.OfInteger(option.Integer),
-                InteractionOptionType.Number => InteractionOptionValue.OfNumber(option.Number),
-                InteractionOptionType.Boolean => InteractionOptionValue.OfBoolean(option.Boolean),
-                _ => InteractionOptionValue.OfString(Id(option.Id)),
-            },
-        Focused = option.Focused ? true : null,
-    };
+            // The focused option of an autocompletion carries the partial input as typed, a JSON string whatever the option type (to confirm, UR-085;
+            // the docs' example only shows a string option; discord-api-types types it as a string).
+            Value = option.Focused
+                ? InteractionOptionValue.OfString(option.String ?? string.Empty)
+                : option.Type switch
+                {
+                    InteractionOptionType.String => InteractionOptionValue.OfString(option.String ?? string.Empty),
+                    InteractionOptionType.Integer => InteractionOptionValue.OfInteger(option.Integer),
+                    InteractionOptionType.Number => InteractionOptionValue.OfNumber(option.Number),
+                    InteractionOptionType.Boolean => InteractionOptionValue.OfBoolean(option.Boolean),
+                    _ => InteractionOptionValue.OfString(Id(option.Id)),
+                },
+            Focused = option.Focused ? true : null,
+        };
 
     private static InteractionResolvedPayload? ToResolved(InteractionCreation creation, ulong applicationId)
     {
@@ -185,14 +204,21 @@ internal static class InteractionWire
                 : resolved.Users.ToDictionary(user => Id(user.Id), UserWire.ToUser, StringComparer.Ordinal),
             Members = resolved.Members.IsEmpty
                 ? null
-                : resolved.Members.ToDictionary(m => Id(m.Member.UserId), m => ToResolvedMember(m.Member, m.Permissions), StringComparer.Ordinal),
+                : resolved.Members.ToDictionary(
+                    m => Id(m.Member.UserId),
+                    m => ToResolvedMember(m.Member, m.Permissions),
+                    StringComparer.Ordinal
+                ),
             Roles = resolved.Roles.IsEmpty
                 ? null
                 : resolved.Roles.ToDictionary(role => Id(role.Id), RoleWire.ToRole, StringComparer.Ordinal),
             Channels = resolved.Channels.IsEmpty
                 ? null
                 : resolved.Channels.ToDictionary(
-                    c => Id(c.Channel.Id), c => ToChannel(c.Channel, c.Permissions, c.AppPermissions, recipients: null), StringComparer.Ordinal),
+                    c => Id(c.Channel.Id),
+                    c => ToChannel(c.Channel, c.Permissions, c.AppPermissions, recipients: null),
+                    StringComparer.Ordinal
+                ),
             Attachments = resolved.Attachments.IsEmpty
                 ? null
                 : resolved.Attachments.ToDictionary(a => Id(a.Id), a => ToAttachment(a, applicationId), StringComparer.Ordinal),
@@ -203,36 +229,47 @@ internal static class InteractionWire
     }
 
     // The message as the message routes return it (stored components included), its users read from the creation, never from the state.
-    private static MessageResponse ToMessage(ResolvedMessage resolved)
-        => MessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
+    private static MessageResponse ToMessage(ResolvedMessage resolved) =>
+        MessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
 
     // A file upload sends the IDs of its files, allocated by the commit as attachment options named by the field.
-    private static InteractionModalComponentPayload ToModalComponent(SubmittedModalComponent component, ImmutableArray<InteractionOptionInput> files) => new()
-    {
-        Type = component.Type,
-        Id = component.Id,
-        CustomId = component.CustomId,
-        Value = component.CustomId is null
-            ? null
-            : component.Type switch
-            {
-                MessageComponents.TextInput => InteractionOptionValue.OfString(component.Value ?? string.Empty),
-                MessageComponents.RadioGroup => component.Value is { } chosen ? InteractionOptionValue.OfString(chosen) : InteractionOptionValue.OfNull(),
-                MessageComponents.Checkbox => InteractionOptionValue.OfBoolean(component.Checked),
-                _ => null,
-            },
-        Values = component.CustomId is null
-            ? null
-            : component.Type switch
-            {
-                MessageComponents.FileUpload =>
-                    [.. files.Where(file => file.Type == InteractionOptionType.Attachment && file.Name == component.CustomId).Select(file => Id(file.Id))],
-                MessageComponents.TextInput or MessageComponents.RadioGroup or MessageComponents.Checkbox => null,
-                _ => [.. component.Values],
-            },
-        Component = component.Child is { } child ? ToModalComponent(child, files) : null,
-        Components = component.Type == MessageComponents.ActionRow ? [.. component.Children.Select(c => ToModalComponent(c, files))] : null,
-    };
+    private static InteractionModalComponentPayload ToModalComponent(
+        SubmittedModalComponent component,
+        ImmutableArray<InteractionOptionInput> files
+    ) =>
+        new()
+        {
+            Type = component.Type,
+            Id = component.Id,
+            CustomId = component.CustomId,
+            Value = component.CustomId is null
+                ? null
+                : component.Type switch
+                {
+                    MessageComponents.TextInput => InteractionOptionValue.OfString(component.Value ?? string.Empty),
+                    MessageComponents.RadioGroup => component.Value is { } chosen
+                        ? InteractionOptionValue.OfString(chosen)
+                        : InteractionOptionValue.OfNull(),
+                    MessageComponents.Checkbox => InteractionOptionValue.OfBoolean(component.Checked),
+                    _ => null,
+                },
+            Values = component.CustomId is null
+                ? null
+                : component.Type switch
+                {
+                    MessageComponents.FileUpload =>
+                    [
+                        .. files
+                            .Where(file => file.Type == InteractionOptionType.Attachment && file.Name == component.CustomId)
+                            .Select(file => Id(file.Id)),
+                    ],
+                    MessageComponents.TextInput or MessageComponents.RadioGroup or MessageComponents.Checkbox => null,
+                    _ => [.. component.Values],
+                },
+            Component = component.Child is { } child ? ToModalComponent(child, files) : null,
+            Components =
+                component.Type == MessageComponents.ActionRow ? [.. component.Children.Select(c => ToModalComponent(c, files))] : null,
+        };
 
     /// <summary>
     /// Projects a partial channel. <paramref name="recipients"/> is given for the private channel an interaction is invoked in only: the docs
@@ -242,7 +279,11 @@ internal static class InteractionWire
     /// (<paramref name="appPermissions"/> is otherwise <see langword="null"/>).
     /// </summary>
     private static InteractionChannelPayload ToChannel(
-        ChannelSnapshot channel, ulong permissions, ulong? appPermissions, IEnumerable<UserSnapshot>? recipients)
+        ChannelSnapshot channel,
+        ulong permissions,
+        ulong? appPermissions,
+        IEnumerable<UserSnapshot>? recipients
+    )
     {
         if (channel.GuildId is null)
         {
@@ -284,36 +325,38 @@ internal static class InteractionWire
         };
     }
 
-    private static InteractionMemberPayload ToMember(MemberSnapshot member, UserSnapshot user, ulong permissions) => new()
-    {
-        User = UserWire.ToUser(user),
-        Nick = member.Nick,
-        Avatar = member.AvatarHash,
-        Banner = member.BannerHash,
-        Roles = [.. member.RoleIds.Select(Id)],
-        JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
-        PremiumSince = null,
-        Deaf = member.Deaf,
-        Mute = member.Mute,
-        Flags = member.Flags,
-        Pending = false,
-        Permissions = Id(permissions),
-        CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
-    };
+    private static InteractionMemberPayload ToMember(MemberSnapshot member, UserSnapshot user, ulong permissions) =>
+        new()
+        {
+            User = UserWire.ToUser(user),
+            Nick = member.Nick,
+            Avatar = member.AvatarHash,
+            Banner = member.BannerHash,
+            Roles = [.. member.RoleIds.Select(Id)],
+            JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
+            PremiumSince = null,
+            Deaf = member.Deaf,
+            Mute = member.Mute,
+            Flags = member.Flags,
+            Pending = false,
+            Permissions = Id(permissions),
+            CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+        };
 
-    private static InteractionResolvedMemberPayload ToResolvedMember(MemberSnapshot member, ulong permissions) => new()
-    {
-        Nick = member.Nick,
-        Avatar = member.AvatarHash,
-        Banner = member.BannerHash,
-        Roles = [.. member.RoleIds.Select(Id)],
-        JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
-        PremiumSince = null,
-        Flags = member.Flags,
-        Pending = false,
-        Permissions = Id(permissions),
-        CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
-    };
+    private static InteractionResolvedMemberPayload ToResolvedMember(MemberSnapshot member, ulong permissions) =>
+        new()
+        {
+            Nick = member.Nick,
+            Avatar = member.AvatarHash,
+            Banner = member.BannerHash,
+            Roles = [.. member.RoleIds.Select(Id)],
+            JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
+            PremiumSince = null,
+            Flags = member.Flags,
+            Pending = false,
+            Permissions = Id(permissions),
+            CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+        };
 
     private static MessageAttachmentResponse ToAttachment(InteractionAttachment attachment, ulong applicationId)
     {

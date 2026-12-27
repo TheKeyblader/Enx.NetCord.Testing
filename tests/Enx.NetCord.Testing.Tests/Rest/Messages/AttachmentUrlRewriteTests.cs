@@ -7,8 +7,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// <summary>The <c>attachment://filename</c> URLs of an embed become the CDN URL of the attachment of that name (M1-REST-03D; an unknown file name is left as sent, UR-107).</summary>
 public sealed class AttachmentUrlRewriteTests
 {
-    private static string CdnUrl(ulong channelId, ulong attachmentId, string fileName)
-        => $"https://cdn.discordapp.com/attachments/{channelId}/{attachmentId}/{fileName}";
+    private static string CdnUrl(ulong channelId, ulong attachmentId, string fileName) =>
+        $"https://cdn.discordapp.com/attachments/{channelId}/{attachmentId}/{fileName}";
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
@@ -41,7 +41,8 @@ public sealed class AttachmentUrlRewriteTests
                     new AttachmentProperties("icon.png", new MemoryStream([3])),
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
         foreach (var message in new[] { sent, read })
@@ -78,7 +79,8 @@ public sealed class AttachmentUrlRewriteTests
                 ],
                 Attachments = [new AttachmentProperties("other.png", new MemoryStream([1]))],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var embed = Assert.Single(sent.Embeds);
         Assert.Equal("attachment://missing.png", embed.Image!.Url);
@@ -96,7 +98,8 @@ public sealed class AttachmentUrlRewriteTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Embeds = [new EmbedProperties { Image = new EmbedImageProperties("attachment://pic.png") }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("attachment://pic.png", Assert.Single(sent.Embeds).Image!.Url);
     }
@@ -118,7 +121,8 @@ public sealed class AttachmentUrlRewriteTests
                 o.Embeds = [new EmbedProperties { Image = new EmbedImageProperties("attachment://new.png") }];
                 o.Attachments = [new AttachmentProperties("new.png", new MemoryStream([1, 2]))];
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var attachment = Assert.Single(edited.Attachments);
         Assert.Equal(CdnUrl(general.Id, attachment.Id, "new.png"), Assert.Single(edited.Embeds).Image!.Url);
@@ -134,7 +138,8 @@ public sealed class AttachmentUrlRewriteTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "v1", Attachments = [new AttachmentProperties("keep.png", new MemoryStream([1]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var kept = sent.Attachments[0];
 
         // NetCord can only replace the attachments of a message: keeping one takes a raw body (the retained ID is not the index of an upload).
@@ -142,11 +147,13 @@ public sealed class AttachmentUrlRewriteTests
             rest,
             HttpMethod.Patch,
             $"/channels/{general.Id}/messages/{sent.Id}",
-            "{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}");
+            "{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}"
+        );
 
         Assert.Equal(
             CdnUrl(general.Id, kept.Id, "keep.png"),
-            edited.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
+            edited.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString()
+        );
     }
 
     [Fact]
@@ -163,7 +170,8 @@ public sealed class AttachmentUrlRewriteTests
                 Embeds = [new EmbedProperties { Image = new EmbedImageProperties("attachment://pic.png") }],
                 Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1]))],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = "caption", cancellationToken: Ct);
 

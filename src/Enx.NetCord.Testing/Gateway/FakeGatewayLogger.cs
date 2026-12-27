@@ -15,7 +15,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// <param name="inner">The caller's logger, or <see langword="null"/>.</param>
 /// <param name="context">The shared configuration of the fake: its state, and whether it is closed.</param>
 /// <param name="provider">The provider of the client, or of the shard; <see langword="null"/> attributes nothing.</param>
-internal sealed class FakeGatewayLogger(IGatewayLogger? inner, RestPipelineContext context, FakeWebSocketConnectionProvider? provider) : IGatewayLogger
+internal sealed class FakeGatewayLogger(IGatewayLogger? inner, RestPipelineContext context, FakeWebSocketConnectionProvider? provider)
+    : IGatewayLogger
 {
     /// <inheritdoc/>
     public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
@@ -37,11 +38,13 @@ internal sealed class FakeGatewayLogger(IGatewayLogger? inner, RestPipelineConte
     // Never throws: it runs in a finally block that may already carry the exception of the caller's logger.
     private void Observe(LogLevel logLevel, Exception? exception)
     {
-        if (exception is null
+        if (
+            exception is null
             || logLevel < LogLevel.Error
             || GatewayFlow.Current is not { InteractionId: { } interactionId, SessionNumber: { } sessionNumber } mark
             || !ReferenceEquals(mark.Connection.Provider, provider) // another client, used by the handler, logged its own error in this flow
-            || context.Interceptions.IsClosed)
+            || context.Interceptions.IsClosed
+        )
         {
             return;
         }

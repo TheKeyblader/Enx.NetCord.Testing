@@ -30,7 +30,8 @@ internal static class RunCommand
         var plans = new List<ProbePlan>();
         foreach (var id in args.ScenarioIds)
         {
-            var scenario = services.Catalog.Find(id) ?? throw new ProbeRefusalException($"unknown scenario '{id}'; `list` shows the known ones");
+            var scenario = services.Catalog.Find(id)
+                ?? throw new ProbeRefusalException($"unknown scenario '{id}'; `list` shows the known ones");
             var plan = ScenarioPlans.Build(scenario);
             if (plan.UnknownSteps(args.Steps) is { Count: > 0 } unknown)
             {
@@ -101,7 +102,21 @@ internal static class RunCommand
                 throw new ProbeRefusalException($"{plan.Id} was not confirmed");
             }
 
-            var outcome = await RunOneAsync(plan, args, summary, bot, limits, buffered, services, session, directory, pacer, Say, cancellationToken).ConfigureAwait(false);
+            var outcome = await RunOneAsync(
+                    plan,
+                    args,
+                    summary,
+                    bot,
+                    limits,
+                    buffered,
+                    services,
+                    session,
+                    directory,
+                    pacer,
+                    Say,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
             if (!outcome.Completed)
             {
                 return ExitCodes.Interrupted;
@@ -123,7 +138,8 @@ internal static class RunCommand
         string directory,
         IdentifyPacer pacer,
         Action<string> say,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var now = services.Time.GetUtcNow();
         var path = Path.Combine(directory, LogLocator.BaseName(plan.Id, now) + ".jsonl");
@@ -145,7 +161,8 @@ internal static class RunCommand
                         session.Runtime.Credentials,
                         services.Time,
                         new GatewaySettings(summary.Identify, limits.MaxConcurrency),
-                        pacer);
+                        pacer
+                    );
                     gatewayRuntime.Privacy.BotId = bot.BotId;
                     gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
                 }
@@ -159,7 +176,8 @@ internal static class RunCommand
                     session.Runtime.Budget,
                     services.Time,
                     say,
-                    gateway);
+                    gateway
+                );
                 var settings = new RunSettings(
                     now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),
                     args.Steps,
@@ -168,7 +186,8 @@ internal static class RunCommand
                     bot.ToJson(),
                     bot.BotId,
                     preflight,
-                    bot.GuildIds);
+                    bot.GuildIds
+                );
                 try
                 {
                     outcome = await runner.RunAsync(plan, settings, cancellationToken).ConfigureAwait(false);
@@ -208,17 +227,25 @@ internal static class RunCommand
         var typed = summary.RequiresTypedConfirmation;
         var prompt = typed ? $"Type \"{plan.Id}\" to confirm: " : $"Run {plan.Id}? [y/N] ";
         var answer = services.Console.ReadLine(session.Runtime.Redactor.Sweep(prompt))?.Trim();
-        return typed ? string.Equals(answer, plan.Id, StringComparison.Ordinal) : string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
+        return typed
+            ? string.Equals(answer, plan.Id, StringComparison.Ordinal)
+            : string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<List<(string Alias, string Name)>> GuildNamesAsync(
         IProbeSession session,
         List<ProbePlan> plans,
         PreflightResult bot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var result = new List<(string, string)>();
-        foreach (var key in plans.SelectMany(p => p.Requires).Where(k => k.StartsWith("Guilds:", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal))
+        foreach (
+            var key in plans
+                .SelectMany(p => p.Requires)
+                .Where(k => k.StartsWith("Guilds:", StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+        )
         {
             var id = session.Configuration.Get(key);
             if (id is null || !bot.GuildIds.Contains(id))

@@ -73,7 +73,11 @@ internal sealed record DispatchMatcher(string Name)
     public ImmutableList<string> ObservedPaths { get; init; } = [];
 
     /// <summary>Requires a value of the payload, by dotted path (<c>pinned</c>, <c>author.id</c>).</summary>
-    public DispatchMatcher Where(string path, JsonExpectation value) => this with { Conditions = Conditions.Add(new BodyExpectation(path, value)) };
+    public DispatchMatcher Where(string path, JsonExpectation value) =>
+        this with
+        {
+            Conditions = Conditions.Add(new BodyExpectation(path, value)),
+        };
 
     /// <summary>Requires the dispatch to come from this shard.</summary>
     public DispatchMatcher OnShard(int shard) => this with { ShardIndex = shard };
@@ -139,7 +143,14 @@ internal sealed record DispatchExpectation
     /// <summary>Every reference the expectation uses.</summary>
     public IEnumerable<Ref> References() =>
         Scope
-            .Concat(Ordered.Concat(Forbidden).SelectMany(m => m.Conditions).Select(c => c.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference))
+            .Concat(
+                Ordered
+                    .Concat(Forbidden)
+                    .SelectMany(m => m.Conditions)
+                    .Select(c => c.Value)
+                    .OfType<JsonExpectation.IsReference>()
+                    .Select(r => r.Reference)
+            )
             .Concat(Alternatives.SelectMany(a => a.Expectation.References()));
 }
 
@@ -177,7 +188,12 @@ internal sealed class DispatchWindowBuilder
     {
         var inner = new DispatchWindowBuilder();
         alternative(inner);
-        _value = _value with { Alternatives = _value.Alternatives.Add(new NamedDispatchAlternative(label, inner.Build() with { Alternatives = [], Scope = _value.Scope })) };
+        _value = _value with
+        {
+            Alternatives = _value.Alternatives.Add(
+                new NamedDispatchAlternative(label, inner.Build() with { Alternatives = [], Scope = _value.Scope })
+            ),
+        };
         return this;
     }
 
@@ -242,7 +258,8 @@ internal abstract record SeqSpec
     internal sealed record LastSeq(RawGatewayHandle Handle, long Plus) : SeqSpec
     {
         /// <inheritdoc />
-        public override string Describe() => Plus == 0 ? $"last s of {Handle.Label}" : $"last s of {Handle.Label} {(Plus > 0 ? "+" : "-")} {Math.Abs(Plus)}";
+        public override string Describe() =>
+            Plus == 0 ? $"last s of {Handle.Label}" : $"last s of {Handle.Label} {(Plus > 0 ? "+" : "-")} {Math.Abs(Plus)}";
     }
 }
 
@@ -288,7 +305,8 @@ internal sealed record IdentifyFrame(TokenKind Token, long? Intents, (int Index,
 internal sealed record ResumeFrame(TokenKind Token, Ref Session, SeqSpec Seq) : RawFrame
 {
     /// <inheritdoc />
-    public override string Describe() => $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()})";
+    public override string Describe() =>
+        $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()})";
 }
 
 /// <summary>A <c>HEARTBEAT</c> (op 1).</summary>
@@ -322,8 +340,11 @@ internal static class Frames
     private const long DefaultIntents = 1;
 
     /// <summary>An <c>IDENTIFY</c> with the intent <c>GUILDS</c> unless told otherwise; <paramref name="intents"/> <see langword="null"/> leaves the field out.</summary>
-    public static IdentifyFrame Identify(TokenKind token = TokenKind.Bot, long? intents = DefaultIntents, (int Index, int Total)? shard = null) =>
-        new(token, intents, shard);
+    public static IdentifyFrame Identify(
+        TokenKind token = TokenKind.Bot,
+        long? intents = DefaultIntents,
+        (int Index, int Total)? shard = null
+    ) => new(token, intents, shard);
 
     /// <summary>A <c>RESUME</c>.</summary>
     public static ResumeFrame Resume(TokenKind token, Ref session, SeqSpec seq) => new(token, session, seq);
@@ -372,11 +393,18 @@ internal sealed record FrameExpectation(FrameKind Kind, int Code)
     public ImmutableList<NamedFrameAlternative> Alternatives { get; init; } = [];
 
     /// <summary>Requires a value of the frame by dotted path (<c>d</c> is false, <c>s</c> is present).</summary>
-    public FrameExpectation Where(string path, JsonExpectation value) => this with { Conditions = Conditions.Add(new BodyExpectation(path, value)) };
+    public FrameExpectation Where(string path, JsonExpectation value) =>
+        this with
+        {
+            Conditions = Conditions.Add(new BodyExpectation(path, value)),
+        };
 
     /// <summary>Names another result that the point anticipates; matching it is still a mismatch.</summary>
     public FrameExpectation Or(string label, FrameExpectation alternative) =>
-        this with { Alternatives = Alternatives.Add(new NamedFrameAlternative(label, alternative with { Alternatives = [] })) };
+        this with
+        {
+            Alternatives = Alternatives.Add(new NamedFrameAlternative(label, alternative with { Alternatives = [] })),
+        };
 
     /// <summary>A short text for the plan.</summary>
     public string Describe()
@@ -384,7 +412,8 @@ internal sealed record FrameExpectation(FrameKind Kind, int Code)
         var text = Kind switch
         {
             FrameKind.Close => $"close {Code}",
-            FrameKind.Quiet => $"nothing for {Duration.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} s",
+            FrameKind.Quiet =>
+                $"nothing for {Duration.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} s",
             _ => Type is null ? $"op {Code}" : $"op {Code} {Type}",
         };
         var clauses = Conditions.Select(c => $"{c.Path} = {c.Value.Describe()}").ToList();
@@ -510,7 +539,11 @@ internal sealed class RawExchangeBuilder
     public RawExchangeBuilder Capture(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
     {
         var text = name ?? "value";
-        value = new Ref(RefKind.Captured, "{" + (text.Split([' ', '.'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "value") + "}", definedAt: _stepIndex);
+        value = new Ref(
+            RefKind.Captured,
+            "{" + (text.Split([' ', '.'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "value") + "}",
+            definedAt: _stepIndex
+        );
         _actions.Add(new RawAction.CaptureFromLast(path, value));
         return this;
     }

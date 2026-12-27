@@ -11,14 +11,16 @@ internal sealed record CreateBotIdentityInput(
     string Username,
     string? ApplicationName = null,
     string? ApplicationDescription = null,
-    ulong? Id = null);
+    ulong? Id = null
+);
 
 internal sealed record CreateUserInput(
     string Username,
     ulong? Id = null,
     string? GlobalName = null,
     string? AvatarHash = null,
-    bool IsBot = false);
+    bool IsBot = false
+);
 
 internal sealed record CreateGuildInput(
     string Name,
@@ -27,7 +29,8 @@ internal sealed record CreateGuildInput(
     string? IconHash = null,
     string? Description = null,
     ulong? EveryonePermissions = null,
-    bool WithBot = false);
+    bool WithBot = false
+);
 
 // Creates any guild channel (ADR 0013). Position null means "after the others of the sorting group". Settings that do not
 // apply to the kind (a topic on a voice channel) are not stored; the seed refuses them before calling.
@@ -44,7 +47,8 @@ internal sealed record CreateGuildChannelInput(
     VoiceSettings? Voice = null,
     ForumSettings? Forum = null,
     int? DefaultAutoArchiveDuration = null,
-    int DefaultThreadRateLimitPerUser = 0);
+    int DefaultThreadRateLimitPerUser = 0
+);
 
 internal sealed record CreateDmChannelInput(ulong RecipientId, ulong? Id = null);
 
@@ -54,7 +58,12 @@ internal sealed record CreateUserDmChannelInput(ulong UserId, ulong OtherUserId,
 // A group DM (ADR 0014). RecipientIds are the participants other than the bot: distinct users, none of them the bot, one to nine
 // with the bot (which owns the group) and one to ten without it (the first one owns it; amendment 14B). A list that does not
 // describe a group is an ArgumentException, thrown before any write.
-internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null, bool WithBot = true);
+internal sealed record CreateGroupDmChannelInput(
+    ImmutableArray<ulong> RecipientIds,
+    string? Name = null,
+    ulong? Id = null,
+    bool WithBot = true
+);
 
 // A partial channel update: null means "unchanged", except for the three-state fields, where the wire distinguishes an
 // absent key from a null one: Topic, ParentId (null leaves the category), RtcRegion (null is automatic) and
@@ -86,7 +95,8 @@ internal sealed record UpdateChannelInput(
     int? DefaultSortOrder = null,
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null);
+    string? IconHash = null
+);
 
 internal sealed record CreateRoleInput(
     ulong GuildId,
@@ -100,7 +110,8 @@ internal sealed record CreateRoleInput(
     bool InheritEveryonePermissions = false,
     RoleColorsValue? Colors = null,
     string? IconHash = null,
-    string? UnicodeEmoji = null);
+    string? UnicodeEmoji = null
+);
 
 // JoinedAt is an explicit instant, allowed by ADR 0003 ("instant explicite" for seeded fixtures): a member that
 // joined a year ago is a legitimate fixture. Unlike an ID it is not validated against the clock or the last
@@ -112,7 +123,8 @@ internal sealed record AddMemberInput(
     string? Nick = null,
     IReadOnlyList<ulong>? RoleIds = null,
     DateTimeOffset? JoinedAt = null,
-    TimeSpan? TimedOutFor = null);
+    TimeSpan? TimedOutFor = null
+);
 
 internal sealed record CreateMessageInput(
     ulong ChannelId,
@@ -131,7 +143,8 @@ internal sealed record CreateMessageInput(
     bool EnforceNonce = false,
     JsonElement? Components = null,
     PollInput? Poll = null,
-    bool NumericNonce = false);
+    bool NumericNonce = false
+);
 
 // An existing attachment an edit asks to keep, with its position in the attachments array of the request: the path of its refusal.
 internal readonly record struct RetainedAttachment(ulong Id, int Index);
@@ -152,4 +165,5 @@ internal sealed record EditMessageInput(
     AllowedMentionsValue? AllowedMentions = null,
     IReadOnlyList<RetainedAttachment>? RetainedAttachments = null,
     IReadOnlyList<NewAttachment>? NewAttachments = null,
-    JsonElement? Components = null);
+    JsonElement? Components = null
+);

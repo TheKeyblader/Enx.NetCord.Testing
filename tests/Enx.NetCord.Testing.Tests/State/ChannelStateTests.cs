@@ -13,9 +13,8 @@ public sealed class ChannelStateTests
         return (state, state.CreateGuild(new CreateGuildInput("g")).Value.Guild);
     }
 
-    private static ChannelSnapshot Create(
-        FakeDiscordState state, ulong guildId, ChannelKind kind, string name, ulong? parentId = null)
-        => state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, kind, name, ParentId: parentId)).Value;
+    private static ChannelSnapshot Create(FakeDiscordState state, ulong guildId, ChannelKind kind, string name, ulong? parentId = null) =>
+        state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, kind, name, ParentId: parentId)).Value;
 
     [Theory]
     [InlineData(0, "Text", "Textual", true)]
@@ -61,12 +60,18 @@ public sealed class ChannelStateTests
     {
         var (state, guild) = NewGuild();
 
-        var voice = state.CreateGuildChannel(
-            StateCaller.Fixture,
-            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Topic: "no", RateLimitPerUser: 5)).Value;
-        var category = state.CreateGuildChannel(
-            StateCaller.Fixture,
-            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildCategory, "c", Nsfw: true, RateLimitPerUser: 5)).Value;
+        var voice = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "v", Topic: "no", RateLimitPerUser: 5)
+            )
+            .Value;
+        var category = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildCategory, "c", Nsfw: true, RateLimitPerUser: 5)
+            )
+            .Value;
 
         Assert.Null(voice.Topic);
         Assert.Equal(5, voice.RateLimitPerUser);
@@ -97,8 +102,9 @@ public sealed class ChannelStateTests
     {
         var (state, guild) = NewGuild();
 
-        var first = state.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", Position: 7)).Value;
+        var first = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", Position: 7))
+            .Value;
         var second = Create(state, guild.Id, ChannelKind.GuildText, "b");
 
         Assert.Equal((7, 8), (first.Position, second.Position));
@@ -123,8 +129,14 @@ public sealed class ChannelStateTests
         var other = state.CreateGuild(new CreateGuildInput("other")).Value.Guild;
         var foreign = Create(state, other.Id, ChannelKind.GuildCategory, "foreign");
 
-        var unknown = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", ParentId: 12345));
-        var elsewhere = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "b", ParentId: foreign.Id));
+        var unknown = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", ParentId: 12345)
+        );
+        var elsewhere = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "b", ParentId: foreign.Id)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.InvalidChannelParent, 12345), unknown.Failure);
         Assert.Equal(new StateFailure(StateFailureKind.InvalidChannelParent, foreign.Id), elsewhere.Failure);
@@ -136,7 +148,10 @@ public sealed class ChannelStateTests
         var (state, guild) = NewGuild();
         var rules = Create(state, guild.Id, ChannelKind.GuildText, "rules");
 
-        var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", ParentId: rules.Id));
+        var result = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", ParentId: rules.Id)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.ChannelParentNotCategory, rules.Id), result.Failure);
     }
@@ -147,7 +162,10 @@ public sealed class ChannelStateTests
         var (state, guild) = NewGuild();
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
 
-        var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildCategory, "sub", ParentId: lobby.Id));
+        var result = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildCategory, "sub", ParentId: lobby.Id)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.ChannelCannotHaveParent, lobby.Id), result.Failure);
     }
@@ -163,7 +181,10 @@ public sealed class ChannelStateTests
         }
 
         using var subscription = state.SubscribeGateway();
-        var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "one-too-many", ParentId: lobby.Id));
+        var result = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "one-too-many", ParentId: lobby.Id)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.ChannelParentFull, lobby.Id), result.Failure);
         Assert.Empty(Drain(subscription));
@@ -179,7 +200,10 @@ public sealed class ChannelStateTests
             Create(state, guild.Id, ChannelKind.GuildText, $"c{i}");
         }
 
-        var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", ParentId: 12345));
+        var result = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", ParentId: 12345)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.MaxGuildChannels, guild.Id), result.Failure);
     }
@@ -233,7 +257,8 @@ public sealed class ChannelStateTests
             changes,
             c => AssertUpdated(c, general.Id),
             c => AssertUpdated(c, voice.Id),
-            c => Assert.Equal(lobby.Id, Assert.IsType<ChannelDeleted>(c).Channel.Id));
+            c => Assert.Equal(lobby.Id, Assert.IsType<ChannelDeleted>(c).Channel.Id)
+        );
         Assert.True(changes[0].Number < changes[1].Number && changes[1].Number < changes[2].Number);
         Assert.Null(state.FindChannel(general.Id)!.ParentId);
         Assert.Null(state.FindChannel(voice.Id)!.ParentId);
@@ -246,12 +271,18 @@ public sealed class ChannelStateTests
     {
         var (state, guild) = NewGuild();
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
-        var created1st = state.CreateGuildChannel(
-            StateCaller.Fixture,
-            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late-id", Id: IdAt(Start.AddDays(2)), ParentId: lobby.Id)).Value;
-        var created2nd = state.CreateGuildChannel(
-            StateCaller.Fixture,
-            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "early-id", Id: IdAt(Start.AddDays(1)), ParentId: lobby.Id)).Value;
+        var created1st = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late-id", Id: IdAt(Start.AddDays(2)), ParentId: lobby.Id)
+            )
+            .Value;
+        var created2nd = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildVoice, "early-id", Id: IdAt(Start.AddDays(1)), ParentId: lobby.Id)
+            )
+            .Value;
         using var subscription = state.SubscribeGateway();
 
         state.DeleteChannel(StateCaller.Fixture, lobby.Id);
@@ -260,7 +291,8 @@ public sealed class ChannelStateTests
             Drain(subscription),
             c => AssertUpdated(c, created2nd.Id),
             c => AssertUpdated(c, created1st.Id),
-            c => Assert.IsType<ChannelDeleted>(c));
+            c => Assert.IsType<ChannelDeleted>(c)
+        );
     }
 
     [Fact]
@@ -312,7 +344,10 @@ public sealed class ChannelStateTests
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
         state.DeleteChannel(StateCaller.Fixture, lobby.Id);
 
-        var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", ParentId: lobby.Id));
+        var result = state.CreateGuildChannel(
+            StateCaller.Fixture,
+            new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", ParentId: lobby.Id)
+        );
 
         Assert.Equal(new StateFailure(StateFailureKind.InvalidChannelParent, lobby.Id), result.Failure);
     }

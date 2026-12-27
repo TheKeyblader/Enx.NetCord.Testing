@@ -59,7 +59,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
         using var rest = discord.CreateRestClient();
-        var registered = (await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct)).Single(c => c.Name == "whoami");
+        var registered = (await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct)).Single(c =>
+            c.Name == "whoami"
+        );
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", alice, general), Ct);
 
@@ -149,7 +151,8 @@ public sealed class ApplicationCommandHarnessTests
         users.AddModule<UserModule>();
         var messages = new ApplicationCommandService<MessageCommandContext>();
         messages.AddModule<MessageModule>();
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .AddApplicationCommands(users)
             .AddApplicationCommands(messages)
             .AddApplicationCommands(Slash())
@@ -189,8 +192,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("boom", alice, general), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("boom", alice, general), Ct)
+        );
 
         Assert.Equal(SlashModule.ModuleFailure, exception.Message);
         Assert.Contains(nameof(SlashModule.Boom), exception.StackTrace, StringComparison.Ordinal);
@@ -205,8 +209,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("twice", alice, general), Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("twice", alice, general), Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 40060), (exception.StatusCode, exception.Error!.Code));
     }
@@ -219,8 +224,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("exploding", alice, general), Ct));
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("exploding", alice, general), Ct)
+        );
 
         Assert.Equal(ThrowingPreconditionAttribute.Failure, exception.Message);
     }
@@ -270,7 +276,12 @@ public sealed class ApplicationCommandHarnessTests
 
         // Registered on Discord (M2-11: an invocation names a visible command), but not by the service: a stale registry.
         using var rest = discord.CreateRestClient();
-        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild, new SlashCommandProperties("unknown", "Unknown"), cancellationToken: Ct);
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild,
+            new SlashCommandProperties("unknown", "Unknown"),
+            cancellationToken: Ct
+        );
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("unknown", alice, general), Ct);
 
@@ -287,10 +298,16 @@ public sealed class ApplicationCommandHarnessTests
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
         var target = discord.Seed.User("carol");
         using var rest = discord.CreateRestClient();
-        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild, new UserCommandProperties("Inspect"), cancellationToken: Ct);
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild,
+            new UserCommandProperties("Inspect"),
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.UserCommand("Inspect", alice, general, target), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.UserCommand("Inspect", alice, general, target), Ct)
+        );
 
         Assert.Contains(nameof(UserCommandInteraction), exception.Message, StringComparison.Ordinal);
     }
@@ -304,7 +321,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
         var stranger = discord.Seed.User("stranger");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", stranger, general), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", stranger, general), Ct)
+        );
 
         discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
     }
@@ -318,12 +337,15 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithString("txt", "hello"), Ct));
-        var missing = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general), Ct));
-        var wrongType = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithInteger("text", 1), Ct));
+        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithString("txt", "hello"), Ct)
+        );
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general), Ct)
+        );
+        var wrongType = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithInteger("text", 1), Ct)
+        );
 
         Assert.Contains("no option 'txt'", unknown.Message, StringComparison.Ordinal);
         Assert.Contains("requires 'text' (a STRING, required)", missing.Message, StringComparison.Ordinal);
@@ -339,8 +361,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pong", alice, general), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("pong", alice, general), Ct)
+        );
 
         Assert.Contains("slash command '/pong'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("/ping", exception.Message, StringComparison.Ordinal);
@@ -359,7 +382,9 @@ public sealed class ApplicationCommandHarnessTests
         var bob = other.Member("bob");
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).RegisterCommandsInGuild(guild).BuildAsync(Ct);
         using var rest = discord.CreateRestClient();
-        var registered = (await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild, cancellationToken: Ct)).Single(c => c.Name == "whoami");
+        var registered = (await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild, cancellationToken: Ct)).Single(c =>
+            c.Name == "whoami"
+        );
 
         var here = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", alice, general), Ct);
 
@@ -419,12 +444,17 @@ public sealed class ApplicationCommandHarnessTests
             guild,
             new SlashCommandProperties("lookup", "Looks up")
             {
-                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "query", "Query") { Autocomplete = true }],
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "query", "Query") { Autocomplete = true },
+                ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("lookup", alice, general).Autocomplete("query", "h"), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("lookup", alice, general).Autocomplete("query", "h"), Ct)
+        );
 
         Assert.Contains(nameof(AutocompleteInteractionContext), exception.Message, StringComparison.Ordinal);
     }
@@ -439,8 +469,9 @@ public sealed class ApplicationCommandHarnessTests
         users.AddModule<UserModule>();
         await using var bot = await discord.Services().AddApplicationCommands(users).BuildAsync(Ct);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pick", alice, general).Autocomplete("fruit", "a"), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("pick", alice, general).Autocomplete("fruit", "a"), Ct)
+        );
     }
 
     [Fact]
@@ -453,7 +484,8 @@ public sealed class ApplicationCommandHarnessTests
         var commands = new ApplicationCommandService<BotContext>();
         commands.AddModule<BotContextModule>();
         GatewayClient? received = null;
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .UseServices(services)
             .AddApplicationCommands(commands, (SlashCommandInteraction interaction, GatewayClient client, IServiceProvider? provider) =>
             {
@@ -483,8 +515,11 @@ public sealed class ApplicationCommandHarnessTests
         await using var _ = discord;
         var commands = new ApplicationCommandService<HttpBotContext>();
         commands.AddModule<HttpBotContextModule>();
-        await using var bot = await discord.Services()
-            .AddHttpApplicationCommands(commands, (SlashCommandInteraction interaction, RestClient client, IServiceProvider? _) => new HttpBotContext(interaction, client))
+        await using var bot = await discord
+            .Services()
+            .AddHttpApplicationCommands(commands, (SlashCommandInteraction interaction, RestClient client, IServiceProvider? _) =>
+                new HttpBotContext(interaction, client)
+            )
             .BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
@@ -513,8 +548,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var discord = FakeDiscord.Create();
         var all = new ApplicationCommandService<ApplicationCommandContext>();
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => discord.Services().AddApplicationCommands(all).AddApplicationCommands(new ApplicationCommandService<SlashCommandContext>()));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().AddApplicationCommands(all).AddApplicationCommands(new ApplicationCommandService<SlashCommandContext>())
+        );
 
         Assert.Contains(nameof(SlashCommandInteraction), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(ApplicationCommandInteraction), exception.Message, StringComparison.Ordinal);
@@ -527,7 +563,9 @@ public sealed class ApplicationCommandHarnessTests
         await using var discord = FakeDiscord.Create();
         var commands = new ApplicationCommandService<SlashCommandContext>();
 
-        Assert.Throws<InvalidOperationException>(() => discord.Services().AddApplicationCommands(commands).AddApplicationCommands(commands));
+        Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().AddApplicationCommands(commands).AddApplicationCommands(commands)
+        );
     }
 
     [Fact]
@@ -536,9 +574,12 @@ public sealed class ApplicationCommandHarnessTests
     {
         await using var discord = FakeDiscord.Create();
 
-        var exception = Assert.Throws<InvalidOperationException>(() => discord.Services()
-            .AddApplicationCommands(new ApplicationCommandService<SlashCommandContext>())
-            .AddApplicationCommands(new ApplicationCommandService<HttpUserCommandContext>()));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            discord
+                .Services()
+                .AddApplicationCommands(new ApplicationCommandService<SlashCommandContext>())
+                .AddApplicationCommands(new ApplicationCommandService<HttpUserCommandContext>())
+        );
 
         Assert.Contains("one harness per transport", exception.Message, StringComparison.Ordinal);
     }
@@ -549,9 +590,15 @@ public sealed class ApplicationCommandHarnessTests
     {
         await using var discord = FakeDiscord.Create();
 
-        Assert.Throws<InvalidOperationException>(() => discord.Services()
-            .AddApplicationCommands(new ApplicationCommandService<UserCommandContext>())
-            .AddHttpApplicationCommands(new ApplicationCommandService<HttpBotContext>(), (SlashCommandInteraction i, RestClient c, IServiceProvider? _) => new HttpBotContext(i, c)));
+        Assert.Throws<InvalidOperationException>(() =>
+            discord
+                .Services()
+                .AddApplicationCommands(new ApplicationCommandService<UserCommandContext>())
+                .AddHttpApplicationCommands(
+                    new ApplicationCommandService<HttpBotContext>(),
+                    (SlashCommandInteraction i, RestClient c, IServiceProvider? _) => new HttpBotContext(i, c)
+                )
+        );
     }
 
     [Fact]
@@ -562,10 +609,15 @@ public sealed class ApplicationCommandHarnessTests
 
         Assert.Throws<ArgumentNullException>(() => builder.UseServices(null!));
         Assert.Throws<ArgumentNullException>(() => builder.AddApplicationCommands<SlashCommandContext>(null!));
-        Assert.Throws<ArgumentNullException>(
-            () => builder.AddApplicationCommands<SlashCommandInteraction, BotContext>(new ApplicationCommandService<BotContext>(), null!));
-        Assert.Throws<ArgumentNullException>(
-            () => builder.AddHttpApplicationCommands<SlashCommandInteraction, HttpBotContext>(new ApplicationCommandService<HttpBotContext>(), null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            builder.AddApplicationCommands<SlashCommandInteraction, BotContext>(new ApplicationCommandService<BotContext>(), null!)
+        );
+        Assert.Throws<ArgumentNullException>(() =>
+            builder.AddHttpApplicationCommands<SlashCommandInteraction, HttpBotContext>(
+                new ApplicationCommandService<HttpBotContext>(),
+                null!
+            )
+        );
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.RegisterCommandsInGuild(0));
         Assert.Throws<ArgumentNullException>(() => FakeDiscordServicesExtensions.Services(null!));
     }

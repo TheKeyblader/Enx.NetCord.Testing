@@ -27,7 +27,8 @@ public sealed class ScenarioRunnerTests
     private static ProbeRestResponse CannotExecute() =>
         Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}""");
 
-    private static ProbeRestResponse ChannelOfType(string id, int type) => Replies.Json(200, $$"""{"id":"{{id}}","type":{{type}},"nsfw":false}""");
+    private static ProbeRestResponse ChannelOfType(string id, int type) =>
+        Replies.Json(200, $$"""{"id":"{{id}}","type":{{type}},"nsfw":false}""");
 
     private static ProbeRestResponse Nsfw(bool value) =>
         Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0,"nsfw":{{(value ? "true" : "false")}}}""");
@@ -82,7 +83,10 @@ public sealed class ScenarioRunnerTests
             "1.d" or "6.e" or "6.f" or "6.g" or "6.h" or "6.i" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
             "2.a" or "7.d" or "7.e" or "13.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."),
             "2.b" => Replies.FormError("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist"),
-            "5" => Replies.FormErrors(("name", EmptyName), ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")])),
+            "5" => Replies.FormErrors(
+                ("name", EmptyName),
+                ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")])
+            ),
             "6.a" => Nsfw(true),
             "6.b" or "6.c" or "11.c" => Replies.FormErrors(("name", EmptyName)),
             "6.d" => Nsfw(false),
@@ -100,14 +104,32 @@ public sealed class ScenarioRunnerTests
             "11.d" => ChannelOfType(Ids.VoiceChannel, 2),
             "11.f" => Replies.FormError("video_quality_mode", "BASE_TYPE_CHOICES", "Value must be one of (1, 2)."),
             "13.b" => ChannelOfType(Ids.TempChannel, 0),
-            _ when body.Contains("-1") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."),
-            _ when body.Contains("21601") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600."),
-            _ when body.Contains("\"rate_limit_per_user\":\"x\"") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int."),
+            _ when body.Contains("-1") => Replies.FormError(
+                "rate_limit_per_user",
+                "NUMBER_TYPE_MIN",
+                "int value should be greater than or equal to 0."
+            ),
+            _ when body.Contains("21601") => Replies.FormError(
+                "rate_limit_per_user",
+                "NUMBER_TYPE_MAX",
+                "int value should be less than or equal to 21600."
+            ),
+            _ when body.Contains("\"rate_limit_per_user\":\"x\"") => Replies.FormError(
+                "rate_limit_per_user",
+                "NUMBER_TYPE_COERCE",
+                "Value \"x\" is not int."
+            ),
             _ => Replies.Json(400, """{"code":0}"""),
         };
     }
 
-    private sealed record Harness(ScenarioRunner Runner, MemoryJournal Journal, ScriptedTransport Transport, TargetPolicy Policy, Redactor Redactor);
+    private sealed record Harness(
+        ScenarioRunner Runner,
+        MemoryJournal Journal,
+        ScriptedTransport Transport,
+        TargetPolicy Policy,
+        Redactor Redactor
+    );
 
     private static Harness Create(Func<ProbeRestRequest, ProbeRestResponse> script)
     {
@@ -122,12 +144,20 @@ public sealed class ScenarioRunnerTests
             journal.Redactor,
             new InvalidResponseBudget(),
             new FakeTimeProvider(),
-            _ => { });
+            _ => { }
+        );
         return new Harness(runner, journal, transport, policy, journal.Redactor);
     }
 
     private static RunSettings Settings(IReadOnlyList<string>? steps = null) =>
-        new("101500", steps, "1.0.0+test", "none (61 requests, about 31 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
+        new(
+            "101500",
+            steps,
+            "1.0.0+test",
+            "none (61 requests, about 31 s, 0 IDENTIFY)",
+            new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" },
+            Ids.Bot
+        );
 
     private static IEnumerable<string> Verdicts(Harness harness) =>
         harness.Journal.Of("step.end").Select(e => e["verdict"]!.GetValue<string>());
@@ -145,7 +175,9 @@ public sealed class ScenarioRunnerTests
         // Every step matches, but 12.c, which the tool cannot perform (a bot has no group DM).
         Assert.Equal(plan.Steps.Count - 1, outcome.Counts["match"]);
         Assert.Equal(1, outcome.Counts["inconclusive"]);
-        var verdicts = harness.Journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
+        var verdicts = harness
+            .Journal.Of("step.end")
+            .ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
         Assert.Equal("inconclusive", verdicts["12.c"]);
         Assert.All(verdicts.Where(v => v.Key != "12.c"), v => Assert.True(v.Value is "match", $"step {v.Key}: {v.Value}"));
         Assert.Empty(outcome.CleanupFailures);
@@ -199,11 +231,17 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_DifferentAnswer_IsAMismatchThatNamesTheAlternativeAndTheEvidence()
     {
-        var harness = Create(request => request.Path == $"/channels/{Ids.CH2}"
-            ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42)
-            : Conforming(request));
+        var harness = Create(request =>
+            request.Path == $"/channels/{Ids.CH2}"
+                ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42)
+                : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["3"]), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["3"]),
+            TestContext.Current.CancellationToken
+        );
 
         var differing = harness.Journal.Of("expectation").Single(e => e["verdict"]!.GetValue<string>() == "mismatch");
         Assert.Equal("3.b", differing["step"]!.GetValue<string>());
@@ -227,11 +265,21 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_FailedCapture_MakesTheDependentStepInconclusive_AndOthersContinue()
     {
-        var harness = Create(request => request.Path == "/users/@me/channels" ? Replies.Json(403, """{"code":50007,"message":"Cannot send messages to this user"}""") : Conforming(request));
+        var harness = Create(request =>
+            request.Path == "/users/@me/channels"
+                ? Replies.Json(403, """{"code":50007,"message":"Cannot send messages to this user"}""")
+                : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["4", "5"]), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["4", "5"]),
+            TestContext.Current.CancellationToken
+        );
 
-        var verdicts = harness.Journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
+        var verdicts = harness
+            .Journal.Of("step.end")
+            .ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
         Assert.Equal("mismatch", verdicts["4.a"]);
         Assert.Equal("inconclusive", verdicts["4.b"]);
         Assert.Equal("match", verdicts["5"]);
@@ -243,11 +291,19 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_SetupFails_EveryStepThatNeedsTheChannelIsInconclusive_NothingToCleanUp()
     {
-        var harness = Create(request => request.Method == HttpMethod.Post && request.Path.EndsWith("/channels", StringComparison.Ordinal) && request.Path.StartsWith("/guilds", StringComparison.Ordinal)
-            ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
-            : Conforming(request));
+        var harness = Create(request =>
+            request.Method == HttpMethod.Post
+            && request.Path.EndsWith("/channels", StringComparison.Ordinal)
+            && request.Path.StartsWith("/guilds", StringComparison.Ordinal)
+                ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+                : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["1", "3"]), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["1", "3"]),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(4, outcome.Counts["inconclusive"]);
         Assert.Empty(harness.Journal.Of("cleanup"));
@@ -258,11 +314,17 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_GuardRefusal_IsInconclusiveWithTheReason()
     {
-        var harness = Create(request => request.Path == $"/channels/{Ids.CH2}"
-            ? ProbeRestResponse.Failed(RestFailure.Refused, "the ID at '/channels/<id>' is not allowed")
-            : Conforming(request));
+        var harness = Create(request =>
+            request.Path == $"/channels/{Ids.CH2}"
+                ? ProbeRestResponse.Failed(RestFailure.Refused, "the ID at '/channels/<id>' is not allowed")
+                : Conforming(request)
+        );
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["3.b"]), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["3.b"]),
+            TestContext.Current.CancellationToken
+        );
 
         var step = harness.Journal.Of("step.end").Single();
         Assert.Equal("inconclusive", step["verdict"]!.GetValue<string>());
@@ -272,9 +334,15 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_ServerErrorThatIsNotAnticipated_IsInconclusive_NotAMismatch()
     {
-        var harness = Create(request => request.Path == $"/channels/{Ids.CH2}" ? Replies.Json(502, """{"message":"bad gateway"}""") : Conforming(request));
+        var harness = Create(request =>
+            request.Path == $"/channels/{Ids.CH2}" ? Replies.Json(502, """{"message":"bad gateway"}""") : Conforming(request)
+        );
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["3.b"]), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["3.b"]),
+            TestContext.Current.CancellationToken
+        );
 
         var step = harness.Journal.Of("step.end").Single();
         Assert.Equal("inconclusive", step["verdict"]!.GetValue<string>());
@@ -284,9 +352,17 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_RateLimitedStep_IsInconclusive()
     {
-        var harness = Create(request => request.Path == $"/channels/{Ids.CH2}" ? ProbeRestResponse.Failed(RestFailure.RateLimited, "still a 429 after 4 attempts", 4, 429) : Conforming(request));
+        var harness = Create(request =>
+            request.Path == $"/channels/{Ids.CH2}"
+                ? ProbeRestResponse.Failed(RestFailure.RateLimited, "still a 429 after 4 attempts", 4, 429)
+                : Conforming(request)
+        );
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["3.b"]), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["3.b"]),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("inconclusive", harness.Journal.Of("step.end").Single()["verdict"]!.GetValue<string>());
     }
@@ -294,11 +370,19 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_AbortInTheMiddle_StopsTheRunButStillDeletesTheTemporaryChannel()
     {
-        var harness = Create(request => request.Path.EndsWith("/channels/" + Ids.TempChannel, StringComparison.Ordinal) && request.Method == HttpMethod.Patch && request.Body!.Contains("21601")
-            ? throw new ProbeAbortException("a 401 on a route authenticated by the bot token")
-            : Conforming(request));
+        var harness = Create(request =>
+            request.Path.EndsWith("/channels/" + Ids.TempChannel, StringComparison.Ordinal)
+            && request.Method == HttpMethod.Patch
+            && request.Body!.Contains("21601")
+                ? throw new ProbeAbortException("a 401 on a route authenticated by the bot token")
+                : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.False(outcome.Completed);
         Assert.Contains("401", outcome.AbortReason);
@@ -334,9 +418,17 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_CleanupThatFails_IsWrittenWithTheManualGesture()
     {
-        var harness = Create(request => request.Method == HttpMethod.Delete ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""") : Conforming(request));
+        var harness = Create(request =>
+            request.Method == HttpMethod.Delete
+                ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+                : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["5"]), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["5"]),
+            TestContext.Current.CancellationToken
+        );
 
         var gesture = Assert.Single(outcome.CleanupFailures);
         Assert.Contains("{channel}", gesture);
@@ -348,9 +440,15 @@ public sealed class ScenarioRunnerTests
     [Fact]
     public async Task RunAsync_ChannelAlreadyGoneAtCleanup_IsNotAFailure()
     {
-        var harness = Create(request => request.Method == HttpMethod.Delete ? Replies.Json(404, """{"code":10003,"message":"Unknown Channel"}""") : Conforming(request));
+        var harness = Create(request =>
+            request.Method == HttpMethod.Delete ? Replies.Json(404, """{"code":10003,"message":"Unknown Channel"}""") : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["5"]), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(["5"]),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Empty(outcome.CleanupFailures);
         Assert.Equal("already-gone", harness.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());
@@ -392,7 +490,16 @@ public sealed class ScenarioRunnerTests
             s.Step("2", "wait").Wait(TimeSpan.FromMilliseconds(10), "pause");
         });
         var time = new FakeTimeProvider();
-        var runner = new ScenarioRunner(harness.Transport, harness.Journal.Writer, Ids.Configuration(), harness.Policy, harness.Redactor, new InvalidResponseBudget(), time, _ => { });
+        var runner = new ScenarioRunner(
+            harness.Transport,
+            harness.Journal.Writer,
+            Ids.Configuration(),
+            harness.Policy,
+            harness.Redactor,
+            new InvalidResponseBudget(),
+            time,
+            _ => { }
+        );
 
         var task = runner.RunAsync(ScenarioPlans.Build(scenario), Settings(), TestContext.Current.CancellationToken);
         var outcome = await time.CompleteAsync(task);
@@ -406,7 +513,9 @@ public sealed class ScenarioRunnerTests
     public async Task RunAsync_MessageRequest_CarriesTheDefaultAllowedMentions()
     {
         var harness = Create(_ => Replies.Json(200, "{}"));
-        var scenario = new Inline(s => s.Step("1", "post").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Json($$"""{"content":"hi"}"""));
+        var scenario = new Inline(s =>
+            s.Step("1", "post").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Json($$"""{"content":"hi"}""")
+        );
 
         await harness.Runner.RunAsync(ScenarioPlans.Build(scenario), Settings(), TestContext.Current.CancellationToken);
 
@@ -425,9 +534,22 @@ public sealed class ScenarioRunnerTests
                 .Json($$"""{"content":"x"}""")
                 .Expect(Expect.Status(401).Code(50027));
         });
-        var transport = new ScriptedTransport(request => request.Step == "1" ? Replies.Json(200, $$"""{"token":"{{token}}"}""") : Replies.Json(401, """{"code":50027,"message":"Invalid Webhook Token"}"""));
+        var transport = new ScriptedTransport(request =>
+            request.Step == "1"
+                ? Replies.Json(200, $$"""{"token":"{{token}}"}""")
+                : Replies.Json(401, """{"code":50027,"message":"Invalid Webhook Token"}""")
+        );
         var journal = new MemoryJournal();
-        var runner = new ScenarioRunner(transport, journal.Writer, Ids.Configuration(), TargetPolicy.From(Ids.Configuration()), journal.Redactor, new InvalidResponseBudget(), new FakeTimeProvider(), _ => { });
+        var runner = new ScenarioRunner(
+            transport,
+            journal.Writer,
+            Ids.Configuration(),
+            TargetPolicy.From(Ids.Configuration()),
+            journal.Redactor,
+            new InvalidResponseBudget(),
+            new FakeTimeProvider(),
+            _ => { }
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(scenario), Settings(), TestContext.Current.CancellationToken);
 

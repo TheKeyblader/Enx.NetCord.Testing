@@ -25,8 +25,8 @@ public sealed class ShardedGatewayClientTests
         return (99_999_999_996UL + (ulong)shard) << 22;
     }
 
-    private static ulong? GuildIdOf(JsonElement data)
-        => data.TryGetProperty("guild_id", out var id) ? ulong.Parse(id.GetString()!, CultureInfo.InvariantCulture) : null;
+    private static ulong? GuildIdOf(JsonElement data) =>
+        data.TryGetProperty("guild_id", out var id) ? ulong.Parse(id.GetString()!, CultureInfo.InvariantCulture) : null;
 
     [Fact, Parity("READY"), Parity("shard-routing")]
     public async Task StartAsync_TwoShards_EachReadyListsOnlyTheGuildsOfItsShard()
@@ -105,11 +105,7 @@ public sealed class ShardedGatewayClientTests
     {
         await using var discord = FakeDiscord.Create();
         var guilds = Enumerable.Range(0, 3).Select(shard => discord.Seed.Guild($"Shard {shard}", id: GuildOn(shard, 3))).ToList();
-        using var sharded = discord.CreateShardedGatewayClient(new()
-        {
-            TotalShardCount = 3,
-            IntentsFactory = _ => GatewayIntents.All,
-        });
+        using var sharded = discord.CreateShardedGatewayClient(new() { TotalShardCount = 3, IntentsFactory = _ => GatewayIntents.All });
         await sharded.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
@@ -132,16 +128,27 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.FlushAsync(Ct);
 
         var shards = sharded.ToDictionary(shard => shard.SessionId!, shard => shard.Shard!.Value.Id);
-        var received = discord.GatewayServer.Frames.Snapshot().Skip(mark)
+        var received = discord
+            .GatewayServer.Frames.Snapshot()
+            .Skip(mark)
             .Where(frame => frame.EventName is not null)
-            .Select(frame => (Shard: shards[frame.SessionId!], Event: frame.EventName!, Guild: GuildIdOf(frame.ReadPayload()!.Value.GetProperty("d"))))
+            .Select(frame =>
+                (Shard: shards[frame.SessionId!], Event: frame.EventName!, Guild: GuildIdOf(frame.ReadPayload()!.Value.GetProperty("d")))
+            )
             .ToList();
 
         // Every dispatch of a guild is on its shard, and only there.
         string[] expected =
         [
-            "CHANNEL_CREATE", "GUILD_MEMBER_ADD", "MESSAGE_CREATE", "MESSAGE_REACTION_ADD", "GUILD_ROLE_CREATE", "GUILD_MEMBER_REMOVE",
-            "GUILD_BAN_ADD", "INVITE_CREATE", "INVITE_DELETE",
+            "CHANNEL_CREATE",
+            "GUILD_MEMBER_ADD",
+            "MESSAGE_CREATE",
+            "MESSAGE_REACTION_ADD",
+            "GUILD_ROLE_CREATE",
+            "GUILD_MEMBER_REMOVE",
+            "GUILD_BAN_ADD",
+            "INVITE_CREATE",
+            "INVITE_DELETE",
         ];
         for (var shard = 0; shard < guilds.Count; shard++)
         {
@@ -237,11 +244,13 @@ public sealed class ShardedGatewayClientTests
     public async Task WaitForReadyAsync_ShardRefused_ListsTheCloseCode()
     {
         await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = default });
-        using var sharded = discord.CreateShardedGatewayClient(new()
-        {
-            TotalShardCount = 2,
-            IntentsFactory = shard => shard.Id == 1 ? GatewayIntents.Guilds | GatewayIntents.GuildPresences : GatewayIntents.Guilds,
-        });
+        using var sharded = discord.CreateShardedGatewayClient(
+            new()
+            {
+                TotalShardCount = 2,
+                IntentsFactory = shard => shard.Id == 1 ? GatewayIntents.Guilds | GatewayIntents.GuildPresences : GatewayIntents.Guilds,
+            }
+        );
 
         await sharded.StartAsync(cancellationToken: Ct);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Gateway.WaitForReadyAsync(sharded, Ct));

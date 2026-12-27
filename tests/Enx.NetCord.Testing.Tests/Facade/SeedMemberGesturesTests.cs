@@ -15,8 +15,8 @@ public sealed class SeedMemberGesturesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static ulong AdministratorRole(FakeDiscord discord, ulong guildId)
-        => discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "Admins", Permissions: 1UL << 3)).Value.Id;
+    private static ulong AdministratorRole(FakeDiscord discord, ulong guildId) =>
+        discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "Admins", Permissions: 1UL << 3)).Value.Id;
 
     [Theory]
     [InlineData("member")]
@@ -29,7 +29,12 @@ public sealed class SeedMemberGesturesTests
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { SnowflakeGenerator = ids });
         var guild = discord.Seed.Guild("Test");
         var mods = guild.Role("mods");
-        var userId = target switch { "bot" => discord.ApplicationId, "owner" => guild.OwnerId, _ => guild.Member("alice") };
+        var userId = target switch
+        {
+            "bot" => discord.ApplicationId,
+            "owner" => guild.OwnerId,
+            _ => guild.Member("alice"),
+        };
         var calls = ids.Calls;
 
         guild.SetMemberRoles(userId, [mods, mods]);
@@ -102,7 +107,10 @@ public sealed class SeedMemberGesturesTests
 
         guild.SetMemberTimeout(alice, TimeSpan.FromHours(1));
         Assert.Single(Drain(subscription));
-        Assert.Equal(VirtualTimeProvider.DefaultNow.AddHours(3), (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).TimeOutUntil);
+        Assert.Equal(
+            VirtualTimeProvider.DefaultNow.AddHours(3),
+            (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).TimeOutUntil
+        );
 
         guild.SetMemberTimeout(alice, null);
         Assert.Single(Drain(subscription));
@@ -120,11 +128,14 @@ public sealed class SeedMemberGesturesTests
 
         var read = await rest.GetGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct);
         Assert.Equal(VirtualTimeProvider.DefaultNow.AddMinutes(5), read.TimeOutUntil);
-        var refused = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildUserAsync(
-            guild.Id,
-            discord.ApplicationId,
-            options => options.TimeOutUntil = VirtualTimeProvider.DefaultNow.AddMinutes(10),
-            cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(
+                guild.Id,
+                discord.ApplicationId,
+                options => options.TimeOutUntil = VirtualTimeProvider.DefaultNow.AddMinutes(10),
+                cancellationToken: Ct
+            )
+        );
         AssertError(refused, HttpStatusCode.Forbidden, 50013);
     }
 
@@ -144,7 +155,12 @@ public sealed class SeedMemberGesturesTests
         }
         else if (target == "administrator everyone")
         {
-            await rest.ModifyGuildRoleAsync(guild.Id, guild.Id, options => options.Permissions = Permissions.Administrator, cancellationToken: Ct);
+            await rest.ModifyGuildRoleAsync(
+                guild.Id,
+                guild.Id,
+                options => options.Permissions = Permissions.Administrator,
+                cancellationToken: Ct
+            );
         }
 
         var userId = target == "owner" ? guild.OwnerId : alice;
@@ -157,7 +173,8 @@ public sealed class SeedMemberGesturesTests
             target == "owner"
                 ? $"User {userId} owns guild {guild.Id} and cannot be timed out."
                 : $"User {userId} has the ADMINISTRATOR permission in guild {guild.Id} and cannot be timed out.",
-            refused.Message);
+            refused.Message
+        );
         Assert.Empty(Drain(subscription));
         Assert.Null(discord.State.FindMember(guild.Id, userId)!.CommunicationDisabledUntil);
     }
@@ -237,8 +254,16 @@ public sealed class SeedMemberGesturesTests
         async Task<Permissions> AppPermissions()
         {
             Permissions permissions = default;
-            await discord.Interactions.SlashCommand("ping", alice, general.Id)
-                .ExecuteAsync(i => { permissions = i.AppPermissions; return Task.CompletedTask; }, cancellationToken: Ct);
+            await discord
+                .Interactions.SlashCommand("ping", alice, general.Id)
+                .ExecuteAsync(
+                    i =>
+                    {
+                        permissions = i.AppPermissions;
+                        return Task.CompletedTask;
+                    },
+                    cancellationToken: Ct
+                );
             return permissions;
         }
 

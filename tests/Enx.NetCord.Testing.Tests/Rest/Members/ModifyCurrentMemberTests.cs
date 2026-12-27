@@ -32,7 +32,10 @@ public sealed class ModifyCurrentMemberTests
         var change = Assert.IsType<MemberUpdated>(Assert.Single(Drain(subscription)));
         Assert.Equal((discord.ApplicationId, "Helper"), (change.Member.UserId, change.Member.Nick));
         var attempt = discord.Recorded.Requests[0];
-        Assert.Equal(("PATCH", "/guilds/{guild_id}/members/@me", HttpStatusCode.OK), (attempt.Method, attempt.RouteTemplate, attempt.StatusCode));
+        Assert.Equal(
+            ("PATCH", "/guilds/{guild_id}/members/@me", HttpStatusCode.OK),
+            (attempt.Method, attempt.RouteTemplate, attempt.StatusCode)
+        );
     }
 
     [Fact]
@@ -64,7 +67,8 @@ public sealed class ModifyCurrentMemberTests
                 o.Avatar = new ImageProperties(ImageFormat.Png, new byte[] { 1, 2, 3 });
                 o.Banner = new ImageProperties(ImageFormat.Gif, new byte[] { 4, 5, 6 });
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.NotNull(updated.GuildAvatarHash);
         Assert.StartsWith("a_", updated.GuildBannerHash);
@@ -102,10 +106,12 @@ public sealed class ModifyCurrentMemberTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var json = body.Replace("%NICK33%", new string('n', 33), StringComparison.Ordinal).Replace("%BIO301%", new string('b', 301), StringComparison.Ordinal);
+        var json = body.Replace("%NICK33%", new string('n', 33), StringComparison.Ordinal)
+            .Replace("%BIO301%", new string('b', 301), StringComparison.Ordinal);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(json), $"/guilds/{guild.Id}/members/@me", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(json), $"/guilds/{guild.Id}/members/@me", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }
@@ -120,8 +126,12 @@ public sealed class ModifyCurrentMemberTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyCurrentGuildUserAsync(424242, o => o.Nickname = "x", cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.ModifyCurrentGuildUserAsync(elsewhere.Id, o => o.Nickname = "x", cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyCurrentGuildUserAsync(424242, o => o.Nickname = "x", cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyCurrentGuildUserAsync(elsewhere.Id, o => o.Nickname = "x", cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);

@@ -33,15 +33,18 @@ internal static class MemberDispatches
     /// <summary>Translates a user other than the bot joining a guild.</summary>
     /// <param name="added">The fact.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch AddOf(MemberAdded added)
-        => new(GuildMemberAdd, added.Member.GuildId, WriteMember(added.Member, added.User));
+    public static GatewayDispatch AddOf(MemberAdded added) =>
+        new(GuildMemberAdd, added.Member.GuildId, WriteMember(added.Member, added.User));
 
     /// <summary>Translates a changed membership.</summary>
     /// <param name="updated">The fact.</param>
     /// <param name="concernsCurrentUser">Whether the member is the bot, whose update needs no intent.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch UpdateOf(MemberUpdated updated, bool concernsCurrentUser)
-        => new(GuildMemberUpdate, updated.Member.GuildId, WriteMember(updated.Member, updated.User)) { ConcernsCurrentUser = concernsCurrentUser };
+    public static GatewayDispatch UpdateOf(MemberUpdated updated, bool concernsCurrentUser) =>
+        new(GuildMemberUpdate, updated.Member.GuildId, WriteMember(updated.Member, updated.User))
+        {
+            ConcernsCurrentUser = concernsCurrentUser,
+        };
 
     /// <summary>Translates a removed member, the bot included (after its <c>GUILD_DELETE</c>, UR-025).</summary>
     /// <param name="removed">The fact.</param>
@@ -49,7 +52,11 @@ internal static class MemberDispatches
     public static GatewayDispatch RemoveOf(MemberRemoved removed)
     {
         var payload = new GuildUserEventPayload { GuildId = DispatchJson.Id(removed.Member.GuildId), User = UserWire.ToUser(removed.User) };
-        return new(GuildMemberRemove, removed.Member.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildUserEventPayload));
+        return new(
+            GuildMemberRemove,
+            removed.Member.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildUserEventPayload)
+        );
     }
 
     /// <summary>
@@ -64,7 +71,12 @@ internal static class MemberDispatches
     public static IEnumerable<byte[]> ChunksOf(GuildMembersRequest request, MembersById answer, bool withPresences)
     {
         var presences = withPresences ? answer.Presences.ToDictionary(presence => presence.UserId) : null;
-        MemberDetails[][] chunks = answer.Found.IsEmpty ? [[]] : [.. answer.Found.Chunk(MaxMembersPerChunk)];
+        MemberDetails[][] chunks = answer.Found.IsEmpty
+            ?
+            [
+                [],
+            ]
+            : [.. answer.Found.Chunk(MaxMembersPerChunk)];
         for (var index = 0; index < chunks.Length; index++)
         {
             var payload = new GuildMembersChunkPayload
@@ -78,7 +90,12 @@ internal static class MemberDispatches
                 NotFound = answer.NotFound.IsEmpty ? null : [.. answer.NotFound.Select(DispatchJson.Id)],
                 Presences = presences is null
                     ? null
-                    : [.. chunks[index].Where(member => presences.ContainsKey(member.User.Id)).Select(member => PresenceDispatches.PartialOf(presences[member.User.Id]))],
+                    :
+                    [
+                        .. chunks[index]
+                            .Where(member => presences.ContainsKey(member.User.Id))
+                            .Select(member => PresenceDispatches.PartialOf(presences[member.User.Id])),
+                    ],
                 Nonce = request.Nonce,
             };
             yield return GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildMembersChunkPayload);
@@ -89,7 +106,9 @@ internal static class MemberDispatches
     private static byte[] WriteMember(MemberSnapshot member, UserSnapshot user)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(
-            MemberWire.ToMember(new MemberDetails(member, user)), FakeDiscordJsonContext.Default.GuildMemberResponse);
+            MemberWire.ToMember(new MemberDetails(member, user)),
+            FakeDiscordJsonContext.Default.GuildMemberResponse
+        );
         var buffer = new ArrayBufferWriter<byte>(json.Length + 64);
         using (var writer = new Utf8JsonWriter(buffer))
         {

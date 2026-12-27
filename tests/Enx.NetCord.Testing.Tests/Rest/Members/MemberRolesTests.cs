@@ -81,7 +81,9 @@ public sealed class MemberRolesTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10011);
         Assert.Empty(discord.State.FindMember(guild.Id, alice)!.RoleIds);
@@ -104,9 +106,10 @@ public sealed class MemberRolesTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        Task Send(ulong userId, ulong roleId) => method == "PUT"
-            ? rest.AddGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct)
-            : rest.RemoveGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct);
+        Task Send(ulong userId, ulong roleId) =>
+            method == "PUT"
+                ? rest.AddGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct)
+                : rest.RemoveGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct);
         var unknownRoleOfAStranger = await Assert.ThrowsAsync<RestException>(() => Send(stranger, 424242));
         var everyoneOfAStranger = await Assert.ThrowsAsync<RestException>(() => Send(stranger, guild.Id));
         var unknownRoleOfNobody = await Assert.ThrowsAsync<RestException>(() => Send(424242, 424242));
@@ -135,9 +138,15 @@ public sealed class MemberRolesTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var unknownRole = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, alice, 424242, cancellationToken: Ct));
-        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, alice, foreignRole, cancellationToken: Ct));
-        var unknownMember = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, stranger, moderators, cancellationToken: Ct));
+        var unknownRole = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, alice, 424242, cancellationToken: Ct)
+        );
+        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, alice, foreignRole, cancellationToken: Ct)
+        );
+        var unknownMember = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, stranger, moderators, cancellationToken: Ct)
+        );
 
         AssertError(unknownRole, HttpStatusCode.NotFound, 10011);
         AssertError(roleOfAnotherGuild, HttpStatusCode.NotFound, 10011);
@@ -157,7 +166,9 @@ public sealed class MemberRolesTests
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(424242, carol, role, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(elsewhere.Id, carol, role, cancellationToken: Ct));
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(elsewhere.Id, carol, role, cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -173,8 +184,9 @@ public sealed class MemberRolesTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, $"/guilds/{guild.Id}/members/{"abc"}/roles/{"def"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, $"/guilds/{guild.Id}/members/{"abc"}/roles/{"def"}", cancellationToken: Ct)
+        );
 
         Assert.Single(FieldErrors(exception, "user_id"));
         Assert.Single(FieldErrors(exception, "role_id"));
@@ -230,9 +242,15 @@ public sealed class MemberRolesTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var everyone = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct));
-        var unknownRole = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, alice, 424242, cancellationToken: Ct));
-        var unknownMember = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, stranger, moderators, cancellationToken: Ct));
+        var everyone = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct)
+        );
+        var unknownRole = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(guild.Id, alice, 424242, cancellationToken: Ct)
+        );
+        var unknownMember = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(guild.Id, stranger, moderators, cancellationToken: Ct)
+        );
 
         AssertError(everyone, HttpStatusCode.NotFound, 10011);
         AssertError(unknownRole, HttpStatusCode.NotFound, 10011);
@@ -251,8 +269,12 @@ public sealed class MemberRolesTests
         var role = elsewhere.Role("Role");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(424242, carol, role, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(elsewhere.Id, carol, role, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(424242, carol, role, cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(elsewhere.Id, carol, role, cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);

@@ -64,7 +64,15 @@ public sealed class InviteDispatchTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         var rest = await client.Rest.CreateGuildChannelInviteAsync(
-            general.Id, new InviteProperties { MaxAge = 3600, MaxUses = 5, Temporary = true }, cancellationToken: Ct);
+            general.Id,
+            new InviteProperties
+            {
+                MaxAge = 3600,
+                MaxUses = 5,
+                Temporary = true,
+            },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var invite = Assert.Single(created);
@@ -101,7 +109,9 @@ public sealed class InviteDispatchTests
 
         // No optional target; expires_at is nullable, not optional: null for an invite that never expires.
         Assert.Equal(
-            ["channel_id", "code", "created_at", "guild_id", "inviter", "max_age", "max_uses", "temporary", "uses", "expires_at"], Names(create));
+            ["channel_id", "code", "created_at", "guild_id", "inviter", "max_age", "max_uses", "temporary", "uses", "expires_at"],
+            Names(create)
+        );
         Assert.Equal(Id(general.Id), create.GetProperty("channel_id").GetString());
         Assert.Equal(Id(guild.Id), create.GetProperty("guild_id").GetString());
         Assert.Equal(Id(discord.ApplicationId), create.GetProperty("inviter").GetProperty("id").GetString());
@@ -109,7 +119,12 @@ public sealed class InviteDispatchTests
         Assert.Equal(["channel_id", "guild_id", "code"], Names(delete));
         Assert.Equal(
             (Id(general.Id), Id(guild.Id), invite.Code),
-            (delete.GetProperty("channel_id").GetString(), delete.GetProperty("guild_id").GetString(), delete.GetProperty("code").GetString()));
+            (
+                delete.GetProperty("channel_id").GetString(),
+                delete.GetProperty("guild_id").GetString(),
+                delete.GetProperty("code").GetString()
+            )
+        );
     }
 
     [Fact, Parity("INVITE_CREATE")]
@@ -130,7 +145,10 @@ public sealed class InviteDispatchTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         await client.Rest.CreateGuildChannelInviteAsync(
-            voice.Id, new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice }, cancellationToken: Ct);
+            voice.Id,
+            new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var invite = Assert.Single(created);
@@ -150,7 +168,11 @@ public sealed class InviteDispatchTests
 
         var first = await client.Rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct);
         var reused = await client.Rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct);
-        var unique = await client.Rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { Unique = true }, cancellationToken: Ct);
+        var unique = await client.Rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { Unique = true },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal(first.Code, reused.Code);
@@ -190,7 +212,11 @@ public sealed class InviteDispatchTests
         await client.Rest.CreateGuildChannelInviteAsync(doomed.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
         var first = await client.Rest.CreateGuildChannelInviteAsync(doomed.Id, new InviteProperties { MaxUses = 1 }, cancellationToken: Ct);
         var elsewhere = await client.Rest.CreateGuildChannelInviteAsync(kept.Id, cancellationToken: Ct);
-        var second = await client.Rest.CreateGuildChannelInviteAsync(doomed.Id, new InviteProperties { MaxUses = 2 }, cancellationToken: Ct);
+        var second = await client.Rest.CreateGuildChannelInviteAsync(
+            doomed.Id,
+            new InviteProperties { MaxUses = 2 },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
         var events = Observe(client);
         clock.Advance(TimeSpan.FromSeconds(60));
@@ -199,7 +225,10 @@ public sealed class InviteDispatchTests
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([$"delete {first.Code}", $"delete {second.Code}", $"channel-delete {doomed.Id}"], events);
-        Assert.Equal([elsewhere.Code], (await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Select(invite => invite.Code));
+        Assert.Equal(
+            [elsewhere.Code],
+            (await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Select(invite => invite.Code)
+        );
     }
 
     [Fact, Parity("INVITE_DELETE")]
@@ -234,12 +263,20 @@ public sealed class InviteDispatchTests
         var events = Observe(client);
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var expired = await client.Rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
+        var expired = await client.Rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { MaxAge = 60 },
+            cancellationToken: Ct
+        );
 
         clock.Advance(TimeSpan.FromSeconds(60));
         await Assert.ThrowsAsync<RestException>(() => client.Rest.DeleteInviteAsync(expired.Code, cancellationToken: Ct));
         Assert.Empty(await client.Rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct));
-        var renewed = await client.Rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 60 }, cancellationToken: Ct);
+        var renewed = await client.Rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { MaxAge = 60 },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.NotEqual(expired.Code, renewed.Code);

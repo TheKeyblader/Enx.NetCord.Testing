@@ -7,9 +7,10 @@ namespace SampleBot;
 public sealed class ButtonModule : ComponentInteractionModule<ButtonInteractionContext>
 {
     [ComponentInteraction(CommandModule.ConfirmButtonId)]
-    public InteractionCallbackProperties Confirm() => InteractionCallback.ModifyMessage(message =>
-    {
-        message.Content = $"Counters reset by {Context.User.Username}.";
-        message.Components = [];
-    });
+    public InteractionCallbackProperties Confirm() =>
+        InteractionCallback.ModifyMessage(message =>
+        {
+            message.Content = $"Counters reset by {Context.User.Username}.";
+            message.Components = [];
+        });
 }

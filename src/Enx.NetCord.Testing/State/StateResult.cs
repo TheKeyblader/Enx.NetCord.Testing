@@ -217,10 +217,11 @@ internal readonly record struct StateFailure(
     string? Field = null,
     int? Index = null,
     EquatableArray<int> Choices = default,
-    ComponentsRefusal? Components = null)
+    ComponentsRefusal? Components = null
+)
 {
-    public override string ToString()
-        => (Limit, Field, Index) switch
+    public override string ToString() =>
+        (Limit, Field, Index) switch
         {
             (0, null, null) => $"{Kind} ({ResourceId})",
             (0, _, null) => $"{Kind} ({ResourceId}, field {Field})",
@@ -264,20 +265,22 @@ internal readonly struct StateResult<T>
     internal bool IsSuccess => _outcome == Outcome.Success;
 
     /// <summary>Gets the value of a successful result.</summary>
-    internal T Value => _outcome switch
-    {
-        Outcome.Success => _value!,
-        Outcome.Failed => throw new InvalidOperationException($"The operation failed: {_failure}."),
-        _ => throw new InvalidOperationException("The result was not initialized."),
-    };
+    internal T Value =>
+        _outcome switch
+        {
+            Outcome.Success => _value!,
+            Outcome.Failed => throw new InvalidOperationException($"The operation failed: {_failure}."),
+            _ => throw new InvalidOperationException("The result was not initialized."),
+        };
 
     /// <summary>Gets the failure of an unsuccessful result.</summary>
-    internal StateFailure Failure => _outcome switch
-    {
-        Outcome.Failed => _failure,
-        Outcome.Success => throw new InvalidOperationException("The operation succeeded."),
-        _ => throw new InvalidOperationException("The result was not initialized."),
-    };
+    internal StateFailure Failure =>
+        _outcome switch
+        {
+            Outcome.Failed => _failure,
+            Outcome.Success => throw new InvalidOperationException("The operation succeeded."),
+            _ => throw new InvalidOperationException("The result was not initialized."),
+        };
 
     internal bool TryGetValue([MaybeNullWhen(false)] out T value)
     {

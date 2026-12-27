@@ -16,8 +16,7 @@ internal sealed class UserEntity(ulong id, string username, long ordinal)
     internal string? BannerHash { get; set; }
     internal bool IsBot { get; set; }
 
-    internal UserSnapshot ToSnapshot() =>
-        new(Id, Username, GlobalName, AvatarHash, BannerHash, IsBot, Snowflake.CreatedAt(Id), Ordinal);
+    internal UserSnapshot ToSnapshot() => new(Id, Username, GlobalName, AvatarHash, BannerHash, IsBot, Snowflake.CreatedAt(Id), Ordinal);
 }
 
 internal sealed class ApplicationEntity(ulong id, string name, long ordinal)
@@ -27,8 +26,7 @@ internal sealed class ApplicationEntity(ulong id, string name, long ordinal)
     internal string Name { get; set; } = name;
     internal string Description { get; set; } = string.Empty;
 
-    internal ApplicationSnapshot ToSnapshot() =>
-        new(Id, Name, Description, Snowflake.CreatedAt(Id), Ordinal);
+    internal ApplicationSnapshot ToSnapshot() => new(Id, Name, Description, Snowflake.CreatedAt(Id), Ordinal);
 }
 
 internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ordinal)
@@ -62,6 +60,7 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
 internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
 {
     internal ulong Id { get; } = id;
+
     // Changes only by the text <-> announcement conversion of UpdateChannel (ADR 0013, § 5), which stays in the text family.
     internal ChannelKind Kind { get; set; } = kind;
     internal long Ordinal { get; } = ordinal;
@@ -98,9 +97,26 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal SortedSet<ulong> MessageIds { get; } = [];
 
     internal ChannelSnapshot ToSnapshot() =>
-        new(Id, Kind, GuildId, Name, Topic, Position, Nsfw, RateLimitPerUser, LastMessageId,
-            [.. RecipientIds], ParentId, Flags, DefaultAutoArchiveDuration, DefaultThreadRateLimitPerUser,
-            Voice, Forum, Snowflake.CreatedAt(Id), Ordinal)
+        new(
+            Id,
+            Kind,
+            GuildId,
+            Name,
+            Topic,
+            Position,
+            Nsfw,
+            RateLimitPerUser,
+            LastMessageId,
+            [.. RecipientIds],
+            ParentId,
+            Flags,
+            DefaultAutoArchiveDuration,
+            DefaultThreadRateLimitPerUser,
+            Voice,
+            Forum,
+            Snowflake.CreatedAt(Id),
+            Ordinal
+        )
         {
             LastPinTimestamp = LastPinTimestamp,
             Group = Group,
@@ -126,8 +142,7 @@ internal sealed class RoleEntity(ulong id, ulong guildId, string name, long ordi
     internal string? UnicodeEmoji { get; set; }
 
     internal RoleSnapshot ToSnapshot() =>
-        new(Id, GuildId, Name, Permissions, Color, Hoist, Mentionable, Managed, Position,
-            Snowflake.CreatedAt(Id), Ordinal)
+        new(Id, GuildId, Name, Permissions, Color, Hoist, Mentionable, Managed, Position, Snowflake.CreatedAt(Id), Ordinal)
         {
             SecondaryColor = SecondaryColor,
             TertiaryColor = TertiaryColor,
@@ -174,6 +189,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal string Content { get; set; } = string.Empty;
     internal DateTimeOffset? EditedTimestamp { get; set; }
     internal bool Tts { get; set; }
+
     // When the message was pinned (second precision, see FakeDiscordState.NextPinTime); null when it is not pinned.
     internal DateTimeOffset? PinnedAt { get; set; }
     internal bool Pinned => PinnedAt is not null;
@@ -218,8 +234,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     /// <paramref name="viewerId"/> the user the reactions' <c>me</c> flags are relative to.
     /// </summary>
     internal MessageSnapshot ToSnapshot(ulong? guildId, MessageSnapshot? referenced = null, ulong? viewerId = null) =>
-        new(Id, ChannelId, guildId, AuthorId, Content, Snowflake.CreatedAt(Id), EditedTimestamp,
-            Tts, Pinned, Type, Flags, Ordinal)
+        new(Id, ChannelId, guildId, AuthorId, Content, Snowflake.CreatedAt(Id), EditedTimestamp, Tts, Pinned, Type, Flags, Ordinal)
         {
             Reactions = [.. Reactions.Select(reaction => reaction.ToSnapshot(viewerId))],
             Embeds = [.. Embeds],

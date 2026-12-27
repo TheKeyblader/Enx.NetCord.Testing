@@ -8,14 +8,15 @@ namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 /// <summary>The query-string helpers of <see cref="FormValidation"/>: <c>ReadQueryInteger</c>, <c>ReadQuerySnowflake</c> and <c>ReadQueryBoolean</c>.</summary>
 public sealed class FormValidationQueryTests
 {
-    private static FakeRestRequest Request(params (string Name, string Value)[] query)
-        => new(
+    private static FakeRestRequest Request(params (string Name, string Value)[] query) =>
+        new(
             new RouteOperation("GET", "/x", null, RouteSecurity.Bot),
             new Dictionary<string, string>(),
             [.. query.Select(q => new KeyValuePair<string, string>(q.Name, q.Value))],
             null,
             RestCaller.Anonymous,
-            FakeDiscordState.Create());
+            FakeDiscordState.Create()
+        );
 
     private static JsonElement Tree(FormErrors errors)
     {
@@ -23,11 +24,9 @@ public sealed class FormValidationQueryTests
         return document.RootElement.GetProperty("errors").Clone();
     }
 
-    private static JsonElement FirstError(JsonElement tree, string name)
-        => tree.GetProperty(name).GetProperty("_errors")[0];
+    private static JsonElement FirstError(JsonElement tree, string name) => tree.GetProperty(name).GetProperty("_errors")[0];
 
-    private static string CodeAt(JsonElement tree, string name)
-        => FirstError(tree, name).GetProperty("code").GetString()!;
+    private static string CodeAt(JsonElement tree, string name) => FirstError(tree, name).GetProperty("code").GetString()!;
 
     [Fact]
     public void ReadQueryInteger_AbsentValidAndInvalid_FollowTheBodyCoercionRules()

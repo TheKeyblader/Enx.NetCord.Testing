@@ -25,11 +25,18 @@ public sealed class DeleteChannelEphemeralTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var closing = await discord.Interactions.SlashCommand("close", alice, ticket.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "Closing...", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var closing = await discord
+            .Interactions.SlashCommand("close", alice, ticket.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "Closing...", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         Assert.True(closing.Callback!.IsEphemeral);
         var responseId = closing.Response!.Id;
 
@@ -57,8 +64,12 @@ public sealed class DeleteChannelEphemeralTests
         var ticket = guild.TextChannel("ticket-42");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var answered = await discord.Interactions.SlashCommand("close", alice, ticket.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("Closing..."), cancellationToken: Ct), cancellationToken: Ct);
+        var answered = await discord
+            .Interactions.SlashCommand("close", alice, ticket.Id)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.Message("Closing..."), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
         Assert.NotNull(answered.Response);
 
         await rest.DeleteChannelAsync(ticket.Id, cancellationToken: Ct);
@@ -75,11 +86,18 @@ public sealed class DeleteChannelEphemeralTests
         var alice = discord.Seed.User("alice");
         var dm = discord.Seed.DMChannel(alice);
         using var rest = discord.CreateRestClient();
-        var answered = await discord.Interactions.SlashCommand("ping", alice, dm.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var answered = await discord
+            .Interactions.SlashCommand("ping", alice, dm.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         await rest.DeleteChannelAsync(dm.Id, cancellationToken: Ct);
 

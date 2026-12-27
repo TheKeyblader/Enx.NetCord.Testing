@@ -27,7 +27,8 @@ public sealed class MessageCommandTests
                 received = Assert.IsType<MessageCommandInteraction>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
@@ -88,11 +89,17 @@ public sealed class MessageCommandTests
         var message = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
 
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.MessageCommand("Challenge", alice, message), InteractionDelivery.Direct);
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.MessageCommand("Challenge", alice, message),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         var data = document.RootElement.GetProperty("data");
 
-        Assert.Equal(["id", "name", "resolved", "target_id", "type"], data.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["id", "name", "resolved", "target_id", "type"],
+            data.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)
+        );
         Assert.Equal(3, data.GetProperty("type").GetInt32());
         Assert.Equal(Id(message), data.GetProperty("target_id").GetString());
         var resolved = data.GetProperty("resolved");
@@ -117,9 +124,18 @@ public sealed class MessageCommandTests
         var alice = guild.Member("alice");
         var message = general.Message("some message", alice);
 
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, message).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "Saved.", Flags = MessageFlags.Ephemeral }), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, message)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "Saved.", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.True(result.Callback!.IsEphemeral);
         Assert.Equal(MessageType.ContextMenuCommand, result.Response!.Type);
@@ -136,7 +152,12 @@ public sealed class MessageCommandTests
         var alice = guild.Member("alice");
         var message = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new MessageCommandProperties("Bookmark"), cancellationToken: Ct);
+        var registered = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new MessageCommandProperties("Bookmark"),
+            cancellationToken: Ct
+        );
 
         var received = await ReceiveAsync(discord.Interactions.MessageCommand("Bookmark", alice, message));
 
@@ -152,8 +173,9 @@ public sealed class MessageCommandTests
         var alice = guild.Member("alice");
         using var subscription = discord.State.SubscribeGateway();
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.MessageCommand("Bookmark", alice, 123456789)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.MessageCommand("Bookmark", alice, 123456789).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("does not exist", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Drain(subscription));
@@ -168,12 +190,24 @@ public sealed class MessageCommandTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var first = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "only you", Flags = MessageFlags.Ephemeral }), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var first = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "only you", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.MessageCommand("Bookmark", alice, first.Response!.Id)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.MessageCommand("Bookmark", alice, first.Response!.Id)
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("ephemeral", refused.Message, StringComparison.Ordinal);
     }
@@ -188,8 +222,9 @@ public sealed class MessageCommandTests
         var message = general.Message("some message", bob);
         var stranger = discord.Seed.User("stranger");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.MessageCommand("Bookmark", stranger, message)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.MessageCommand("Bookmark", stranger, message).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Fact]

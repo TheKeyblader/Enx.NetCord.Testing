@@ -13,7 +13,8 @@ internal sealed class RouteEntry
         RestRefusalRecorder? refusalRecorder = null,
         RouteScope? scope = null,
         RestInteractionAttacher? interactionAttacher = null,
-        RestQueryReader? queryReader = null)
+        RestQueryReader? queryReader = null
+    )
     {
         QueryReader = queryReader;
         Operation = operation;

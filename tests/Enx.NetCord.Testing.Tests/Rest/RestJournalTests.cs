@@ -21,7 +21,8 @@ public sealed class RestJournalTests
             new StringContent("{\"content\":\"hi\"}", Encoding.UTF8, "application/json"),
             $"/channels/{123UL}/messages",
             "?a=1&a=2&b=%20x",
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var attempt = Assert.Single(harness.Journal.Attempts);
         Assert.Equal("POST", attempt.Method);
@@ -75,7 +76,8 @@ public sealed class RestJournalTests
     {
         using var faulty = new RestTestHarness(
             defaultBindings: false,
-            extraBindings: [new RouteBinding("GET /users/@me", (_, _) => throw new InvalidOperationException("boom"))]);
+            extraBindings: [new RouteBinding("GET /users/@me", (_, _) => throw new InvalidOperationException("boom"))]
+        );
         using var client = faulty.CreateClient();
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetCurrentUserAsync(cancellationToken: Ct));
@@ -95,7 +97,11 @@ public sealed class RestJournalTests
         using var client = harness.CreateClient();
 
         await using var stream = await client.SendRequestAsync(
-            HttpMethod.Get, $"/webhooks/{55UL}/{Secret}", "?token=hunter2&wait=true", cancellationToken: Ct);
+            HttpMethod.Get,
+            $"/webhooks/{55UL}/{Secret}",
+            "?token=hunter2&wait=true",
+            cancellationToken: Ct
+        );
 
         var attempt = Assert.Single(harness.Journal.Attempts);
         Assert.Equal("/webhooks/55/[redacted]", attempt.Path);
@@ -112,7 +118,8 @@ public sealed class RestJournalTests
             string.Join(',', attempt.Query.Select(p => p.Value)),
             string.Join(',', attempt.ResponseHeaders.Select(h => h.Value)),
             Encoding.UTF8.GetString(attempt.ResponseBody ?? []),
-            attempt.FaultMessage);
+            attempt.FaultMessage
+        );
         Assert.DoesNotContain(Secret, everything, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", everything, StringComparison.Ordinal);
         Assert.DoesNotContain(RestTestHarness.BotRawToken, everything, StringComparison.Ordinal);
@@ -125,8 +132,9 @@ public sealed class RestJournalTests
         using var client = harness.CreateClient();
         var secret = new string('x', 80);
 
-        await Assert.ThrowsAsync<RestException>(
-            () => client.SendRequestAsync(HttpMethod.Get, $"/unknown/{secret}/path", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(HttpMethod.Get, $"/unknown/{secret}/path", cancellationToken: Ct)
+        );
 
         var attempt = Assert.Single(harness.Journal.Attempts);
         Assert.Equal("/unknown/[redacted]/path", attempt.Path);

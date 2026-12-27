@@ -20,7 +20,8 @@ internal sealed record PinPage(ImmutableArray<PinnedMessageSnapshot> Items, bool
 /// <param name="GuildId">The guild of the channel, or <see langword="null"/> in a DM.</param>
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="LastPinTimestamp">When the most recent remaining pin was made, or <see langword="null"/> when no message is pinned any more.</param>
-internal sealed record ChannelPinsUpdated(long Number, ulong? GuildId, ulong ChannelId, DateTimeOffset? LastPinTimestamp) : StateChange(Number);
+internal sealed record ChannelPinsUpdated(long Number, ulong? GuildId, ulong ChannelId, DateTimeOffset? LastPinTimestamp)
+    : StateChange(Number);
 
 /// <summary>
 /// A user started typing in a channel (the Gateway turns it into <c>TYPING_START</c>). It is a pure fact: the typing indicator is not
@@ -38,7 +39,8 @@ internal sealed record TypingStarted(
     ulong ChannelId,
     ulong UserId,
     DateTimeOffset Timestamp,
-    MemberSnapshot? Member) : StateChange(Number)
+    MemberSnapshot? Member
+) : StateChange(Number)
 {
     /// <summary>
     /// Gets the user who started typing, for the <c>member</c> of the dispatch (attached when the state publishes the fact to the Gateway,

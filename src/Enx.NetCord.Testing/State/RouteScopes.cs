@@ -39,9 +39,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var access = _access.ResolveChannel(caller, channelId);
-            return access.TryGetValue(out var channel)
-                ? new ChannelScope(channel.Id, SchemaOf(channel))
-                : access.Failure;
+            return access.TryGetValue(out var channel) ? new ChannelScope(channel.Id, SchemaOf(channel)) : access.Failure;
         }
     }
 
@@ -62,8 +60,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private static ChannelSchema SchemaOf(ChannelEntity channel)
-        => channel.Kind switch
+    private static ChannelSchema SchemaOf(ChannelEntity channel) =>
+        channel.Kind switch
         {
             ChannelKind.Dm => ChannelSchema.Dm,
             ChannelKind.GroupDm => ChannelSchema.GroupDm,

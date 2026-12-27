@@ -210,7 +210,18 @@ internal sealed class HandleCapture
         // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the comparison and the capture must agree.
         var dropReason = Runtime.Privacy.DropReason(frame, inbound: direction == "in");
         var dropped = dropReason is not null;
-        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, dropReason, Label, connection, shard, "netcord", direction, frame, refused: refused);
+        var seq = GatewayJournal.Frame(
+            Runtime.Journal,
+            Runtime.CurrentStep,
+            dropReason,
+            Label,
+            connection,
+            shard,
+            "netcord",
+            direction,
+            frame,
+            refused: refused
+        );
         if (direction != "in")
         {
             if (refused)
@@ -229,7 +240,9 @@ internal sealed class HandleCapture
 
         if (Runtime.Privacy.IsForeignGuildCreate(frame))
         {
-            Runtime.Fail("A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only).");
+            Runtime.Fail(
+                "A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only)."
+            );
         }
 
         lock (_lock)
@@ -310,7 +323,9 @@ internal sealed class HandleCapture
         {
             // Rounded up to a whole millisecond: WaitAsync truncates, so a shorter timeout would end at once and a caller that loops until
             // its deadline would spin until the clock moved.
-            await signal.WaitAsync(TimeSpan.FromMilliseconds(Math.Ceiling(timeout.TotalMilliseconds)), Runtime.Time, cancellationToken).ConfigureAwait(false);
+            await signal
+                .WaitAsync(TimeSpan.FromMilliseconds(Math.Ceiling(timeout.TotalMilliseconds)), Runtime.Time, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

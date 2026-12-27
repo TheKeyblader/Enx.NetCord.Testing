@@ -15,13 +15,15 @@ internal static class GatewayTestSupport
     /// <summary>The URI NetCord builds for the fake's clients.</summary>
     public static readonly Uri DefaultUri = new("wss://fake.discord.test/?v=10&encoding=json&compress=uncompressed");
 
-    public static FakeGatewayServer CreateServer(RestTestHarness harness) => new(
-        harness.Context.State,
-        RestTestHarness.BotRawToken,
-        RestTestHarness.BotId,
-        RestPipelineContext.DefaultHostname,
-        TimeSpan.FromSeconds(45),
-        GatewayIntentRules.Privileged);
+    public static FakeGatewayServer CreateServer(RestTestHarness harness) =>
+        new(
+            harness.Context.State,
+            RestTestHarness.BotRawToken,
+            RestTestHarness.BotId,
+            RestPipelineContext.DefaultHostname,
+            TimeSpan.FromSeconds(45),
+            GatewayIntentRules.Privileged
+        );
 
     /// <summary>Opens a raw connection to a fake's Gateway.</summary>
     public static async Task<IWebSocketConnection> OpenAsync(FakeDiscord discord, Uri? uri = null)
@@ -32,20 +34,32 @@ internal static class GatewayTestSupport
     }
 
     /// <summary>Sends one text message.</summary>
-    public static ValueTask SendTextAsync(IWebSocketConnection connection, string json)
-        => connection.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken);
+    public static ValueTask SendTextAsync(IWebSocketConnection connection, string json) =>
+        connection.SendAsync(
+            Encoding.UTF8.GetBytes(json),
+            WebSocketMessageType.Text,
+            WebSocketMessageFlags.EndOfMessage,
+            TestContext.Current.CancellationToken
+        );
 
     /// <summary>Sends an IDENTIFY with the fake's token.</summary>
-    public static ValueTask IdentifyAsync(IWebSocketConnection connection, FakeDiscord discord, GatewayIntents intents = GatewayIntents.Guilds)
-        => SendTextAsync(connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":{{{(uint)intents}}}}}""");
+    public static ValueTask IdentifyAsync(
+        IWebSocketConnection connection,
+        FakeDiscord discord,
+        GatewayIntents intents = GatewayIntents.Guilds
+    ) =>
+        SendTextAsync(
+            connection,
+            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":{{{(uint)intents}}}}}"""
+        );
 
     /// <summary>Sends a RESUME with the fake's token.</summary>
-    public static ValueTask ResumeAsync(IWebSocketConnection connection, FakeDiscord discord, string sessionId, int sequence)
-        => SendTextAsync(connection, ResumeJson(discord, sessionId, sequence));
+    public static ValueTask ResumeAsync(IWebSocketConnection connection, FakeDiscord discord, string sessionId, int sequence) =>
+        SendTextAsync(connection, ResumeJson(discord, sessionId, sequence));
 
     /// <summary>Writes a RESUME with the fake's token.</summary>
-    public static string ResumeJson(FakeDiscord discord, string sessionId, int sequence)
-        => $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"{{{sessionId}}}","seq":{{{sequence}}}}}""";
+    public static string ResumeJson(FakeDiscord discord, string sessionId, int sequence) =>
+        $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"{{{sessionId}}}","seq":{{{sequence}}}}}""";
 
     /// <summary>Reads one whole frame; a close frame is returned as <see langword="null"/>.</summary>
     public static async Task<JsonDocument?> ReceiveAsync(IWebSocketConnection connection, int bufferSize = 8192)

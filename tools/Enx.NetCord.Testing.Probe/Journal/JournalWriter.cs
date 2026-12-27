@@ -38,7 +38,8 @@ internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimePr
             var entry = new JsonObject
             {
                 ["seq"] = seq,
-                ["at"] = time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                ["at"] = time.GetUtcNow()
+                    .UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
                 ["kind"] = kind,
             };
             if (step is not null)
@@ -73,7 +74,8 @@ internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimePr
                 output.WriteLine(failure.ToJsonString(LineOptions));
                 output.Flush();
                 throw new RedactionFailureException(
-                    $"A '{family}' token shape was still present in a '{kind}' entry after masking: the run stops. Regenerate the token if it was real.");
+                    $"A '{family}' token shape was still present in a '{kind}' entry after masking: the run stops. Regenerate the token if it was real."
+                );
             }
 
             output.WriteLine(line);

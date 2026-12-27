@@ -33,7 +33,10 @@ public sealed class RemoveReactionTests
         Assert.Equal((1, false), (reactions[0].Count, reactions[0].Me));
         Assert.Equal((1, true), (reactions[1].Count, reactions[1].Me));
         var removed = Assert.IsType<ReactionRemoved>(Assert.Single(Drain(subscription)));
-        Assert.Equal((guild.Id, general.Id, message, discord.ApplicationId), (removed.GuildId, removed.ChannelId, removed.MessageId, removed.UserId));
+        Assert.Equal(
+            (guild.Id, general.Id, message, discord.ApplicationId),
+            (removed.GuildId, removed.ChannelId, removed.MessageId, removed.UserId)
+        );
         Assert.Equal(new ReactionEmoji("👍", null), removed.Emoji);
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.First(r => r.Method == "DELETE").StatusCode);
     }
@@ -129,9 +132,15 @@ public sealed class RemoveReactionTests
         secret.Reaction(hidden, "👍", alice);
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(123456789, 1, "👍", cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(general.Id, 424242, "👍", cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(secret.Id, hidden, "👍", cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteCurrentUserMessageReactionAsync(123456789, 1, "👍", cancellationToken: Ct)
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteCurrentUserMessageReactionAsync(general.Id, 424242, "👍", cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteCurrentUserMessageReactionAsync(secret.Id, hidden, "👍", cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -151,7 +160,11 @@ public sealed class RemoveReactionTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/@me", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/@me",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.NotFound, 10014);
@@ -193,7 +206,13 @@ public sealed class RemoveReactionTests
         general.Reaction(message, "wave:123456789012345678", alice);
         using var rest = discord.CreateRestClient();
 
-        await rest.DeleteUserMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", 123456789012345678), alice, cancellationToken: Ct);
+        await rest.DeleteUserMessageReactionAsync(
+            general.Id,
+            message,
+            new ReactionEmojiProperties("wave", 123456789012345678),
+            alice,
+            cancellationToken: Ct
+        );
 
         Assert.Empty(discord.State.FindMessage(general.Id, message)!.Reactions);
     }
@@ -238,9 +257,15 @@ public sealed class RemoveReactionTests
         secret.Reaction(hidden, "👍", alice);
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.DeleteUserMessageReactionAsync(123456789, 1, "👍", alice, cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.DeleteUserMessageReactionAsync(general.Id, 424242, "👍", alice, cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteUserMessageReactionAsync(secret.Id, hidden, "👍", alice, cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteUserMessageReactionAsync(123456789, 1, "👍", alice, cancellationToken: Ct)
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteUserMessageReactionAsync(general.Id, 424242, "👍", alice, cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteUserMessageReactionAsync(secret.Id, hidden, "👍", alice, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -262,11 +287,19 @@ public sealed class RemoveReactionTests
 
         var badUser = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}/{"abc"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}/{"abc"}",
+                cancellationToken: Ct
+            );
         });
         var badEmoji = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/{123UL}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/{123UL}",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badUser, "user_id")).Code);

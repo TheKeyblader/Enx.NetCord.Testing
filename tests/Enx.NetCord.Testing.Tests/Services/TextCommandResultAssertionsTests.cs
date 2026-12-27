@@ -46,10 +46,14 @@ public sealed class TextCommandResultAssertionsTests
         var any = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFailed());
         var typed = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFailed<NotFoundResult>());
 
-        Assert.Equal($"Expected the command of message {result.MessageId} to have failed, but it succeeded.\n\nExecution: success", any.Message);
+        Assert.Equal(
+            $"Expected the command of message {result.MessageId} to have failed, but it succeeded.\n\nExecution: success",
+            any.Message
+        );
         Assert.Equal(
             $"Expected the command of message {result.MessageId} to have failed with {Name<NotFoundResult>()}, but it succeeded.\n\nExecution: success",
-            typed.Message);
+            typed.Message
+        );
         Assert.Null(any.InnerException);
     }
 
@@ -81,8 +85,9 @@ public sealed class TextCommandResultAssertionsTests
 
         Assert.Equal(
             $"Expected the command of message {result.MessageId} to have failed with {Name<NotFoundResult>()}, but it failed with {Name<PreconditionFailResult>()}.\n"
-            + $"\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingTextPreconditionAttribute.Reason}",
-            failure.Message);
+                + $"\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingTextPreconditionAttribute.Reason}",
+            failure.Message
+        );
         Assert.Null(failure.InnerException);
     }
 
@@ -99,9 +104,10 @@ public sealed class TextCommandResultAssertionsTests
         Assert.Same(carried, otherType.InnerException);
         Assert.Equal(
             $"Expected the command of message {result.MessageId} to have succeeded, but it failed with {Name<CommandTypeReaderExceptionResult>()}.\n"
-            + $"\nExecution: {Name<CommandTypeReaderExceptionResult>()}\n  Message: {ThrowingCommandTypeReader.Failure}"
-            + $"\n  Exception: System.FormatException: {ThrowingCommandTypeReader.Failure}",
-            succeeded.Message);
+                + $"\nExecution: {Name<CommandTypeReaderExceptionResult>()}\n  Message: {ThrowingCommandTypeReader.Failure}"
+                + $"\n  Exception: System.FormatException: {ThrowingCommandTypeReader.Failure}",
+            succeeded.Message
+        );
         Assert.Same(result.Execution, result.ShouldHaveFailed<CommandTypeReaderFailResult>());
     }
 
@@ -115,7 +121,8 @@ public sealed class TextCommandResultAssertionsTests
 
         Assert.EndsWith(
             "\n\nThe harness rethrows the exception of an IExceptionResult from WaitForCommandAsync, so Execution never holds one: assert that exception with the test library.",
-            failure.Message);
+            failure.Message
+        );
     }
 
     [Fact, Parity(Key)]

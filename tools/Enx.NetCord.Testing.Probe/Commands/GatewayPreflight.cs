@@ -56,7 +56,12 @@ internal static class GatewayPreflight
     }
 
     /// <summary>Reads <c>GET /gateway/bot</c> and refuses when the budget or the intents do not allow the plans.</summary>
-    public static async Task<GatewayLimits> RunAsync(IProbeSession session, IReadOnlyList<ProbePlan> plans, long applicationFlags, CancellationToken cancellationToken)
+    public static async Task<GatewayLimits> RunAsync(
+        IProbeSession session,
+        IReadOnlyList<ProbePlan> plans,
+        long applicationFlags,
+        CancellationToken cancellationToken
+    )
     {
         if (session.Gateway is null)
         {
@@ -65,21 +70,25 @@ internal static class GatewayPreflight
 
         if (MissingIntents(applicationFlags, plans) is { Count: > 0 } missing)
         {
-            throw new ProbeRefusalException($"the application has not activated: {string.Join(", ", missing)}. Turn them on in the developer portal (Bot > Privileged Gateway Intents), or the connection would end with the close code 4014.");
+            throw new ProbeRefusalException(
+                $"the application has not activated: {string.Join(", ", missing)}. Turn them on in the developer portal (Bot > Privileged Gateway Intents), or the connection would end with the close code 4014."
+            );
         }
 
-        var info = await Preflight.GetAsync(session, "/gateway/bot", cancellationToken).ConfigureAwait(false) as JsonObject
+        var info =
+            await Preflight.GetAsync(session, "/gateway/bot", cancellationToken).ConfigureAwait(false) as JsonObject
             ?? throw new ProbeRefusalException("GET /gateway/bot did not return an object.");
-        var limit = info["session_start_limit"] as JsonObject
-            ?? throw new ProbeRefusalException("GET /gateway/bot has no session_start_limit.");
+        var limit =
+            info["session_start_limit"] as JsonObject ?? throw new ProbeRefusalException("GET /gateway/bot has no session_start_limit.");
         var remaining = Number(limit["remaining"]);
         var concurrency = Math.Max(1, Number(limit["max_concurrency"]));
         var planned = PlannedIdentify(plans);
         if (remaining < planned + Reserve)
         {
             throw new ProbeRefusalException(
-                $"the bot has {remaining.ToString(CultureInfo.InvariantCulture)} IDENTIFY left today and the plan sends {planned.ToString(CultureInfo.InvariantCulture)}: the tool keeps {Reserve} in reserve " +
-                "(at 1 000 in 24 h Discord closes the sessions and resets the bot token). Wait, or run fewer scenarios.");
+                $"the bot has {remaining.ToString(CultureInfo.InvariantCulture)} IDENTIFY left today and the plan sends {planned.ToString(CultureInfo.InvariantCulture)}: the tool keeps {Reserve} in reserve "
+                    + "(at 1 000 in 24 h Discord closes the sessions and resets the bot token). Wait, or run fewer scenarios."
+            );
         }
 
         return new GatewayLimits(remaining, concurrency);

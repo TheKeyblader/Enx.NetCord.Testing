@@ -51,8 +51,11 @@ public sealed class SearchGuildUsersTests
         return all;
     }
 
-    private static async Task<JsonDocument> SendRawAsync(RestClient rest, ulong guildId, string json)
-        => await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Post, Json(json), $"/guilds/{guildId}/members-search", cancellationToken: Ct), Ct);
+    private static async Task<JsonDocument> SendRawAsync(RestClient rest, ulong guildId, string json) =>
+        await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Post, Json(json), $"/guilds/{guildId}/members-search", cancellationToken: Ct),
+            Ct
+        );
 
     [Fact]
     [Parity(Route)]
@@ -111,7 +114,13 @@ public sealed class SearchGuildUsersTests
         Assert.Equal(1, discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("limit").GetInt32());
         Assert.Equal(
             alice.ToString(CultureInfo.InvariantCulture),
-            discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("and_query").GetProperty("user_id").GetProperty("or_query")[0].ToString());
+            discord
+                .Recorded.Requests[^1]
+                .RequestBody!.Value.GetProperty("and_query")
+                .GetProperty("user_id")
+                .GetProperty("or_query")[0]
+                .ToString()
+        );
     }
 
     [Fact]
@@ -125,7 +134,12 @@ public sealed class SearchGuildUsersTests
         var carol = guild.Member("carol");
         using var rest = discord.CreateRestClient();
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { OrQuery = [new UserIdsGuildUsersSearchQuery([alice, carol, 424242])] }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { OrQuery = [new UserIdsGuildUsersSearchQuery([alice, carol, 424242])] }
+            )
+        );
 
         Assert.Equal([carol, alice], infos.Select(info => info.User.Id));
     }
@@ -142,7 +156,12 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
         await rest.ModifyGuildUserAsync(guild.Id, carol, o => o.Nickname = "Ally", cancellationToken: Ct);
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { AndQuery = [new UsernamesGuildUsersSearchQuery(["AL"])] }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { AndQuery = [new UsernamesGuildUsersSearchQuery(["AL"])] }
+            )
+        );
 
         Assert.Equal([carol, alice], infos.Select(info => info.User.Id));
     }
@@ -159,11 +178,16 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
 
         // and_query: one of the named IDs; or_query: a username starting with a or b. Carol fails the or side, the bot the and side.
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            AndQuery = [new UserIdsGuildUsersSearchQuery([alice, bob, carol])],
-            OrQuery = [new UsernamesGuildUsersSearchQuery(["a", "b"])],
-        }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    AndQuery = [new UserIdsGuildUsersSearchQuery([alice, bob, carol])],
+                    OrQuery = [new UsernamesGuildUsersSearchQuery(["a", "b"])],
+                }
+            )
+        );
 
         Assert.Equal([bob, alice], infos.Select(info => info.User.Id));
     }
@@ -180,18 +204,33 @@ public sealed class SearchGuildUsersTests
         var until = VirtualTimeProvider.DefaultNow.AddHours(2);
         await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct);
 
-        var timedOut = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            OrQuery = [new SafetySignalsGuildUsersSearchQuery { TimedOutUntil = until.AddHours(-1) }],
-        }));
-        var tooLate = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            OrQuery = [new SafetySignalsGuildUsersSearchQuery { TimedOutUntil = until.AddHours(1) }],
-        }));
-        var unusual = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = true }],
-        }));
+        var timedOut = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    OrQuery = [new SafetySignalsGuildUsersSearchQuery { TimedOutUntil = until.AddHours(-1) }],
+                }
+            )
+        );
+        var tooLate = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    OrQuery = [new SafetySignalsGuildUsersSearchQuery { TimedOutUntil = until.AddHours(1) }],
+                }
+            )
+        );
+        var unusual = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = true }],
+                }
+            )
+        );
 
         Assert.Equal([alice], timedOut.Select(info => info.User.Id));
         Assert.Empty(tooLate);
@@ -228,7 +267,12 @@ public sealed class SearchGuildUsersTests
         var ids = JoinOneMinuteApart(guild, clock, "a", "b", "c", "d");
         using var rest = discord.CreateRestClient();
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { Direction = PaginationDirection.After, BatchSize = 2 }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { Direction = PaginationDirection.After, BatchSize = 2 }
+            )
+        );
 
         Assert.Equal([discord.ApplicationId, guild.OwnerId, .. ids], infos.Select(info => info.User.Id));
         var requests = discord.Recorded.Requests;
@@ -246,8 +290,22 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
         var c = discord.State.FindMember(guild.Id, ids[2])!;
 
-        var older = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]) }));
-        var newer = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]), Direction = PaginationDirection.After }));
+        var older = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]) }
+            )
+        );
+        var newer = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]),
+                    Direction = PaginationDirection.After,
+                }
+            )
+        );
 
         Assert.Equal([ids[1], ids[0], guild.OwnerId, discord.ApplicationId], older.Select(info => info.User.Id));
         Assert.Equal([ids[3]], newer.Select(info => info.User.Id));
@@ -265,7 +323,12 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
         var joinedAt = discord.State.FindMember(guild.Id, b)!.JoinedAt;
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(joinedAt, b) }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(joinedAt, b) }
+            )
+        );
 
         Assert.Equal([a, guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
         Assert.DoesNotContain(c, infos.Select(info => info.User.Id));
@@ -285,7 +348,10 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
 
         var infos = new List<GuildUserInfo>();
-        await foreach (var info in rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { BatchSize = 3 }).WithCancellation(Ct))
+        await foreach (
+            var info in rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { BatchSize = 3 })
+                .WithCancellation(Ct)
+        )
         {
             infos.Add(info);
             if (infos.Count == 3)
@@ -338,12 +404,26 @@ public sealed class SearchGuildUsersTests
         await rest.AddGuildUserRoleAsync(guild.Id, ids[2], moderators, cancellationToken: Ct);
         var secondJoin = discord.State.FindMember(guild.Id, ids[1])!.JoinedAt.ToUnixTimeMilliseconds();
 
-        using var withRole = await SendRawAsync(rest, guild.Id, """{"and_query":{"role_ids":{"or_query":["ROLE"]}}}""".Replace("ROLE", Raw(moderators)));
+        using var withRole = await SendRawAsync(
+            rest,
+            guild.Id,
+            """{"and_query":{"role_ids":{"or_query":["ROLE"]}}}""".Replace("ROLE", Raw(moderators))
+        );
         using var rangeAndRole = await SendRawAsync(
             rest,
             guild.Id,
-            """{"and_query":{"role_ids":{"and_query":["ROLE"]},"guild_joined_at":{"range":{"gte":JOINED}}}}""".Replace("ROLE", Raw(moderators)).Replace("JOINED", secondJoin.ToString(CultureInfo.InvariantCulture)));
-        using var bounded = await SendRawAsync(rest, guild.Id, """{"or_query":{"guild_joined_at":{"range":{"gte":JOINED,"lte":JOINED}}}}""".Replace("JOINED", secondJoin.ToString(CultureInfo.InvariantCulture)));
+            """{"and_query":{"role_ids":{"and_query":["ROLE"]},"guild_joined_at":{"range":{"gte":JOINED}}}}"""
+                .Replace("ROLE", Raw(moderators))
+                .Replace("JOINED", secondJoin.ToString(CultureInfo.InvariantCulture))
+        );
+        using var bounded = await SendRawAsync(
+            rest,
+            guild.Id,
+            """{"or_query":{"guild_joined_at":{"range":{"gte":JOINED,"lte":JOINED}}}}""".Replace(
+                "JOINED",
+                secondJoin.ToString(CultureInfo.InvariantCulture)
+            )
+        );
 
         Assert.Equal([ids[2], ids[0]], withRole.RootElement.GetProperty("members").EnumerateArray().Select(Id));
         Assert.Equal([ids[2]], rangeAndRole.RootElement.GetProperty("members").EnumerateArray().Select(Id));
@@ -363,7 +443,8 @@ public sealed class SearchGuildUsersTests
         using var before = await SendRawAsync(
             rest,
             guild.Id,
-            $$$"""{"limit":2,"before":{"guild_joined_at":{{{joinedAt}}},"user_id":"{{{ids[1]}}}"},"after":{"guild_joined_at":1,"user_id":"1"}}""");
+            $$$"""{"limit":2,"before":{"guild_joined_at":{{{joinedAt}}},"user_id":"{{{ids[1]}}}"},"after":{"guild_joined_at":1,"user_id":"1"}}"""
+        );
 
         // The two members just above b, still newest first; not the two newest.
         Assert.Equal([ids[3], ids[2]], before.RootElement.GetProperty("members").EnumerateArray().Select(Id));
@@ -420,18 +501,31 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
 
         var notObject = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"and_query":"alice"}"""));
-        var badId = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"or_query":{"user_id":{"or_query":["1","x"]}}}"""));
-        var badName = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"or_query":{"usernames":{"or_query":["a",5]}}}"""));
-        var badRange = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"and_query":{"guild_joined_at":{"range":{"gte":"soon"}}}}"""));
-        var badFlag = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"and_query":{"safety_signals":{"unusual_account_activity":"yes"}}}"""));
+        var badId = await Assert.ThrowsAsync<RestException>(() =>
+            SendRawAsync(rest, guild.Id, """{"or_query":{"user_id":{"or_query":["1","x"]}}}""")
+        );
+        var badName = await Assert.ThrowsAsync<RestException>(() =>
+            SendRawAsync(rest, guild.Id, """{"or_query":{"usernames":{"or_query":["a",5]}}}""")
+        );
+        var badRange = await Assert.ThrowsAsync<RestException>(() =>
+            SendRawAsync(rest, guild.Id, """{"and_query":{"guild_joined_at":{"range":{"gte":"soon"}}}}""")
+        );
+        var badFlag = await Assert.ThrowsAsync<RestException>(() =>
+            SendRawAsync(rest, guild.Id, """{"and_query":{"safety_signals":{"unusual_account_activity":"yes"}}}""")
+        );
         var halfCursor = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"after":{"guild_joined_at":5}}"""));
-        var badCursor = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, """{"before":{"guild_joined_at":"x","user_id":"y"}}"""));
+        var badCursor = await Assert.ThrowsAsync<RestException>(() =>
+            SendRawAsync(rest, guild.Id, """{"before":{"guild_joined_at":"x","user_id":"y"}}""")
+        );
 
         Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(FieldErrors(notObject, "and_query")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badId, "or_query", "user_id", "or_query", "1")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(badName, "or_query", "usernames", "or_query", "1")).Code);
         Assert.Equal("BIGINT_TYPE_COERCE", Assert.Single(FieldErrors(badRange, "and_query", "guild_joined_at", "range", "gte")).Code);
-        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(badFlag, "and_query", "safety_signals", "unusual_account_activity")).Code);
+        Assert.Equal(
+            "BOOLEAN_TYPE_CONVERT",
+            Assert.Single(FieldErrors(badFlag, "and_query", "safety_signals", "unusual_account_activity")).Code
+        );
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(halfCursor, "after", "user_id")).Code);
         Assert.Equal("BIGINT_TYPE_COERCE", Assert.Single(FieldErrors(badCursor, "before", "guild_joined_at")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badCursor, "before", "user_id")).Code);
@@ -447,16 +541,26 @@ public sealed class SearchGuildUsersTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var badGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{"abc"}/members-search", cancellationToken: Ct));
-        var noBody = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, $"/guilds/{guild.Id}/members-search", cancellationToken: Ct));
+        var badGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{"abc"}/members-search", cancellationToken: Ct)
+        );
+        var noBody = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, $"/guilds/{guild.Id}/members-search", cancellationToken: Ct)
+        );
         var array = await Assert.ThrowsAsync<RestException>(() => SendRawAsync(rest, guild.Id, "[]"));
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badGuild, "guild_id")).Code);
         AssertError(noBody, HttpStatusCode.BadRequest, 50109);
         AssertError(array, HttpStatusCode.BadRequest, 50035);
-        Assert.Equal("MODEL_TYPE_CONVERT", discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("_errors")[0].GetProperty("code").GetString());
+        Assert.Equal(
+            "MODEL_TYPE_CONVERT",
+            discord
+                .Recorded.Requests[^1]
+                .ResponseBody!.Value.GetProperty("errors")
+                .GetProperty("_errors")[0]
+                .GetProperty("code")
+                .GetString()
+        );
     }
 
     [Fact]
@@ -470,7 +574,12 @@ public sealed class SearchGuildUsersTests
         guild.Member("bob");
         using var rest = discord.CreateRestClient();
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { OrQuery = [new UsernamesGuildUsersSearchQuery(["alp"])] }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties { OrQuery = [new UsernamesGuildUsersSearchQuery(["alp"])] }
+            )
+        );
 
         Assert.Equal([zed], infos.Select(info => info.User.Id));
     }
@@ -485,14 +594,24 @@ public sealed class SearchGuildUsersTests
         using var rest = discord.CreateRestClient();
         var until = VirtualTimeProvider.DefaultNow.AddDays(-1);
 
-        var dm = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualDMActivityUntil = until }],
-        }));
-        var quarantined = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            OrQuery = [new SafetySignalsGuildUsersSearchQuery { AutoModerationQuarantinedUsername = true }],
-        }));
+        var dm = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualDMActivityUntil = until }],
+                }
+            )
+        );
+        var quarantined = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    OrQuery = [new SafetySignalsGuildUsersSearchQuery { AutoModerationQuarantinedUsername = true }],
+                }
+            )
+        );
 
         Assert.Empty(dm);
         Assert.Empty(quarantined);
@@ -507,10 +626,15 @@ public sealed class SearchGuildUsersTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = false }],
-        }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = false }],
+                }
+            )
+        );
 
         Assert.Equal([alice, guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
     }
@@ -542,14 +666,19 @@ public sealed class SearchGuildUsersTests
         var bob = guild.Member("bob");
         using var rest = discord.CreateRestClient();
 
-        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
-        {
-            AndQuery = [new UserIdsGuildUsersSearchQuery([alice]), new UserIdsGuildUsersSearchQuery([bob])],
-        }));
+        var infos = await CollectAsync(
+            rest.SearchGuildUsersAsync(
+                guild.Id,
+                new GuildUsersSearchPaginationProperties
+                {
+                    AndQuery = [new UserIdsGuildUsersSearchQuery([alice]), new UserIdsGuildUsersSearchQuery([bob])],
+                }
+            )
+        );
 
         Assert.Equal([bob], infos.Select(info => info.User.Id)); // the last `user_id` wins
     }
 
-    private static ulong Id(JsonElement entry)
-        => ulong.Parse(entry.GetProperty("member").GetProperty("user").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
+    private static ulong Id(JsonElement entry) =>
+        ulong.Parse(entry.GetProperty("member").GetProperty("user").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
 }

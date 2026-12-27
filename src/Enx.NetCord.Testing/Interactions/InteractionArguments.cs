@@ -25,8 +25,38 @@ internal static class InteractionArguments
     /// <summary>The locales Discord accepts (<c>reference.mdx</c>, "Locales").</summary>
     private static readonly HashSet<string> Locales = new(StringComparer.Ordinal)
     {
-        "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl", "no", "pl", "pt-BR", "ro", "fi",
-        "sv-SE", "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th", "zh-CN", "ja", "zh-TW", "ko",
+        "id",
+        "da",
+        "de",
+        "en-GB",
+        "en-US",
+        "es-ES",
+        "es-419",
+        "fr",
+        "hr",
+        "it",
+        "lt",
+        "hu",
+        "nl",
+        "no",
+        "pl",
+        "pt-BR",
+        "ro",
+        "fi",
+        "sv-SE",
+        "vi",
+        "tr",
+        "cs",
+        "el",
+        "bg",
+        "ru",
+        "uk",
+        "hi",
+        "th",
+        "zh-CN",
+        "ja",
+        "zh-TW",
+        "ko",
     };
 
     /// <summary>Splits a slash command path into command, group and subcommand, each checked against Discord's name rule.</summary>
@@ -41,7 +71,9 @@ internal static class InteractionArguments
         if (segments.Length > 3)
         {
             throw new ArgumentException(
-                $"A slash command path has one to three names (command, group, subcommand); '{path}' has {segments.Length}.", parameterName);
+                $"A slash command path has one to three names (command, group, subcommand); '{path}' has {segments.Length}.",
+                parameterName
+            );
         }
 
         foreach (var segment in segments)
@@ -78,12 +110,17 @@ internal static class InteractionArguments
             if (!IsNameCharacter(c))
             {
                 throw new ArgumentException(
-                    $"'{name}' is not a valid command or option name: '{c}' is not allowed (letters, numbers, '-' and '_').", parameterName);
+                    $"'{name}' is not a valid command or option name: '{c}' is not allowed (letters, numbers, '-' and '_').",
+                    parameterName
+                );
             }
 
             if (char.ToLowerInvariant(c) != c)
             {
-                throw new ArgumentException($"'{name}' is not a valid command or option name: Discord requires lowercase letters.", parameterName);
+                throw new ArgumentException(
+                    $"'{name}' is not a valid command or option name: Discord requires lowercase letters.",
+                    parameterName
+                );
             }
         }
 
@@ -103,7 +140,10 @@ internal static class InteractionArguments
 
         if (name.Length is < 1 or > 32)
         {
-            throw new ArgumentException($"A user or message command name has 1 to 32 characters; '{name}' has {name.Length}.", parameterName);
+            throw new ArgumentException(
+                $"A user or message command name has 1 to 32 characters; '{name}' has {name.Length}.",
+                parameterName
+            );
         }
 
         return !string.IsNullOrWhiteSpace(name)
@@ -128,18 +168,30 @@ internal static class InteractionArguments
         {
             InteractionOptionType.String => input.Length <= MaxStringLength,
             InteractionOptionType.Integer => input.Length == 0
-                || (long.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer)
-                    && integer is <= MaxSafeInteger and >= -MaxSafeInteger),
+                || (
+                    long.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer)
+                    && integer is <= MaxSafeInteger and >= -MaxSafeInteger
+                ),
             _ => input.Length == 0
-                || (double.TryParse(input, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
-                    && Math.Abs(number) <= MaxNumber),
+                || (
+                    double.TryParse(
+                        input,
+                        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture,
+                        out var number
+                    )
+                    && Math.Abs(number) <= MaxNumber
+                ),
         };
 
         return valid
             ? input
-            : throw new ArgumentException(type == InteractionOptionType.String
-                ? $"The partial input of a string option has at most {MaxStringLength} characters."
-                : $"'{input}' is not a partial input Discord sends for this option type: the client only sends valid numbers.", parameterName);
+            : throw new ArgumentException(
+                type == InteractionOptionType.String
+                    ? $"The partial input of a string option has at most {MaxStringLength} characters."
+                    : $"'{input}' is not a partial input Discord sends for this option type: the client only sends valid numbers.",
+                parameterName
+            );
     }
 
     /// <summary>Checks a locale against the list Discord accepts.</summary>
@@ -181,7 +233,10 @@ internal static class InteractionArguments
         ArgumentNullException.ThrowIfNull(values, parameterName);
         if (values.Length > MaxSelectedValues)
         {
-            throw new ArgumentException($"A user chooses at most {MaxSelectedValues} values; the request has {values.Length}.", parameterName);
+            throw new ArgumentException(
+                $"A user chooses at most {MaxSelectedValues} values; the request has {values.Length}.",
+                parameterName
+            );
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -230,8 +285,8 @@ internal static class InteractionArguments
     /// <param name="id">The ID.</param>
     /// <param name="parameterName">The parameter name for exceptions.</param>
     /// <returns>The ID.</returns>
-    internal static ulong ValidateId(ulong id, string parameterName)
-        => id != 0 ? id : throw new ArgumentOutOfRangeException(parameterName, id, "A snowflake is never zero.");
+    internal static ulong ValidateId(ulong id, string parameterName) =>
+        id != 0 ? id : throw new ArgumentOutOfRangeException(parameterName, id, "A snowflake is never zero.");
 
     private static bool IsNameCharacter(char c)
     {

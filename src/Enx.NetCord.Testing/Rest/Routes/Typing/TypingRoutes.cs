@@ -13,9 +13,7 @@ internal static class TypingRoutes
 {
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
-    [
-        RouteBinding.Of("POST /channels/{channel_id}/typing", Trigger, scope: RouteScope.Channel()),
-    ];
+    [RouteBinding.Of("POST /channels/{channel_id}/typing", Trigger, scope: RouteScope.Channel())];
 
     private static RestResult Trigger(FakeRestRequest request)
     {

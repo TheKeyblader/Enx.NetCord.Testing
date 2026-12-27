@@ -25,15 +25,16 @@ public sealed class WaitForAsyncWakeTests
 
     public static TheoryData<string> BotCalls => new() { "rest-accepted", "rest-refused", "inline-accepted" };
 
-    public static TheoryData<InteractionTransport, string> AcceptedResponses => new()
-    {
-        { InteractionTransport.Gateway, "message" },
-        { InteractionTransport.Gateway, "deferred" },
-        { InteractionTransport.Gateway, "modal" },
-        { InteractionTransport.Http, "message" },
-        { InteractionTransport.Http, "deferred" },
-        { InteractionTransport.Http, "modal" },
-    };
+    public static TheoryData<InteractionTransport, string> AcceptedResponses =>
+        new()
+        {
+            { InteractionTransport.Gateway, "message" },
+            { InteractionTransport.Gateway, "deferred" },
+            { InteractionTransport.Gateway, "modal" },
+            { InteractionTransport.Http, "message" },
+            { InteractionTransport.Http, "deferred" },
+            { InteractionTransport.Http, "modal" },
+        };
 
     private static (FakeDiscord Discord, ulong Channel, ulong Alice) Seed()
     {
@@ -55,14 +56,19 @@ public sealed class WaitForAsyncWakeTests
             Transport = call == "inline-accepted" ? InteractionTransport.Http : InteractionTransport.Gateway,
         };
         Interaction kept = null!;
-        var created = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i =>
-            {
-                kept = i;
-                return call == "rest-refused" ? i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct) : Task.CompletedTask;
-            },
-            options,
-            Ct);
+        var created = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return call == "rest-refused"
+                        ? i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct)
+                        : Task.CompletedTask;
+                },
+                options,
+                Ct
+            );
 
         using var callReturned = new ManualResetEventSlim();
         var evaluatedAfterTheCall = false;
@@ -80,12 +86,15 @@ public sealed class WaitForAsyncWakeTests
                 evaluatedAfterTheCall = callReturned.Wait(Guard, CancellationToken.None);
                 return true;
             },
-            Ct);
+            Ct
+        );
         Assert.False(waiting.IsCompleted);
 
         if (call == "rest-refused")
         {
-            await Assert.ThrowsAsync<RestException>(() => kept.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct));
+            await Assert.ThrowsAsync<RestException>(() =>
+                kept.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct)
+            );
         }
         else
         {
@@ -109,14 +118,17 @@ public sealed class WaitForAsyncWakeTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
         Interaction kept = null!;
-        var silent = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i =>
-            {
-                kept = i;
-                return Task.CompletedTask;
-            },
-            new InteractionExecutionOptions { Transport = transport },
-            Ct);
+        var silent = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return Task.CompletedTask;
+                },
+                new InteractionExecutionOptions { Transport = transport },
+                Ct
+            );
 
         var waiting = discord.Interactions.WaitForAsync(silent.InteractionId, r => r.Callback is not null, Ct);
         Assert.False(waiting.IsCompleted);
@@ -126,7 +138,8 @@ public sealed class WaitForAsyncWakeTests
             "message" => InteractionCallback.Message("pong"),
             "deferred" => InteractionCallback.DeferredMessage(),
             _ => InteractionCallback.Modal(
-                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
+                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])
+            ),
         };
         await kept.SendResponseAsync(callback, cancellationToken: Ct);
 
@@ -134,7 +147,8 @@ public sealed class WaitForAsyncWakeTests
         Assert.Empty(woken.RejectedCallbacks);
         Assert.Equal(
             transport == InteractionTransport.Http ? InteractionCallbackEntry.Inline : InteractionCallbackEntry.Rest,
-            woken.Callback!.Entry);
+            woken.Callback!.Entry
+        );
         switch (kind)
         {
             case "message":

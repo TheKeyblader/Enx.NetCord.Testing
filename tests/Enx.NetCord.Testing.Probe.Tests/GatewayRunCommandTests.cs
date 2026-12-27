@@ -34,15 +34,20 @@ public sealed class GatewayRunCommandTests
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
-    private static Func<ProbeRestRequest, ProbeRestResponse> Server(int remaining, long flags = 0) => request => request.Path switch
-    {
-        "/users/@me" => Replies.Json(200, BotJson),
-        "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":{{flags}} }"""),
-        "/users/@me/guilds" => Replies.Json(200, $$"""[{"id":"{{Ids.G1}}"}]"""),
-        "/gateway/bot" => Replies.Json(200, $$$"""{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":1000,"remaining":{{{remaining}}},"reset_after":1000,"max_concurrency":1}}"""),
-        var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, """{"name":"Probe Guild"}"""),
-        _ => Replies.Json(200, "{}"),
-    };
+    private static Func<ProbeRestRequest, ProbeRestResponse> Server(int remaining, long flags = 0) =>
+        request =>
+            request.Path switch
+            {
+                "/users/@me" => Replies.Json(200, BotJson),
+                "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":{{flags}} }"""),
+                "/users/@me/guilds" => Replies.Json(200, $$"""[{"id":"{{Ids.G1}}"}]"""),
+                "/gateway/bot" => Replies.Json(
+                    200,
+                    $$$"""{"url":"wss://gateway.discord.gg","shards":1,"session_start_limit":{"total":1000,"remaining":{{{remaining}}},"reset_after":1000,"max_concurrency":1}}"""
+                ),
+                var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, """{"name":"Probe Guild"}"""),
+                _ => Replies.Json(200, "{}"),
+            };
 
     private static (ProbeServices Services, ScriptedConsole Console, ScriptedTransport Transport, ScriptedGatewayTransports Gateway) Create(
         string directory,
@@ -50,7 +55,8 @@ public sealed class GatewayRunCommandTests
         int remaining = 900,
         long flags = 0,
         bool withGateway = true,
-        params string[] answers)
+        params string[] answers
+    )
     {
         var console = new ScriptedConsole(answers);
         var transport = new ScriptedTransport(Server(remaining, flags));
@@ -63,11 +69,11 @@ public sealed class GatewayRunCommandTests
     }
 
     private static IProbeScenario ConnectOnly(GatewayIntents intents = GatewayIntents.Guilds) => new Inline("UR-903", s =>
-    {
-        var bot = s.Gateway("bot", intents);
-        s.Step("0.connect", "connect").Connect(bot);
-        s.Step("9.disconnect", "close").Disconnect(bot);
-    });
+        {
+            var bot = s.Gateway("bot", intents);
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("9.disconnect", "close").Disconnect(bot);
+        });
 
     // These runs never move the virtual clock: a wait that missed its wake-up would block for ever (MP-TEST-02), so each carries a guard
     // delay (a real one, which only fails the test) instead of hanging the host. It stays under the 60 s of --blame-hang-timeout, or the
@@ -114,7 +120,12 @@ public sealed class GatewayRunCommandTests
     public async Task RunAsync_APrivilegedIntentTheApplicationDidNotActivate_IsRefusedWithWhatToTurnOn()
     {
         using var directory = new TempDirectory();
-        var (services, console, _, gateway) = Create(directory.Path, [ConnectOnly(GatewayIntents.Guilds | GatewayIntents.GuildUsers)], flags: 0, answers: "y");
+        var (services, console, _, gateway) = Create(
+            directory.Path,
+            [ConnectOnly(GatewayIntents.Guilds | GatewayIntents.GuildUsers)],
+            flags: 0,
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-903"], services, TestContext.Current.CancellationToken);
 
@@ -129,7 +140,12 @@ public sealed class GatewayRunCommandTests
     {
         using var directory = new TempDirectory();
         const long membersIntent = 1L << 14;
-        var (services, _, _, gateway) = Create(directory.Path, [ConnectOnly(GatewayIntents.Guilds | GatewayIntents.GuildUsers)], flags: membersIntent, answers: "y");
+        var (services, _, _, gateway) = Create(
+            directory.Path,
+            [ConnectOnly(GatewayIntents.Guilds | GatewayIntents.GuildUsers)],
+            flags: membersIntent,
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-903"], services, TestContext.Current.CancellationToken);
 
@@ -161,6 +177,11 @@ public sealed class GatewayRunCommandTests
         Assert.Equal(3, Commands.GatewayPreflight.MissingIntents(0, [plan]).Count);
         Assert.Empty(Commands.GatewayPreflight.MissingIntents((1L << 15) | (1L << 13) | (1L << 19), [plan]));
         Assert.Equal(["Presence Intent (GUILD_PRESENCES)"], Commands.GatewayPreflight.MissingIntents((1L << 14) | (1L << 18), [plan]));
-        Assert.Empty(Commands.GatewayPreflight.MissingIntents(0, [GatewayFixture.Plan(s => s.Gateway("c", GatewayIntents.Guilds | GatewayIntents.GuildMessages))]));
+        Assert.Empty(
+            Commands.GatewayPreflight.MissingIntents(
+                0,
+                [GatewayFixture.Plan(s => s.Gateway("c", GatewayIntents.Guilds | GatewayIntents.GuildMessages))]
+            )
+        );
     }
 }

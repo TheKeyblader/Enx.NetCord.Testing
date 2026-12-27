@@ -24,7 +24,8 @@ internal sealed record UpdateRoleInput(
     bool? Hoist = null,
     bool? Mentionable = null,
     Change<string> Icon = default,
-    Change<string> UnicodeEmoji = default);
+    Change<string> UnicodeEmoji = default
+);
 
 /// <summary>One entry of <c>PATCH /guilds/{guild_id}/roles</c>: a role and its new position (<see langword="null"/> for unchanged).</summary>
 /// <param name="RoleId">The role.</param>

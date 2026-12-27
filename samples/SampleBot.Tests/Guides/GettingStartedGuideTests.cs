@@ -26,8 +26,8 @@ public sealed class GettingStartedGuideTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var alice = guild.Member("alice");              // ulong: the ID of the user
-        var general = guild.TextChannel("general").Id;  // ulong: the ID of the channel
+        var alice = guild.Member("alice"); // ulong: the ID of the user
+        var general = guild.TextChannel("general").Id; // ulong: the ID of the channel
 
         using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
         client.InteractionCreate += async interaction =>
@@ -60,9 +60,7 @@ public sealed class GettingStartedGuideTests
         await using var discord = FakeDiscord.Create();
         var buttons = new ComponentInteractionService<ButtonInteractionContext>();
         buttons.AddModule<ButtonModule>();
-        await using var bot = await discord.Services()
-            .AddComponentInteractions(buttons)
-            .BuildAsync(Ct);
+        await using var bot = await discord.Services().AddComponentInteractions(buttons).BuildAsync(Ct);
 
         // SampleBotHarness.SendMessage takes no components: seed the message through the channel handle.
         var guild = discord.Seed.Guild("Test");
@@ -73,8 +71,12 @@ public sealed class GettingStartedGuideTests
             discord.ApplicationId,
             options: new SeededMessageOptions
             {
-                Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
-            });
+                Components =
+                [
+                    new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)]),
+                ],
+            }
+        );
         var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
 
         clicked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by alice.");
@@ -90,7 +92,8 @@ public sealed class GettingStartedGuideTests
         var opened = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", harness.Alice, harness.General), Ct);
         opened.ShouldHaveSucceeded().ShouldHaveShownModal(CommandModule.FeedbackModalId);
 
-        var submission = discord.Interactions.ModalSubmit(opened.ShouldHaveSucceeded())
+        var submission = discord
+            .Interactions.ModalSubmit(opened.ShouldHaveSucceeded())
             .WithText(CommandModule.FeedbackInputId, "great bot");
         var result = await bot.ExecuteAsync(submission, Ct);
 
@@ -105,8 +108,9 @@ public sealed class GettingStartedGuideTests
         var (discord, bot) = (harness.Discord, harness.Bot);
 
         // "pign" is a typo for "ping": the exception lists the registered commands.
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct)
+        );
         Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
 
         // A required option missing, or filled with the wrong type, is refused too.
@@ -123,7 +127,8 @@ public sealed class GettingStartedGuideTests
         await using var harness = await SampleBotHarness.CreateAsync();
         var (discord, bot) = (harness.Discord, harness.Bot);
 
-        var submission = discord.Interactions.ModalSubmit(CommandModule.FeedbackModalId, harness.Alice, harness.General)
+        var submission = discord
+            .Interactions.ModalSubmit(CommandModule.FeedbackModalId, harness.Alice, harness.General)
             .WithText(CommandModule.FeedbackInputId, "great bot");
         var result = await bot.ExecuteAsync(submission, Ct);
 

@@ -22,8 +22,8 @@ public sealed class MessageComponentValidationTests
 
     private static ButtonProperties Confirm(string customId = "confirm") => new(customId, "Confirm", ButtonStyle.Success);
 
-    private static int MessageCount(FakeDiscord discord, ulong channel)
-        => discord.State.ListMessages(StateCaller.Fixture, channel, limit: 100).Value.Length;
+    private static int MessageCount(FakeDiscord discord, ulong channel) =>
+        discord.State.ListMessages(StateCaller.Fixture, channel, limit: 100).Value.Length;
 
     private static void AssertRefused(RestException exception, string code, params string[] path)
     {
@@ -49,14 +49,24 @@ public sealed class MessageComponentValidationTests
                 Content = "Panel",
                 Components =
                 [
-                    Row(Confirm(), new ButtonProperties("cancel", "Cancel", ButtonStyle.Danger), new LinkButtonProperties("https://example.com", "Docs")),
-                    new StringMenuProperties(longest, [new("A", "a"), new("B", "b") { Description = "second" }]) { Placeholder = "pick", MinValues = 0, MaxValues = 2 },
+                    Row(
+                        Confirm(),
+                        new ButtonProperties("cancel", "Cancel", ButtonStyle.Danger),
+                        new LinkButtonProperties("https://example.com", "Docs")
+                    ),
+                    new StringMenuProperties(longest, [new("A", "a"), new("B", "b") { Description = "second" }])
+                    {
+                        Placeholder = "pick",
+                        MinValues = 0,
+                        MaxValues = 2,
+                    },
                     new UserMenuProperties("users"),
                     new RoleMenuProperties("roles"),
                     new MentionableMenuProperties("mentionables"),
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.Equal(5, read.Components.Count);
@@ -79,8 +89,9 @@ public sealed class MessageComponentValidationTests
         using var rest = discord.CreateRestClient();
         var rows = Enumerable.Range(0, 6).Select(i => Row(Confirm($"b{i}"))).ToArray();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = rows }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = rows }, cancellationToken: Ct)
+        );
 
         AssertRefused(exception, "BASE_TYPE_MAX_LENGTH", "components");
         Assert.Equal(0, MessageCount(discord, general.Id));
@@ -97,11 +108,13 @@ public sealed class MessageComponentValidationTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
                 new MessageProperties { Content = "x", Components = [Row(Confirm("same")), new UserMenuProperties("same")] },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         AssertRefused(exception, "COMPONENT_CUSTOM_ID_DUPLICATED", "components", "1", "components", "0", "custom_id");
         Assert.Equal(0, MessageCount(discord, general.Id));
@@ -122,7 +135,8 @@ public sealed class MessageComponentValidationTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"content":"x","components":[{"type":1,"components":[{"type":2,"style":1,"custom_id":"a"},{"type":5,"custom_id":"users"}]}]}""");
+            """{"content":"x","components":[{"type":1,"components":[{"type":2,"style":1,"custom_id":"a"},{"type":5,"custom_id":"users"}]}]}"""
+        );
 
         AssertRefused(exception, "COMPONENT_LAYOUT_WIDTH_EXCEEDED", "components", "0", "components", "1");
     }
@@ -137,9 +151,10 @@ public sealed class MessageComponentValidationTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        async Task<RestException> SendAsync(params IMessageComponentProperties[] components)
-            => await Assert.ThrowsAsync<RestException>(
-                () => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = components }, cancellationToken: Ct));
+        async Task<RestException> SendAsync(params IMessageComponentProperties[] components) =>
+            await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = components }, cancellationToken: Ct)
+            );
 
         var label = await SendAsync(Row(new ButtonProperties("a", new string('l', 81), ButtonStyle.Primary)));
         var customId = await SendAsync(Row(new ButtonProperties(new string('a', 101), "ok", ButtonStyle.Primary)));
@@ -148,7 +163,9 @@ public sealed class MessageComponentValidationTests
         var minMax = await SendAsync(new UserMenuProperties("users") { MinValues = 3, MaxValues = 2 });
         var maxValues = await SendAsync(new UserMenuProperties("users") { MaxValues = 26 });
         var scheme = await SendAsync(Row(new LinkButtonProperties("ftp://example.com", "Docs")));
-        var tooManyOptions = await SendAsync(new StringMenuProperties("menu", Enumerable.Range(0, 26).Select(i => new StringMenuSelectOptionProperties($"L{i}", $"v{i}"))));
+        var tooManyOptions = await SendAsync(
+            new StringMenuProperties("menu", Enumerable.Range(0, 26).Select(i => new StringMenuSelectOptionProperties($"L{i}", $"v{i}")))
+        );
 
         AssertRefused(label, "BASE_TYPE_MAX_LENGTH", "components", "0", "components", "0", "label");
         AssertRefused(customId, "BASE_TYPE_BAD_LENGTH", "components", "0", "components", "0", "custom_id");
@@ -171,9 +188,13 @@ public sealed class MessageComponentValidationTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        async Task<RestException> SendAsync(string button)
-            => await SendRawFailingAsync(
-                rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":[{"type":1,"components":[{{button}}]}]}""");
+        async Task<RestException> SendAsync(string button) =>
+            await SendRawFailingAsync(
+                rest,
+                HttpMethod.Post,
+                $"/channels/{general.Id}/messages",
+                $$"""{"content":"x","components":[{"type":1,"components":[{{button}}]}]}"""
+            );
 
         var noCustomId = await SendAsync("""{"type":2,"style":1,"label":"x"}""");
         var linkWithCustomId = await SendAsync("""{"type":2,"style":5,"url":"https://example.com","custom_id":"a"}""");
@@ -203,10 +224,23 @@ public sealed class MessageComponentValidationTests
         using var rest = discord.CreateRestClient();
 
         var legacy = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"x","components":[{"type":10,"content":"hello"}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"content":"x","components":[{"type":10,"content":"hello"}]}"""
+        );
         var button = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"flags":32768,"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
-        using var v2 = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"flags":32768,"components":[{"type":10,"content":"hello"}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"components":[{"type":2,"style":1,"custom_id":"a"}]}"""
+        );
+        using var v2 = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"components":[{"type":10,"content":"hello"}]}"""
+        );
 
         AssertRefused(legacy, "UNION_TYPE_CHOICES", "components", "0", "type");
         AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
@@ -223,18 +257,34 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var tooMany = new ComponentContainerProperties(Enumerable.Range(0, 40).Select(i => (IComponentContainerComponentProperties)new TextDisplayProperties($"t{i}")));
+        var tooMany = new ComponentContainerProperties(
+            Enumerable.Range(0, 40).Select(i => (IComponentContainerComponentProperties)new TextDisplayProperties($"t{i}"))
+        );
 
         var valid = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties
             {
                 Flags = MessageFlags.IsComponentsV2,
-                Components = [new TextDisplayProperties("title"), new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())])],
+                Components =
+                [
+                    new TextDisplayProperties("title"),
+                    new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())]),
+                ],
             },
-            cancellationToken: Ct);
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [tooMany, new TextDisplayProperties("one more")] }, cancellationToken: Ct));
+            cancellationToken: Ct
+        );
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Components = [tooMany, new TextDisplayProperties("one more")],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(2, valid.Components.Count);
         AssertRefused(exception, "BASE_TYPE_MAX_LENGTH", "components");
@@ -250,10 +300,14 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyMessageAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(
                 general.Id,
                 sent.Id,
                 o =>
@@ -261,12 +315,17 @@ public sealed class MessageComponentValidationTests
                     o.Content = "changed";
                     o.Components = [Row(Confirm("same"), Confirm("same"))];
                 },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         AssertRefused(exception, "COMPONENT_CUSTOM_ID_DUPLICATED", "components", "0", "components", "1", "custom_id");
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.Equal("Panel", read.Content);
-        Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Equal(
+            "confirm",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId
+        );
     }
 
     [Fact]
@@ -278,18 +337,42 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
         var route = $"/channels/{general.Id}/messages/{sent.Id}";
-        var sixRows = string.Join(",", Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}"""));
+        var sixRows = string.Join(
+            ",",
+            Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}""")
+        );
 
         // The fields are still judged by phase 1, the top level by the state with the stored flag: the message is not Components V2.
         var button = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, FormattableStringFactory.Create(route), """{"components":[{"type":1,"components":[{"type":2,"style":1}]}]}""");
+            rest,
+            HttpMethod.Patch,
+            FormattableStringFactory.Create(route),
+            """{"components":[{"type":1,"components":[{"type":2,"style":1}]}]}"""
+        );
         var text = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, FormattableStringFactory.Create(route), """{"components":[{"type":10,"content":"hello"}]}""");
-        var rows = await SendRawFailingAsync(rest, HttpMethod.Patch, FormattableStringFactory.Create(route), $$"""{"components":[{{sixRows}}]}""");
+            rest,
+            HttpMethod.Patch,
+            FormattableStringFactory.Create(route),
+            """{"components":[{"type":10,"content":"hello"}]}"""
+        );
+        var rows = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            FormattableStringFactory.Create(route),
+            $$"""{"components":[{{sixRows}}]}"""
+        );
         var topButton = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, FormattableStringFactory.Create(route), """{"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
+            rest,
+            HttpMethod.Patch,
+            FormattableStringFactory.Create(route),
+            """{"components":[{"type":2,"style":1,"custom_id":"a"}]}"""
+        );
 
         AssertRefused(button, "BASE_TYPE_REQUIRED", "components", "0", "components", "0", "custom_id");
         AssertRefused(text, "UNION_TYPE_CHOICES", "components", "0", "type");
@@ -297,9 +380,15 @@ public sealed class MessageComponentValidationTests
 
         // A type that no mode takes at the top level is named with the list of the message's real mode: action rows for this classic message.
         AssertRefused(topButton, "UNION_TYPE_CHOICES", "components", "0", "type");
-        Assert.Equal("""Value of field "type" must be one of (1,).""", Assert.Single(FieldErrors(topButton, "components", "0", "type")).Message);
+        Assert.Equal(
+            """Value of field "type" must be one of (1,).""",
+            Assert.Single(FieldErrors(topButton, "components", "0", "type")).Message
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
-        Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Equal(
+            "confirm",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId
+        );
         Assert.Null(read.EditedAt);
     }
 
@@ -312,18 +401,34 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
-        var items = string.Join(",", Enumerable.Range(0, 6).Select(i => i == 5 ? TextItem : $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}"""));
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
+        var items = string.Join(
+            ",",
+            Enumerable
+                .Range(0, 6)
+                .Select(i => i == 5 ? TextItem : $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}""")
+        );
 
         var exception = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}"), $$"""{"components":[{{items}}]}""");
+            rest,
+            HttpMethod.Patch,
+            FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}"),
+            $$"""{"components":[{{items}}]}"""
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
 
         // "components" holds both its own error and the one of its sixth item: read the body, FieldErrors reads leaves of the tree.
         var components = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("components");
         Assert.Equal("BASE_TYPE_MAX_LENGTH", components.GetProperty("_errors")[0].GetProperty("code").GetString());
-        Assert.Equal("UNION_TYPE_CHOICES", components.GetProperty("5").GetProperty("type").GetProperty("_errors")[0].GetProperty("code").GetString());
+        Assert.Equal(
+            "UNION_TYPE_CHOICES",
+            components.GetProperty("5").GetProperty("type").GetProperty("_errors")[0].GetProperty("code").GetString()
+        );
     }
 
     [Fact]
@@ -336,20 +441,36 @@ public sealed class MessageComponentValidationTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(
-            general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("title")] }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("title")] },
+            cancellationToken: Ct
+        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
-        var sixRows = string.Join(",", Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}"""));
+        var sixRows = string.Join(
+            ",",
+            Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}""")
+        );
         var texts = string.Join(",", Enumerable.Repeat(TextItem, 40));
         var total = $$"""{"type":17,"components":[{{texts}}]}""";
 
         // Without flags, a text display and six rows are allowed (a Components V2 message has no top-level limit but 40 components in all).
         using var text = await SendRawAsync(rest, HttpMethod.Patch, route, """{"components":[{"type":10,"content":"edited"}]}""");
         using var rows = await SendRawAsync(rest, HttpMethod.Patch, route, $$"""{"components":[{{sixRows}}]}""");
-        var tooMany = await SendRawFailingAsync(rest, HttpMethod.Patch, route, $$"""{"components":[{{total}},{"type":10,"content":"41st"}]}""");
+        var tooMany = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            $$"""{"components":[{{total}},{"type":10,"content":"41st"}]}"""
+        );
         var button = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
 
         // flags: 0 cannot take the flag away: the message is still judged by the V2 rules and still has it.
-        using var cleared = await SendRawAsync(rest, HttpMethod.Patch, route, """{"flags":0,"components":[{"type":10,"content":"again"}]}""");
+        using var cleared = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":0,"components":[{"type":10,"content":"again"}]}"""
+        );
 
         Assert.Equal(10, text.RootElement.GetProperty("components")[0].GetProperty("type").GetInt32());
         Assert.Equal(6, rows.RootElement.GetProperty("components").GetArrayLength());
@@ -357,7 +478,8 @@ public sealed class MessageComponentValidationTests
         AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
         Assert.Equal(
             """Value of field "type" must be one of (1, 9, 10, 12, 13, 14, 17).""",
-            Assert.Single(FieldErrors(button, "components", "0", "type")).Message);
+            Assert.Single(FieldErrors(button, "components", "0", "type")).Message
+        );
         Assert.Equal(32768, cleared.RootElement.GetProperty("flags").GetInt32() & 32768);
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.True(read.Flags.HasFlag(MessageFlags.IsComponentsV2));
@@ -371,11 +493,20 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
 
         // IS_COMPONENTS_V2 can be set by an edit, never removed (message.mdx, Edit Message). Not judged here (M2-06): the content next to it.
-        using var set = await SendRawAsync(rest, HttpMethod.Patch, route, """{"flags":32768,"content":null,"components":[{"type":10,"content":"v2"}]}""");
+        using var set = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            """{"flags":32768,"content":null,"components":[{"type":10,"content":"v2"}]}"""
+        );
         using var next = await SendRawAsync(rest, HttpMethod.Patch, route, """{"components":[{"type":10,"content":"still v2"}]}""");
 
         Assert.Equal(32768, set.RootElement.GetProperty("flags").GetInt32() & 32768);
@@ -392,10 +523,18 @@ public sealed class MessageComponentValidationTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Panel", Components = [Row(Confirm())] }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(Confirm())] },
+            cancellationToken: Ct
+        );
 
         var button = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"flags":32768,"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"flags":32768,"components":[{"type":2,"style":1,"custom_id":"a"}]}"""
+        );
 
         AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
     }
@@ -414,7 +553,8 @@ public sealed class MessageComponentValidationTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"content":"","components":[{"type":1,"components":[{"type":2,"style":1},{"type":2,"style":5}]},{"type":1,"components":[]}]}""");
+            """{"content":"","components":[{"type":1,"components":[{"type":2,"style":1},{"type":2,"style":5}]},{"type":1,"components":[]}]}"""
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(exception, "components", "0", "components", "0", "custom_id")).Code);

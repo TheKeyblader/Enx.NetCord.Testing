@@ -34,8 +34,9 @@ internal sealed partial class ProbeConfiguration
             if (IsTokenKey(key))
             {
                 throw new ProbeConfigurationException(
-                    $"The configuration key '{key}' looks like a token. The tool never reads a token from a configuration source: " +
-                    "remove the key (user-secrets or ENX_PROBE_* variables), regenerate the token in the developer portal, and type it when the tool asks.");
+                    $"The configuration key '{key}' looks like a token. The tool never reads a token from a configuration source: "
+                        + "remove the key (user-secrets or ENX_PROBE_* variables), regenerate the token in the developer portal, and type it when the tool asks."
+                );
             }
 
             if (string.IsNullOrWhiteSpace(value))
@@ -46,8 +47,9 @@ internal sealed partial class ProbeConfiguration
             if (Redactor.TryFindLeak(value, out var family))
             {
                 throw new ProbeConfigurationException(
-                    $"The value of the configuration key '{key}' has the shape of a {family.ToString().ToLowerInvariant()} token. The tool never reads a token from " +
-                    "a configuration source: remove the key, regenerate the token in the developer portal, and type it when the tool asks.");
+                    $"The value of the configuration key '{key}' has the shape of a {family.ToString().ToLowerInvariant()} token. The tool never reads a token from "
+                        + "a configuration source: remove the key, regenerate the token in the developer portal, and type it when the tool asks."
+                );
             }
 
             if (IsIdKey(key) && !Snowflake().IsMatch(value))
@@ -100,7 +102,11 @@ internal sealed partial class ProbeConfiguration
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (key, value) in _values.Where(p => IsIdKey(p.Key)))
             {
-                map[key == "ApplicationId" ? "$APP" : key == "SecondBot:ApplicationId" ? "$SECONDAPP" : "$" + key[(key.IndexOf(':') + 1)..]] = value;
+                map[
+                    key == "ApplicationId" ? "$APP"
+                    : key == "SecondBot:ApplicationId" ? "$SECONDAPP"
+                    : "$" + key[(key.IndexOf(':') + 1)..]
+                ] = value;
             }
 
             return map;
@@ -130,7 +136,9 @@ internal sealed partial class ProbeConfiguration
     ];
 
     private IEnumerable<KeyValuePair<string, string>> Section(string section) =>
-        _values.Where(p => p.Key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase);
+        _values
+            .Where(p => p.Key.StartsWith(section + ":", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase);
 
     private static bool IsIdKey(string key) =>
         key.Equals("ApplicationId", StringComparison.OrdinalIgnoreCase)

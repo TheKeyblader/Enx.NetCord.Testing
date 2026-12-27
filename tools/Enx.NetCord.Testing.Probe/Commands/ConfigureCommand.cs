@@ -9,7 +9,8 @@ internal static class ConfigureCommand
     /// <summary>Prompts for each known key; an empty answer keeps the current value.</summary>
     public static int Run(ProbeServices services)
     {
-        var store = services.ConfigurationStore ?? throw new ProbeRefusalException("the IDs store is not available in this build of the tool");
+        var store = services.ConfigurationStore
+            ?? throw new ProbeRefusalException("the IDs store is not available in this build of the tool");
         var current = store.Load();
         var changes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -26,7 +27,9 @@ internal static class ConfigureCommand
 
             if (ProbeConfiguration.IsTokenKey(key) || LooksLikeToken(answer))
             {
-                throw new ProbeRefusalException("that looks like a token: nothing was saved. Regenerate that token in the developer portal.");
+                throw new ProbeRefusalException(
+                    "that looks like a token: nothing was saved. Regenerate that token in the developer portal."
+                );
             }
 
             changes[key] = answer;

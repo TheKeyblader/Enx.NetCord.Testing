@@ -16,13 +16,16 @@ public sealed class RegisteredCommandInteractionTests
     private static async Task<ulong> InvokeAsync(FakeDiscord discord, string name, ulong user, ulong channel)
     {
         ulong id = 0;
-        await discord.Interactions.SlashCommand(name, user, channel).ExecuteAsync(
-            i =>
-            {
-                id = ((SlashCommandInteraction)i).Data.Id;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand(name, user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    id = ((SlashCommandInteraction)i).Data.Id;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
         return id;
     }
 
@@ -35,7 +38,11 @@ public sealed class RegisteredCommandInteractionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("ping", "Ping"), cancellationToken: Ct);
+        var registered = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("ping", "Ping"),
+            cancellationToken: Ct
+        );
 
         var id = await InvokeAsync(discord, "ping", alice, general.Id);
 
@@ -54,8 +61,17 @@ public sealed class RegisteredCommandInteractionTests
         var otherGeneral = other.TextChannel("general");
         var bob = other.Member("bob");
         using var rest = discord.CreateRestClient();
-        var global = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("ping", "Global"), cancellationToken: Ct);
-        var local = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("ping", "Local"), cancellationToken: Ct);
+        var global = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("ping", "Global"),
+            cancellationToken: Ct
+        );
+        var local = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("ping", "Local"),
+            cancellationToken: Ct
+        );
 
         Assert.Equal(local.Id, await InvokeAsync(discord, "ping", alice, general.Id));
         Assert.Equal(global.Id, await InvokeAsync(discord, "ping", bob, otherGeneral.Id));
@@ -70,7 +86,11 @@ public sealed class RegisteredCommandInteractionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("ping", "Ping"), cancellationToken: Ct);
+        var registered = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("ping", "Ping"),
+            cancellationToken: Ct
+        );
         await rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, registered.Id, cancellationToken: Ct);
 
         var id = await InvokeAsync(discord, "ping", alice, general.Id);
@@ -90,7 +110,12 @@ public sealed class RegisteredCommandInteractionTests
         var alice = guild.Member("alice");
         var other = discord.Seed.Guild("Other");
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, other.Id, new SlashCommandProperties("other", "Other"), cancellationToken: Ct);
+        var registered = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            other.Id,
+            new SlashCommandProperties("other", "Other"),
+            cancellationToken: Ct
+        );
 
         var first = await InvokeAsync(discord, "ping", alice, general.Id);
         var second = await InvokeAsync(discord, "ping", alice, general.Id);

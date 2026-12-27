@@ -21,12 +21,20 @@ public sealed class SeedChannelTests
 
         Assert.Equal(ChannelKind.GuildCategory, discord.State.FindChannel(lobby.Id)!.Kind);
         Assert.All(
-            new[] { (general.Id, ChannelKind.GuildText), (news.Id, ChannelKind.GuildAnnouncement), (voice.Id, ChannelKind.GuildVoice), (stage.Id, ChannelKind.GuildStageVoice), (forum.Id, ChannelKind.GuildForum) },
+            new[]
+            {
+                (general.Id, ChannelKind.GuildText),
+                (news.Id, ChannelKind.GuildAnnouncement),
+                (voice.Id, ChannelKind.GuildVoice),
+                (stage.Id, ChannelKind.GuildStageVoice),
+                (forum.Id, ChannelKind.GuildForum),
+            },
             pair =>
             {
                 var snapshot = discord.State.FindChannel(pair.Item1)!;
                 Assert.Equal((pair.Item2, lobby.Id, guild.Id), (snapshot.Kind, snapshot.ParentId, snapshot.GuildId));
-            });
+            }
+        );
     }
 
     [Fact]
@@ -46,7 +54,16 @@ public sealed class SeedChannelTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
 
-        var memes = guild.TextChannel("memes", options: new() { Nsfw = true, Topic = "18+", Position = 7, Slowmode = 9 });
+        var memes = guild.TextChannel(
+            "memes",
+            options: new()
+            {
+                Nsfw = true,
+                Topic = "18+",
+                Position = 7,
+                Slowmode = 9,
+            }
+        );
 
         var snapshot = discord.State.FindChannel(memes.Id)!;
         Assert.Equal((true, "18+", 7, 9), (snapshot.Nsfw, snapshot.Topic, snapshot.Position, snapshot.RateLimitPerUser));
@@ -177,6 +194,6 @@ public sealed class SeedChannelTests
         Assert.Throws<InvalidOperationException>(() => orphan.TextChannel("x"));
     }
 
-    private static List<StateChange> StateTestSupportDrain(ChangeSubscription subscription)
-        => Tests.State.StateTestSupport.Drain(subscription);
+    private static List<StateChange> StateTestSupportDrain(ChangeSubscription subscription) =>
+        Tests.State.StateTestSupport.Drain(subscription);
 }

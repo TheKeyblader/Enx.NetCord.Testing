@@ -26,13 +26,12 @@ public sealed class RestPipelineAttachmentTests
     // The path is already built from IDs: NetCord takes it as a route without arguments.
     private static FormattableString Route(string path) => FormattableStringFactory.Create(path);
 
-    private static RestValidation Validate(FakeRestRequest request)
-        => request.Body is { } body && Encoding.UTF8.GetString(body.Content.Span).Contains("bad", StringComparison.Ordinal)
+    private static RestValidation Validate(FakeRestRequest request) =>
+        request.Body is { } body && Encoding.UTF8.GetString(body.Content.Span).Contains("bad", StringComparison.Ordinal)
             ? DiscordError.InvalidJson()
             : RestValidation.Valid("ok");
 
-    private static ulong? ScopeOf(FakeRestRequest request)
-        => request.TryGetScope(out var scope) ? scope.Id : null;
+    private static ulong? ScopeOf(FakeRestRequest request) => request.TryGetScope(out var scope) ? scope.Id : null;
 
     /// <summary>What the hook saw of the request it was handed.</summary>
     private sealed record Seen(IReadOnlyDictionary<string, string> Parameters, object? Payload, ulong? ScopeId);
@@ -44,11 +43,12 @@ public sealed class RestPipelineAttachmentTests
 
         public ulong? Answer { get; set; } = Attached;
 
-        public RestInteractionAttacher Attacher => request =>
-        {
-            Calls.Add(new Seen(request.RouteParameters, request.Payload, ScopeOf(request)));
-            return Answer;
-        };
+        public RestInteractionAttacher Attacher =>
+            request =>
+            {
+                Calls.Add(new Seen(request.RouteParameters, request.Payload, ScopeOf(request)));
+                return Answer;
+            };
     }
 
     /// <summary>A harness with a validated message route and a token route, both attached.</summary>
@@ -64,16 +64,22 @@ public sealed class RestPipelineAttachmentTests
                     RouteBinding.Of(
                         WebhookKey,
                         _ => RestResult.NoContent(),
-                        interactionAttacher: request => request.RouteParameters["webhook_token"] == SecretToken ? Attached : null),
+                        interactionAttacher: request => request.RouteParameters["webhook_token"] == SecretToken ? Attached : null
+                    ),
                 ],
-                defaultBindings: false);
+                defaultBindings: false
+            );
         }
 
         public Spy Spy { get; }
 
         public RestTestHarness Harness { get; }
 
-        public async Task<HttpStatusCode> SendMessageAsync(string body, string? authorization = "Bot " + RestTestHarness.BotRawToken, CancellationToken cancellationToken = default)
+        public async Task<HttpStatusCode> SendMessageAsync(
+            string body,
+            string? authorization = "Bot " + RestTestHarness.BotRawToken,
+            CancellationToken cancellationToken = default
+        )
         {
             using var content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await Harness.SendRawAsync(
@@ -81,7 +87,8 @@ public sealed class RestPipelineAttachmentTests
                 "/channels/1/messages",
                 authorization,
                 content,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken
+            );
             return response.StatusCode;
         }
 
@@ -252,12 +259,22 @@ public sealed class RestPipelineAttachmentTests
     }
 
     // A route that declares a scope: the hook is handed the request as the pipeline last saw it (step 2 bis, then step 3).
-    private static FakeDiscord CreateScopedFake(Spy spy)
-        => FakeDiscord.Create(
+    private static FakeDiscord CreateScopedFake(Spy spy) =>
+        FakeDiscord.Create(
             null,
             RouteTable.Create(
                 RouteInventory.All,
-                [RouteBinding.Of(MessagesKey, _ => RestResult.NoContent(), Validate, scope: RouteScope.Channel(), interactionAttacher: spy.Attacher)]));
+                [
+                    RouteBinding.Of(
+                        MessagesKey,
+                        _ => RestResult.NoContent(),
+                        Validate,
+                        scope: RouteScope.Channel(),
+                        interactionAttacher: spy.Attacher
+                    ),
+                ]
+            )
+        );
 
     [Fact]
     public async Task SendAsync_ScopedRouteHandlerAnswers_HookSeesTheResolvedScopeAndThePayload()
@@ -267,7 +284,12 @@ public sealed class RestPipelineAttachmentTests
         var channel = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, Json("{}"), Route($"/channels/{channel.Id}/messages"), cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            Json("{}"),
+            Route($"/channels/{channel.Id}/messages"),
+            cancellationToken: Ct
+        );
 
         var seen = Assert.Single(spy.Calls);
         Assert.Equal(channel.Id, seen.ScopeId);
@@ -283,8 +305,9 @@ public sealed class RestPipelineAttachmentTests
         var channel = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Post, Json("bad"), Route($"/channels/{channel.Id}/messages"), cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Post, Json("bad"), Route($"/channels/{channel.Id}/messages"), cancellationToken: Ct)
+        );
 
         var seen = Assert.Single(spy.Calls);
         Assert.Equal(channel.Id, seen.ScopeId);
@@ -299,8 +322,9 @@ public sealed class RestPipelineAttachmentTests
         await using var discord = CreateScopedFake(spy);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Post, Json("bad"), Route("/channels/1/messages"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Post, Json("bad"), Route("/channels/1/messages"), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10003), (exception.StatusCode, exception.Error!.Code));
         var seen = Assert.Single(spy.Calls);
@@ -319,7 +343,12 @@ public sealed class RestPipelineAttachmentTests
         using var rest = discord.CreateRestClient();
         var armed = discord.Journal.ArmAttachedSignal();
 
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, Json("{}"), Route($"/channels/{channel.Id}/messages"), cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            Json("{}"),
+            Route($"/channels/{channel.Id}/messages"),
+            cancellationToken: Ct
+        );
 
         Assert.True(armed.IsCompleted);
         Assert.Single(discord.Journal.SnapshotAttachedTo(Attached));
@@ -334,7 +363,12 @@ public sealed class RestPipelineAttachmentTests
         using var rest = discord.CreateRestClient();
         var armed = discord.Journal.ArmAttachedSignal();
 
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, Json("{}"), Route($"/channels/{channel.Id}/messages"), cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            Json("{}"),
+            Route($"/channels/{channel.Id}/messages"),
+            cancellationToken: Ct
+        );
 
         Assert.False(armed.IsCompleted);
         Assert.Empty(discord.Journal.SnapshotAttachedTo(Attached));

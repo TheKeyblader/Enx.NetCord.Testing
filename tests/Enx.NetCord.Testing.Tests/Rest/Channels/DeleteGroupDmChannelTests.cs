@@ -62,7 +62,10 @@ public sealed class DeleteGroupDmChannelTests
         await rest.DeleteChannelAsync(group.Id, cancellationToken: Ct);
 
         var change = Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription)));
-        Assert.Equal((group.Id, "Raid", ChannelKind.GroupDm, (ulong?)null), (change.Channel.Id, change.Channel.Name, change.Channel.Kind, change.Channel.GuildId));
+        Assert.Equal(
+            (group.Id, "Raid", ChannelKind.GroupDm, (ulong?)null),
+            (change.Channel.Id, change.Channel.Name, change.Channel.Kind, change.Channel.GuildId)
+        );
         Assert.Equal([alice], change.Channel.RecipientIds.AsEnumerable());
     }
 

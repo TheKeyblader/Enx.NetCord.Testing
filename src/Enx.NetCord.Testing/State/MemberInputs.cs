@@ -19,7 +19,8 @@ internal sealed record UpdateMemberInput(
     Change<string> Avatar = default,
     Change<string> Banner = default,
     TimeSpan? TimeoutDuration = null,
-    Change<ulong?> ChannelId = default);
+    Change<ulong?> ChannelId = default
+);
 
 // What a new membership starts with (CreateUserAndMember, AddMember): no role but @everyone, no nickname, no timeout and the
 // clock's instant unless said otherwise. TimedOutFor is counted from the instant of the mutation.
@@ -27,4 +28,5 @@ internal sealed record MemberFixture(
     IReadOnlyList<ulong>? RoleIds = null,
     string? Nick = null,
     TimeSpan? TimedOutFor = null,
-    DateTimeOffset? JoinedAt = null);
+    DateTimeOffset? JoinedAt = null
+);

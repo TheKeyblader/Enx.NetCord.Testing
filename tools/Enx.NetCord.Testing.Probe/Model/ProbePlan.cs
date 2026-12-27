@@ -54,7 +54,8 @@ internal sealed record ProbeRequestSpec(
     IReadOnlyList<KeyValuePair<string, string>> Headers,
     bool KeepAllowedMentions,
     string? RawBody = null,
-    IReadOnlyList<KeyValuePair<string, Ref>>? RefQuery = null);
+    IReadOnlyList<KeyValuePair<string, Ref>>? RefQuery = null
+);
 
 /// <summary>A value kept from a response.</summary>
 /// <param name="Path">Dotted path in the response body.</param>
@@ -92,7 +93,8 @@ internal sealed record ProbeStep(
     GatewayHandle? Handle = null,
     RawExchange? Exchange = null,
     DispatchSpec? Dispatches = null,
-    SeriesSpec? Series = null);
+    SeriesSpec? Series = null
+);
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
 /// <param name="Kind">The kind (<c>channel</c>).</param>
@@ -118,7 +120,8 @@ internal sealed record ProbePlan(
     IReadOnlyList<SetupResource> Setup,
     IReadOnlyList<ProbeStep> Steps,
     IReadOnlyList<GatewayHandle>? DeclaredGateways = null,
-    IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null)
+    IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null
+)
 {
     /// <summary>The NetCord Gateway clients the scenario declares.</summary>
     public IReadOnlyList<GatewayHandle> Gateways => DeclaredGateways ?? [];

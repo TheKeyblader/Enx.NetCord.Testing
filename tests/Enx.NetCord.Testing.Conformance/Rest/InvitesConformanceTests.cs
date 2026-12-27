@@ -23,7 +23,16 @@ public sealed class InvitesConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var invite = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 3600, MaxUses = 5, Temporary = true }, cancellationToken: Ct);
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties
+            {
+                MaxAge = 3600,
+                MaxUses = 5,
+                Temporary = true,
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal((3600, 5, true, general.Id), (invite.MaxAge, invite.MaxUses, invite.Temporary, invite.Channel!.Id));
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/invites");
@@ -39,7 +48,11 @@ public sealed class InvitesConformanceTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var invite = await rest.CreateGuildChannelInviteAsync(voice.Id, new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice }, cancellationToken: Ct);
+        var invite = await rest.CreateGuildChannelInviteAsync(
+            voice.Id,
+            new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice },
+            cancellationToken: Ct
+        );
 
         Assert.Equal(alice, invite.TargetUser!.Id);
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/invites");
@@ -54,7 +67,9 @@ public sealed class InvitesConformanceTests
         var category = discord.Seed.Guild("Test").Category("Info");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(category.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelInviteAsync(category.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50024), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/invites");

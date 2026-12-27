@@ -111,7 +111,10 @@ public sealed class GetGuildTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        using var json = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}", $"?with_counts={raw}", cancellationToken: Ct), Ct);
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}", $"?with_counts={raw}", cancellationToken: Ct),
+            Ct
+        );
 
         Assert.Equal(expected, json.RootElement.TryGetProperty("approximate_member_count", out _));
     }
@@ -125,8 +128,9 @@ public sealed class GetGuildTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}", "?with_counts=maybe", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}", "?with_counts=maybe", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "with_counts"));
         // Observed on Discord, 2026-12-03 (UR-004, second run): GET /guilds/{id}?with_counts=maybe.
@@ -171,8 +175,9 @@ public sealed class GetGuildTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "guild_id")).Code);
     }

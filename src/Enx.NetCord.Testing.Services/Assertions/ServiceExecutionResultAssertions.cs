@@ -44,8 +44,7 @@ public static class ServiceExecutionResultAssertions
     /// <remarks>Equivalent to <see cref="ShouldHaveFailed{TFailResult}(ServiceExecutionResult)"/> with <see cref="IFailResult"/>.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="FakeDiscordAssertionException">The execution succeeded.</exception>
-    public static IFailResult ShouldHaveFailed(this ServiceExecutionResult result)
-        => ShouldHaveFailed<IFailResult>(result);
+    public static IFailResult ShouldHaveFailed(this ServiceExecutionResult result) => ShouldHaveFailed<IFailResult>(result);
 
     /// <summary>Asserts that the execution failed with a result of the given type, or of a type derived from it.</summary>
     /// <typeparam name="TFailResult">
@@ -69,10 +68,11 @@ public static class ServiceExecutionResultAssertions
         return Judge(result).EnsureFailed<TFailResult>();
     }
 
-    private static ExecutionVerdict Judge(ServiceExecutionResult result)
-        => new(
+    private static ExecutionVerdict Judge(ServiceExecutionResult result) =>
+        new(
             string.Create(CultureInfo.InvariantCulture, $"the execution of interaction {result.Interaction.InteractionId}"),
             nameof(FakeDiscordServices.ExecuteAsync),
             result.Execution,
-            result.Interaction);
+            result.Interaction
+        );
 }

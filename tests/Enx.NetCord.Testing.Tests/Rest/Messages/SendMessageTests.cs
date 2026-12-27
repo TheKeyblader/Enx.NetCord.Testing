@@ -34,7 +34,10 @@ public sealed class SendMessageTests
         Assert.Empty(message.Attachments);
         var read = await rest.GetMessageAsync(general.Id, message.Id, cancellationToken: Ct);
         Assert.Equal("hello", read.Content);
-        Assert.Equal(message.Id, Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct)).LastMessageId);
+        Assert.Equal(
+            message.Id,
+            Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct)).LastMessageId
+        );
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages");
     }
 
@@ -96,11 +99,20 @@ public sealed class SendMessageTests
                         Footer = new EmbedFooterProperties { Text = "footer", IconUrl = "https://example.test/f.png" },
                         Author = new EmbedAuthorProperties { Name = "someone" },
                         Image = "https://example.test/i.png",
-                        Fields = [new EmbedFieldProperties { Name = "n", Value = "v", Inline = true }],
+                        Fields =
+                        [
+                            new EmbedFieldProperties
+                            {
+                                Name = "n",
+                                Value = "v",
+                                Inline = true,
+                            },
+                        ],
                     },
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var embed = Assert.Single(message.Embeds);
         Assert.Equal(EmbedType.Rich, embed.Type);
@@ -127,7 +139,8 @@ public sealed class SendMessageTests
         var message = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Embeds = [new EmbedProperties { Title = "only" }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(string.Empty, message.Content);
         Assert.Equal("only", Assert.Single(message.Embeds).Title);
@@ -149,7 +162,8 @@ public sealed class SendMessageTests
                 Tts = true,
                 Flags = MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications | MessageFlags.Crossposted,
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications, message.Flags);
         Assert.True(message.IsTts);
@@ -186,7 +200,8 @@ public sealed class SendMessageTests
         var message = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = $"<@{aliceId}> @everyone", AllowedMentions = AllowedMentionsProperties.None },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Empty(message.MentionedUsers);
         Assert.False(message.MentionEveryone);
@@ -208,9 +223,15 @@ public sealed class SendMessageTests
             new MessageProperties
             {
                 Content = $"<@{aliceId}> <@{bobId}>",
-                AllowedMentions = new AllowedMentionsProperties { AllowedUsers = [bobId], AllowedRoles = [], Everyone = false },
+                AllowedMentions = new AllowedMentionsProperties
+                {
+                    AllowedUsers = [bobId],
+                    AllowedRoles = [],
+                    Everyone = false,
+                },
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(bobId, Assert.Single(message.MentionedUsers).Id);
     }
@@ -229,7 +250,8 @@ public sealed class SendMessageTests
         var reply = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(original) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(MessageType.Reply, reply.Type);
         Assert.Equal(original, reply.MessageReference!.MessageId);
@@ -257,7 +279,8 @@ public sealed class SendMessageTests
                 MessageReference = MessageReferenceProperties.Reply(original),
                 AllowedMentions = new AllowedMentionsProperties { ReplyMention = false },
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Empty(reply.MentionedUsers);
         Assert.Equal(MessageType.Reply, reply.Type);
@@ -271,10 +294,13 @@ public sealed class SendMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(999) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(999) },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("MESSAGE_REFERENCE_UNKNOWN_MESSAGE", Assert.Single(FieldErrors(exception, "message_reference")).Code);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
@@ -291,7 +317,8 @@ public sealed class SendMessageTests
         var message = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(999, failIfNotExists: false) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(MessageType.Default, message.Type);
         Assert.Null(message.MessageReference);
@@ -308,10 +335,13 @@ public sealed class SendMessageTests
         var elsewhere = other.Message("there", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(elsewhere) },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(elsewhere) },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
     }
@@ -324,8 +354,24 @@ public sealed class SendMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var first = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "a", Nonce = new NonceProperties("n-1") { Unique = false } }, cancellationToken: Ct);
-        var second = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "a", Nonce = new NonceProperties("n-1") { Unique = false } }, cancellationToken: Ct);
+        var first = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Content = "a",
+                Nonce = new NonceProperties("n-1") { Unique = false },
+            },
+            cancellationToken: Ct
+        );
+        var second = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Content = "a",
+                Nonce = new NonceProperties("n-1") { Unique = false },
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal("n-1", first.Nonce);
         Assert.NotEqual(first.Id, second.Id);
@@ -341,7 +387,11 @@ public sealed class SendMessageTests
         using var subscription = discord.State.SubscribeGateway();
 
         var first = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "a", Nonce = "same" }, cancellationToken: Ct);
-        var second = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "b", Nonce = "same" }, cancellationToken: Ct);
+        var second = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "b", Nonce = "same" },
+            cancellationToken: Ct
+        );
 
         Assert.Equal(first.Id, second.Id);
         Assert.Equal("a", second.Content);
@@ -391,9 +441,13 @@ public sealed class SendMessageTests
     {
         using var harness = Users.UsersTestSupport.CreateRealRoutesHarness();
         var guild = harness.Context.State.CreateGuild(new CreateGuildInput("Test", WithBot: true)).Value.Guild;
-        var channel = harness.Context.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = harness
+            .Context.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var author = harness.Context.State.CreateUser(new CreateUserInput("alice"));
-        var existing = harness.Context.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, author.Id, "kept")).Value;
+        var existing = harness
+            .Context.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, author.Id, "kept"))
+            .Value;
         using var anonymous = harness.CreateClient(rawToken: null);
         using var stranger = harness.CreateClient("NDM.other.token");
 
@@ -462,12 +516,20 @@ public sealed class SendMessageTests
     [InlineData("""{"content":"hi","flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","allowed_mentions":5}""", "allowed_mentions", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","allowed_mentions":{"parse":["bots"]}}""", "allowed_mentions.parse.0", "ENUM_TYPE_COERCE")]
-    [InlineData("""{"content":"hi","allowed_mentions":{"parse":["users"],"users":["1"]}}""", "allowed_mentions", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE")]
+    [InlineData(
+        """{"content":"hi","allowed_mentions":{"parse":["users"],"users":["1"]}}""",
+        "allowed_mentions",
+        "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE"
+    )]
     [InlineData("""{"content":"hi","allowed_mentions":{"users":["abc"]}}""", "allowed_mentions.users.0", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","message_reference":{}}""", "message_reference.message_id", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"content":"hi","message_reference":{"message_id":"abc"}}""", "message_reference.message_id", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","message_reference":{"message_id":"1","type":2}}""", "message_reference.type", "BASE_TYPE_CHOICES")]
-    [InlineData("""{"content":"hi","message_reference":{"message_id":"1","type":1}}""", "message_reference.channel_id", "BASE_TYPE_REQUIRED")]
+    [InlineData(
+        """{"content":"hi","message_reference":{"message_id":"1","type":1}}""",
+        "message_reference.channel_id",
+        "BASE_TYPE_REQUIRED"
+    )]
     [InlineData("""{"content":"hi","nonce":true}""", "nonce", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","sticker_ids":["1","2","3","4"]}""", "sticker_ids", "BASE_TYPE_MAX_LENGTH")]
     public async Task SendRequest_InvalidField_Returns50035AtTheFieldPath(string body, string path, string code)
@@ -491,7 +553,9 @@ public sealed class SendMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, new string('x', 2001), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new string('x', 2001), cancellationToken: Ct)
+        );
         var accepted = await rest.SendMessageAsync(general.Id, new string('x', 2000), cancellationToken: Ct);
 
         var error = Assert.Single(FieldErrors(exception, "content"));
@@ -509,18 +573,39 @@ public sealed class SendMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var tooMany = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Embeds = Enumerable.Range(0, 11).Select(i => new EmbedProperties { Title = $"e{i}" }) },
-            cancellationToken: Ct));
-        var longTitle = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Embeds = [new EmbedProperties { Title = new string('t', 257), Description = new string('d', 4097) }] },
-            cancellationToken: Ct));
-        var tooManyFields = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties { Embeds = [new EmbedProperties { Fields = Enumerable.Range(0, 26).Select(i => new EmbedFieldProperties { Name = "n", Value = "v" }) }] },
-            cancellationToken: Ct));
+        var tooMany = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { Embeds = Enumerable.Range(0, 11).Select(i => new EmbedProperties { Title = $"e{i}" }) },
+                cancellationToken: Ct
+            )
+        );
+        var longTitle = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Embeds = [new EmbedProperties { Title = new string('t', 257), Description = new string('d', 4097) }],
+                },
+                cancellationToken: Ct
+            )
+        );
+        var tooManyFields = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Embeds =
+                    [
+                        new EmbedProperties
+                        {
+                            Fields = Enumerable.Range(0, 26).Select(i => new EmbedFieldProperties { Name = "n", Value = "v" }),
+                        },
+                    ],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(tooMany, "embeds")).Code);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(longTitle, "embeds", "0", "title")).Code);
@@ -538,8 +623,9 @@ public sealed class SendMessageTests
         using var rest = discord.CreateRestClient();
         EmbedProperties Big() => new() { Description = new string('d', 3500) };
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Embeds = [Big(), Big()] }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Embeds = [Big(), Big()] }, cancellationToken: Ct)
+        );
 
         Assert.Equal("MAX_EMBED_SIZE_EXCEEDED", Assert.Single(FieldErrors(exception, "embeds")).Code);
     }
@@ -578,13 +664,22 @@ public sealed class SendMessageTests
     [InlineData("""{"author":{"name":"n","url":"mailto:a"}}""", "author.url", "mailto", true)]
     [InlineData("""{"thumbnail":{"url":"data:x"}}""", "thumbnail.url", "data", true)]
     public async Task SendRequest_EmbedUrlWithoutASupportedScheme_ReturnsTheSchemeErrorThenTheUrlError(
-        string embed, string field, string scheme, bool malformed)
+        string embed,
+        string field,
+        string scheme,
+        bool malformed
+    )
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"embeds":[{{embed}}]}""");
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"embeds":[{{embed}}]}"""
+        );
 
         var errors = FieldErrors(exception, ["embeds", "0", .. field.Split('.')]);
         (string, string)[] expected =
@@ -606,14 +701,29 @@ public sealed class SendMessageTests
         using var rest = discord.CreateRestClient();
 
         var unknown = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"hi","allowed_mentions":{"parse":["bots"]}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"content":"hi","allowed_mentions":{"parse":["bots"]}}"""
+        );
         var exclusive = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"hi","allowed_mentions":{"parse":["users","roles"],"users":["1"],"roles":["2"]}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"content":"hi","allowed_mentions":{"parse":["users","roles"],"users":["1"],"roles":["2"]}}"""
+        );
 
-        Assert.Equal("Value \"bots\" is not a valid enum value.", Assert.Single(FieldErrors(unknown, "allowed_mentions", "parse", "0")).Message);
         Assert.Equal(
-            ["parse:[\"users\"] and users: [ids...] are mutually exclusive.", "parse:[\"roles\"] and roles: [ids...] are mutually exclusive."],
-            FieldErrors(exclusive, "allowed_mentions").Select(e => e.Message));
+            "Value \"bots\" is not a valid enum value.",
+            Assert.Single(FieldErrors(unknown, "allowed_mentions", "parse", "0")).Message
+        );
+        Assert.Equal(
+            [
+                "parse:[\"users\"] and users: [ids...] are mutually exclusive.",
+                "parse:[\"roles\"] and roles: [ids...] are mutually exclusive.",
+            ],
+            FieldErrors(exclusive, "allowed_mentions").Select(e => e.Message)
+        );
     }
 
     // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8), extrapolated for a string.
@@ -634,7 +744,12 @@ public sealed class SendMessageTests
         using var rest = discord.CreateRestClient();
         using var gateway = await Tests.Gateway.DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
 
-        using var created = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"a","nonce":{{nonce}}}""");
+        using var created = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"a","nonce":{{nonce}}}"""
+        );
         var id = ulong.Parse(created.RootElement.GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
         using var read = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{id}");
         using var listed = await GetRawAsync(rest, $"/channels/{general.Id}/messages");
@@ -661,9 +776,17 @@ public sealed class SendMessageTests
         using var rest = discord.CreateRestClient();
 
         using var created = await SendRawAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"a","nonce":{{first}},"enforce_nonce":true}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"a","nonce":{{first}},"enforce_nonce":true}"""
+        );
         using var repeated = await SendRawAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"b","nonce":{{second}},"enforce_nonce":true}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"b","nonce":{{second}},"enforce_nonce":true}"""
+        );
 
         Assert.Equal(created.RootElement.GetProperty("id").GetString(), repeated.RootElement.GetProperty("id").GetString());
         Assert.Equal(kind, repeated.RootElement.GetProperty("nonce").ValueKind);
@@ -695,7 +818,12 @@ public sealed class SendMessageTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{general.Id}/messages", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                content,
+                $"/channels/{general.Id}/messages",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
@@ -721,7 +849,8 @@ public sealed class SendMessageTests
                     new AttachmentProperties("second.bin", new MemoryStream(new byte[300])),
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("with a file", message.Content);
         Assert.Equal(2, message.Attachments.Count);
@@ -748,7 +877,8 @@ public sealed class SendMessageTests
         var message = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Attachments = [new AttachmentProperties("only.txt", new MemoryStream([1, 2, 3]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(string.Empty, message.Content);
         Assert.Equal(3, Assert.Single(message.Attachments).Size);
@@ -765,7 +895,8 @@ public sealed class SendMessageTests
         var message = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Attachments = [new AttachmentProperties("é à.txt", new MemoryStream([1]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("é à.txt", Assert.Single(message.Attachments).FileName);
     }
@@ -779,7 +910,14 @@ public sealed class SendMessageTests
         using var rest = discord.CreateRestClient();
         using var content = new MultipartFormDataContent
         {
-            { new StringContent("""{"content":"gaps","attachments":[{"id":5,"filename":"five.txt","description":"the sixth"}]}""", Encoding.UTF8, "application/json"), "payload_json" },
+            {
+                new StringContent(
+                    """{"content":"gaps","attachments":[{"id":5,"filename":"five.txt","description":"the sixth"}]}""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+                "payload_json"
+            },
             { new ByteArrayContent([1]), "files[0]", "zero.txt" },
             { new ByteArrayContent([1, 2, 3, 4, 5]), "files[5]", "ignored-name.txt" },
         };
@@ -795,7 +933,12 @@ public sealed class SendMessageTests
 
     private static async Task<System.Text.Json.JsonDocument> SendMultipartAsync(RestClient rest, HttpContent content, ulong channelId)
     {
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{channelId}/messages", cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            content,
+            $"/channels/{channelId}/messages",
+            cancellationToken: Ct
+        );
         return await System.Text.Json.JsonDocument.ParseAsync(stream, cancellationToken: Ct);
     }
 
@@ -810,7 +953,8 @@ public sealed class SendMessageTests
         await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "c", Attachments = [new AttachmentProperties("f.txt", new MemoryStream([9, 9]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var recorded = Assert.Single(discord.Recorded.Requests);
         Assert.Equal("c", recorded.RequestBody!.Value.GetProperty("content").GetString());
@@ -826,14 +970,20 @@ public sealed class SendMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties
-            {
-                Content = "many",
-                Attachments = Enumerable.Range(0, 11).Select(i => new AttachmentProperties($"f{i}.txt", new MemoryStream([1]))).ToArray(),
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Content = "many",
+                    Attachments = Enumerable
+                        .Range(0, 11)
+                        .Select(i => new AttachmentProperties($"f{i}.txt", new MemoryStream([1])))
+                        .ToArray(),
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "attachments")).Code);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);

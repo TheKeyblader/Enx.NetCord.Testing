@@ -7,8 +7,7 @@ namespace Enx.NetCord.Testing.Rest;
 /// </summary>
 internal sealed class RouteTable
 {
-    private static readonly Lazy<RouteTable> DefaultTable = new(
-        static () => Create(RouteInventory.All, RestRoutes.Bindings));
+    private static readonly Lazy<RouteTable> DefaultTable = new(static () => Create(RouteInventory.All, RestRoutes.Bindings));
 
     private readonly Dictionary<string, RouteEntry> _byKey;
     private readonly Dictionary<int, List<TemplateNode>> _bySegmentCount;
@@ -84,8 +83,10 @@ internal sealed class RouteTable
             {
                 problems.Add($"duplicate binding '{binding.Key}'");
             }
-            else if (binding.Scope is { } scope
-                && !templates[binding.Key].Any(segment => segment.IsParameter && segment.Value == scope.Parameter))
+            else if (
+                binding.Scope is { } scope
+                && !templates[binding.Key].Any(segment => segment.IsParameter && segment.Value == scope.Parameter)
+            )
             {
                 problems.Add($"binding '{binding.Key}' declares the scope parameter '{scope.Parameter}', which its template does not have");
             }
@@ -130,7 +131,8 @@ internal sealed class RouteTable
                 binding?.RefusalRecorder,
                 binding?.Scope,
                 binding?.InteractionAttacher,
-                binding?.QueryReader);
+                binding?.QueryReader
+            );
             byKey[operation.Key] = entry;
 
             if (!nodes.TryGetValue(operation.Template, out var node))

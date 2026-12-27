@@ -149,8 +149,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>The default position: one more than the highest of the sorting group (all categories of the guild together), or 0.</summary>
     private int DefaultPosition(GuildEntity guild, ChannelSortGroup group)
     {
-        var positions = guild.ChannelIds
-            .Select(id => _channels[id])
+        var positions = guild
+            .ChannelIds.Select(id => _channels[id])
             .Where(channel => ChannelTraits.Of(channel.Kind).SortGroup == group)
             .Select(channel => channel.Position)
             .ToList();
@@ -212,7 +212,11 @@ internal sealed partial class FakeDiscordState
                     var allowed = AllowedConversions(caller, guild, kind);
                     if (!TryConvertKind(kind, type, allowed, out kind))
                     {
-                        return new StateFailure(StateFailureKind.InvalidChannelType, channel.Id, Choices: ChannelTraits.TypeChoicesOf(kind, allowed));
+                        return new StateFailure(
+                            StateFailureKind.InvalidChannelType,
+                            channel.Id,
+                            Choices: ChannelTraits.TypeChoicesOf(kind, allowed)
+                        );
                     }
                 }
 
@@ -228,10 +232,12 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.InvalidChannelName, channel.Id);
                 }
 
-                if (traits.TopicMaxLength > 0
+                if (
+                    traits.TopicMaxLength > 0
                     && input.ChangeTopic
                     && input.Topic is { } topic
-                    && topic.EnumerateRunes().Count() > traits.TopicMaxLength)
+                    && topic.EnumerateRunes().Count() > traits.TopicMaxLength
+                )
                 {
                     return new StateFailure(StateFailureKind.InvalidChannelTopic, channel.Id);
                 }
@@ -305,7 +311,10 @@ internal sealed partial class FakeDiscordState
                         changed = true;
                     }
 
-                    if (input.DefaultThreadRateLimitPerUser is { } threadSlowmode && channel.DefaultThreadRateLimitPerUser != threadSlowmode)
+                    if (
+                        input.DefaultThreadRateLimitPerUser is { } threadSlowmode
+                        && channel.DefaultThreadRateLimitPerUser != threadSlowmode
+                    )
                     {
                         channel.DefaultThreadRateLimitPerUser = threadSlowmode;
                         changed = true;
@@ -333,7 +342,10 @@ internal sealed partial class FakeDiscordState
                     var updated = forum with
                     {
                         DefaultSortOrder = input.ChangeDefaultSortOrder ? input.DefaultSortOrder : forum.DefaultSortOrder,
-                        DefaultForumLayout = kind == ChannelKind.GuildForum ? input.DefaultForumLayout ?? forum.DefaultForumLayout : forum.DefaultForumLayout,
+                        DefaultForumLayout =
+                            kind == ChannelKind.GuildForum
+                                ? input.DefaultForumLayout ?? forum.DefaultForumLayout
+                                : forum.DefaultForumLayout,
                     };
                     if (updated != forum)
                     {
@@ -397,8 +409,8 @@ internal sealed partial class FakeDiscordState
     /// not checked, like the visibility of a guild (amendment 04B of ADR 0004): this is a control on what the bot asks, not an invariant of the state.
     /// The single place where the conversion depends on the guild.
     /// </summary>
-    private static bool CanBecome(StateCaller caller, GuildEntity guild, ChannelKind target)
-        => caller == StateCaller.Fixture || target != ChannelKind.GuildAnnouncement || HasNewsFeature(guild);
+    private static bool CanBecome(StateCaller caller, GuildEntity guild, ChannelKind target) =>
+        caller == StateCaller.Fixture || target != ChannelKind.GuildAnnouncement || HasNewsFeature(guild);
 
     /// <summary>
     /// The single place that says no guild has the <c>NEWS</c> feature: guild features are not modeled before M4-REST-10 (UR-065), so the fake

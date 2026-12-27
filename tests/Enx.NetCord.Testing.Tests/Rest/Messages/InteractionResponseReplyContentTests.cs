@@ -18,8 +18,8 @@ public sealed class InteractionResponseReplyContentTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static FakeDiscord WithoutContentIntent()
-        => FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers });
+    private static FakeDiscord WithoutContentIntent() =>
+        FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers });
 
     [Theory]
     [InlineData(false)]
@@ -83,7 +83,8 @@ public sealed class InteractionResponseReplyContentTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "welcome", MessageReference = MessageReferenceProperties.Reply(reply) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
         foreach (var message in new[] { sent, read })
@@ -112,8 +113,13 @@ public sealed class InteractionResponseReplyContentTests
             await rest.DeleteMessageAsync(general.Id, response, cancellationToken: Ct);
         }
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, reply) }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, reply) },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Equal(160014, (int)exception.Error!.Code);
@@ -133,13 +139,16 @@ public sealed class InteractionResponseReplyContentTests
         var reply = general.Message("thanks", alice, options: new() { ReplyTo = response });
 
         RestMessage? read = null;
-        await discord.Interactions.MessageCommand("Bookmark", alice, reply).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
-                read = await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Bookmark", alice, reply)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
+                    read = await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal((reply, "thanks"), (read!.ReferencedMessage!.Id, read.ReferencedMessage.Content));
     }

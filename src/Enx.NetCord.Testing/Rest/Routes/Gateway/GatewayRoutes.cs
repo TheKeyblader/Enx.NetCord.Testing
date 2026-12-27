@@ -35,16 +35,13 @@ internal static class GatewayRoutes
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
-    [
-        RouteBinding.Of("GET /gateway", GetGateway),
-        RouteBinding.Of("GET /gateway/bot", GetGatewayBot),
-    ];
+    [RouteBinding.Of("GET /gateway", GetGateway), RouteBinding.Of("GET /gateway/bot", GetGatewayBot)];
 
-    private static RestResult GetGateway(FakeRestRequest request)
-        => RestResult.Ok(new GatewayResponse { Url = Url }, FakeDiscordJsonContext.Default.GatewayResponse);
+    private static RestResult GetGateway(FakeRestRequest request) =>
+        RestResult.Ok(new GatewayResponse { Url = Url }, FakeDiscordJsonContext.Default.GatewayResponse);
 
-    private static RestResult GetGatewayBot(FakeRestRequest request)
-        => RestResult.Ok(
+    private static RestResult GetGatewayBot(FakeRestRequest request) =>
+        RestResult.Ok(
             new GatewayBotResponse
             {
                 Url = Url,
@@ -57,5 +54,6 @@ internal static class GatewayRoutes
                     MaxConcurrency = MaxConcurrency,
                 },
             },
-            FakeDiscordJsonContext.Default.GatewayBotResponse);
+            FakeDiscordJsonContext.Default.GatewayBotResponse
+        );
 }

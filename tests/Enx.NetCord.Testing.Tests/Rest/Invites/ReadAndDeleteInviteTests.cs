@@ -75,11 +75,15 @@ public sealed class ReadAndDeleteInviteTests
         using var rest = discord.CreateRestClient();
 
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelInvitesAsync(424242, cancellationToken: Ct));
-        var deniedChannel = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelInvitesAsync(secret.Id, cancellationToken: Ct));
+        var deniedChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildChannelInvitesAsync(secret.Id, cancellationToken: Ct)
+        );
         var unknownGuild = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildInvitesAsync(424242, cancellationToken: Ct));
         var deniedGuild = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildInvitesAsync(elsewhere.Id, cancellationToken: Ct));
         var inDm = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelInvitesAsync(dm.Id, cancellationToken: Ct));
-        var inCategory = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelInvitesAsync(category.Id, cancellationToken: Ct));
+        var inCategory = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildChannelInvitesAsync(category.Id, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(deniedChannel, HttpStatusCode.Forbidden, 50001);
@@ -102,7 +106,10 @@ public sealed class ReadAndDeleteInviteTests
 
         var invite = await rest.GetInviteAsync(created.Code, cancellationToken: Ct);
 
-        Assert.Equal((created.Code, guild.Id, general.Id, discord.ApplicationId), (invite.Code, invite.Guild!.Id, invite.Channel!.Id, invite.Inviter!.Id));
+        Assert.Equal(
+            (created.Code, guild.Id, general.Id, discord.ApplicationId),
+            (invite.Code, invite.Guild!.Id, invite.Channel!.Id, invite.Inviter!.Id)
+        );
         Assert.Equal(created.ExpiresAt, invite.ExpiresAt);
         Assert.Equal((null, null, null, null), (invite.Uses, invite.MaxUses, invite.Temporary, invite.CreatedAt));
         Assert.Equal((null, null), (invite.ApproximateUserCount, invite.ApproximatePresenceCount));
@@ -168,8 +175,9 @@ public sealed class ReadAndDeleteInviteTests
         await using var discord = CreateWithClock(out _);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/invites/nope", query, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/invites/nope", query, cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }
@@ -293,6 +301,7 @@ public sealed class ReadAndDeleteInviteTests
         Assert.Collection(
             Drain(subscription),
             change => Assert.Equal(gone.Code, Assert.IsType<InviteDeleted>(change).Invite.Code),
-            change => Assert.Equal(doomed.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id));
+            change => Assert.Equal(doomed.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id)
+        );
     }
 }

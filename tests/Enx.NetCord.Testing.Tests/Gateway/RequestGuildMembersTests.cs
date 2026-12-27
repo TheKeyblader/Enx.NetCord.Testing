@@ -207,13 +207,39 @@ public sealed class RequestGuildMembersTests
         using var client = await StartAsync(discord, MemberIntents | GatewayIntents.GuildPresences);
         var chunks = Observe(client);
 
-        await client.RequestGuildUsersAsync(new(guild.Id) { UserIds = [stranger, carol, bob, alice], Presences = true }, cancellationToken: Ct);
-        await client.RequestGuildUsersAsync(new(guild.Id) { Query = "al", Limit = 10, Presences = true }, cancellationToken: Ct);
-        await client.RequestGuildUsersAsync(new(guild.Id) { Query = "carol", Limit = 10, Presences = true }, cancellationToken: Ct);
+        await client.RequestGuildUsersAsync(
+            new(guild.Id) { UserIds = [stranger, carol, bob, alice], Presences = true },
+            cancellationToken: Ct
+        );
+        await client.RequestGuildUsersAsync(
+            new(guild.Id)
+            {
+                Query = "al",
+                Limit = 10,
+                Presences = true,
+            },
+            cancellationToken: Ct
+        );
+        await client.RequestGuildUsersAsync(
+            new(guild.Id)
+            {
+                Query = "carol",
+                Limit = 10,
+                Presences = true,
+            },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         // By ascending user ID; an empty array when nobody found is online.
-        Assert.Equal([[alice, bob], [alice, alan], []], chunks.Select(chunk => chunk.Presences!.Select(presence => presence.User.Id).ToArray()));
+        Assert.Equal(
+            [
+                [alice, bob],
+                [alice, alan],
+                [],
+            ],
+            chunks.Select(chunk => chunk.Presences!.Select(presence => presence.User.Id).ToArray())
+        );
         Assert.Equal([stranger], chunks.First().NotFound);
     }
 
@@ -367,7 +393,10 @@ public sealed class RequestGuildMembersTests
         }
 
         Assert.Equal([null, "READY", "GUILD_CREATE", "GUILD_MEMBER_ADD", "GUILD_MEMBERS_CHUNK"], events); // null: Hello
-        Assert.Contains(Id(alice), last.GetProperty("d").GetProperty("members").EnumerateArray().Select(m => m.GetProperty("user").GetProperty("id").GetString()));
+        Assert.Contains(
+            Id(alice),
+            last.GetProperty("d").GetProperty("members").EnumerateArray().Select(m => m.GetProperty("user").GetProperty("id").GetString())
+        );
     }
 
     [Fact, Parity("GUILD_MEMBERS_CHUNK")]
@@ -393,7 +422,10 @@ public sealed class RequestGuildMembersTests
         // The object of PRESENCE_UPDATE without guild_id (hypothesis, UR-150).
         var presence = Assert.Single(full.GetProperty("presences").EnumerateArray());
         Assert.Equal(["user", "status", "activities", "client_status"], Names(presence));
-        Assert.Equal((Id(alice), "dnd"), (presence.GetProperty("user").GetProperty("id").GetString(), presence.GetProperty("status").GetString()));
+        Assert.Equal(
+            (Id(alice), "dnd"),
+            (presence.GetProperty("user").GetProperty("id").GetString(), presence.GetProperty("status").GetString())
+        );
 
         // The member object of GET /guilds/{guild_id}/members/{user_id}, with its user.
         var member = Assert.Single(full.GetProperty("members").EnumerateArray());
@@ -428,8 +460,8 @@ public sealed class RequestGuildMembersTests
         Assert.Equal(4001, await GatewayTestSupport.ReceiveCloseAsync(connection));
     }
 
-    private static ValueTask SendAsync(IWebSocketConnection connection, string data)
-        => GatewayTestSupport.SendTextAsync(connection, $$"""{"op":8,"d":{{data}}}""");
+    private static ValueTask SendAsync(IWebSocketConnection connection, string data) =>
+        GatewayTestSupport.SendTextAsync(connection, $$"""{"op":8,"d":{{data}}}""");
 
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord, GatewayIntents intents)
     {

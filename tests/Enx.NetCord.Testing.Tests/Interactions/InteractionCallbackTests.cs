@@ -28,8 +28,14 @@ public sealed class InteractionCallbackTests
         return (discord, guild.Id, general.Id, alice);
     }
 
-    private static Task<InteractionResult> RespondAsync(FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties callback)
-        => discord.Interactions.SlashCommand("ping", user, channel)
+    private static Task<InteractionResult> RespondAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties callback
+    ) =>
+        discord
+            .Interactions.SlashCommand("ping", user, channel)
             .ExecuteAsync(async i => Assert.Null(await i.SendResponseAsync(callback, cancellationToken: Ct)), Http, Ct);
 
     [Fact]
@@ -42,11 +48,14 @@ public sealed class InteractionCallbackTests
         using var subscription = discord.State.SubscribeGateway();
         using var rest = discord.CreateRestClient();
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = $"hi <@{alice}>",
-            Embeds = [new EmbedProperties { Title = "card" }],
-        }));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Message(
+                new InteractionMessageProperties { Content = $"hi <@{alice}>", Embeds = [new EmbedProperties { Title = "card" }] }
+            )
+        );
 
         var callback = result.Callback!;
         Assert.Equal(InteractionCallbackType.Message, callback.Type);
@@ -80,11 +89,12 @@ public sealed class InteractionCallbackTests
         using var subscription = discord.State.SubscribeGateway();
         using var rest = discord.CreateRestClient();
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = "secret",
-            Flags = MessageFlags.Ephemeral,
-        }));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral })
+        );
 
         Assert.True(result.Callback!.IsEphemeral);
         var response = result.Response!;
@@ -107,7 +117,12 @@ public sealed class InteractionCallbackTests
         await using var _ = discord;
 
         var visible = await RespondAsync(discord, alice, channel, InteractionCallback.DeferredMessage());
-        var hidden = await RespondAsync(discord, alice, channel, InteractionCallback.DeferredMessage(MessageFlags.Ephemeral | MessageFlags.SuppressNotifications));
+        var hidden = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.DeferredMessage(MessageFlags.Ephemeral | MessageFlags.SuppressNotifications)
+        );
 
         Assert.True(visible.Callback!.IsDeferred);
         Assert.False(visible.Callback.IsEphemeral);
@@ -126,8 +141,18 @@ public sealed class InteractionCallbackTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Modal(
-            new ModalProperties("feedback", "Your feedback", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Modal(
+                new ModalProperties(
+                    "feedback",
+                    "Your feedback",
+                    [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                )
+            )
+        );
 
         Assert.Equal(InteractionCallbackType.Modal, result.Callback!.Type);
         var modal = result.Modal!;
@@ -175,7 +200,8 @@ public sealed class InteractionCallbackTests
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
             ((InteractionCallbackType?)type, HttpStatusCode.BadRequest, 50035, InteractionCallbackEntry.Inline),
-            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
     }
 
     [Fact]
@@ -185,7 +211,12 @@ public sealed class InteractionCallbackTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Autocomplete([new ApplicationCommandOptionChoiceProperties("one", "1")]));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Autocomplete([new ApplicationCommandOptionChoiceProperties("one", "1")])
+        );
 
         Assert.Null(result.Callback);
         Assert.Null(result.AutocompleteChoices);
@@ -201,16 +232,25 @@ public sealed class InteractionCallbackTests
         var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
         await using var _ = discord;
 
-        var late = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(3));
-            Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct));
-        }, Http, Ct);
+        var late = await discord
+            .Interactions.SlashCommand("slow", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3));
+                    Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct));
+                },
+                Http,
+                Ct
+            );
 
         Assert.Null(late.Callback);
         Assert.Null(late.Response);
         var missed = Assert.Single(late.RejectedCallbacks);
-        Assert.Equal((10062, HttpStatusCode.NotFound, InteractionCallbackEntry.Inline), (missed.ErrorCode, missed.StatusCode, missed.Entry));
+        Assert.Equal(
+            (10062, HttpStatusCode.NotFound, InteractionCallbackEntry.Inline),
+            (missed.ErrorCode, missed.StatusCode, missed.Entry)
+        );
         Assert.Equal(TimeSpan.FromSeconds(3), missed.Elapsed);
     }
 
@@ -222,11 +262,17 @@ public sealed class InteractionCallbackTests
         var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(3) - TimeSpan.FromTicks(1));
-            return i.SendResponseAsync(InteractionCallback.Message("just in time"), cancellationToken: Ct);
-        }, Http, Ct);
+        var result = await discord
+            .Interactions.SlashCommand("slow", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3) - TimeSpan.FromTicks(1));
+                    return i.SendResponseAsync(InteractionCallback.Message("just in time"), cancellationToken: Ct);
+                },
+                Http,
+                Ct
+            );
 
         Assert.Equal("just in time", result.Response!.Content);
     }
@@ -238,11 +284,19 @@ public sealed class InteractionCallbackTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct));
-        }, Http, Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct)
+                    );
+                },
+                Http,
+                Ct
+            );
 
         Assert.Equal("first", result.Response!.Content);
         Assert.Empty(result.RejectedCallbacks);
@@ -259,7 +313,10 @@ public sealed class InteractionCallbackTests
 
         Assert.Null(result.Callback);
         var rejected = Assert.Single(result.RejectedCallbacks);
-        Assert.Equal((InteractionCallbackType.Message, HttpStatusCode.BadRequest, 50006), (rejected.Type, rejected.StatusCode, rejected.ErrorCode));
+        Assert.Equal(
+            (InteractionCallbackType.Message, HttpStatusCode.BadRequest, 50006),
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode)
+        );
     }
 
     [Fact]
@@ -283,11 +340,14 @@ public sealed class InteractionCallbackTests
         await using var _ = discord;
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = "see file",
-            Attachments = [new AttachmentProperties("hello.txt", stream)],
-        }));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Message(
+                new InteractionMessageProperties { Content = "see file", Attachments = [new AttachmentProperties("hello.txt", stream)] }
+            )
+        );
 
         var attachment = Assert.Single(result.Response!.Attachments);
         Assert.Equal(("hello.txt", 5), (attachment.FileName, attachment.Size));

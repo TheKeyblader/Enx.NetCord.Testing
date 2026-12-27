@@ -13,10 +13,22 @@ namespace Enx.NetCord.Testing.Probe.Commands;
 /// <param name="ApplicationId">The application the token belongs to.</param>
 /// <param name="ApplicationFlags">The application flags (privileged intents).</param>
 /// <param name="GuildIds">The guilds the bot is a member of.</param>
-internal sealed record PreflightResult(string BotId, string Username, string ApplicationId, long ApplicationFlags, IReadOnlyList<string> GuildIds)
+internal sealed record PreflightResult(
+    string BotId,
+    string Username,
+    string ApplicationId,
+    long ApplicationFlags,
+    IReadOnlyList<string> GuildIds
+)
 {
     /// <summary>The bot identity as the journal records it.</summary>
-    public JsonObject ToJson() => new() { ["id"] = BotId, ["username"] = Username, ["application_id"] = ApplicationId };
+    public JsonObject ToJson() =>
+        new()
+        {
+            ["id"] = BotId,
+            ["username"] = Username,
+            ["application_id"] = ApplicationId,
+        };
 }
 
 /// <summary>The read-only checks shared by <c>run</c>, <c>sweep</c> and <c>doctor</c> (ADR 0015 sections 6 and 7.2).</summary>
@@ -34,7 +46,8 @@ internal static class Preflight
             throw new ProbeRefusalException("the token is not a bot token (GET /users/@me did not return a bot).");
         }
 
-        var application = await GetAsync(session, "/applications/@me", cancellationToken).ConfigureAwait(false) as JsonObject
+        var application =
+            await GetAsync(session, "/applications/@me", cancellationToken).ConfigureAwait(false) as JsonObject
             ?? throw new ProbeRefusalException("GET /applications/@me did not return the application.");
         var applicationId = application["id"]?.ToString() ?? string.Empty;
         if (session.Configuration.ApplicationId is { } configured && configured != applicationId)
@@ -42,13 +55,15 @@ internal static class Preflight
             throw new ProbeRefusalException("the token belongs to another application than ApplicationId.");
         }
 
-        var guilds = await GetAsync(session, "/users/@me/guilds?limit=200", cancellationToken).ConfigureAwait(false) as JsonArray
+        var guilds =
+            await GetAsync(session, "/users/@me/guilds?limit=200", cancellationToken).ConfigureAwait(false) as JsonArray
             ?? throw new ProbeRefusalException("GET /users/@me/guilds did not return a list.");
         var ids = guilds.OfType<JsonObject>().Select(g => g["id"]?.ToString() ?? string.Empty).ToList();
         if (requireWhitelist && ids.Any(id => !session.Configuration.WhitelistedGuilds.Contains(id)))
         {
             throw new ProbeRefusalException(
-                "the bot is a member of a guild outside the whitelist (Guilds:*). The probe needs a dedicated bot: remove it from the other guilds.");
+                "the bot is a member of a guild outside the whitelist (Guilds:*). The probe needs a dedicated bot: remove it from the other guilds."
+            );
         }
 
         var flags = application["flags"] is JsonValue flagValue && flagValue.TryGetValue<long>(out var f) ? f : 0;
@@ -56,12 +71,18 @@ internal static class Preflight
     }
 
     /// <summary>Sends a GET as the bot and returns the JSON body; throws a refusal on any failure.</summary>
-    public static async Task<JsonNode?> GetAsync(IProbeSession session, string pathAndQuery, CancellationToken cancellationToken, string step = "preflight")
+    public static async Task<JsonNode?> GetAsync(
+        IProbeSession session,
+        string pathAndQuery,
+        CancellationToken cancellationToken,
+        string step = "preflight"
+    )
     {
         var split = pathAndQuery.Split('?', 2);
-        var query = split.Length == 2
-            ? split[1].Split('&').Select(pair => pair.Split('=', 2)).Select(p => new KeyValuePair<string, string>(p[0], p[1])).ToList()
-            : [];
+        var query =
+            split.Length == 2
+                ? split[1].Split('&').Select(pair => pair.Split('=', 2)).Select(p => new KeyValuePair<string, string>(p[0], p[1])).ToList()
+                : [];
         var template = Regex.Replace(split[0], @"\d{15,}", "<id>");
         var request = new ProbeRestRequest(HttpMethod.Get, split[0], template, query, [], null, ProbeAuth.Bot, step);
         var response = await session.Rest.SendAsync(request, cancellationToken).ConfigureAwait(false);

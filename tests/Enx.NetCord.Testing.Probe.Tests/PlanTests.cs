@@ -47,8 +47,11 @@ public sealed class PlanTests
         Assert.Contains("cleanup   DELETE /channels/{channel}", text);
         Assert.Contains("cleanup   DELETE /channels/{dm}  (once 4.a succeeded)", text);
         Assert.Contains("observe dm channel on creation <- $", text);
-        Assert.True(text.IndexOf("cleanup   DELETE /channels/{dm}", StringComparison.Ordinal) < text.IndexOf("cleanup   DELETE /channels/{channel}", StringComparison.Ordinal),
-            "the DM is closed before the channel is deleted (reverse order of creation)");
+        Assert.True(
+            text.IndexOf("cleanup   DELETE /channels/{dm}", StringComparison.Ordinal)
+                < text.IndexOf("cleanup   DELETE /channels/{channel}", StringComparison.Ordinal),
+            "the DM is closed before the channel is deleted (reverse order of creation)"
+        );
         Assert.DoesNotContain("$CH1  ", text);
         Assert.DoesNotMatch(@"\d{15,}", text);
     }
@@ -60,12 +63,61 @@ public sealed class PlanTests
 
         Assert.Equal(
             [
-                "1.a", "1.b", "1.c", "1.d", "2.a", "2.b", "3.a", "3.b", "4.a", "4.b", "5",
-                "6.a", "6.b", "6.c", "6.d", "6.e", "6.f", "6.g", "6.h", "6.i", "6.j",
-                "7.a", "7.b", "7.c", "7.d", "7.e", "7.f", "7.g", "7.h", "7.i", "7.j", "7.k", "8", "9", "10", "10.b", "10.c",
-                "11.a", "11.b", "11.c", "11.d", "11.e", "11.f", "12.a", "12.b", "12.c", "12.d", "12.e", "12.f", "12.g", "13.a", "13.b",
+                "1.a",
+                "1.b",
+                "1.c",
+                "1.d",
+                "2.a",
+                "2.b",
+                "3.a",
+                "3.b",
+                "4.a",
+                "4.b",
+                "5",
+                "6.a",
+                "6.b",
+                "6.c",
+                "6.d",
+                "6.e",
+                "6.f",
+                "6.g",
+                "6.h",
+                "6.i",
+                "6.j",
+                "7.a",
+                "7.b",
+                "7.c",
+                "7.d",
+                "7.e",
+                "7.f",
+                "7.g",
+                "7.h",
+                "7.i",
+                "7.j",
+                "7.k",
+                "8",
+                "9",
+                "10",
+                "10.b",
+                "10.c",
+                "11.a",
+                "11.b",
+                "11.c",
+                "11.d",
+                "11.e",
+                "11.f",
+                "12.a",
+                "12.b",
+                "12.c",
+                "12.d",
+                "12.e",
+                "12.f",
+                "12.g",
+                "13.a",
+                "13.b",
             ],
-            plan.Steps.Select(s => s.Number));
+            plan.Steps.Select(s => s.Number)
+        );
         Assert.All(plan.Steps.Where(s => s.Request is not null), s => Assert.DoesNotMatch(@"\d{3,}", s.Request!.Route.Render()));
     }
 
@@ -129,7 +181,10 @@ public sealed class PlanTests
     {
         var plan = Build(s =>
         {
-            s.Costs(Cost.Quota("application-commands-create", 201, "200 per day per scope"), Cost.Destructive("bans $Second from $G1, then unbans"));
+            s.Costs(
+                Cost.Quota("application-commands-create", 201, "200 per day per scope"),
+                Cost.Destructive("bans $Second from $G1, then unbans")
+            );
             s.Step("1", "x").Rest(HttpMethod.Post, $"/applications/{s.Application}/commands").Json($$"""{"name":"probe"}""");
         });
 
@@ -152,7 +207,9 @@ public sealed class PlanTests
     [Fact]
     public void Build_LiteralNumericSegment_IsAPlanError()
     {
-        var error = Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/123456789012345678")));
+        var error = Assert.Throws<ScenarioException>(() =>
+            Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/123456789012345678"))
+        );
 
         Assert.Contains("literal numeric segment", error.Message);
     }
@@ -166,13 +223,17 @@ public sealed class PlanTests
     [Fact]
     public void Build_QueryValueThatLooksLikeAnId_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/users/@me").Query("after", "123456789012345678")));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/users/@me").Query("after", "123456789012345678"))
+        );
     }
 
     [Fact]
     public void Build_HeaderOutsideTheInclusionList_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/users/@me").Header("Authorization", "Bot x")));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/users/@me").Header("Authorization", "Bot x"))
+        );
     }
 
     [Fact]
@@ -184,12 +245,14 @@ public sealed class PlanTests
     [Fact]
     public void Build_ReferenceCapturedByALaterStep_IsAPlanError()
     {
-        var error = Assert.Throws<ScenarioException>(() => Build(s =>
-        {
-            var first = s.Step("1", "uses the capture too early");
-            var second = s.Step("2", "captures").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm);
-            first.Rest(HttpMethod.Get, $"/channels/{dm}");
-        }));
+        var error = Assert.Throws<ScenarioException>(() =>
+            Build(s =>
+            {
+                var first = s.Step("1", "uses the capture too early");
+                var second = s.Step("2", "captures").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm);
+                first.Rest(HttpMethod.Get, $"/channels/{dm}");
+            })
+        );
 
         Assert.Contains("before the step that captures it", error.Message);
     }
@@ -197,28 +260,38 @@ public sealed class PlanTests
     [Fact]
     public void Build_TwoTriggersOnOneStep_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "w").Rest(HttpMethod.Get, $"/users/@me")));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "w").Rest(HttpMethod.Get, $"/users/@me"))
+        );
     }
 
     [Fact]
     public void Build_StepWithoutTrigger_AndDuplicateStepNumber_AreRefused()
     {
         Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "empty")));
-        Assert.Throws<ScenarioException>(() => Build(s =>
-        {
-            s.Step("1", "a").NotAutomated("x");
-            s.Step("1", "b").NotAutomated("y");
-        }));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s =>
+            {
+                s.Step("1", "a").NotAutomated("x");
+                s.Step("1", "b").NotAutomated("y");
+            })
+        );
     }
 
     [Fact]
     public void Build_SecretInABody_DoesNotCompile_SoTheOnlyWayIsTheRoute()
     {
         // ProbeJson has no AppendFormatted(SecretRef): the check is by reflection on the handler type.
-        var overloads = typeof(ProbeJson).GetMethods().Where(m => m.Name == "AppendFormatted").Select(m => m.GetParameters().Single().ParameterType);
+        var overloads = typeof(ProbeJson)
+            .GetMethods()
+            .Where(m => m.Name == "AppendFormatted")
+            .Select(m => m.GetParameters().Single().ParameterType);
 
         Assert.Equal([typeof(Ref)], overloads);
-        Assert.Contains(typeof(SecretRef), typeof(ProbeRoute).GetMethods().Where(m => m.Name == "AppendFormatted").Select(m => m.GetParameters().Single().ParameterType));
+        Assert.Contains(
+            typeof(SecretRef),
+            typeof(ProbeRoute).GetMethods().Where(m => m.Name == "AppendFormatted").Select(m => m.GetParameters().Single().ParameterType)
+        );
     }
 
     [Fact]
@@ -232,10 +305,17 @@ public sealed class PlanTests
     [Fact]
     public void Render_MessageRoute_ShowsTheDefaultAllowedMentionsAndTheOptOut()
     {
-        var defaulted = PlanRenderer.Render(Build(s =>
-            s.Step("1", "x").Rest(HttpMethod.Post, $"/channels/{s.Unknown}/messages").Json($$"""{"content":"hi"}""")));
-        var kept = PlanRenderer.Render(Build(s =>
-            s.Step("1", "x").Rest(HttpMethod.Post, $"/channels/{s.Unknown}/messages").Json($$"""{"content":"hi"}""").KeepAllowedMentions()));
+        var defaulted = PlanRenderer.Render(
+            Build(s => s.Step("1", "x").Rest(HttpMethod.Post, $"/channels/{s.Unknown}/messages").Json($$"""{"content":"hi"}"""))
+        );
+        var kept = PlanRenderer.Render(
+            Build(s =>
+                s.Step("1", "x")
+                    .Rest(HttpMethod.Post, $"/channels/{s.Unknown}/messages")
+                    .Json($$"""{"content":"hi"}""")
+                    .KeepAllowedMentions()
+            )
+        );
 
         Assert.Contains("\"allowed_mentions\":{\"parse\":[]}", defaulted);
         Assert.DoesNotContain("allowed_mentions", kept);
@@ -258,8 +338,11 @@ public sealed class PlanTests
     [Fact]
     public void Build_BodyWithShortNumbersAndReferences_IsAccepted()
     {
-        var plan = Build(s => s.Step("1", "x").Rest(HttpMethod.Patch, $"/users/@me")
-            .Json($$"""{"rate_limit_per_user": 21601, "nsfw": true, "name": "12345678901234", "parent_id": {{s.Unknown}} }"""));
+        var plan = Build(s =>
+            s.Step("1", "x")
+                .Rest(HttpMethod.Patch, $"/users/@me")
+                .Json($$"""{"rate_limit_per_user": 21601, "nsfw": true, "name": "12345678901234", "parent_id": {{s.Unknown}} }""")
+        );
 
         Assert.Single(plan.Steps);
     }
@@ -267,19 +350,28 @@ public sealed class PlanTests
     [Fact]
     public void Build_CleanupOnAStepThatIsNotRest_OrBeforeItsCapture_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "w").Cleanup(HttpMethod.Delete, $"/users/@me")));
-        Assert.Throws<ScenarioException>(() => Build(s =>
-        {
-            var early = s.Step("1", "early").Rest(HttpMethod.Get, $"/users/@me");
-            s.Step("2", "captures").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm);
-            early.Cleanup(HttpMethod.Delete, $"/channels/{dm}");
-        }));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "w").Cleanup(HttpMethod.Delete, $"/users/@me"))
+        );
+        Assert.Throws<ScenarioException>(() =>
+            Build(s =>
+            {
+                var early = s.Step("1", "early").Rest(HttpMethod.Get, $"/users/@me");
+                s.Step("2", "captures").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm);
+                early.Cleanup(HttpMethod.Delete, $"/channels/{dm}");
+            })
+        );
     }
 
     [Fact]
     public void Build_CleanupMayUseTheReferenceItsOwnStepCaptures()
     {
-        var plan = Build(s => s.Step("1", "open").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm).Cleanup(HttpMethod.Delete, $"/channels/{dm}"));
+        var plan = Build(s =>
+            s.Step("1", "open")
+                .Rest(HttpMethod.Post, $"/users/@me/channels")
+                .Capture("id", out var dm)
+                .Cleanup(HttpMethod.Delete, $"/channels/{dm}")
+        );
 
         Assert.NotNull(plan.Steps.Single().Cleanup);
         Assert.Contains("cleanup   DELETE /channels/{dm}  (once 1 succeeded)", PlanRenderer.Render(plan));

@@ -80,7 +80,8 @@ internal static partial class RestIsolationScanner
         {
             var members = new Regex(
                 @"\.\s*(?<member>" + string.Join('|', forbiddenMembers.Select(Regex.Escape)) + @")\b",
-                RegexOptions.CultureInvariant);
+                RegexOptions.CultureInvariant
+            );
             foreach (Match match in members.Matches(code))
             {
                 Report(match, BypassRule, $".{match.Groups["member"].Value}");
@@ -247,9 +248,7 @@ internal static partial class RestIsolationScanner
             }
 
             var interpolated = dollars > 0;
-            return quotes >= 3 && !verbatim
-                ? ScanRawString(start, quotes, interpolated)
-                : ScanQuoted(start, verbatim, interpolated);
+            return quotes >= 3 && !verbatim ? ScanRawString(start, quotes, interpolated) : ScanQuoted(start, verbatim, interpolated);
         }
 
         private int ScanQuoted(int i, bool verbatim, bool interpolated)
@@ -367,18 +366,24 @@ internal static partial class RestIsolationScanner
         }
 
         throw new DirectoryNotFoundException(
-            $"Enx.NetCord.Testing.slnx was not found above '{AppContext.BaseDirectory}': the architecture test cannot locate src/.");
+            $"Enx.NetCord.Testing.slnx was not found above '{AppContext.BaseDirectory}': the architecture test cannot locate src/."
+        );
     }
 
     /// <summary>Scans every <c>.cs</c> file under a directory (ignoring <c>bin</c> and <c>obj</c>).</summary>
     internal static (int FileCount, IReadOnlyList<RestIsolationViolation> Violations) ScanDirectory(
         string root,
         string directory,
-        IReadOnlySet<string> forbiddenMembers)
+        IReadOnlySet<string> forbiddenMembers
+    )
     {
-        var files = Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !Path.GetRelativePath(directory, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment is "bin" or "obj"))
+        var files = Directory
+            .EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+            .Where(path =>
+                !Path.GetRelativePath(directory, path)
+                    .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => segment is "bin" or "obj")
+            )
             .Order(StringComparer.Ordinal)
             .ToList();
 

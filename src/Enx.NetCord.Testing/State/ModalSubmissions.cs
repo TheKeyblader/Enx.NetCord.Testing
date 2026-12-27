@@ -60,18 +60,27 @@ internal static class ModalSubmissions
             var id = MessageComponents.IdOf(component) ?? 0;
             switch (MessageComponents.TypeOf(component))
             {
-                case MessageComponents.Label when component.TryGetProperty("component", out var child) && MessageComponents.TypeOf(child) is not null:
-                    submitted.Add(new SubmittedModalComponent(MessageComponents.Label, id)
-                    {
-                        Child = Fill(child, byId, used, entities, files),
-                    });
+                case MessageComponents.Label
+                    when component.TryGetProperty("component", out var child) && MessageComponents.TypeOf(child) is not null:
+                    submitted.Add(
+                        new SubmittedModalComponent(MessageComponents.Label, id) { Child = Fill(child, byId, used, entities, files) }
+                    );
                     break;
 
-                case MessageComponents.ActionRow when component.TryGetProperty("components", out var children) && children.ValueKind == JsonValueKind.Array:
-                    submitted.Add(new SubmittedModalComponent(MessageComponents.ActionRow, id)
-                    {
-                        Children = [.. children.EnumerateArray().Where(c => MessageComponents.TypeOf(c) is not null).Select(c => Fill(c, byId, used, entities, files))],
-                    });
+                case MessageComponents.ActionRow
+                    when component.TryGetProperty("components", out var children) && children.ValueKind == JsonValueKind.Array:
+                    submitted.Add(
+                        new SubmittedModalComponent(MessageComponents.ActionRow, id)
+                        {
+                            Children =
+                            [
+                                .. children
+                                    .EnumerateArray()
+                                    .Where(c => MessageComponents.TypeOf(c) is not null)
+                                    .Select(c => Fill(c, byId, used, entities, files)),
+                            ],
+                        }
+                    );
                     break;
 
                 case MessageComponents.TextDisplay:
@@ -85,10 +94,15 @@ internal static class ModalSubmissions
         {
             var known = MessageComponents.Enumerate(normalized).Select(c => MessageComponents.ReadString(c, "custom_id")).OfType<string>();
             throw new InvalidOperationException(
-                $"The modal '{modalCustomId}' has no field '{unknown[0]}'; its fields are: {string.Join(", ", known.Select(k => $"'{k}'"))}.");
+                $"The modal '{modalCustomId}' has no field '{unknown[0]}'; its fields are: {string.Join(", ", known.Select(k => $"'{k}'"))}."
+            );
         }
 
-        return new ModalSubmission(new ModalSubmitData(modalCustomId, submitted.ToImmutable()), entities.ToImmutable(), files.ToImmutable());
+        return new ModalSubmission(
+            new ModalSubmitData(modalCustomId, submitted.ToImmutable()),
+            entities.ToImmutable(),
+            files.ToImmutable()
+        );
     }
 
     /// <summary>
@@ -122,31 +136,37 @@ internal static class ModalSubmissions
             submitted.Add(new SubmittedModalComponent(MessageComponents.Label, labelId) { Child = child });
         }
 
-        return new ModalSubmission(new ModalSubmitData(modalCustomId, submitted.ToImmutable()), entities.ToImmutable(), files.ToImmutable());
+        return new ModalSubmission(
+            new ModalSubmitData(modalCustomId, submitted.ToImmutable()),
+            entities.ToImmutable(),
+            files.ToImmutable()
+        );
     }
 
     /// <summary>Names a field kind as the request API does, for the messages.</summary>
-    internal static string KindOf(int type) => type switch
-    {
-        MessageComponents.TextInput => "text input (WithText)",
-        MessageComponents.StringSelect => "string select (WithValues)",
-        MessageComponents.UserSelect => "user select (WithUsers)",
-        MessageComponents.RoleSelect => "role select (WithRoles)",
-        MessageComponents.MentionableSelect => "mentionable select (WithMentionables)",
-        MessageComponents.ChannelSelect => "channel select (WithChannels)",
-        MessageComponents.FileUpload => "file upload (WithFile)",
-        MessageComponents.RadioGroup => "radio group (WithRadioGroup)",
-        MessageComponents.CheckboxGroup => "checkbox group (WithCheckboxGroup)",
-        MessageComponents.Checkbox => "checkbox (WithCheckbox)",
-        _ => string.Create(CultureInfo.InvariantCulture, $"component of type {type}"),
-    };
+    internal static string KindOf(int type) =>
+        type switch
+        {
+            MessageComponents.TextInput => "text input (WithText)",
+            MessageComponents.StringSelect => "string select (WithValues)",
+            MessageComponents.UserSelect => "user select (WithUsers)",
+            MessageComponents.RoleSelect => "role select (WithRoles)",
+            MessageComponents.MentionableSelect => "mentionable select (WithMentionables)",
+            MessageComponents.ChannelSelect => "channel select (WithChannels)",
+            MessageComponents.FileUpload => "file upload (WithFile)",
+            MessageComponents.RadioGroup => "radio group (WithRadioGroup)",
+            MessageComponents.CheckboxGroup => "checkbox group (WithCheckboxGroup)",
+            MessageComponents.Checkbox => "checkbox (WithCheckbox)",
+            _ => string.Create(CultureInfo.InvariantCulture, $"component of type {type}"),
+        };
 
     private static SubmittedModalComponent Fill(
         JsonElement component,
         Dictionary<string, ModalFieldInput> fields,
         HashSet<string> used,
         ImmutableArray<ModalEntity>.Builder entities,
-        ImmutableArray<ModalFile>.Builder files)
+        ImmutableArray<ModalFile>.Builder files
+    )
     {
         var type = MessageComponents.TypeOf(component) ?? 0;
         var id = MessageComponents.IdOf(component) ?? 0;
@@ -163,7 +183,8 @@ internal static class ModalSubmissions
             if (given.Type != type)
             {
                 throw new InvalidOperationException(
-                    $"The field '{customId}' of the modal is a {KindOf(type)}; the request fills it as a {KindOf(given.Type)}.");
+                    $"The field '{customId}' of the modal is a {KindOf(type)}; the request fills it as a {KindOf(given.Type)}."
+                );
             }
 
             field = given;
@@ -180,12 +201,17 @@ internal static class ModalSubmissions
                 var maxLength = MessageComponents.ReadInt(component, "max_length", MaxTextLength);
                 if (text.Length == 0 ? required : text.Length < minLength || text.Length > maxLength)
                 {
-                    throw new InvalidOperationException(text.Length == 0
-                        ? $"The text input '{customId}' is required: fill it with WithText."
-                        : $"The text input '{customId}' takes {minLength} to {maxLength} characters; the request has {text.Length}.");
+                    throw new InvalidOperationException(
+                        text.Length == 0
+                            ? $"The text input '{customId}' is required: fill it with WithText."
+                            : $"The text input '{customId}' takes {minLength} to {maxLength} characters; the request has {text.Length}."
+                    );
                 }
 
-                return submitted with { Value = text };
+                return submitted with
+                {
+                    Value = text,
+                };
 
             case MessageComponents.StringSelect:
                 var chosen = field is null ? MessageComponents.DefaultOptionValues(component) : [.. field.Values];
@@ -193,7 +219,10 @@ internal static class ModalSubmissions
                 CheckOptions(component, customId, chosen);
                 return submitted with { Values = [.. chosen] };
 
-            case MessageComponents.UserSelect or MessageComponents.RoleSelect or MessageComponents.MentionableSelect or MessageComponents.ChannelSelect:
+            case MessageComponents.UserSelect
+            or MessageComponents.RoleSelect
+            or MessageComponents.MentionableSelect
+            or MessageComponents.ChannelSelect:
                 var ids = field is null ? MessageComponents.DefaultEntityValues(component) : [.. field.Ids];
                 CheckCount(component, customId, ids.Count, required, MessageComponents.ReadInt(component, "max_values", 1));
                 entities.AddRange(ids.Select(entity => new ModalEntity(customId, type, entity)));
@@ -218,7 +247,13 @@ internal static class ModalSubmissions
 
             case MessageComponents.CheckboxGroup:
                 var checkedValues = field is null ? MessageComponents.DefaultOptionValues(component) : [.. field.Values];
-                CheckCount(component, customId, checkedValues.Count, required, MessageComponents.ReadInt(component, "max_values", MessageComponents.OptionValues(component).Count));
+                CheckCount(
+                    component,
+                    customId,
+                    checkedValues.Count,
+                    required,
+                    MessageComponents.ReadInt(component, "max_values", MessageComponents.OptionValues(component).Count)
+                );
                 CheckOptions(component, customId, checkedValues);
                 return submitted with { Values = [.. checkedValues] };
 
@@ -228,7 +263,9 @@ internal static class ModalSubmissions
             default:
                 if (field is not null)
                 {
-                    throw new InvalidOperationException($"The field '{customId}' of the modal is a {KindOf(type)}, which a user does not fill.");
+                    throw new InvalidOperationException(
+                        $"The field '{customId}' of the modal is a {KindOf(type)}, which a user does not fill."
+                    );
                 }
 
                 return submitted;
@@ -246,9 +283,11 @@ internal static class ModalSubmissions
 
         if (count < min || count > max)
         {
-            throw new InvalidOperationException(count == 0
-                ? $"The field '{customId}' of the modal is required: fill it."
-                : $"The field '{customId}' of the modal takes {min} to {max} values; the request has {count}.");
+            throw new InvalidOperationException(
+                count == 0
+                    ? $"The field '{customId}' of the modal is required: fill it."
+                    : $"The field '{customId}' of the modal takes {min} to {max} values; the request has {count}."
+            );
         }
     }
 
@@ -260,7 +299,8 @@ internal static class ModalSubmissions
             if (!options.Contains(value, StringComparer.Ordinal))
             {
                 throw new InvalidOperationException(
-                    $"'{value}' is not an option of the field '{customId}'; its options are: {string.Join(", ", options.Select(o => $"'{o}'"))}.");
+                    $"'{value}' is not an option of the field '{customId}'; its options are: {string.Join(", ", options.Select(o => $"'{o}'"))}."
+                );
             }
         }
     }

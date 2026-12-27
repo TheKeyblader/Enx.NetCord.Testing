@@ -10,7 +10,13 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// <summary>A Gateway runtime over scripted transports, with its journal, its virtual clock and its session.</summary>
 internal sealed class GatewayFixture
 {
-    public GatewayFixture(int plannedIdentify = 20, TimeSpan? spacing = null, int slack = 10, IdentifyPacer? pacer = null, ObservedTimeProvider? time = null)
+    public GatewayFixture(
+        int plannedIdentify = 20,
+        TimeSpan? spacing = null,
+        int slack = 10,
+        IdentifyPacer? pacer = null,
+        ObservedTimeProvider? time = null
+    )
     {
         Time = time ?? new ObservedTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
         Journal = new MemoryJournal(time: Time);
@@ -23,7 +29,8 @@ internal sealed class GatewayFixture
             Credentials,
             Time,
             new GatewaySettings(plannedIdentify, 1, spacing ?? TimeSpan.FromSeconds(5.5), slack),
-            pacer);
+            pacer
+        );
         Runtime.Privacy.BotId = Ids.Bot;
         Session = new GatewaySession(Runtime, Journal.Writer, Journal.Redactor);
     }
@@ -53,26 +60,32 @@ internal sealed class GatewayFixture
             new InvalidResponseBudget(),
             Time,
             _ => { },
-            Session);
+            Session
+        );
     }
 
     /// <summary>The server of a handle that answers <c>IDENTIFY</c> with <c>READY</c> and a <c>GUILD_CREATE</c> per guild.</summary>
-    public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> ScriptedClient(Action<ScriptedWebSocketConnection, int>? afterReady = null, params string[] guilds) =>
-        Client((server, shard) =>
-        {
-            server.Push(Wire.Hello());
-            server.WhenSent(1, () =>
+    public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> ScriptedClient(
+        Action<ScriptedWebSocketConnection, int>? afterReady = null,
+        params string[] guilds
+    ) =>
+        Client(
+            (server, shard) =>
             {
-                server.Push(Wire.Ready("session-" + (shard + 1), 1, guilds));
-                var sequence = 2;
-                foreach (var guild in guilds)
+                server.Push(Wire.Hello());
+                server.WhenSent(1, () =>
                 {
-                    server.Push(Wire.GuildCreate(guild, sequence++));
-                }
+                    server.Push(Wire.Ready("session-" + (shard + 1), 1, guilds));
+                    var sequence = 2;
+                    foreach (var guild in guilds)
+                    {
+                        server.Push(Wire.GuildCreate(guild, sequence++));
+                    }
 
-                afterReady?.Invoke(server, shard);
-            });
-        });
+                    afterReady?.Invoke(server, shard);
+                });
+            }
+        );
 
     /// <summary>A client whose server is the script of the test.</summary>
     public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> Client(Action<ScriptedWebSocketConnection, int> server) =>
@@ -87,7 +100,12 @@ internal sealed class GatewayFixture
     }
 
     /// <summary>Runs a plan, letting the virtual clock go while it waits.</summary>
-    public async Task<RunOutcome> RunAsync(ProbePlan plan, Func<ProbeRestRequest, ProbeRestResponse>? rest = null, IReadOnlyList<string>? steps = null, ScriptedTransport? transport = null)
+    public async Task<RunOutcome> RunAsync(
+        ProbePlan plan,
+        Func<ProbeRestRequest, ProbeRestResponse>? rest = null,
+        IReadOnlyList<string>? steps = null,
+        ScriptedTransport? transport = null
+    )
     {
         var task = Runner(rest, transport).RunAsync(plan, Settings(steps), CancellationToken.None);
         return await Time.CompleteRealAsync(task, Transports.World);

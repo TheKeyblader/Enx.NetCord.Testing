@@ -28,7 +28,11 @@ public sealed class SeedPresenceGatewayTests
             return default;
         };
 
-        discord.Seed.SetPresence(alice, UserStatusType.Online, new() { Activities = [new("Rocket League")], Platforms = [Platform.Mobile] });
+        discord.Seed.SetPresence(
+            alice,
+            UserStatusType.Online,
+            new() { Activities = [new("Rocket League")], Platforms = [Platform.Mobile] }
+        );
         discord.Seed.SetPresence(alice, UserStatusType.Offline);
         await discord.Gateway.FlushAsync(Ct);
 

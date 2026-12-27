@@ -17,18 +17,19 @@ public sealed class TextCommandModule(IDice dice) : CommandModule<CommandContext
 
     // "!roll" or "!roll 20". NetCord reads the number; the default value makes it optional.
     [Command("roll")]
-    public string Roll(int sides = 6)
-        => sides is < MinSides or > MaxSides
+    public string Roll(int sides = 6) =>
+        sides is < MinSides or > MaxSides
             ? $"A die has between {MinSides} and {MaxSides} sides."
             : $"You rolled {dice.Roll(sides)} (d{sides}).";
 
     // "!say Good evening!": the bot repeats the rest of the message, for those who can manage messages.
     [Command("say")]
     [RequireUserPermissions<CommandContext>(Permissions.ManageMessages)]
-    public ReplyMessageProperties Say([CommandParameter(Remainder = true)] string text) => new()
-    {
-        Content = text,
-        // Repeating a text must not let its author ping anyone through the bot.
-        AllowedMentions = AllowedMentionsProperties.None,
-    };
+    public ReplyMessageProperties Say([CommandParameter(Remainder = true)] string text) =>
+        new()
+        {
+            Content = text,
+            // Repeating a text must not let its author ping anyone through the bot.
+            AllowedMentions = AllowedMentionsProperties.None,
+        };
 }

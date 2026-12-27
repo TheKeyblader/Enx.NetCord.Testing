@@ -33,18 +33,27 @@ public sealed class InteractionUploadLimitTests
 
     private static AttachmentProperties File(int size, string name = "big.bin") => new(name, new MemoryStream(new byte[size]));
 
-    private static InteractionMessageProperties Upload(params int[] sizes)
-        => new() { Content = "files", Attachments = [.. sizes.Select((size, index) => File(size, $"f{index}.bin"))] };
+    private static InteractionMessageProperties Upload(params int[] sizes) =>
+        new() { Content = "files", Attachments = [.. sizes.Select((size, index) => File(size, $"f{index}.bin"))] };
 
     // Runs a slash command whose handler sends the initial response, and keeps the NetCord interaction for the token routes.
-    private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(FakeDiscord discord, ulong user, ulong channel)
+    private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(i =>
-        {
-            kept = i;
-            return i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (result, kept);
     }
 
@@ -65,9 +74,12 @@ public sealed class InteractionUploadLimitTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize)), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize)), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(MessageFormReaders.MaxFileSize, Assert.Single(result.Response!.Attachments).Size);
     }
@@ -84,29 +96,40 @@ public sealed class InteractionUploadLimitTests
         using var subscription = discord.State.SubscribeGateway();
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i =>
-            {
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize + 1)), cancellationToken: Ct));
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize + 1)), cancellationToken: Ct)
+                    );
 
-                // Only the interaction itself was published: the refused response created no message.
-                Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
+                    // Only the interaction itself was published: the refused response created no message.
+                    Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
 
-                // Nothing was acknowledged: a response within the limits is still the initial one.
-                await i.SendResponseAsync(InteractionCallback.Message("small"), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+                    // Nothing was acknowledged: a response within the limits is still the initial one.
+                    await i.SendResponseAsync(InteractionCallback.Message("small"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertTooLarge(refused!);
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
-            ((InteractionCallbackType?)InteractionCallbackType.Message, HttpStatusCode.RequestEntityTooLarge, 40005, InteractionCallbackEntry.Rest),
-            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+            (
+                (InteractionCallbackType?)InteractionCallbackType.Message,
+                HttpStatusCode.RequestEntityTooLarge,
+                40005,
+                InteractionCallbackEntry.Rest
+            ),
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
         Assert.Equal("small", result.Response!.Content);
         Assert.Equal(
             [HttpStatusCode.RequestEntityTooLarge, HttpStatusCode.NoContent],
-            discord.Recorded.ShouldHaveRequested(CallbackRoute).Select(r => r.StatusCode!.Value));
+            discord.Recorded.ShouldHaveRequested(CallbackRoute).Select(r => r.StatusCode!.Value)
+        );
     }
 
     [Fact]
@@ -119,10 +142,15 @@ public sealed class InteractionUploadLimitTests
         const int Half = (MessageFormReaders.MaxRequestSize / 2) + 1024;
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i => refused = await Assert.ThrowsAsync<RestException>(
-                () => i.SendResponseAsync(InteractionCallback.Message(Upload(Half, Half)), cancellationToken: Ct)),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message(Upload(Half, Half)), cancellationToken: Ct)
+                    ),
+                cancellationToken: Ct
+            );
 
         AssertTooLarge(refused!);
         Assert.Null(result.Callback);
@@ -138,12 +166,20 @@ public sealed class InteractionUploadLimitTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
-        var created = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+        var created = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
         var properties = Upload(MessageFormReaders.MaxFileSize + 1);
         properties.Content = new string('x', 2001);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendInteractionResponseAsync(
-            created.InteractionId, "not-its-token", InteractionCallback.Message(properties), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionResponseAsync(
+                created.InteractionId,
+                "not-its-token",
+                InteractionCallback.Message(properties),
+                cancellationToken: Ct
+            )
+        );
 
         AssertTooLarge(exception);
     }
@@ -158,15 +194,24 @@ public sealed class InteractionUploadLimitTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize + 1)), cancellationToken: Ct),
-            new InteractionExecutionOptions { Transport = InteractionTransport.Http },
-            Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.Message(Upload(MessageFormReaders.MaxFileSize + 1)), cancellationToken: Ct),
+                new InteractionExecutionOptions { Transport = InteractionTransport.Http },
+                Ct
+            );
 
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
-            ((InteractionCallbackType?)InteractionCallbackType.Message, HttpStatusCode.RequestEntityTooLarge, 40005, InteractionCallbackEntry.Inline),
-            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+            (
+                (InteractionCallbackType?)InteractionCallbackType.Message,
+                HttpStatusCode.RequestEntityTooLarge,
+                40005,
+                InteractionCallbackEntry.Inline
+            ),
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
         Assert.Null(result.Callback);
         Assert.Empty(discord.Recorded.Requests);
     }
@@ -197,8 +242,9 @@ public sealed class InteractionUploadLimitTests
         var (first, interaction) = await RespondAsync(discord, alice, channel);
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.SendFollowupMessageAsync(Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync(Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct)
+        );
 
         AssertTooLarge(exception);
         var result = discord.Interactions.GetResult(first.InteractionId);
@@ -218,8 +264,14 @@ public sealed class InteractionUploadLimitTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendInteractionFollowupMessageAsync(
-            discord.ApplicationId, "no-such-token", Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(
+                discord.ApplicationId,
+                "no-such-token",
+                Upload(MessageFormReaders.MaxFileSize + 1),
+                cancellationToken: Ct
+            )
+        );
 
         AssertTooLarge(exception);
     }
@@ -233,13 +285,16 @@ public sealed class InteractionUploadLimitTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => interaction.ModifyResponseAsync(
-            m =>
-            {
-                m.Content = "v2";
-                m.Attachments = [File(MessageFormReaders.MaxFileSize + 1)];
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyResponseAsync(
+                m =>
+                {
+                    m.Content = "v2";
+                    m.Attachments = [File(MessageFormReaders.MaxFileSize + 1)];
+                },
+                cancellationToken: Ct
+            )
+        );
 
         AssertTooLarge(exception);
         var response = discord.Interactions.GetResult(first.InteractionId).Response!;
@@ -258,14 +313,17 @@ public sealed class InteractionUploadLimitTests
         var (first, interaction) = await RespondAsync(discord, alice, channel);
         var followup = await interaction.SendFollowupMessageAsync("v1", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => interaction.ModifyFollowupMessageAsync(
-            followup.Id,
-            m =>
-            {
-                m.Content = "v2";
-                m.Attachments = [File(MessageFormReaders.MaxFileSize + 1)];
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyFollowupMessageAsync(
+                followup.Id,
+                m =>
+                {
+                    m.Content = "v2";
+                    m.Attachments = [File(MessageFormReaders.MaxFileSize + 1)];
+                },
+                cancellationToken: Ct
+            )
+        );
 
         AssertTooLarge(exception);
         Assert.Equal("v1", Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Content);

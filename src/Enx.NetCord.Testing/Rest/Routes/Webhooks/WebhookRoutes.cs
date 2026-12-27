@@ -29,19 +29,39 @@ internal static class WebhookRoutes
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
         RouteBinding.Of(ExecuteKey, Execute, WebhookValidators.ValidateExecute, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of("GET " + OriginalTemplate, GetMessage, WebhookValidators.ValidateMessageRoute, interactionAttacher: AttachToInteraction),
+        RouteBinding.Of(
+            "GET " + OriginalTemplate,
+            GetMessage,
+            WebhookValidators.ValidateMessageRoute,
+            interactionAttacher: AttachToInteraction
+        ),
         RouteBinding.Of("PATCH " + OriginalTemplate, EditMessage, WebhookValidators.ValidateEdit, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of("DELETE " + OriginalTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of("GET " + MessageTemplate, GetMessage, WebhookValidators.ValidateMessageRoute, interactionAttacher: AttachToInteraction),
+        RouteBinding.Of(
+            "DELETE " + OriginalTemplate,
+            DeleteMessage,
+            WebhookValidators.ValidateMessageRoute,
+            interactionAttacher: AttachToInteraction
+        ),
+        RouteBinding.Of(
+            "GET " + MessageTemplate,
+            GetMessage,
+            WebhookValidators.ValidateMessageRoute,
+            interactionAttacher: AttachToInteraction
+        ),
         RouteBinding.Of("PATCH " + MessageTemplate, EditMessage, WebhookValidators.ValidateEdit, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of("DELETE " + MessageTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute, interactionAttacher: AttachToInteraction),
+        RouteBinding.Of(
+            "DELETE " + MessageTemplate,
+            DeleteMessage,
+            WebhookValidators.ValidateMessageRoute,
+            interactionAttacher: AttachToInteraction
+        ),
     ];
 
     // Every answered attempt that names an interaction token of this fake belongs to its interaction (M2-03B; ADR 0007, § 4), refusals included
     // (validation, 50027 for an expired token, 10015 before the initial response, 10008…). Read from the raw route parameters: the attacher runs
     // even when the validator refused the body, and the journal entry masks the token afterwards.
-    private static ulong? AttachToInteraction(FakeRestRequest request)
-        => ulong.TryParse(request.RouteParameters["webhook_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var webhookId)
+    private static ulong? AttachToInteraction(FakeRestRequest request) =>
+        ulong.TryParse(request.RouteParameters["webhook_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var webhookId)
             ? request.State.FindWebhookRouteInteraction(webhookId, request.RouteParameters["webhook_token"])
             : null;
 
@@ -62,7 +82,12 @@ internal static class WebhookRoutes
     private static RestResult EditMessage(FakeRestRequest request)
     {
         var payload = request.GetPayload<WebhookMessageRequest>();
-        var outcome = request.State.EditInteractionWebhookMessage(payload.Route.WebhookId, payload.Route.Token, payload.Route.MessageId, payload.Message);
+        var outcome = request.State.EditInteractionWebhookMessage(
+            payload.Route.WebhookId,
+            payload.Route.Token,
+            payload.Route.MessageId,
+            payload.Message
+        );
         return ToMessageResult(request, outcome);
     }
 
@@ -89,17 +114,23 @@ internal static class WebhookRoutes
     /// <param name="components">What the state refused of the components, for <see cref="InteractionWebhookRefusal.InvalidComponents"/>.</param>
     /// <param name="attachmentIndex">The position of the unknown attachment, for <see cref="InteractionWebhookRefusal.UnknownAttachment"/>.</param>
     /// <returns>The error.</returns>
-    internal static DiscordError ToError(InteractionWebhookRefusal refusal, ComponentsRefusal? components = null, int attachmentIndex = 0) => refusal switch
-    {
-        InteractionWebhookRefusal.UnknownAttachment => DiscordError.AttachmentNotFound(attachmentIndex),
-        InteractionWebhookRefusal.UnknownWebhook or InteractionWebhookRefusal.NotAcknowledged => DiscordError.UnknownWebhook(),
-        InteractionWebhookRefusal.InvalidToken => DiscordError.InvalidWebhookToken(),
-        InteractionWebhookRefusal.UnknownChannel => DiscordError.UnknownChannel(),
-        InteractionWebhookRefusal.FollowupLimitReached => DiscordError.FollowupLimitReached(),
-        InteractionWebhookRefusal.UnknownMessage => DiscordError.UnknownMessage(),
-        InteractionWebhookRefusal.EmptyMessage => DiscordError.EmptyMessage(),
-        InteractionWebhookRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
-            components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail.")),
-        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
-    };
+    internal static DiscordError ToError(
+        InteractionWebhookRefusal refusal,
+        ComponentsRefusal? components = null,
+        int attachmentIndex = 0
+    ) =>
+        refusal switch
+        {
+            InteractionWebhookRefusal.UnknownAttachment => DiscordError.AttachmentNotFound(attachmentIndex),
+            InteractionWebhookRefusal.UnknownWebhook or InteractionWebhookRefusal.NotAcknowledged => DiscordError.UnknownWebhook(),
+            InteractionWebhookRefusal.InvalidToken => DiscordError.InvalidWebhookToken(),
+            InteractionWebhookRefusal.UnknownChannel => DiscordError.UnknownChannel(),
+            InteractionWebhookRefusal.FollowupLimitReached => DiscordError.FollowupLimitReached(),
+            InteractionWebhookRefusal.UnknownMessage => DiscordError.UnknownMessage(),
+            InteractionWebhookRefusal.EmptyMessage => DiscordError.EmptyMessage(),
+            InteractionWebhookRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
+                components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail.")
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
+        };
 }

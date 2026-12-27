@@ -48,8 +48,12 @@ public sealed class MessageStateTests
         var bob = state.CreateUser(new CreateUserInput("bob"));
         state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bob.Id)).ValueOrThrow();
 
-        var a = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "a", Nonce: "n", EnforceNonce: true)).Value;
-        var b = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, bob.Id, "b", Nonce: "n", EnforceNonce: true)).Value;
+        var a = state
+            .CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "a", Nonce: "n", EnforceNonce: true))
+            .Value;
+        var b = state
+            .CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, bob.Id, "b", Nonce: "n", EnforceNonce: true))
+            .Value;
 
         Assert.NotEqual(a.Id, b.Id);
     }
@@ -60,9 +64,13 @@ public sealed class MessageStateTests
         var state = NewState();
         var (_, channel, user) = Seed(state);
         var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(user.Id)).Value.Channel;
-        var first = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, user.Id, "a", Nonce: "n", EnforceNonce: true)).Value;
+        var first = state
+            .CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, user.Id, "a", Nonce: "n", EnforceNonce: true))
+            .Value;
 
-        var duplicate = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "b", Nonce: "n", EnforceNonce: true)).Value;
+        var duplicate = state
+            .CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "b", Nonce: "n", EnforceNonce: true))
+            .Value;
 
         Assert.Equal(first.Id, duplicate.Id);
         Assert.Equal(dm.Id, duplicate.ChannelId);
@@ -121,8 +129,11 @@ public sealed class MessageStateTests
     {
         var state = NewState();
         var (_, channel, user) = Seed(state);
-        var ids = Enumerable.Range(1, 7)
-            .Select(i => state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, $"m{i}", Id: (ulong)i * 10)).Value.Id)
+        var ids = Enumerable
+            .Range(1, 7)
+            .Select(i =>
+                state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, $"m{i}", Id: (ulong)i * 10)).Value.Id
+            )
             .ToArray();
 
         Assert.Equal([60UL, 50, 40, 30, 20], Ids(state.ListMessages(StateCaller.Fixture, channel.Id, 5, around: 40)));
@@ -142,7 +153,10 @@ public sealed class MessageStateTests
         var dmMessage = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, user.Id, "y")).Value;
         using var subscription = state.SubscribeGateway();
 
-        Assert.Equal(StateFailureKind.CannotExecuteOnChannelType, state.CrosspostMessage(StateCaller.Fixture, channel.Id, message.Id).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.CannotExecuteOnChannelType,
+            state.CrosspostMessage(StateCaller.Fixture, channel.Id, message.Id).Failure.Kind
+        );
         Assert.Equal(StateFailureKind.CannotExecuteInDm, state.CrosspostMessage(StateCaller.Fixture, dm.Id, dmMessage.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.UnknownMessage, state.CrosspostMessage(StateCaller.Fixture, channel.Id, 999).Failure.Kind);
         Assert.Empty(Drain(subscription));
@@ -158,7 +172,10 @@ public sealed class MessageStateTests
         var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "theirs")).Value;
 
         var asBot = state.EditMessage(StateCaller.Bot, new EditMessageInput(channel.Id, message.Id, ChangeContent: true, Content: "mine"));
-        var asFixture = state.EditMessage(StateCaller.Fixture, new EditMessageInput(channel.Id, message.Id, ChangeContent: true, Content: "fixed"));
+        var asFixture = state.EditMessage(
+            StateCaller.Fixture,
+            new EditMessageInput(channel.Id, message.Id, ChangeContent: true, Content: "fixed")
+        );
 
         Assert.Equal(StateFailureKind.CannotEditOtherAuthor, asBot.Failure.Kind);
         Assert.Equal("fixed", asFixture.Value.Content);
@@ -172,7 +189,9 @@ public sealed class MessageStateTests
     {
         var state = NewState();
         var (guild, _, user) = Seed(state);
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "subject")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "subject"))
+            .Value;
         using var subscription = state.SubscribeGateway();
         Drain(subscription);
 
@@ -183,6 +202,6 @@ public sealed class MessageStateTests
         Assert.Null(state.FindChannel(channel.Id)?.LastMessageId);
     }
 
-    private static List<ulong> Ids(StateResult<System.Collections.Immutable.ImmutableArray<MessageSnapshot>> result)
-        => [.. result.Value.Select(m => m.Id)];
+    private static List<ulong> Ids(StateResult<System.Collections.Immutable.ImmutableArray<MessageSnapshot>> result) =>
+        [.. result.Value.Select(m => m.Id)];
 }

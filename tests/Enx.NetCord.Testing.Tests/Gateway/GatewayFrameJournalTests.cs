@@ -207,7 +207,10 @@ public sealed class GatewayFrameJournalTests
 
         var frames = Frames(discord);
         Assert.Equal((GatewayFrameDirection.FromClient, 2), (frames[0].Direction, frames[0].Opcode));
-        Assert.Equal((GatewayFrameDirection.ToClient, 4012, "Invalid API version"), (frames[1].Direction, frames[1].CloseCode, frames[1].CloseDescription));
+        Assert.Equal(
+            (GatewayFrameDirection.ToClient, 4012, "Invalid API version"),
+            (frames[1].Direction, frames[1].CloseCode, frames[1].CloseDescription)
+        );
         AssertTokenAbsent(discord);
     }
 
@@ -326,10 +329,13 @@ public sealed class GatewayFrameJournalTests
 
         await connection.CloseAsync(1000, "bye", Ct);
 
-        var closes = Frames(discord).Where(f => f.CloseCode is not null).Select(f => (f.Direction, f.CloseCode, f.CloseDescription, f.SessionId));
+        var closes = Frames(discord)
+            .Where(f => f.CloseCode is not null)
+            .Select(f => (f.Direction, f.CloseCode, f.CloseDescription, f.SessionId));
         Assert.Equal(
             [(GatewayFrameDirection.ToClient, 4001, "Unknown opcode", FirstSession), (GatewayFrameDirection.FromClient, 1000, "bye", null)],
-            closes);
+            closes
+        );
     }
 
     [Fact]
@@ -381,7 +387,8 @@ public sealed class GatewayFrameJournalTests
                     release.Wait(Ct);
                 }
             },
-            Ct);
+            Ct
+        );
 
         try
         {
@@ -413,12 +420,12 @@ public sealed class GatewayFrameJournalTests
                 do
                 {
                     snapshots.Add(Frames(discord));
-                }
-                while (!stop.IsCancellationRequested && snapshots.Count < 1_000);
+                } while (!stop.IsCancellationRequested && snapshots.Count < 1_000);
 
                 return snapshots;
             },
-            Ct);
+            Ct
+        );
 
         for (var i = 0; i < 200; i++)
         {
@@ -446,8 +453,8 @@ public sealed class GatewayFrameJournalTests
 
     private static JsonElement Payload(GatewayFrameEntry frame) => Assert.NotNull(frame.ReadPayload());
 
-    private static void AssertTokenAbsent(FakeDiscord discord)
-        => Assert.All(
-            Frames(discord),
-            f => Assert.DoesNotContain(discord.Token.RawToken, Encoding.UTF8.GetString(f.Json ?? []), StringComparison.Ordinal));
+    private static void AssertTokenAbsent(FakeDiscord discord) =>
+        Assert.All(Frames(discord), f =>
+            Assert.DoesNotContain(discord.Token.RawToken, Encoding.UTF8.GetString(f.Json ?? []), StringComparison.Ordinal)
+        );
 }

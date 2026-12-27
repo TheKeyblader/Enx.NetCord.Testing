@@ -35,16 +35,14 @@ internal sealed partial class FakeDiscordState
                 return [];
             }
 
-            var visible = _guilds.Keys
-                .Where(id => (after is not { } floor || id > floor) && (before is not { } ceiling || id < ceiling))
+            var visible = _guilds
+                .Keys.Where(id => (after is not { } floor || id > floor) && (before is not { } ceiling || id < ceiling))
                 .Order()
                 .Select(id => _access.ResolveGuild(caller, id, GuildAccessProfile.Hidden))
                 .Where(access => access.IsSuccess && _members.ContainsKey((access.Value.Id, botId)))
                 .Select(access => access.Value);
 
-            var page = before is not null && after is null
-                ? visible.Reverse().Take(limit)
-                : visible.Take(limit);
+            var page = before is not null && after is null ? visible.Reverse().Take(limit) : visible.Take(limit);
             return [.. page.Select(guild => CurrentUserGuildOf(guild, botId))];
         }
     }
@@ -53,7 +51,13 @@ internal sealed partial class FakeDiscordState
     {
         // The permissions are the base ones, with no ADMINISTRATOR or owner expansion and no overwrite: the calculation is M4-REST-05's.
         var permissions = BasePermissionsUnderLock(guild, _members[(guild.Id, botId)]);
-        return new CurrentUserGuild(SnapshotOf(guild), guild.OwnerId == botId, permissions, guild.MemberUserIds.Count, PresenceCountUnderLock(guild));
+        return new CurrentUserGuild(
+            SnapshotOf(guild),
+            guild.OwnerId == botId,
+            permissions,
+            guild.MemberUserIds.Count,
+            PresenceCountUnderLock(guild)
+        );
     }
 
     /// <summary>

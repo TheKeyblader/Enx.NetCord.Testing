@@ -150,8 +150,9 @@ public sealed class DeleteChannelTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/channels/abc", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/channels/abc", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(Users.UsersTestSupport.FieldErrors(exception, "channel_id")).Code);
     }

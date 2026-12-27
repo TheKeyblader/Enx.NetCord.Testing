@@ -31,4 +31,5 @@ internal sealed record SeriesSpec(
     RestExpectation? LastExpectation,
     RefList? Captured,
     string? CapturePath,
-    IReadOnlyList<ProbeRequestSpec> CleanupEach);
+    IReadOnlyList<ProbeRequestSpec> CleanupEach
+);

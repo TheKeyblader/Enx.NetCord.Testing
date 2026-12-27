@@ -73,7 +73,10 @@ public sealed class RoleDispatchTests
         Assert.Equal(["guild_id", "role"], Names(created));
         Assert.Equal(restRole.GetRawText(), created.GetProperty("role").GetRawText());
         Assert.Equal(["guild_id", "role_id"], Names(deleted));
-        Assert.Equal((Id(guild.Id), Id(role.Id)), (deleted.GetProperty("guild_id").GetString(), deleted.GetProperty("role_id").GetString()));
+        Assert.Equal(
+            (Id(guild.Id), Id(role.Id)),
+            (deleted.GetProperty("guild_id").GetString(), deleted.GetProperty("role_id").GetString())
+        );
     }
 
     [Fact, Parity("GUILD_ROLE_UPDATE")]
@@ -95,7 +98,10 @@ public sealed class RoleDispatchTests
         Assert.True(client.Cache.Guilds[guild.Id].Roles[second].Position > client.Cache.Guilds[guild.Id].Roles[first].Position);
 
         await client.Rest.ModifyGuildRolePositionsAsync(
-            guild.Id, [new RolePositionProperties(first) { Position = 2 }, new RolePositionProperties(second) { Position = 1 }], cancellationToken: Ct);
+            guild.Id,
+            [new RolePositionProperties(first) { Position = 2 }, new RolePositionProperties(second) { Position = 1 }],
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([first, second], updated.Order());

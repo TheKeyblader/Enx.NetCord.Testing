@@ -11,20 +11,21 @@ internal static class ReactionWire
     /// <summary>Projects the <c>reactions</c> of a message.</summary>
     /// <param name="reactions">The reactions, in order.</param>
     /// <returns>The DTOs, or <see langword="null"/> when there are none: Discord omits the property then.</returns>
-    public static List<MessageReactionResponse>? ToResponses(ImmutableArray<ReactionSnapshot> reactions)
-        => reactions.IsDefaultOrEmpty ? null : [.. reactions.Select(ToResponse)];
+    public static List<MessageReactionResponse>? ToResponses(ImmutableArray<ReactionSnapshot> reactions) =>
+        reactions.IsDefaultOrEmpty ? null : [.. reactions.Select(ToResponse)];
 
-    private static MessageReactionResponse ToResponse(ReactionSnapshot reaction) => new()
-    {
-        Emoji = new MessageReactionEmojiResponse
+    private static MessageReactionResponse ToResponse(ReactionSnapshot reaction) =>
+        new()
         {
-            Id = reaction.Emoji.Id?.ToString(CultureInfo.InvariantCulture),
-            Name = reaction.Emoji.Name,
-        },
-        Count = reaction.NormalCount + reaction.BurstCount,
-        CountDetails = new MessageReactionCountDetailsResponse { Burst = reaction.BurstCount, Normal = reaction.NormalCount },
-        BurstColors = [],
-        MeBurst = reaction.MeBurst,
-        Me = reaction.Me,
-    };
+            Emoji = new MessageReactionEmojiResponse
+            {
+                Id = reaction.Emoji.Id?.ToString(CultureInfo.InvariantCulture),
+                Name = reaction.Emoji.Name,
+            },
+            Count = reaction.NormalCount + reaction.BurstCount,
+            CountDetails = new MessageReactionCountDetailsResponse { Burst = reaction.BurstCount, Normal = reaction.NormalCount },
+            BurstColors = [],
+            MeBurst = reaction.MeBurst,
+            Me = reaction.Me,
+        };
 }

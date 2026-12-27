@@ -26,7 +26,12 @@ internal delegate ValueTask<IExecutionResult> ServiceExecutor(Interaction intera
 internal sealed class ServiceRegistration
 {
     private ServiceRegistration(
-        ServiceFamily family, InteractionTransport transport, Type interactionType, string description, ServiceExecutor execute)
+        ServiceFamily family,
+        InteractionTransport transport,
+        Type interactionType,
+        string description,
+        ServiceExecutor execute
+    )
     {
         Family = family;
         Transport = transport;
@@ -64,9 +69,9 @@ internal sealed class ServiceRegistration
     /// <summary>Gets whether two services of one family could receive the same interaction.</summary>
     /// <param name="other">The other registration.</param>
     /// <returns><see langword="true"/> when one interaction type derives from the other.</returns>
-    public bool Overlaps(ServiceRegistration other)
-        => Family == other.Family
-            && (InteractionType.IsAssignableFrom(other.InteractionType) || other.InteractionType.IsAssignableFrom(InteractionType));
+    public bool Overlaps(ServiceRegistration other) =>
+        Family == other.Family
+        && (InteractionType.IsAssignableFrom(other.InteractionType) || other.InteractionType.IsAssignableFrom(InteractionType));
 
     /// <summary>Registers an application command service whose context the harness builds with <paramref name="createContext"/>.</summary>
     /// <typeparam name="TInteraction">The interaction type the context takes.</typeparam>
@@ -78,15 +83,17 @@ internal sealed class ServiceRegistration
     public static ServiceRegistration ForApplicationCommands<TInteraction, TContext>(
         ApplicationCommandService<TContext> service,
         InteractionTransport transport,
-        Func<TInteraction, HarnessClients, IServiceProvider?, TContext> createContext)
+        Func<TInteraction, HarnessClients, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ApplicationCommandInteraction
-        where TContext : IApplicationCommandContext
-        => new(
+        where TContext : IApplicationCommandContext =>
+        new(
             ServiceFamily.ApplicationCommands,
             transport,
             typeof(TInteraction),
             $"ApplicationCommandService<{typeof(TContext).Name}>",
-            (interaction, clients, services) => service.ExecuteAsync(createContext((TInteraction)interaction, clients, services), services))
+            (interaction, clients, services) => service.ExecuteAsync(createContext((TInteraction)interaction, clients, services), services)
+        )
         {
             CommandService = service,
             ExecuteAutocomplete = AutocompleteOf(service, transport),
@@ -103,28 +110,42 @@ internal sealed class ServiceRegistration
     public static ServiceRegistration ForComponentInteractions<TInteraction, TContext>(
         ComponentInteractionService<TContext> service,
         InteractionTransport transport,
-        Func<TInteraction, HarnessClients, IServiceProvider?, TContext> createContext)
+        Func<TInteraction, HarnessClients, IServiceProvider?, TContext> createContext
+    )
         where TInteraction : ComponentInteraction
-        where TContext : IComponentInteractionContext
-        => new(
+        where TContext : IComponentInteractionContext =>
+        new(
             ServiceFamily.ComponentInteractions,
             transport,
             typeof(TInteraction),
             $"ComponentInteractionService<{typeof(TContext).Name}>",
-            (interaction, clients, services) => service.ExecuteAsync(createContext((TInteraction)interaction, clients, services), services));
+            (interaction, clients, services) => service.ExecuteAsync(createContext((TInteraction)interaction, clients, services), services)
+        );
 
     // The autocomplete context is read on the instance, without reflection: NetCord provides one per transport (services.md, « Autocomplétion »).
     // A service with an autocomplete context of the other transport, or a custom one, has none here.
     private static ServiceExecutor? AutocompleteOf<TContext>(ApplicationCommandService<TContext> service, InteractionTransport transport)
-        where TContext : IApplicationCommandContext
-        => (transport, service) switch
+        where TContext : IApplicationCommandContext =>
+        (transport, service) switch
         {
-            (InteractionTransport.Gateway, ApplicationCommandService<TContext, AutocompleteInteractionContext> gateway)
-                => (interaction, clients, services)
-                    => gateway.ExecuteAutocompleteAsync(new AutocompleteInteractionContext((AutocompleteInteraction)interaction, clients.Gateway), services),
-            (InteractionTransport.Http, ApplicationCommandService<TContext, HttpAutocompleteInteractionContext> http)
-                => (interaction, clients, services)
-                    => http.ExecuteAutocompleteAsync(new HttpAutocompleteInteractionContext((AutocompleteInteraction)interaction, clients.Rest), services),
+            (InteractionTransport.Gateway, ApplicationCommandService<TContext, AutocompleteInteractionContext> gateway) => (
+                interaction,
+                clients,
+                services
+            ) =>
+                gateway.ExecuteAutocompleteAsync(
+                    new AutocompleteInteractionContext((AutocompleteInteraction)interaction, clients.Gateway),
+                    services
+                ),
+            (InteractionTransport.Http, ApplicationCommandService<TContext, HttpAutocompleteInteractionContext> http) => (
+                interaction,
+                clients,
+                services
+            ) =>
+                http.ExecuteAutocompleteAsync(
+                    new HttpAutocompleteInteractionContext((AutocompleteInteraction)interaction, clients.Rest),
+                    services
+                ),
             _ => null,
         };
 }

@@ -49,7 +49,10 @@ public sealed class ScenarioPrimitivesTests
         var plan = Build(s =>
         {
             s.Step("1", "send").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Capture("id", out var message);
-            s.Step("2", "read around it").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}/messages").Query("limit", "5").Query("around", message);
+            s.Step("2", "read around it")
+                .Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}/messages")
+                .Query("limit", "5")
+                .Query("around", message);
         });
 
         var text = PlanRenderer.Render(plan);
@@ -57,21 +60,28 @@ public sealed class ScenarioPrimitivesTests
 
         var state = new RunState(Ids.Configuration(), "1");
         var spec = plan.Steps[1].Request!;
-        Assert.Throws<UnresolvedException>(() => RequestFactory.Build(spec, "2", state, new Enx.NetCord.Testing.Probe.Journal.Redactor(), null));
+        Assert.Throws<UnresolvedException>(() =>
+            RequestFactory.Build(spec, "2", state, new Enx.NetCord.Testing.Probe.Journal.Redactor(), null)
+        );
         state.Define(plan.Steps[0].Captures[0].Reference!, "600000000000000009");
         var request = RequestFactory.Build(spec, "2", state, new Enx.NetCord.Testing.Probe.Journal.Redactor(), null);
         Assert.Equal(
             [new KeyValuePair<string, string>("limit", "5"), new KeyValuePair<string, string>("around", "600000000000000009")],
-            request.Query);
+            request.Query
+        );
     }
 
     [Fact]
     public void Query_AReferenceCapturedByALaterStep_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => Build(s =>
-        {
-            s.Step("1", "read around it").Rest(HttpMethod.Get, $"/users/@me").Query("around", new Ref(RefKind.Captured, "{later}", definedAt: 5));
-        }));
+        Assert.Throws<ScenarioException>(() =>
+            Build(s =>
+            {
+                s.Step("1", "read around it")
+                    .Rest(HttpMethod.Get, $"/users/@me")
+                    .Query("around", new Ref(RefKind.Captured, "{later}", definedAt: 5));
+            })
+        );
     }
 
     [Fact]
@@ -85,9 +95,12 @@ public sealed class ScenarioPrimitivesTests
     [Fact]
     public void Render_ALongRunOfOneCharacter_IsShortenedButTheHashStillFollowsItsLength()
     {
-        ProbePlan WithLength(int length) => Build(s => s.Step("1", "send")
-            .Rest(HttpMethod.Post, $"/users/@me/channels")
-            .Json(ProbeJson.FromLiteral($$"""{"name":"{{new string('d', length)}}"}""")));
+        ProbePlan WithLength(int length) =>
+            Build(s =>
+                s.Step("1", "send")
+                    .Rest(HttpMethod.Post, $"/users/@me/channels")
+                    .Json(ProbeJson.FromLiteral($$"""{"name":"{{new string('d', length)}}"}"""))
+            );
 
         var shorter = WithLength(4096);
         var longer = WithLength(4097);
@@ -101,7 +114,9 @@ public sealed class ScenarioPrimitivesTests
     [Theory]
     [InlineData("""{"a":"short run dddd"}""", """{"a":"short run dddd"}""")]
     [InlineData("0000000000000000000000000000000000000000000000000000000000000000", "<'0' x 64>")]
-    [InlineData("000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000000000000000000000000000000000000000000")]
-    public void Abbreviate_OnlyRunsOfSixtyFourOrMore(string text, string expected) =>
-        Assert.Equal(expected, PlanRenderer.Abbreviate(text));
+    [InlineData(
+        "000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000"
+    )]
+    public void Abbreviate_OnlyRunsOfSixtyFourOrMore(string text, string expected) => Assert.Equal(expected, PlanRenderer.Abbreviate(text));
 }

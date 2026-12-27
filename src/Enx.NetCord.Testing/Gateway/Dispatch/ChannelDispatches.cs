@@ -62,7 +62,11 @@ internal static class ChannelDispatches
             ChannelId = DispatchJson.Id(updated.ChannelId),
             LastPinTimestamp = updated.LastPinTimestamp?.ToUniversalTime().ToString(PinTimestampFormat, CultureInfo.InvariantCulture),
         };
-        return new(ChannelPinsUpdate, updated.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.ChannelPinsUpdatePayload));
+        return new(
+            ChannelPinsUpdate,
+            updated.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.ChannelPinsUpdatePayload)
+        );
     }
 
     /// <summary>Translates a user who starts typing: <c>timestamp</c> in Unix seconds, <c>member</c> with its user in a guild.</summary>
@@ -89,9 +93,19 @@ internal static class ChannelDispatches
                 return [];
             case ChannelKind.GroupDm:
                 var group = UserWire.ToGroupDmChannel(channel, recipients);
-                return [new(eventName, null, JsonSerializer.SerializeToUtf8Bytes(group, FakeDiscordJsonContext.Default.PrivateGroupChannelResponse))];
+                return
+                [
+                    new(
+                        eventName,
+                        null,
+                        JsonSerializer.SerializeToUtf8Bytes(group, FakeDiscordJsonContext.Default.PrivateGroupChannelResponse)
+                    ),
+                ];
             default:
-                var data = JsonSerializer.SerializeToUtf8Bytes(GuildWire.ToChannelUnion(channel), FakeDiscordJsonContext.Default.GuildChannelUnion);
+                var data = JsonSerializer.SerializeToUtf8Bytes(
+                    GuildWire.ToChannelUnion(channel),
+                    FakeDiscordJsonContext.Default.GuildChannelUnion
+                );
                 return [new(eventName, channel.GuildId, data)];
         }
     }

@@ -10,14 +10,19 @@ public sealed class RunCommandTests
 {
     private const string BotJson = $$"""{"id":"{{Ids.Bot}}","username":"probe-bot","bot":true}""";
 
-    private static ProbeRestResponse Preflight(ProbeRestRequest request, string guilds = $$"""[{"id":"{{Ids.G1}}"}]""", string bot = BotJson) => request.Path switch
-    {
-        "/users/@me" => Replies.Json(200, bot),
-        "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
-        "/users/@me/guilds" => Replies.Json(200, guilds),
-        var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, """{"name":"Probe Guild"}"""),
-        _ => ScenarioRunnerTests.Conforming(request),
-    };
+    private static ProbeRestResponse Preflight(
+        ProbeRestRequest request,
+        string guilds = $$"""[{"id":"{{Ids.G1}}"}]""",
+        string bot = BotJson
+    ) =>
+        request.Path switch
+        {
+            "/users/@me" => Replies.Json(200, bot),
+            "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
+            "/users/@me/guilds" => Replies.Json(200, guilds),
+            var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, """{"name":"Probe Guild"}"""),
+            _ => ScenarioRunnerTests.Conforming(request),
+        };
 
     private sealed class Inline(string id, Action<ScenarioBuilder> describe) : IProbeScenario
     {
@@ -33,7 +38,8 @@ public sealed class RunCommandTests
         Func<ProbeRestRequest, ProbeRestResponse>? script = null,
         ProbeConfiguration? configuration = null,
         IEnumerable<IProbeScenario>? scenarios = null,
-        params string[] answers)
+        params string[] answers
+    )
     {
         var console = new ScriptedConsole(answers);
         var transport = new ScriptedTransport(script ?? (request => Preflight(request)));
@@ -78,12 +84,17 @@ public sealed class RunCommandTests
                 .Json($$"""{"recipient_id": {{operatorUser}} }""")
                 .Expect(Expect.Status(200).WithBody("recipients", Json.Absent));
         });
-        const string profile = $$"""{"id":"{{Ids.Operator}}","username":"operator_login_zz","global_name":"Operator Display Zz","avatar":"a_0123456789abcdef"}""";
+        const string profile =
+            $$"""{"id":"{{Ids.Operator}}","username":"operator_login_zz","global_name":"Operator Display Zz","avatar":"a_0123456789abcdef"}""";
         var (services, console, _, _) = Create(
             directory.Path,
-            request => request.Path == "/users/@me/channels" ? Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{profile}}]}""") : Preflight(request),
+            request =>
+                request.Path == "/users/@me/channels"
+                    ? Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{profile}}]}""")
+                    : Preflight(request),
             scenarios: [scenario],
-            answers: "y");
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-902"], services, TestContext.Current.CancellationToken);
 
@@ -143,7 +154,8 @@ public sealed class RunCommandTests
         var (services, console, transport, _) = Create(
             directory.Path,
             request => Preflight(request, guilds: $$"""[{"id":"{{Ids.G1}}"},{"id":"999999999999999999"}]"""),
-            answers: "y");
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -157,7 +169,11 @@ public sealed class RunCommandTests
     public async Task RunAsync_TokenOfAUser_IsRefused()
     {
         using var directory = new TempDirectory();
-        var (services, console, _, _) = Create(directory.Path, request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"human"}"""), answers: "y");
+        var (services, console, _, _) = Create(
+            directory.Path,
+            request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"human"}"""),
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -169,7 +185,11 @@ public sealed class RunCommandTests
     public async Task RunAsync_BotFlagThatIsNotABoolean_IsRefusedNotACrash()
     {
         using var directory = new TempDirectory();
-        var (services, console, _, _) = Create(directory.Path, request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"x","bot":"yes"}"""), answers: "y");
+        var (services, console, _, _) = Create(
+            directory.Path,
+            request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"x","bot":"yes"}"""),
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -183,9 +203,9 @@ public sealed class RunCommandTests
     public async Task RunAsync_AnyUnexpectedException_EndsAsAnInterruptionNotACrash(string kind)
     {
         var console = new ScriptedConsole("y");
-        var services = TestServices.Create(
-            console,
-            open: (_, _) => throw (kind == "IOException" ? new IOException("disk") : new InvalidOperationException("odd")));
+        var services = TestServices.Create(console, open: (_, _) =>
+            throw (kind == "IOException" ? new IOException("disk") : new InvalidOperationException("odd"))
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -198,7 +218,11 @@ public sealed class RunCommandTests
     {
         var token = FakeTokens.Bot();
         using var directory = new TempDirectory();
-        var (services, console, _, _) = Create(directory.Path, _ => throw new InvalidOperationException($"the server echoed {token}"), answers: "y");
+        var (services, console, _, _) = Create(
+            directory.Path,
+            _ => throw new InvalidOperationException($"the server echoed {token}"),
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -226,7 +250,9 @@ public sealed class RunCommandTests
     public async Task RunAsync_DryRun_PrintsThePlanAndNeverOpensASession()
     {
         var console = new ScriptedConsole();
-        var services = TestServices.Create(console, open: (_, _) => throw new InvalidOperationException("a dry run must not open a session"));
+        var services = TestServices.Create(console, open: (_, _) =>
+            throw new InvalidOperationException("a dry run must not open a session")
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004", "--dry-run"], services, TestContext.Current.CancellationToken);
 
@@ -241,7 +267,10 @@ public sealed class RunCommandTests
         var services = TestServices.Create(console, open: (_, _) => throw new InvalidOperationException("must not open"));
 
         Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-999"], services, TestContext.Current.CancellationToken));
-        Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-004", "--steps", "99"], services, TestContext.Current.CancellationToken));
+        Assert.Equal(
+            ExitCodes.Refused,
+            await ProbeApp.RunAsync(["run", "UR-004", "--steps", "99"], services, TestContext.Current.CancellationToken)
+        );
     }
 
     [Fact]
@@ -250,10 +279,12 @@ public sealed class RunCommandTests
         using var directory = new TempDirectory();
         var (services, console, transport, _) = Create(
             directory.Path,
-            request => request.Method == HttpMethod.Patch && request.Path == $"/channels/{Ids.TempChannel}"
-                ? throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.")
-                : Preflight(request),
-            answers: "y");
+            request =>
+                request.Method == HttpMethod.Patch && request.Path == $"/channels/{Ids.TempChannel}"
+                    ? throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.")
+                    : Preflight(request),
+            answers: "y"
+        );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -270,7 +301,11 @@ public sealed class RunCommandTests
         using var directory = new TempDirectory();
         var (services, _, transport, _) = Create(directory.Path, answers: "y");
 
-        var code = await ProbeApp.RunAsync(["run", "UR-004", "--steps", "5", "--out", directory.Path], services, TestContext.Current.CancellationToken);
+        var code = await ProbeApp.RunAsync(
+            ["run", "UR-004", "--steps", "5", "--out", directory.Path],
+            services,
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(ExitCodes.Completed, code);
         Assert.Equal(["GET", "GET", "GET", "GET", "POST", "PATCH", "DELETE"], transport.Requests.Select(r => r.Method.Method));
@@ -290,17 +325,21 @@ public sealed class RunCommandTests
     public async Task SweepAndDoctor_WithAScriptedSession_ListTheLeftoversAndTheChecks()
     {
         using var directory = new TempDirectory();
-        ProbeRestResponse Script(ProbeRestRequest request) => request.Path switch
-        {
-            var p when p == $"/guilds/{Ids.G1}/channels" => Replies.Json(200, $$"""[{"id":"{{Ids.TempChannel}}","name":"probe-ur004-1"},{"id":"{{Ids.CH1}}","name":"general"}]"""),
-            var p when p == $"/guilds/{Ids.G1}/roles" => Replies.Json(200, "[]"),
-            var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
-            var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
-            var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
-            var p when p == $"/guilds/{Ids.G1}/members/{Ids.Operator}" => Replies.Json(200, "{}"),
-            "/gateway/bot" => Replies.Json(200, """{"session_start_limit":{"total":1000,"remaining":990,"max_concurrency":1}}"""),
-            _ => Preflight(request),
-        };
+        ProbeRestResponse Script(ProbeRestRequest request) =>
+            request.Path switch
+            {
+                var p when p == $"/guilds/{Ids.G1}/channels" => Replies.Json(
+                    200,
+                    $$"""[{"id":"{{Ids.TempChannel}}","name":"probe-ur004-1"},{"id":"{{Ids.CH1}}","name":"general"}]"""
+                ),
+                var p when p == $"/guilds/{Ids.G1}/roles" => Replies.Json(200, "[]"),
+                var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
+                var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
+                var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
+                var p when p == $"/guilds/{Ids.G1}/members/{Ids.Operator}" => Replies.Json(200, "{}"),
+                "/gateway/bot" => Replies.Json(200, """{"session_start_limit":{"total":1000,"remaining":990,"max_concurrency":1}}"""),
+                _ => Preflight(request),
+            };
 
         var (sweepServices, sweepConsole, sweepTransport, _) = Create(directory.Path, Script, answers: "y");
         var sweepCode = await ProbeApp.RunAsync(["sweep"], sweepServices, TestContext.Current.CancellationToken);

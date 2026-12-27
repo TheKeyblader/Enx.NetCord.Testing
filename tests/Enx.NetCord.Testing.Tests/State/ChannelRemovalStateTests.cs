@@ -14,12 +14,23 @@ public sealed class ChannelRemovalStateTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<InteractionResult> AnswerAsync(FakeDiscord discord, ulong user, ulong channel, bool ephemeral)
-        => discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = ephemeral ? "secret" : "hello", Flags = ephemeral ? MessageFlags.Ephemeral : null }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+    private static Task<InteractionResult> AnswerAsync(FakeDiscord discord, ulong user, ulong channel, bool ephemeral) =>
+        discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = ephemeral ? "secret" : "hello",
+                                Flags = ephemeral ? MessageFlags.Ephemeral : null,
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]

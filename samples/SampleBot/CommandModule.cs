@@ -20,19 +20,23 @@ public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandC
     public string Ping() => "Pong!";
 
     [SlashCommand("greet", "Greets a user")]
-    public string Greet([SlashCommandParameter(Description = "Who to greet")] User user)
-        => $"Hello {user}! — {Context.User.Username}";
+    public string Greet([SlashCommandParameter(Description = "Who to greet")] User user) => $"Hello {user}! — {Context.User.Username}";
 
     [SlashCommand("reset", "Asks for a confirmation before resetting the counters")]
-    public InteractionMessageProperties Reset() => new()
-    {
-        Content = "Reset every counter?",
-        Components = [new ActionRowProperties([new ButtonProperties(ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
-    };
+    public InteractionMessageProperties Reset() =>
+        new()
+        {
+            Content = "Reset every counter?",
+            Components = [new ActionRowProperties([new ButtonProperties(ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
+        };
 
     [SlashCommand("feedback", "Opens the feedback form")]
-    public InteractionCallbackProperties Feedback() => InteractionCallback.Modal(new ModalProperties(
-        FeedbackModalId,
-        "Feedback",
-        [new LabelProperties("Your comment", new TextInputProperties(FeedbackInputId, TextInputStyle.Paragraph))]));
+    public InteractionCallbackProperties Feedback() =>
+        InteractionCallback.Modal(
+            new ModalProperties(
+                FeedbackModalId,
+                "Feedback",
+                [new LabelProperties("Your comment", new TextInputProperties(FeedbackInputId, TextInputStyle.Paragraph))]
+            )
+        );
 }

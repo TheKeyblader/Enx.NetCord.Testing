@@ -27,7 +27,8 @@ public sealed partial class RefusalObservationTests
         }
 
         var readers = new List<string>();
-        var files = Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
+        var files = Directory
+            .EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin"))
             .ToList();
         Assert.NotEmpty(files);
@@ -41,7 +42,12 @@ public sealed partial class RefusalObservationTests
             }
         }
 
-        Assert.True(readers.Count == 0, "Only the interaction snapshot reads the kept refusals and handler exceptions:" + Environment.NewLine + string.Join(Environment.NewLine, readers));
+        Assert.True(
+            readers.Count == 0,
+            "Only the interaction snapshot reads the kept refusals and handler exceptions:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, readers)
+        );
     }
 
     [GeneratedRegex(@"\b(RefusedAttempts|InteractionCallbackRefusalRecord|HandlerFaults|InteractionHandlerFault|GetInteractionOutcome)\b")]

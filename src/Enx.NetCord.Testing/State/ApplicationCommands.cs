@@ -18,13 +18,14 @@ internal static class CommandType
     /// <param name="type">The command type.</param>
     /// <param name="isGuildScope">Whether the scope is a guild.</param>
     /// <returns>The limit.</returns>
-    internal static int LimitOf(int type, bool isGuildScope) => type switch
-    {
-        ChatInput => 100,
-        User or Message => 15,
-        PrimaryEntryPoint => isGuildScope ? 0 : 1,
-        _ => 0,
-    };
+    internal static int LimitOf(int type, bool isGuildScope) =>
+        type switch
+        {
+            ChatInput => 100,
+            User or Message => 15,
+            PrimaryEntryPoint => isGuildScope ? 0 : 1,
+            _ => 0,
+        };
 }
 
 /// <summary>The <c>type</c> of an application command option (<c>ApplicationCommandOptionType</c>); reuses <see cref="InteractionOptionType"/> values.</summary>
@@ -64,7 +65,12 @@ internal readonly record struct CommandNumber(double Value, bool IsInteger)
 /// <param name="NameLocalizations">The localizations of the name, or <see langword="null"/> for none.</param>
 /// <param name="Text">The value of a string choice.</param>
 /// <param name="Number">The value of an integer or number choice.</param>
-internal sealed record CommandChoiceValue(string Name, EquatableArray<LocalizedText>? NameLocalizations, string? Text, CommandNumber? Number);
+internal sealed record CommandChoiceValue(
+    string Name,
+    EquatableArray<LocalizedText>? NameLocalizations,
+    string? Text,
+    CommandNumber? Number
+);
 
 /// <summary>An option of a command, a subcommand or a subcommand group. Only the fields its <see cref="Type"/> has are set.</summary>
 /// <param name="Type">The option type, see <see cref="CommandOptionType"/>.</param>
@@ -97,7 +103,8 @@ internal sealed record CommandOptionValue(
     int? MinLength,
     int? MaxLength,
     bool Autocomplete,
-    EquatableArray<string> FileTypes);
+    EquatableArray<string> FileTypes
+);
 
 /// <summary>What a command is, without its identity: the definition the routes create, replace and read.</summary>
 /// <param name="Type">The command type, see <see cref="CommandType"/>.</param>
@@ -124,7 +131,8 @@ internal sealed record CommandDefinition(
     EquatableArray<int> Contexts,
     EquatableArray<int> IntegrationTypes,
     bool Nsfw,
-    int? Handler);
+    int? Handler
+);
 
 /// <summary>A command of a bulk overwrite: its definition and, when the caller knows it, the ID of the command it replaces.</summary>
 /// <param name="Definition">The definition.</param>
@@ -157,10 +165,18 @@ internal sealed record CommandPatch(
     EquatableArray<int>? Contexts,
     EquatableArray<int>? IntegrationTypes,
     bool? Nsfw,
-    int? Handler);
+    int? Handler
+);
 
 /// <summary>A command of the registry: its identity and its definition.</summary>
-internal sealed class CommandEntity(ulong id, ulong applicationId, ulong? guildId, ulong version, CommandDefinition definition, long ordinal)
+internal sealed class CommandEntity(
+    ulong id,
+    ulong applicationId,
+    ulong? guildId,
+    ulong version,
+    CommandDefinition definition,
+    long ordinal
+)
 {
     internal ulong Id { get; } = id;
     internal ulong ApplicationId { get; } = applicationId;
@@ -185,7 +201,14 @@ internal sealed class CommandEntity(ulong id, ulong applicationId, ulong? guildI
 /// <param name="Version">The version, a snowflake that changes with every real change.</param>
 /// <param name="Definition">The definition.</param>
 /// <param name="Ordinal">The position in the list of its scope.</param>
-internal sealed record CommandSnapshot(ulong Id, ulong ApplicationId, ulong? GuildId, ulong Version, CommandDefinition Definition, long Ordinal);
+internal sealed record CommandSnapshot(
+    ulong Id,
+    ulong ApplicationId,
+    ulong? GuildId,
+    ulong Version,
+    CommandDefinition Definition,
+    long Ordinal
+);
 
 /// <summary>The outcome of creating a command through the upsert of <c>POST</c>.</summary>
 /// <param name="Command">The command after the operation.</param>
@@ -203,7 +226,12 @@ internal readonly record struct CommandPermissionEntry(ulong Id, int Type, bool 
 /// <param name="ApplicationId">The application ID.</param>
 /// <param name="GuildId">The guild ID.</param>
 /// <param name="Permissions">The overwrites, in the order they were set.</param>
-internal sealed record CommandPermissionsSnapshot(ulong CommandId, ulong ApplicationId, ulong GuildId, EquatableArray<CommandPermissionEntry> Permissions);
+internal sealed record CommandPermissionsSnapshot(
+    ulong CommandId,
+    ulong ApplicationId,
+    ulong GuildId,
+    EquatableArray<CommandPermissionEntry> Permissions
+);
 
 /// <summary>A command was created. Discord sends no event for it: the Gateway does not translate it.</summary>
 /// <param name="Number">The change number.</param>

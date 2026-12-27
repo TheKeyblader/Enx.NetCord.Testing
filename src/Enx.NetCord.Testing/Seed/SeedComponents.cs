@@ -26,7 +26,12 @@ internal static class SeedComponents
     /// A component is <see langword="null"/>, NetCord cannot write the components, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a
     /// content or without components, the author is not the bot, or the structure is not one Discord accepts.
     /// </exception>
-    internal static (JsonElement Components, int Flags) Read(FakeDiscord fake, string content, ulong authorId, SeededMessageOptions? options)
+    internal static (JsonElement Components, int Flags) Read(
+        FakeDiscord fake,
+        string content,
+        ulong authorId,
+        SeededMessageOptions? options
+    )
     {
         if (options is null || (options.Components is null && !options.ComponentsV2))
         {
@@ -59,18 +64,28 @@ internal static class SeedComponents
 
         if (authorId != fake.ApplicationId)
         {
-            throw Refuse($"Only the bot ({fake.ApplicationId}) sends components: user {authorId} cannot author a seeded message that has some.");
+            throw Refuse(
+                $"Only the bot ({fake.ApplicationId}) sends components: user {authorId} cannot author a seeded message that has some."
+            );
         }
 
         var flags = options.ComponentsV2 ? MessageComponents.ComponentsV2Flag : 0;
         var root = Write(components);
         var errors = new FormErrors();
-        var normalized = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _);
+        var normalized = ComponentValidation.ReadMessageComponents(
+            root,
+            "components",
+            ComponentValidation.ModeOf(flags, creating: true),
+            errors,
+            out _
+        );
         var refusals = errors.Flatten();
         if (refusals.Count > 0 || normalized is not { } result)
         {
-            throw Refuse("The components are not a structure Discord accepts: "
-                + string.Join("; ", refusals.Select(error => $"{error.Path}: {error.Code} ({error.Message})")));
+            throw Refuse(
+                "The components are not a structure Discord accepts: "
+                    + string.Join("; ", refusals.Select(error => $"{error.Path}: {error.Code} ({error.Message})"))
+            );
         }
 
         return (result, flags);
@@ -100,7 +115,11 @@ internal static class SeedComponents
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            throw new ArgumentException($"The components could not be written by NetCord: {exception.Message.TrimEnd('.')}.", "options", exception);
+            throw new ArgumentException(
+                $"The components could not be written by NetCord: {exception.Message.TrimEnd('.')}.",
+                "options",
+                exception
+            );
         }
     }
 

@@ -223,7 +223,8 @@ public sealed class FakeDiscordGateway
     /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public void InvalidateSession(bool resumable = false, GatewayClient? client = null) => _server.InvalidateSession(resumable, TargetOf(client));
+    public void InvalidateSession(bool resumable = false, GatewayClient? client = null) =>
+        _server.InvalidateSession(resumable, TargetOf(client));
 
     /// <summary>Dispatches an event that does not come from the fake's state; the state is not changed.</summary>
     /// <remarks>
@@ -275,7 +276,8 @@ public sealed class FakeDiscordGateway
         {
             throw new ArgumentException(
                 $"{eventName} belongs to the handshake of a session, which the fake conducts: connect a client, or use Disconnect, RequestReconnect or InvalidateSession.",
-                nameof(eventName));
+                nameof(eventName)
+            );
         }
 
         EnsureJsonObject(dataJson);
@@ -319,7 +321,8 @@ public sealed class FakeDiscordGateway
         {
             throw new ArgumentException(
                 "The client was not created by this fake: use FakeDiscord.CreateGatewayClient or CreateShardedGatewayClient of the same fake.",
-                parameterName);
+                parameterName
+            );
         }
     }
 

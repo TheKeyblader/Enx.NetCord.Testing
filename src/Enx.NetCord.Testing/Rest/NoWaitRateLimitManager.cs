@@ -13,30 +13,29 @@ internal sealed class NoWaitRateLimitManager : IRateLimitManager
     private static readonly NoWaitRouteRateLimiter Route = new();
 
     /// <inheritdoc />
-    public ValueTask<IGlobalRateLimiter> GetGlobalRateLimiterAsync(CancellationToken cancellationToken = default)
-        => new(Global);
+    public ValueTask<IGlobalRateLimiter> GetGlobalRateLimiterAsync(CancellationToken cancellationToken = default) => new(Global);
 
     /// <inheritdoc />
-    public ValueTask<IRouteRateLimiter> GetRouteRateLimiterAsync(global::NetCord.Rest.RateLimits.Route route, CancellationToken cancellationToken = default)
-        => new(Route);
+    public ValueTask<IRouteRateLimiter> GetRouteRateLimiterAsync(
+        global::NetCord.Rest.RateLimits.Route route,
+        CancellationToken cancellationToken = default
+    ) => new(Route);
 
     /// <inheritdoc />
     public ValueTask ExchangeRouteRateLimiterAsync(
         global::NetCord.Rest.RateLimits.Route route,
         RateLimitInfo? rateLimitInfo,
         BucketInfo? previousBucketInfo,
-        CancellationToken cancellationToken = default)
-        => default;
+        CancellationToken cancellationToken = default
+    ) => default;
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-    }
+    public void Dispose() { }
 
     private sealed class NoWaitGlobalRateLimiter : IGlobalRateLimiter
     {
-        public ValueTask<RateLimitAcquisitionResult> TryAcquireAsync(CancellationToken cancellationToken = default)
-            => new(RateLimitAcquisitionResult.NoRateLimit);
+        public ValueTask<RateLimitAcquisitionResult> TryAcquireAsync(CancellationToken cancellationToken = default) =>
+            new(RateLimitAcquisitionResult.NoRateLimit);
 
         public ValueTask IndicateRateLimitAsync(long reset, CancellationToken cancellationToken = default) => default;
     }
@@ -47,8 +46,8 @@ internal sealed class NoWaitRateLimitManager : IRateLimitManager
 
         public BucketInfo? BucketInfo => null;
 
-        public ValueTask<RateLimitAcquisitionResult> TryAcquireAsync(CancellationToken cancellationToken = default)
-            => new(RateLimitAcquisitionResult.NoRateLimit);
+        public ValueTask<RateLimitAcquisitionResult> TryAcquireAsync(CancellationToken cancellationToken = default) =>
+            new(RateLimitAcquisitionResult.NoRateLimit);
 
         public ValueTask CancelAcquireAsync(long acquisitionTimestamp, CancellationToken cancellationToken = default) => default;
 

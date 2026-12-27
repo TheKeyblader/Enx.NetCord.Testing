@@ -39,11 +39,11 @@ internal static partial class CommandRules
             + definition.Options.Sum(SizeOf);
     }
 
-    private static int SizeOf(CommandOptionValue option)
-        => Longest(option.Name, option.NameLocalizations)
-            + Longest(option.Description, option.DescriptionLocalizations)
-            + option.Choices.Sum(choice => Longest(choice.Name, choice.NameLocalizations) + (choice.Text?.EnumerateRunes().Count() ?? 0))
-            + option.Options.Sum(SizeOf);
+    private static int SizeOf(CommandOptionValue option) =>
+        Longest(option.Name, option.NameLocalizations)
+        + Longest(option.Description, option.DescriptionLocalizations)
+        + option.Choices.Sum(choice => Longest(choice.Name, choice.NameLocalizations) + (choice.Text?.EnumerateRunes().Count() ?? 0))
+        + option.Options.Sum(SizeOf);
 
     private static int Longest(string value, EquatableArray<LocalizedText>? localizations)
     {

@@ -19,22 +19,24 @@ internal enum Verdict
 internal static class VerdictExtensions
 {
     /// <summary>The name written in the journal.</summary>
-    public static string ToJournal(this Verdict verdict) => verdict switch
-    {
-        Verdict.Match => "match",
-        Verdict.Mismatch => "mismatch",
-        Verdict.Inconclusive => "inconclusive",
-        _ => "observed",
-    };
+    public static string ToJournal(this Verdict verdict) =>
+        verdict switch
+        {
+            Verdict.Match => "match",
+            Verdict.Mismatch => "mismatch",
+            Verdict.Inconclusive => "inconclusive",
+            _ => "observed",
+        };
 
     /// <summary>Parses a journal name; unknown names are inconclusive.</summary>
-    public static Verdict FromJournal(string? name) => name switch
-    {
-        "match" => Verdict.Match,
-        "mismatch" => Verdict.Mismatch,
-        "observed" => Verdict.Observed,
-        _ => Verdict.Inconclusive,
-    };
+    public static Verdict FromJournal(string? name) =>
+        name switch
+        {
+            "match" => Verdict.Match,
+            "mismatch" => Verdict.Mismatch,
+            "observed" => Verdict.Observed,
+            _ => Verdict.Inconclusive,
+        };
 
     /// <summary>The worst of several verdicts: a mismatch, then inconclusive, then match, then observed.</summary>
     public static Verdict Worst(IEnumerable<Verdict> verdicts)
@@ -51,11 +53,12 @@ internal static class VerdictExtensions
         return worst;
     }
 
-    private static int Rank(Verdict verdict) => verdict switch
-    {
-        Verdict.Mismatch => 3,
-        Verdict.Inconclusive => 2,
-        Verdict.Match => 1,
-        _ => 0,
-    };
+    private static int Rank(Verdict verdict) =>
+        verdict switch
+        {
+            Verdict.Mismatch => 3,
+            Verdict.Inconclusive => 2,
+            Verdict.Match => 1,
+            _ => 0,
+        };
 }

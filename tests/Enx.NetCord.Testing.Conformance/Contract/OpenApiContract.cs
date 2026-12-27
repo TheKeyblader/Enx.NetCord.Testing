@@ -20,7 +20,8 @@ internal sealed class OpenApiContract
     private OpenApiContract(JsonDocument document, IReadOnlyList<ContractException> exceptions)
     {
         _document = document;
-        var schemas = document.RootElement.GetProperty("schemas")
+        var schemas = document
+            .RootElement.GetProperty("schemas")
             .EnumerateObject()
             .ToDictionary(static p => p.Name, static p => p.Value, StringComparer.Ordinal);
         _validator = new JsonSchemaValidator(schemas, exceptions);
@@ -42,8 +43,8 @@ internal sealed class OpenApiContract
     public string Commit => _document.RootElement.GetProperty("source").GetProperty("commit").GetString()!;
 
     /// <summary>Gets the keys (<c>METHOD /template</c>) of the operations whose responses the extract describes.</summary>
-    public IEnumerable<string> OperationKeys
-        => _document.RootElement.GetProperty("operations").EnumerateObject().Select(static p => p.Name);
+    public IEnumerable<string> OperationKeys =>
+        _document.RootElement.GetProperty("operations").EnumerateObject().Select(static p => p.Name);
 
     /// <summary>Gets the validator over the extracted component schemas.</summary>
     public JsonSchemaValidator Validator => _validator;
@@ -142,8 +143,7 @@ internal sealed class OpenApiContract
             : [$"{key}: the spec documents a JSON body for {statusText}, the fake sent none"];
     }
 
-    private static List<string> Prefix(string key, IReadOnlyList<string> violations)
-        => [.. violations.Select(v => $"{key} {v}")];
+    private static List<string> Prefix(string key, IReadOnlyList<string> violations) => [.. violations.Select(v => $"{key} {v}")];
 
     private static OpenApiContract Load(IReadOnlyList<ContractException> exceptions)
     {

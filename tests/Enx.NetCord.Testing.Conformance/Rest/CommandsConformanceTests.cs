@@ -18,56 +18,81 @@ public sealed class CommandsConformanceTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // One slash command with every option type, choices, bounds, localizations and the other optional fields: the widest response the fake writes.
-    private static SlashCommandProperties EveryKindOfOption() => new("everything", "A command with every kind of option")
-    {
-        NameLocalizations = new Dictionary<string, string> { ["fr"] = "tout" },
-        DescriptionLocalizations = new Dictionary<string, string> { ["fr"] = "Une commande complète" },
-        DefaultGuildPermissions = Permissions.ManageGuild,
-        Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel],
-        IntegrationTypes = [ApplicationIntegrationType.GuildInstall],
-        Nsfw = true,
-        Options =
-        [
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "text", "Text")
-            {
-                Required = true,
-                MinLength = 1,
-                MaxLength = 50,
-                Choices = [new ApplicationCommandOptionChoiceProperties("Hello", "hello") { NameLocalizations = new Dictionary<string, string> { ["fr"] = "Bonjour" } }],
-            },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "count", "Count") { MinValue = 1, MaxValue = 10, Autocomplete = true },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Double, "ratio", "Ratio")
-            {
-                MinValue = 0.5,
-                MaxValue = 2.5,
-                Choices = [new ApplicationCommandOptionChoiceProperties("half", 0.5)],
-            },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Boolean, "flag", "Flag"),
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.User, "who", "User"),
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "Channel") { ChannelTypes = [ChannelType.TextGuildChannel] },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Role, "which", "Role"),
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Mentionable, "any", "Mentionable"),
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "file", "Attachment") { FileTypes = ["image", ".pdf"] },
-        ],
-    };
+    private static SlashCommandProperties EveryKindOfOption() =>
+        new("everything", "A command with every kind of option")
+        {
+            NameLocalizations = new Dictionary<string, string> { ["fr"] = "tout" },
+            DescriptionLocalizations = new Dictionary<string, string> { ["fr"] = "Une commande complète" },
+            DefaultGuildPermissions = Permissions.ManageGuild,
+            Contexts = [InteractionContextType.Guild, InteractionContextType.BotDMChannel],
+            IntegrationTypes = [ApplicationIntegrationType.GuildInstall],
+            Nsfw = true,
+            Options =
+            [
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "text", "Text")
+                {
+                    Required = true,
+                    MinLength = 1,
+                    MaxLength = 50,
+                    Choices =
+                    [
+                        new ApplicationCommandOptionChoiceProperties("Hello", "hello")
+                        {
+                            NameLocalizations = new Dictionary<string, string> { ["fr"] = "Bonjour" },
+                        },
+                    ],
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "count", "Count")
+                {
+                    MinValue = 1,
+                    MaxValue = 10,
+                    Autocomplete = true,
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Double, "ratio", "Ratio")
+                {
+                    MinValue = 0.5,
+                    MaxValue = 2.5,
+                    Choices = [new ApplicationCommandOptionChoiceProperties("half", 0.5)],
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Boolean, "flag", "Flag"),
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.User, "who", "User"),
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "Channel")
+                {
+                    ChannelTypes = [ChannelType.TextGuildChannel],
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Role, "which", "Role"),
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Mentionable, "any", "Mentionable"),
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "file", "Attachment")
+                {
+                    FileTypes = ["image", ".pdf"],
+                },
+            ],
+        };
 
-    private static SlashCommandProperties WithSubcommands() => new("settings", "Settings")
-    {
-        Options =
-        [
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommandGroup, "channel", "Channel settings")
-            {
-                Options =
-                [
-                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommand, "set", "Set it")
-                    {
-                        Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "target", "Target") { Required = true }],
-                    },
-                ],
-            },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommand, "reset", "Reset"),
-        ],
-    };
+    private static SlashCommandProperties WithSubcommands() =>
+        new("settings", "Settings")
+        {
+            Options =
+            [
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommandGroup, "channel", "Channel settings")
+                {
+                    Options =
+                    [
+                        new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommand, "set", "Set it")
+                        {
+                            Options =
+                            [
+                                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "target", "Target")
+                                {
+                                    Required = true,
+                                },
+                            ],
+                        },
+                    ],
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommand, "reset", "Reset"),
+            ],
+        };
 
     [Fact]
     [Parity("POST /applications/{application_id}/commands")]
@@ -91,12 +116,21 @@ public sealed class CommandsConformanceTests
 
         await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, WithSubcommands(), cancellationToken: Ct);
         await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("Inspect"), cancellationToken: Ct);
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new MessageCommandProperties("Report"), cancellationToken: Ct);
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new MessageCommandProperties("Report"),
+            cancellationToken: Ct
+        );
         await rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId,
             new EntryPointCommandProperties("launch", "Launch", EntryPointCommandHandler.ApplicationHandler),
-            cancellationToken: Ct);
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("settings", "Settings again"), cancellationToken: Ct);
+            cancellationToken: Ct
+        );
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("settings", "Settings again"),
+            cancellationToken: Ct
+        );
 
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
     }
@@ -109,8 +143,13 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("Not Valid", "d"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("Not Valid", "d"),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
@@ -139,7 +178,11 @@ public sealed class CommandsConformanceTests
         using var rest = discord.CreateRestClient();
         await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, EveryKindOfOption(), cancellationToken: Ct);
 
-        var commands = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, new RestRequestProperties { Localization = "fr" }, Ct);
+        var commands = await rest.GetGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            new RestRequestProperties { Localization = "fr" },
+            Ct
+        );
 
         Assert.Single(commands);
         var written = discord.Recorded.Requests[^1].ResponseBody!.Value[0];
@@ -157,10 +200,18 @@ public sealed class CommandsConformanceTests
         using var rest = discord.CreateRestClient();
         await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
 
-        var commands = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, new RestRequestProperties { Localization = "fr" }, Ct);
+        var commands = await rest.GetGuildApplicationCommandsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new RestRequestProperties { Localization = "fr" },
+            Ct
+        );
 
         Assert.Single(commands);
-        Assert.Equal("Une commande complète", discord.Recorded.Requests[^1].ResponseBody!.Value[0].GetProperty("description_localized").GetString());
+        Assert.Equal(
+            "Une commande complète",
+            discord.Recorded.Requests[^1].ResponseBody!.Value[0].GetProperty("description_localized").GetString()
+        );
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands");
     }
 
@@ -171,19 +222,25 @@ public sealed class CommandsConformanceTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var choices = Enumerable.Range(0, 25).Select(i => new ApplicationCommandOptionChoiceProperties($"{i:D3}".PadRight(100, 'x'), new string('v', 100))).ToArray();
+        var choices = Enumerable
+            .Range(0, 25)
+            .Select(i => new ApplicationCommandOptionChoiceProperties($"{i:D3}".PadRight(100, 'x'), new string('v', 100)))
+            .ToArray();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGlobalApplicationCommandAsync(
-            discord.ApplicationId,
-            new SlashCommandProperties("big", "d")
-            {
-                Options =
-                [
-                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "a", "d") { Choices = choices },
-                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "b", "d") { Choices = choices },
-                ],
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("big", "d")
+                {
+                    Options =
+                    [
+                        new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "a", "d") { Choices = choices },
+                        new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "b", "d") { Choices = choices },
+                    ],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
@@ -198,12 +255,21 @@ public sealed class CommandsConformanceTests
         using var rest = discord.CreateRestClient();
         for (var i = 0; i < 200; i++)
         {
-            var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("churn", "d"), cancellationToken: Ct);
+            var created = await rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("churn", "d"),
+                cancellationToken: Ct
+            );
             await rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
         }
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("one-more", "d"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                new SlashCommandProperties("one-more", "d"),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 30034), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
@@ -219,7 +285,8 @@ public sealed class CommandsConformanceTests
         var commands = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
             discord.ApplicationId,
             [EveryKindOfOption(), WithSubcommands(), new UserCommandProperties("Inspect")],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(["everything", "settings", "Inspect"], commands.Select(c => c.Name));
         ContractAssert.Conforms(discord, "PUT /applications/{application_id}/commands");
@@ -233,10 +300,13 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.BulkOverwriteGlobalApplicationCommandsAsync(
-            discord.ApplicationId,
-            Enumerable.Range(0, 101).Select(i => (ApplicationCommandProperties)new SlashCommandProperties($"cmd{i}", "d")),
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BulkOverwriteGlobalApplicationCommandsAsync(
+                discord.ApplicationId,
+                Enumerable.Range(0, 101).Select(i => (ApplicationCommandProperties)new SlashCommandProperties($"cmd{i}", "d")),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(30032, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /applications/{application_id}/commands");
@@ -264,7 +334,9 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10063), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/commands/{command_id}");
@@ -276,7 +348,11 @@ public sealed class CommandsConformanceTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
         var modified = await rest.ModifyGlobalApplicationCommandAsync(
             discord.ApplicationId,
@@ -286,7 +362,8 @@ public sealed class CommandsConformanceTests
                 o.Description = "Say hi";
                 o.Options = EveryKindOfOption().Options;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(9, modified.Options.Count);
         ContractAssert.Conforms(discord, "PATCH /applications/{application_id}/commands/{command_id}");
@@ -300,7 +377,9 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, 424242, o => o.Nsfw = true, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, 424242, o => o.Nsfw = true, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PATCH /applications/{application_id}/commands/{command_id}");
@@ -312,7 +391,11 @@ public sealed class CommandsConformanceTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
         await rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
 
@@ -327,7 +410,9 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /applications/{application_id}/commands/{command_id}");
@@ -341,7 +426,12 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            EveryKindOfOption(),
+            cancellationToken: Ct
+        );
 
         Assert.Equal(guild.Id, command.GuildId);
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/guilds/{guild_id}/commands");
@@ -356,8 +446,14 @@ public sealed class CommandsConformanceTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, elsewhere.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildApplicationCommandAsync(
+                discord.ApplicationId,
+                elsewhere.Id,
+                new SlashCommandProperties("greet", "d"),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /applications/{application_id}/guilds/{guild_id}/commands");
@@ -386,7 +482,9 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands");
@@ -404,7 +502,8 @@ public sealed class CommandsConformanceTests
             discord.ApplicationId,
             guild.Id,
             [EveryKindOfOption(), WithSubcommands(), new MessageCommandProperties("Report")],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(["everything", "settings", "Report"], commands.Select(c => c.Name));
         ContractAssert.Conforms(discord, "PUT /applications/{application_id}/guilds/{guild_id}/commands");
@@ -419,11 +518,14 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.BulkOverwriteGuildApplicationCommandsAsync(
-            discord.ApplicationId,
-            guild.Id,
-            [new SlashCommandProperties("same", "one"), new SlashCommandProperties("same", "two")],
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BulkOverwriteGuildApplicationCommandsAsync(
+                discord.ApplicationId,
+                guild.Id,
+                [new SlashCommandProperties("same", "one"), new SlashCommandProperties("same", "two")],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(50035, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /applications/{application_id}/guilds/{guild_id}/commands");
@@ -436,7 +538,12 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
+        var created = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            EveryKindOfOption(),
+            cancellationToken: Ct
+        );
 
         var command = await rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
 
@@ -452,7 +559,12 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Elsewhere", withBot: false);
         guild.InstallApplication();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
+        var created = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            EveryKindOfOption(),
+            cancellationToken: Ct
+        );
 
         var command = await rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
 
@@ -469,7 +581,9 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}");
@@ -482,9 +596,20 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
-        var modified = await rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, o => o.Description = "Say hi", cancellationToken: Ct);
+        var modified = await rest.ModifyGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            created.Id,
+            o => o.Description = "Say hi",
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Say hi", modified.Description);
         ContractAssert.Conforms(discord, "PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}");
@@ -499,8 +624,9 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, o => o.Nsfw = true, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, o => o.Nsfw = true, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}");
@@ -513,7 +639,12 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        var created = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
 
         await rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
 
@@ -529,8 +660,9 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}");
@@ -544,8 +676,16 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        guild.SetCommandPermissions(command.Id, [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
+        guild.SetCommandPermissions(
+            command.Id,
+            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]
+        );
 
         var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
 
@@ -561,7 +701,9 @@ public sealed class CommandsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10004, exception.Error!.Code);
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/permissions");
@@ -575,15 +717,26 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         guild.SetCommandPermissions(
             command.Id,
             [
                 new ApplicationCommandGuildPermissionProperties(general.Id, ApplicationCommandGuildPermissionType.Channel, false),
                 new ApplicationCommandGuildPermissionProperties(guild.Id, ApplicationCommandGuildPermissionType.Role, true),
-            ]);
+            ]
+        );
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(2, permissions.Permissions.Count);
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions");
@@ -598,8 +751,9 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10063, exception.Error!.Code);
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions");
@@ -614,14 +768,22 @@ public sealed class CommandsConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.OverwriteApplicationCommandGuildPermissionsAsync(
+        var command = await rest.CreateGuildApplicationCommandAsync(
             discord.ApplicationId,
             guild.Id,
-            command.Id,
-            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
-            cancellationToken: Ct));
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.OverwriteApplicationCommandGuildPermissionsAsync(
+                discord.ApplicationId,
+                guild.Id,
+                command.Id,
+                [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 20001), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions");

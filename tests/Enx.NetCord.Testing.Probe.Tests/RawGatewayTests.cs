@@ -12,14 +12,15 @@ public sealed class RawGatewayTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>A server that says HELLO, waits for the client's first frame, then does what <paramref name="afterFirstFrame"/> says.</summary>
-    private static Action<int, ScriptedRawSocket> Server(Action<ScriptedRawSocket>? afterFirstFrame = null, int interval = 41250) => (index, socket) =>
-    {
-        socket.Push(Wire.Hello(interval));
-        if (afterFirstFrame is not null)
+    private static Action<int, ScriptedRawSocket> Server(Action<ScriptedRawSocket>? afterFirstFrame = null, int interval = 41250) =>
+        (index, socket) =>
         {
-            socket.WhenSent(1, () => afterFirstFrame(socket));
-        }
-    };
+            socket.Push(Wire.Hello(interval));
+            if (afterFirstFrame is not null)
+            {
+                socket.WhenSent(1, () => afterFirstFrame(socket));
+            }
+        };
 
     private static JsonObject Sent(ScriptedRawSocket socket, int index) => JsonNode.Parse(socket.Sent[index])!.AsObject();
 
@@ -59,9 +60,12 @@ public sealed class RawGatewayTests
         {
             var a = s.RawGateway("A");
             s.Step("1.a", "IDENTIFY with three faults")
-                .Raw(a, e => e.Open().ExpectOp(10)
-                    .Send(Frames.Identify(TokenKind.Invalid, 1L << 30, (5, 2)))
-                    .Expect(Frame.Close(4004).Or("shard checked first", Frame.Close(4010))));
+                .Raw(a, e =>
+                    e.Open()
+                        .ExpectOp(10)
+                        .Send(Frames.Identify(TokenKind.Invalid, 1L << 30, (5, 2)))
+                        .Expect(Frame.Close(4004).Or("shard checked first", Frame.Close(4010)))
+                );
         });
 
         await fixture.RunAsync(plan);
@@ -118,7 +122,9 @@ public sealed class RawGatewayTests
             var n = s.RawGateway("N");
             Ref session = null!;
             s.Step("7.a", "IDENTIFY, then cut the socket")
-                .Raw(m, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Capture("d.session_id", out session).Abort());
+                .Raw(m, e =>
+                    e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Capture("d.session_id", out session).Abort()
+                );
             s.Step("7.b", "RESUME with seq + 1000")
                 .Raw(n, e => e.Open().ExpectOp(10).Send(Frames.Resume(TokenKind.Bot, session, SeqSpec.LastOf(m, 1000))).ExpectClose(4007));
         });
@@ -153,9 +159,10 @@ public sealed class RawGatewayTests
         var plan = GatewayFixture.Plan(s =>
         {
             var g = s.RawGateway("G");
-            s.Step("5.a", "IDENTIFY twice").Raw(g, e => e.Open().ExpectOp(10)
-                .Send(Frames.Identify()).ExpectDispatch("READY")
-                .Send(Frames.Identify()).Expect(Frame.Close(4005)));
+            s.Step("5.a", "IDENTIFY twice")
+                .Raw(g, e =>
+                    e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Send(Frames.Identify()).Expect(Frame.Close(4005))
+                );
         });
 
         await fixture.RunAsync(plan);
@@ -164,7 +171,10 @@ public sealed class RawGatewayTests
         var close = fixture.Expectations("5.a").Last();
         Assert.Contains("skipped: GUILD_CREATE ×2", close["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal(["GUILD_CREATE", "GUILD_CREATE"], close["skipped"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
-        Assert.Equal(3, fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["op"]!.GetValue<int>() == 0));
+        Assert.Equal(
+            3,
+            fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["op"]!.GetValue<int>() == 0)
+        );
     }
 
     [Fact]
@@ -218,14 +228,30 @@ public sealed class RawGatewayTests
         {
             var j = s.RawGateway("J");
             var h = s.RawGateway("H");
-            s.Step("8.b", "resume").Raw(j, e => e.Open().ExpectOp(10).Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1))).Expect(Frame.Dispatch("RESUMED").Where("s", Json.Present)));
-            s.Step("5.b", "resume").Raw(h, e => e.Open().ExpectOp(10).Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1))).Expect(Frame.Dispatch("RESUMED")));
+            s.Step("8.b", "resume")
+                .Raw(j, e =>
+                    e.Open()
+                        .ExpectOp(10)
+                        .Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1)))
+                        .Expect(Frame.Dispatch("RESUMED").Where("s", Json.Present))
+                );
+            s.Step("5.b", "resume")
+                .Raw(h, e =>
+                    e.Open()
+                        .ExpectOp(10)
+                        .Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1)))
+                        .Expect(Frame.Dispatch("RESUMED"))
+                );
         });
 
         await fixture.RunAsync(plan);
 
         Assert.Equal("match", fixture.Verdicts()["8.b"]);
-        Assert.Contains("skipped: MESSAGE_CREATE", fixture.Expectations("8.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains(
+            "skipped: MESSAGE_CREATE",
+            fixture.Expectations("8.b").Last()["observed_text"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
         Assert.Equal("mismatch", fixture.Verdicts()["5.b"]);
     }
 
@@ -291,7 +317,8 @@ public sealed class RawGatewayTests
         var plan = GatewayFixture.Plan(s =>
         {
             var a = s.RawGateway("A");
-            s.Step("1", "any dispatch").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)));
+            s.Step("1", "any dispatch")
+                .Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)));
         });
 
         await fixture.RunAsync(plan);
@@ -317,8 +344,14 @@ public sealed class RawGatewayTests
         var plan = GatewayFixture.Plan(s =>
         {
             var a = s.RawGateway("A");
-            s.Step("1", "a named dispatch").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY")
-                .Expect(Frame.Dispatch("GUILD_UPDATE").Where("name", Json.Is("expected"))));
+            s.Step("1", "a named dispatch")
+                .Raw(a, e =>
+                    e.Open()
+                        .ExpectOp(10)
+                        .Send(Frames.Identify())
+                        .ExpectDispatch("READY")
+                        .Expect(Frame.Dispatch("GUILD_UPDATE").Where("name", Json.Is("expected")))
+                );
         });
 
         await fixture.RunAsync(plan);
@@ -344,8 +377,10 @@ public sealed class RawGatewayTests
         var plan = GatewayFixture.Plan(s =>
         {
             var a = s.RawGateway("A");
-            s.Step("1", "capture a channel").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY")
-                .Expect(Frame.Op(0)).Capture("d.channel_id", out _));
+            s.Step("1", "capture a channel")
+                .Raw(a, e =>
+                    e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)).Capture("d.channel_id", out _)
+                );
         });
 
         await fixture.RunAsync(plan);
@@ -371,7 +406,8 @@ public sealed class RawGatewayTests
         var plan = GatewayFixture.Plan(s =>
         {
             var a = s.RawGateway("A");
-            s.Step("1", "a GUILD_CREATE").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Dispatch("GUILD_CREATE")));
+            s.Step("1", "a GUILD_CREATE")
+                .Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Dispatch("GUILD_CREATE")));
             s.Step("2", "never run").Wait(TimeSpan.FromSeconds(1), "after the stop");
         });
 
@@ -494,7 +530,10 @@ public sealed class RawGatewayTests
         Assert.Contains("op 9", fixture.Expectations("4.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    private static async Task<(GatewayFixture Fixture, RawGatewayConnection Connection, ScriptedRawSocket Server)> OpenedAsync(int interval, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges)
+    private static async Task<(GatewayFixture Fixture, RawGatewayConnection Connection, ScriptedRawSocket Server)> OpenedAsync(
+        int interval,
+        RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges
+    )
     {
         var fixture = new GatewayFixture();
         var handle = new RawGatewayHandle("E", heartbeat);
@@ -516,7 +555,9 @@ public sealed class RawGatewayTests
         fixture.Time.Advance(TimeSpan.FromMilliseconds(9_000));
         await socket.WaitForSentAsync(1, Ct);
         socket.Push(Wire.HeartbeatAck());
-        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["auto"] is not null) == 1);
+        await TestWait.UntilAsync(() =>
+            fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["auto"] is not null) == 1
+        );
 
         var beat = Sent(socket, 0);
         Assert.Equal(1, beat["op"]!.GetValue<int>());
@@ -567,7 +608,9 @@ public sealed class RawGatewayTests
     {
         var fixture = new GatewayFixture();
         var socket = new ScriptedRawSocket();
-        var armed = new TaskCompletionSource<(int Thread, int ReadThread, int ReceiveCalls)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var armed = new TaskCompletionSource<(int Thread, int ReadThread, int ReceiveCalls)>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
         fixture.Time.OnArm = due =>
         {
             if (due == TimeSpan.FromMilliseconds(9_000))
@@ -575,7 +618,11 @@ public sealed class RawGatewayTests
                 armed.TrySetResult((Environment.CurrentManagedThreadId, socket.ReadThread, socket.ReceiveCalls));
             }
         };
-        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        await using var connection = new RawGatewayConnection(
+            new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges),
+            fixture.Runtime,
+            socket
+        );
         socket.Push(Wire.Hello(10_000)); // there before the first read, which then ends on the thread that asked for it
 
         await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
@@ -614,7 +661,11 @@ public sealed class RawGatewayTests
     {
         var fixture = new GatewayFixture();
         var socket = new ScriptedRawSocket();
-        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        await using var connection = new RawGatewayConnection(
+            new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges),
+            fixture.Runtime,
+            socket
+        );
         await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
         var since = fixture.Time.GetTimestamp();
         var asked = new TaskCompletionSource<Task<RawEvent?>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -645,7 +696,9 @@ public sealed class RawGatewayTests
         socket.Push("""{"op":9,"d":false}""");
         await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count == 3); // the reader is past READY: it is queued
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => connection.NextAsync(TimeSpan.FromSeconds(1), new CancellationToken(canceled: true)));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            connection.NextAsync(TimeSpan.FromSeconds(1), new CancellationToken(canceled: true))
+        );
     }
 
     /// <summary>90 % of this interval is under a millisecond: truncated to zero, the loop beats without end on the reader thread.</summary>
@@ -655,7 +708,11 @@ public sealed class RawGatewayTests
         var fixture = new GatewayFixture();
         var socket = new ScriptedRawSocket();
         socket.WhenSent(50, () => throw new NotSupportedException("the heartbeat spins")); // ends the loop if it ever starts
-        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        await using var connection = new RawGatewayConnection(
+            new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges),
+            fixture.Runtime,
+            socket
+        );
         await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
 
         socket.Push("""{"op":10,"d":{"heartbeat_interval":0.5}}""");
@@ -704,7 +761,11 @@ public sealed class RawGatewayTests
 
         var wait = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing");
         Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
-        var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var identifies = fixture
+            .Journal.Of("gateway.frame")
+            .Where(f => f["op"]!.GetValue<int>() == 2)
+            .Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
         Assert.Equal(2, identifies.Count);
         Assert.Equal(TimeSpan.FromSeconds(5.5), identifies[1] - identifies[0]);
         Assert.Equal(2, fixture.Runtime.IdentifyCount);

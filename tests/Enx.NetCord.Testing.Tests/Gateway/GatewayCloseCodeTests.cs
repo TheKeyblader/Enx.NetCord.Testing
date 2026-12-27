@@ -21,7 +21,8 @@ public sealed class GatewayCloseCodeTests
         await using var discord = FakeDiscord.Create();
         using var client = new GatewayClient(
             new BotToken("OTk5.wrong.token"),
-            GatewayClientFactory.CreateConfiguration(discord.RestContext, discord.GatewayServer));
+            GatewayClientFactory.CreateConfiguration(discord.RestContext, discord.GatewayServer)
+        );
         var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.StartAsync(cancellationToken: Ct);
@@ -122,7 +123,10 @@ public sealed class GatewayCloseCodeTests
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
 
-        await GatewayTestSupport.SendTextAsync(connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{ } } }""");
+        await GatewayTestSupport.SendTextAsync(
+            connection,
+            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{ } } }"""
+        );
 
         Assert.Equal(4013, await GatewayTestSupport.ReceiveCloseAsync(connection));
     }
@@ -177,7 +181,7 @@ public sealed class GatewayCloseCodeTests
         Assert.True(args.Reconnect);
         Assert.Equal(1, Volatile.Read(ref resumed));
         Assert.Equal(sessionId, client.SessionId); // the session was resumable
-        Assert.Equal(2, client.SequenceNumber);    // READY (1), then RESUMED (2)
+        Assert.Equal(2, client.SequenceNumber); // READY (1), then RESUMED (2)
     }
 
     [Theory, Parity("4001")]
@@ -225,7 +229,11 @@ public sealed class GatewayCloseCodeTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
-        await client.SendMessageAsync("""{"op":1,"d":1}"""u8.ToArray(), new WebSocketMessageProperties { MessageType = WebSocketMessageType.Binary }, Ct);
+        await client.SendMessageAsync(
+            """{"op":1,"d":1}"""u8.ToArray(),
+            new WebSocketMessageProperties { MessageType = WebSocketMessageType.Binary },
+            Ct
+        );
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         Assert.Equal(4002, (int?)(await disconnected.Task.WaitAsync(Ct)).CloseStatus);
@@ -320,7 +328,10 @@ public sealed class GatewayCloseCodeTests
         using var connection = await GatewayTestSupport.OpenAsync(discord);
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
 
-        await GatewayTestSupport.SendTextAsync(connection, $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"unknown","seq":1}}""");
+        await GatewayTestSupport.SendTextAsync(
+            connection,
+            $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"unknown","seq":1}}"""
+        );
         using var invalid = await GatewayTestSupport.ReceiveAsync(connection);
         await GatewayTestSupport.IdentifyAsync(connection, discord);
         using var ready = await GatewayTestSupport.ReceiveAsync(connection);

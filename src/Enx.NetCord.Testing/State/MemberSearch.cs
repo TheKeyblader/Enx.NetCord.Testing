@@ -83,7 +83,8 @@ internal sealed record MemberSearchTerms
             yield return Usernames.Any(name =>
                 user.Username.StartsWith(name, StringComparison.OrdinalIgnoreCase)
                 || user.GlobalName?.StartsWith(name, StringComparison.OrdinalIgnoreCase) == true
-                || member.Nick?.StartsWith(name, StringComparison.OrdinalIgnoreCase) == true);
+                || member.Nick?.StartsWith(name, StringComparison.OrdinalIgnoreCase) == true
+            );
         }
 
         if (AnyRoleIds is not null)
@@ -138,7 +139,8 @@ internal sealed record SearchMembersInput(
     MemberSearchTerms Or,
     int Limit,
     MemberSearchCursor? Cursor = null,
-    MemberSearchDirection Direction = MemberSearchDirection.After);
+    MemberSearchDirection Direction = MemberSearchDirection.After
+);
 
 /// <summary>A page of a member search.</summary>
 /// <param name="Members">The members of the page, by descending <c>(joined_at, user_id)</c>.</param>

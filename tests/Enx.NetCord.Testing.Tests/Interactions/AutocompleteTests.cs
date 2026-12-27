@@ -26,8 +26,8 @@ public sealed class AutocompleteTests
         return new Fixture(discord, guild.Id, guild.TextChannel("general").Id, guild.Member("alice"));
     }
 
-    private static ApplicationCommandOptionChoiceProperties[] Choices(int count)
-        => [.. Enumerable.Range(0, count).Select(i => new ApplicationCommandOptionChoiceProperties($"choice {i}", $"v{i}"))];
+    private static ApplicationCommandOptionChoiceProperties[] Choices(int count) =>
+        [.. Enumerable.Range(0, count).Select(i => new ApplicationCommandOptionChoiceProperties($"choice {i}", $"v{i}"))];
 
     [Fact]
     [Parity("interaction:4")]
@@ -38,10 +38,18 @@ public sealed class AutocompleteTests
         await using var _ = discord;
         AutocompleteInteraction? received = null;
 
-        await discord.Interactions.SlashCommand("airhorn play", alice, general)
+        await discord
+            .Interactions.SlashCommand("airhorn play", alice, general)
             .WithInteger("volume", 7)
             .Autocomplete("variant", "data a user is typ")
-            .ExecuteAsync(i => { received = Assert.IsType<AutocompleteInteraction>(i); return Task.CompletedTask; }, cancellationToken: Ct);
+            .ExecuteAsync(
+                i =>
+                {
+                    received = Assert.IsType<AutocompleteInteraction>(i);
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         Assert.NotNull(received);
         Assert.Equal("airhorn", received.Data.Name);
@@ -52,7 +60,12 @@ public sealed class AutocompleteTests
         Assert.Collection(
             sub.Options!,
             volume => Assert.Equal(("volume", "7", false), (volume.Name, volume.Value, volume.Focused)),
-            variant => Assert.Equal(("variant", "data a user is typ", true, ApplicationCommandOptionType.String), (variant.Name, variant.Value, variant.Focused, variant.Type)));
+            variant =>
+                Assert.Equal(
+                    ("variant", "data a user is typ", true, ApplicationCommandOptionType.String),
+                    (variant.Name, variant.Value, variant.Focused, variant.Type)
+                )
+        );
     }
 
     // The focused value as a JSON string and the filled numeric options as JSON numbers: to confirm (UR-085).
@@ -65,8 +78,12 @@ public sealed class AutocompleteTests
         await using var lifetime = discord;
 
         var (_, payload) = discord.Interactions.Materialize(
-            discord.Interactions.SlashCommand("roll", alice, general).WithBoolean("loud", true).Autocomplete("sides", "12", ApplicationCommandOptionType.Integer),
-            InteractionDelivery.Direct);
+            discord
+                .Interactions.SlashCommand("roll", alice, general)
+                .WithBoolean("loud", true)
+                .Autocomplete("sides", "12", ApplicationCommandOptionType.Integer),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
 
@@ -92,13 +109,23 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "har").ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Autocomplete(
-            [
-                new ApplicationCommandOptionChoiceProperties("Harp", "harp") { NameLocalizations = new Dictionary<string, string> { ["fr"] = "Harpe" } },
-                new ApplicationCommandOptionChoiceProperties("Hard", 2),
-            ]), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "har")
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Autocomplete([
+                            new ApplicationCommandOptionChoiceProperties("Harp", "harp")
+                            {
+                                NameLocalizations = new Dictionary<string, string> { ["fr"] = "Harpe" },
+                            },
+                            new ApplicationCommandOptionChoiceProperties("Hard", 2),
+                        ]),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(InteractionCallbackType.Autocomplete, result.Callback!.Type);
         Assert.Equal(InteractionCallbackEntry.Rest, result.Callback.Entry);
@@ -111,7 +138,8 @@ public sealed class AutocompleteTests
                 Assert.Equal(("Harp", "harp"), (harp.Name, harp.ValueString));
                 Assert.Equal("Harpe", harp.NameLocalizations!["fr"]);
             },
-            hard => Assert.Equal(("Hard", (double?)2), (hard.Name, hard.ValueNumeric)));
+            hard => Assert.Equal(("Hard", (double?)2), (hard.Name, hard.ValueNumeric))
+        );
         Assert.Empty(result.RejectedCallbacks);
     }
 
@@ -124,7 +152,9 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "")
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "")
             .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(25)), cancellationToken: Ct), Http, Ct);
 
         Assert.Equal(InteractionCallbackEntry.Inline, result.Callback!.Entry);
@@ -139,14 +169,19 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h").ExecuteAsync(
-            async i =>
-            {
-                var exception = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(26)), cancellationToken: Ct));
-                Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                async i =>
+                {
+                    var exception = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(26)), cancellationToken: Ct)
+                    );
+                    Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
         Assert.Null(result.AutocompleteChoices);
@@ -169,16 +204,21 @@ public sealed class AutocompleteTests
             4 => InteractionCallback.Message("hi"),
             5 => InteractionCallback.DeferredMessage(),
             _ => InteractionCallback.Modal(
-                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
+                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])
+            ),
         };
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h").ExecuteAsync(
-            async i =>
-            {
-                var exception = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct));
-                Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                async i =>
+                {
+                    var exception = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct));
+                    Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
         Assert.Null(result.Response);
@@ -194,8 +234,14 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h")
-            .ExecuteAsync(async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct)), Http, Ct);
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct)),
+                Http,
+                Ct
+            );
 
         Assert.Null(result.Callback);
         Assert.Null(result.Response);
@@ -203,7 +249,8 @@ public sealed class AutocompleteTests
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
             (InteractionCallbackType.Message, HttpStatusCode.BadRequest, 50035, InteractionCallbackEntry.Inline),
-            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
     }
 
     [Fact]
@@ -214,15 +261,20 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h").ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(1)), cancellationToken: Ct);
-                var exception = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(2)), cancellationToken: Ct));
-                Assert.Equal(40060, exception.Error!.Code);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(1)), cancellationToken: Ct);
+                    var exception = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Autocomplete(Choices(2)), cancellationToken: Ct)
+                    );
+                    Assert.Equal(40060, exception.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Single(result.AutocompleteChoices!);
     }
@@ -236,10 +288,27 @@ public sealed class AutocompleteTests
         ulong commandId = 0;
         ulong autocompleteId = 0;
 
-        await discord.Interactions.SlashCommand("airhorn", alice, general)
-            .ExecuteAsync(i => { commandId = ((SlashCommandInteraction)i).Data.Id; return Task.CompletedTask; }, cancellationToken: Ct);
-        await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h")
-            .ExecuteAsync(i => { autocompleteId = ((AutocompleteInteraction)i).Data.Id; return Task.CompletedTask; }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .ExecuteAsync(
+                i =>
+                {
+                    commandId = ((SlashCommandInteraction)i).Data.Id;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
+        await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                i =>
+                {
+                    autocompleteId = ((AutocompleteInteraction)i).Data.Id;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         Assert.NotEqual(0UL, commandId);
         Assert.Equal(commandId, autocompleteId);
@@ -255,7 +324,14 @@ public sealed class AutocompleteTests
         command.WithString("other", "x");
         AutocompleteInteraction? received = null;
 
-        await autocomplete.ExecuteAsync(i => { received = (AutocompleteInteraction)i; return Task.CompletedTask; }, cancellationToken: Ct);
+        await autocomplete.ExecuteAsync(
+            i =>
+            {
+                received = (AutocompleteInteraction)i;
+                return Task.CompletedTask;
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal("variant", Assert.Single(received!.Data.Options).Name);
         Assert.Equal("fr", received.UserLocale);
@@ -267,8 +343,13 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.SlashCommand("airhorn", alice, general)
-            .WithString("variant", "harp").Autocomplete("variant", "h").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.SlashCommand("airhorn", alice, general)
+                .WithString("variant", "harp")
+                .Autocomplete("variant", "h")
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Theory]
@@ -280,7 +361,9 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "", type));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "", type)
+        );
     }
 
     [Theory]
@@ -308,8 +391,17 @@ public sealed class AutocompleteTests
         await using var _ = discord;
         AutocompleteInteraction? received = null;
 
-        await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("n", input, type)
-            .ExecuteAsync(i => { received = (AutocompleteInteraction)i; return Task.CompletedTask; }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("airhorn", alice, general)
+            .Autocomplete("n", input, type)
+            .ExecuteAsync(
+                i =>
+                {
+                    received = (AutocompleteInteraction)i;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         var focused = Assert.Single(received!.Data.Options);
         Assert.Equal((input, type, true), (focused.Value, focused.Type, focused.Focused));
@@ -321,6 +413,8 @@ public sealed class AutocompleteTests
         var (discord, _, general, alice) = Seed();
         await using var _ = discord;
 
-        Assert.Throws<ArgumentException>(() => discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("q", new string('x', 6001)));
+        Assert.Throws<ArgumentException>(() =>
+            discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("q", new string('x', 6001))
+        );
     }
 }

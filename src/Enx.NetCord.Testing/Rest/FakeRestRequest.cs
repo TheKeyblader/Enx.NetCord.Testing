@@ -17,7 +17,8 @@ internal sealed class FakeRestRequest
         string? locale = null,
         ResolvedRouteScope? scope = null,
         IReadOnlyDictionary<string, ulong>? routeIds = null,
-        object? queryPayload = null)
+        object? queryPayload = null
+    )
     {
         _routeIds = routeIds;
         _queryPayload = queryPayload;
@@ -46,30 +47,34 @@ internal sealed class FakeRestRequest
     /// <exception cref="InvalidOperationException">
     /// The binding declares no scope, or the template has no Snowflake parameter of that name (a binding bug).
     /// </exception>
-    public ulong GetRouteId(string parameter)
-        => _routeIds is not null && _routeIds.TryGetValue(parameter, out var id)
+    public ulong GetRouteId(string parameter) =>
+        _routeIds is not null && _routeIds.TryGetValue(parameter, out var id)
             ? id
             : throw new InvalidOperationException(
-                $"Operation '{Operation.Key}' has no parsed route ID '{parameter}'; only the Snowflake parameters of a route that declares a scope are parsed.");
+                $"Operation '{Operation.Key}' has no parsed route ID '{parameter}'; only the Snowflake parameters of a route that declares a scope are parsed."
+            );
 
     /// <summary>Returns the query the reader of the binding parsed at step 2 bis a, so that nothing reads the query again.</summary>
     /// <typeparam name="T">The type the reader returns.</typeparam>
     /// <returns>The parsed query.</returns>
     /// <exception cref="InvalidOperationException">The binding has no query reader that returns a <typeparamref name="T"/> (a binding bug).</exception>
-    public T GetQueryPayload<T>()
-        => _queryPayload is T payload
+    public T GetQueryPayload<T>() =>
+        _queryPayload is T payload
             ? payload
             : throw new InvalidOperationException(
-                $"Operation '{Operation.Key}' has no parsed query of type {typeof(T).Name}; check the query reader of its binding.");
+                $"Operation '{Operation.Key}' has no parsed query of type {typeof(T).Name}; check the query reader of its binding."
+            );
 
     /// <summary>
     /// Gets the guild or channel the pipeline resolved at step 2 bis, before the validation (ADR 0005, amendment 05C): its parsed ID and, for a
     /// channel, the request schema it takes. A validator reads the ID here and does not read the path parameter again.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding of the operation declares no scope (a binding bug).</exception>
-    public ResolvedRouteScope Scope
-        => _scope ?? throw new InvalidOperationException(
-            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or RouteScope.Guild(profile).");
+    public ResolvedRouteScope Scope =>
+        _scope
+        ?? throw new InvalidOperationException(
+            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or RouteScope.Guild(profile)."
+        );
 
     /// <summary>
     /// Reads the scope without throwing: for a hook that runs whatever the answer was (<see cref="RestInteractionAttacher"/>), where the scope is
@@ -124,31 +129,32 @@ internal sealed class FakeRestRequest
     /// <summary>Returns a copy of this request that carries the payload produced by the operation's validator.</summary>
     /// <param name="payload">The validated payload.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
-    internal FakeRestRequest WithPayload(object? payload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale, _scope, _routeIds, _queryPayload);
+    internal FakeRestRequest WithPayload(object? payload) =>
+        new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale, _scope, _routeIds, _queryPayload);
 
     /// <summary>Returns a copy of this request that carries what step 2 bis a parsed: the IDs of the path and the query.</summary>
     /// <param name="routeIds">The parsed Snowflake parameters by template name.</param>
     /// <param name="queryPayload">What the query reader of the binding returned, or <see langword="null"/> without one.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
-    internal FakeRestRequest WithRouteForm(IReadOnlyDictionary<string, ulong> routeIds, object? queryPayload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, _scope, routeIds, queryPayload);
+    internal FakeRestRequest WithRouteForm(IReadOnlyDictionary<string, ulong> routeIds, object? queryPayload) =>
+        new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, _scope, routeIds, queryPayload);
 
     /// <summary>Returns a copy of this request that carries the scope step 2 bis resolved.</summary>
     /// <param name="scope">The resolved scope.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
-    internal FakeRestRequest WithScope(ResolvedRouteScope scope)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, scope, _routeIds, _queryPayload);
+    internal FakeRestRequest WithScope(ResolvedRouteScope scope) =>
+        new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, scope, _routeIds, _queryPayload);
 
     /// <summary>Returns the payload the validator parsed, so the handler never re-reads the body.</summary>
     /// <typeparam name="T">The payload type the operation's validator returns.</typeparam>
     /// <returns>The payload.</returns>
     /// <exception cref="InvalidOperationException">The operation has no validator payload of type <typeparamref name="T"/> (a binding bug).</exception>
-    public T GetPayload<T>()
-        => Payload is T payload
+    public T GetPayload<T>() =>
+        Payload is T payload
             ? payload
             : throw new InvalidOperationException(
-                $"Operation '{Operation.Key}' has no validated payload of type {typeof(T).Name}; check that its validator returns one.");
+                $"Operation '{Operation.Key}' has no validated payload of type {typeof(T).Name}; check that its validator returns one."
+            );
 
     /// <summary>Returns the first value of a query parameter, or <see langword="null"/>.</summary>
     /// <param name="name">The parameter name.</param>

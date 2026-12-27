@@ -62,8 +62,11 @@ public sealed class ChannelRouteRefusalOrderTests
     [InlineData("PATCH", "/messages/1", "[]")]
     [InlineData("DELETE", "/messages/1", null)]
     [InlineData("POST", "/messages/1/crosspost", null)]
-    public Task MessageRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
-        => AssertChannelErrorsAsync(method, suffix, body);
+    public Task MessageRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(
+        string method,
+        string suffix,
+        string? body
+    ) => AssertChannelErrorsAsync(method, suffix, body);
 
     [Theory]
     [Parity(ListPins)]
@@ -76,8 +79,11 @@ public sealed class ChannelRouteRefusalOrderTests
     [InlineData("PUT", "/messages/pins/1", null)]
     [InlineData("DELETE", "/messages/pins/1", null)]
     [InlineData("POST", "/typing", null)]
-    public Task PinAndTypingRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
-        => AssertChannelErrorsAsync(method, suffix, body);
+    public Task PinAndTypingRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(
+        string method,
+        string suffix,
+        string? body
+    ) => AssertChannelErrorsAsync(method, suffix, body);
 
     [Theory]
     [Parity(ClearAll)]
@@ -94,8 +100,11 @@ public sealed class ChannelRouteRefusalOrderTests
     [InlineData("PUT", "/messages/1/reactions/abc/@me", null)]
     [InlineData("DELETE", "/messages/1/reactions/abc/@me", null)]
     [InlineData("DELETE", "/messages/1/reactions/abc/1", null)]
-    public Task ReactionRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
-        => AssertChannelErrorsAsync(method, suffix, body);
+    public Task ReactionRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(
+        string method,
+        string suffix,
+        string? body
+    ) => AssertChannelErrorsAsync(method, suffix, body);
 
     // --- The form of the IDs of the path comes before the channel (UR-014, E7) ---------------------------------------------------------
 
@@ -125,7 +134,11 @@ public sealed class ChannelRouteRefusalOrderTests
     [InlineData("PUT", "/messages/abc/reactions/x/@me", null)]
     [InlineData("DELETE", "/messages/abc/reactions/x/@me", null)]
     [InlineData("DELETE", "/messages/abc/reactions/x/1", null)]
-    public async Task ChannelRoutes_MalformedMessageIdUnderAnUnknownChannel_Return50035AloneForThePath(string method, string suffix, string? body)
+    public async Task ChannelRoutes_MalformedMessageIdUnderAnUnknownChannel_Return50035AloneForThePath(
+        string method,
+        string suffix,
+        string? body
+    )
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -165,8 +178,9 @@ public sealed class ChannelRouteRefusalOrderTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1" + suffix), "?limit=abc", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1" + suffix), "?limit=abc", cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
@@ -181,8 +195,9 @@ public sealed class ChannelRouteRefusalOrderTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=abc", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=abc", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
@@ -197,10 +212,12 @@ public sealed class ChannelRouteRefusalOrderTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var bound = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/2/reactions/x"), "?limit=0", cancellationToken: Ct));
-        var cut = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=0", cancellationToken: Ct));
+        var bound = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/2/reactions/x"), "?limit=0", cancellationToken: Ct)
+        );
+        var cut = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=0", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(bound, "limit")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(cut, "message_id")).Code);
@@ -248,8 +265,8 @@ public sealed class ChannelRouteRefusalOrderTests
     // The path is already built: NetCord takes it as a route without arguments.
     private static FormattableString Route(string path) => FormattableStringFactory.Create(path);
 
-    private static async Task<RestException> FailAsync(RestClient rest, string method, string path, string? body)
-        => await Assert.ThrowsAsync<RestException>(async () =>
+    private static async Task<RestException> FailAsync(RestClient rest, string method, string path, string? body) =>
+        await Assert.ThrowsAsync<RestException>(async () =>
         {
             var verb = new HttpMethod(method);
             if (body is null)

@@ -37,7 +37,8 @@ internal sealed record DoctorArgs : ProbeArgs;
 internal sealed record SweepArgs : ProbeArgs;
 
 /// <summary><c>run UR-NNN… [--steps 1,3] [--out dir] [--dry-run]</c>.</summary>
-internal sealed record RunArgs(IReadOnlyList<string> ScenarioIds, IReadOnlyList<string>? Steps, string? OutputDirectory, bool DryRun) : ProbeArgs;
+internal sealed record RunArgs(IReadOnlyList<string> ScenarioIds, IReadOnlyList<string>? Steps, string? OutputDirectory, bool DryRun)
+    : ProbeArgs;
 
 /// <summary>
 /// The strict command line. A command name is compared as typed (<c>Run</c> and <c>DOCTOR</c> are refused), and any unknown or
@@ -162,7 +163,8 @@ internal static partial class CommandLine
     private static (List<string> Positionals, Dictionary<string, string> Options, string? Error) Split(
         string[] rest,
         string[] valueOptions,
-        string[] flagOptions)
+        string[] flagOptions
+    )
     {
         var positionals = new List<string>();
         var options = new Dictionary<string, string>(StringComparer.Ordinal);

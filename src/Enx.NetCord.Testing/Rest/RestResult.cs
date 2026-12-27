@@ -39,8 +39,8 @@ internal sealed class RestResult
     /// <param name="value">The detached value.</param>
     /// <param name="typeInfo">Source-generated metadata for <typeparamref name="T"/>.</param>
     /// <returns>The result.</returns>
-    public static RestResult Json<T>(HttpStatusCode status, T value, JsonTypeInfo<T> typeInfo)
-        => new(status, JsonSerializer.SerializeToUtf8Bytes(value, typeInfo), null);
+    public static RestResult Json<T>(HttpStatusCode status, T value, JsonTypeInfo<T> typeInfo) =>
+        new(status, JsonSerializer.SerializeToUtf8Bytes(value, typeInfo), null);
 
     /// <summary>Creates a 204 response without body.</summary>
     /// <returns>The result.</returns>

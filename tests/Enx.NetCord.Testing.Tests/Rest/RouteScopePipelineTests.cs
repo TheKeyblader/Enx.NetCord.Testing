@@ -41,7 +41,8 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveChannelScope(StateCaller.Bot, request.Scope.Id));
                 },
                 probe.Validate,
-                scope: RouteScope.Channel()),
+                scope: RouteScope.Channel()
+            ),
             RouteBinding.Of(
                 GuildHiddenKey,
                 request =>
@@ -50,7 +51,8 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveGuildScope(StateCaller.Bot, request.Scope.Id, GuildAccessProfile.Hidden));
                 },
                 probe.Validate,
-                scope: RouteScope.Guild(GuildAccessProfile.Hidden)),
+                scope: RouteScope.Guild(GuildAccessProfile.Hidden)
+            ),
             RouteBinding.Of(
                 GuildDeniedKey,
                 request =>
@@ -59,14 +61,16 @@ public sealed class RouteScopePipelineTests
                     return Answer(request.State.ResolveGuildScope(StateCaller.Bot, request.Scope.Id, GuildAccessProfile.Denied));
                 },
                 probe.Validate,
-                scope: RouteScope.Guild(GuildAccessProfile.Denied)),
+                scope: RouteScope.Guild(GuildAccessProfile.Denied)
+            ),
         ];
         return FakeDiscord.Create(options, RouteTable.Create(RouteInventory.All, bindings));
     }
 
-    private static async Task<RestException> FailAsync(RestClient rest, HttpMethod method, string path, string body)
-        => await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(method, Json(body), Route(path), cancellationToken: Ct));
+    private static async Task<RestException> FailAsync(RestClient rest, HttpMethod method, string path, string body) =>
+        await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(method, Json(body), Route(path), cancellationToken: Ct)
+        );
 
     // The path is already built from IDs: NetCord takes it as a route without arguments.
     private static FormattableString Route(string path) => System.Runtime.CompilerServices.FormattableStringFactory.Create(path);
@@ -185,7 +189,8 @@ public sealed class RouteScopePipelineTests
                 new ResolvedRouteScope(dm.Id, ChannelSchema.Dm),
                 new ResolvedRouteScope(group.Id, ChannelSchema.GroupDm),
             ],
-            probe.Scopes);
+            probe.Scopes
+        );
         Assert.Equal(3, probe.Handled);
     }
 
@@ -231,7 +236,12 @@ public sealed class RouteScopePipelineTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await FailAsync(rest, new HttpMethod(method), string.Format(System.Globalization.CultureInfo.InvariantCulture, template, guild.Id), BadBody);
+        var exception = await FailAsync(
+            rest,
+            new HttpMethod(method),
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, template, guild.Id),
+            BadBody
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         Assert.Equal([new ResolvedRouteScope(guild.Id, null)], probe.Scopes);
@@ -325,13 +335,15 @@ public sealed class RouteScopePipelineTests
                 // A conversion code, as the IDs of the path give: a constraint would be cut by theirs (UR-074).
                 errors.Add("limit", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.");
                 return null;
-            });
+            }
+        );
         await using var discord = FakeDiscord.Create(options: null, RouteTable.Create(RouteInventory.All, [binding]));
         using var rest = discord.CreateRestClient();
         using var rule = discord.Rest.Intercept(binding.Key, RestEffect.Error(HttpStatusCode.InternalServerError));
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/abc/messages/def"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/abc/messages/def"), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         Assert.Single(UsersTestSupport.FieldErrors(exception, "channel_id"));
@@ -361,12 +373,20 @@ public sealed class RouteScopePipelineTests
                             return RestValidation.Valid(null);
                         },
                         scope: RouteScope.Channel(),
-                        queryReader: (request, _) => request.GetQuery("after")),
-                ]));
+                        queryReader: (request, _) => request.GetQuery("after")
+                    ),
+                ]
+            )
+        );
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Get, Route($"/channels/{general.Id}/messages/7"), "?after=here", cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Get,
+            Route($"/channels/{general.Id}/messages/7"),
+            "?after=here",
+            cancellationToken: Ct
+        );
 
         Assert.Equal((general.Id, 7UL, "here"), seen);
     }
@@ -397,7 +417,8 @@ public sealed class RouteScopePipelineTests
         var binding = RouteBinding.Of(
             "GET /webhooks/{webhook_id}/{webhook_token}",
             _ => RestResult.NoContent(),
-            scope: RouteScope.Channel("webhook_token"));
+            scope: RouteScope.Channel("webhook_token")
+        );
 
         var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
 
@@ -413,7 +434,8 @@ public sealed class RouteScopePipelineTests
             [],
             null,
             RestCaller.Anonymous,
-            FakeDiscordState.Create());
+            FakeDiscordState.Create()
+        );
 
         var exception = Assert.Throws<InvalidOperationException>(() => request.Scope);
 
@@ -430,7 +452,8 @@ public sealed class RouteScopePipelineTests
             null,
             RestCaller.Anonymous,
             FakeDiscordState.Create(),
-            payload: "validated");
+            payload: "validated"
+        );
 
         var withScope = request.WithScope(new ResolvedRouteScope(7, ChannelSchema.Dm));
 

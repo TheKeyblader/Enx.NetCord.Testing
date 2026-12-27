@@ -35,7 +35,9 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
             }
 
-            Publish(new TypingStarted(NextChangeNumber(), channel.GuildId, channel.Id, userId, ReadClock(), AuthorMemberOf(channel, userId)));
+            Publish(
+                new TypingStarted(NextChangeNumber(), channel.GuildId, channel.Id, userId, ReadClock(), AuthorMemberOf(channel, userId))
+            );
             return true;
         }
     }

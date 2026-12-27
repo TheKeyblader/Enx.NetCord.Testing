@@ -23,8 +23,8 @@ internal static class InteractionDispatches
     /// <param name="created">The fact.</param>
     /// <param name="applicationId">The ID of the application, which is the bot's user ID.</param>
     /// <returns>The dispatch, or nothing for another delivery path.</returns>
-    public static IReadOnlyList<GatewayDispatch> CreateOf(InteractionCreated created, ulong applicationId)
-        => created.Creation.Interaction.Delivery == InteractionDelivery.Gateway
+    public static IReadOnlyList<GatewayDispatch> CreateOf(InteractionCreated created, ulong applicationId) =>
+        created.Creation.Interaction.Delivery == InteractionDelivery.Gateway
             ?
             [
                 new(InteractionCreate, created.Creation.Interaction.GuildId, InteractionWire.Serialize(created.Creation, applicationId))

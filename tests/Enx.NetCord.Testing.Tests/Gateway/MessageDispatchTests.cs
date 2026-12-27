@@ -92,8 +92,21 @@ public sealed class MessageDispatchTests
         var member = d.GetProperty("member");
         Assert.False(member.TryGetProperty("user", out _));
         Assert.Equal(
-            ["nick", "avatar", "banner", "roles", "joined_at", "premium_since", "deaf", "mute", "flags", "pending", "communication_disabled_until"],
-            Names(member));
+            [
+                "nick",
+                "avatar",
+                "banner",
+                "roles",
+                "joined_at",
+                "premium_since",
+                "deaf",
+                "mute",
+                "flags",
+                "pending",
+                "communication_disabled_until",
+            ],
+            Names(member)
+        );
         var mentions = d.GetProperty("mentions").EnumerateArray().ToArray();
         Assert.Equal([Id(discord.ApplicationId), Id(outsider)], mentions.Select(m => m.GetProperty("id").GetString()));
         Assert.False(mentions[0].GetProperty("member").TryGetProperty("user", out _));
@@ -111,8 +124,13 @@ public sealed class MessageDispatchTests
         var question = general.Message("question?", alice);
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
 
-        await discord.CreateRestClient().SendMessageAsync(
-            general.Id, new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(question) }, cancellationToken: Ct);
+        await discord
+            .CreateRestClient()
+            .SendMessageAsync(
+                general.Id,
+                new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(question) },
+                cancellationToken: Ct
+            );
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
 
         Assert.Equal(Id(alice), d.GetProperty("referenced_message").GetProperty("author").GetProperty("id").GetString());
@@ -311,16 +329,22 @@ public sealed class MessageDispatchTests
         var alice = guild.Member("alice");
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.DirectMessages);
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(
-                    InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }),
-                    cancellationToken: Ct);
-                await i.ModifyResponseAsync(m => m.Content = "still secret", cancellationToken: Ct);
-                await i.DeleteResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    );
+                    await i.ModifyResponseAsync(m => m.Content = "still secret", cancellationToken: Ct);
+                    await i.DeleteResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         var created = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
         var updated = await ReceiveDispatchAsync(connection, "MESSAGE_UPDATE");
         var deleted = await ReceiveDispatchAsync(connection, "MESSAGE_DELETE");
@@ -351,14 +375,21 @@ public sealed class MessageDispatchTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: Ct), cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal("public", Assert.Single(created).Content);
@@ -372,11 +403,9 @@ public sealed class MessageDispatchTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var dm = discord.Seed.DMChannel(alice);
-        using var sharded = discord.CreateShardedGatewayClient(new()
-        {
-            TotalShardCount = 2,
-            IntentsFactory = _ => GuildMessages | GatewayIntents.DirectMessages,
-        });
+        using var sharded = discord.CreateShardedGatewayClient(
+            new() { TotalShardCount = 2, IntentsFactory = _ => GuildMessages | GatewayIntents.DirectMessages }
+        );
         var received = new ConcurrentQueue<(int Shard, string Content)>();
         sharded.MessageCreate += (shard, message) =>
         {
@@ -388,11 +417,18 @@ public sealed class MessageDispatchTests
 
         general.Message("guild", alice);
         dm.Message("dm", alice);
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "ephemeral", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "ephemeral", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([(0, "dm"), (0, "ephemeral"), (1, "guild")], received.Order());

@@ -20,10 +20,8 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
     /// <summary>Gets whether two emojis are the same one: same ID for a custom emoji, same characters for a unicode one.</summary>
     /// <param name="other">The other emoji.</param>
     /// <returns><see langword="true"/> when they designate the same emoji.</returns>
-    public bool Equals(ReactionEmoji other)
-        => Id is not null || other.Id is not null
-            ? Id == other.Id
-            : string.Equals(Name, other.Name, StringComparison.Ordinal);
+    public bool Equals(ReactionEmoji other) =>
+        Id is not null || other.Id is not null ? Id == other.Id : string.Equals(Name, other.Name, StringComparison.Ordinal);
 
     /// <summary>Gets a hash code consistent with <see cref="Equals(ReactionEmoji)"/>.</summary>
     /// <returns>The hash code.</returns>
@@ -58,10 +56,12 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
         if (colon >= 0)
         {
             var name = segment[..colon];
-            if (name.Length is 0 or > MaxCustomNameLength
+            if (
+                name.Length is 0 or > MaxCustomNameLength
                 || !name.All(static c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_')
                 || !ulong.TryParse(segment.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-                || id == 0)
+                || id == 0
+            )
             {
                 return false;
             }
@@ -74,8 +74,12 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
         // Code points, not UTF-16 units: a letter outside the BMP is a surrogate pair, neither half of which is a letter.
         foreach (var rune in segment.EnumerateRunes())
         {
-            if (rune == Rune.ReplacementChar || (Rune.IsLetter(rune) && rune.Value != InformationSource)
-                || Rune.IsWhiteSpace(rune) || Rune.IsControl(rune))
+            if (
+                rune == Rune.ReplacementChar
+                || (Rune.IsLetter(rune) && rune.Value != InformationSource)
+                || Rune.IsWhiteSpace(rune)
+                || Rune.IsControl(rune)
+            )
             {
                 return false;
             }
@@ -107,12 +111,14 @@ internal sealed class ReactionEntity(ReactionEmoji emoji)
     internal bool IsEmpty => NormalUserIds.Count == 0 && BurstUserIds.Count == 0;
 
     /// <summary>Projects the reaction as one user (the bot, the only identity of the REST routes) sees it.</summary>
-    internal ReactionSnapshot ToSnapshot(ulong? viewerId) => new(
-        Emoji,
-        NormalUserIds.Count,
-        BurstUserIds.Count,
-        viewerId is { } viewer && NormalUserIds.Contains(viewer),
-        viewerId is { } burstViewer && BurstUserIds.Contains(burstViewer));
+    internal ReactionSnapshot ToSnapshot(ulong? viewerId) =>
+        new(
+            Emoji,
+            NormalUserIds.Count,
+            BurstUserIds.Count,
+            viewerId is { } viewer && NormalUserIds.Contains(viewer),
+            viewerId is { } burstViewer && BurstUserIds.Contains(burstViewer)
+        );
 }
 
 /// <summary>A detached reaction of a message: the counts and whether the bot is one of the reactors.</summary>
@@ -142,7 +148,8 @@ internal sealed record ReactionAdded(
     ulong UserId,
     MemberSnapshot? Member,
     ReactionEmoji Emoji,
-    bool Burst) : StateChange(Number)
+    bool Burst
+) : StateChange(Number)
 {
     /// <summary>
     /// Gets the user who reacted, for the <c>member</c> of the dispatch (attached when the state publishes the fact to the Gateway,
@@ -166,7 +173,8 @@ internal sealed record ReactionRemoved(
     ulong MessageId,
     ulong UserId,
     ReactionEmoji Emoji,
-    bool Burst) : StateChange(Number);
+    bool Burst
+) : StateChange(Number);
 
 /// <summary>Every reaction of a message was removed (the Gateway turns it into <c>MESSAGE_REACTION_REMOVE_ALL</c>).</summary>
 /// <param name="Number">The change number.</param>
@@ -181,4 +189,5 @@ internal sealed record ReactionsCleared(long Number, ulong? GuildId, ulong Chann
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="MessageId">The message ID.</param>
 /// <param name="Emoji">The emoji.</param>
-internal sealed record ReactionEmojiCleared(long Number, ulong? GuildId, ulong ChannelId, ulong MessageId, ReactionEmoji Emoji) : StateChange(Number);
+internal sealed record ReactionEmojiCleared(long Number, ulong? GuildId, ulong ChannelId, ulong MessageId, ReactionEmoji Emoji)
+    : StateChange(Number);

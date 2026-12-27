@@ -25,7 +25,8 @@ public sealed class InteractionGuildTests
                 return Task.CompletedTask;
             },
             new InteractionExecutionOptions { Transport = transport },
-            Ct);
+            Ct
+        );
         return received!;
     }
 
@@ -236,22 +237,34 @@ public sealed class InteractionGuildTests
             alice,
             general.Id,
             new ActionRowProperties([new ButtonProperties("feedback", "Feedback", ButtonStyle.Primary)]),
-            new StringMenuProperties("colors", [new("Red", "red")]));
+            new StringMenuProperties("colors", [new("Red", "red")])
+        );
         Guild? clicked = null;
 
-        var opened = await discord.Interactions.Button("feedback", alice, panel).ExecuteAsync(
-            i =>
-            {
-                clicked = i.Guild;
-                return i.SendResponseAsync(
-                    InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))])),
-                    cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var opened = await discord
+            .Interactions.Button("feedback", alice, panel)
+            .ExecuteAsync(
+                i =>
+                {
+                    clicked = i.Guild;
+                    return i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "form",
+                                "Form",
+                                [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
         var chosen = await ReceiveAsync<StringMenuInteraction>(discord.Interactions.StringMenu("colors", alice, panel, "red"));
         var submitted = await ReceiveAsync<ModalInteraction>(discord.Interactions.ModalSubmit(opened).WithText("comment", "ok"));
         var autocomplete = await ReceiveAsync<AutocompleteInteraction>(
-            discord.Interactions.SlashCommand("pick", alice, general.Id).Autocomplete("fruit", "ap"));
+            discord.Interactions.SlashCommand("pick", alice, general.Id).Autocomplete("fruit", "ap")
+        );
 
         Assert.Equal(guild.Id, clicked!.Id);
         Assert.Equal(guild.Id, chosen.Guild!.Id);
@@ -270,7 +283,9 @@ public sealed class InteractionGuildTests
         var alice = guild.Member("alice");
 
         var received = await ReceiveAsync<SlashCommandInteraction>(
-            discord.Interactions.SlashCommand("ping", alice, general.Id), InteractionTransport.Http);
+            discord.Interactions.SlashCommand("ping", alice, general.Id),
+            InteractionTransport.Http
+        );
 
         Assert.Null(received.Guild);
         Assert.Equal(guild.Id, received.GuildId);
@@ -319,9 +334,9 @@ public sealed class InteractionGuildTests
         var alice = guild.Member("alice");
         IReadOnlyList<IGuildChannel>? channels = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i => channels = [.. await i.Guild!.GetChannelsAsync(cancellationToken: Ct)],
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(async i => channels = [.. await i.Guild!.GetChannelsAsync(cancellationToken: Ct)], cancellationToken: Ct);
 
         Assert.Equal(general.Id, Assert.Single(channels!).Id);
         Assert.Contains(discord.Recorded.Requests, r => r.RouteTemplate == "/guilds/{guild_id}/channels");

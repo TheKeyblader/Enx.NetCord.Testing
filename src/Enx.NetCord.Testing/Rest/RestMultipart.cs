@@ -121,7 +121,9 @@ internal static class RestMultipart
 
                 if (TryReadHeaders(Encoding.Latin1.GetString(part[..headerEnd]), out var name, out var fileName, out var contentType))
                 {
-                    result.Add(new MultipartPart(name, fileName, contentType, content.Slice(position + contentStart, contentEnd - contentStart)));
+                    result.Add(
+                        new MultipartPart(name, fileName, contentType, content.Slice(position + contentStart, contentEnd - contentStart))
+                    );
                 }
                 else if (!lenient)
                 {

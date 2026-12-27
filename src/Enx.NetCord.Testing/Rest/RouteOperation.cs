@@ -11,7 +11,8 @@ internal sealed record RouteOperation(
     string Template,
     string? OperationId,
     RouteSecurity Security,
-    bool InSpecification = true)
+    bool InSpecification = true
+)
 {
     /// <summary>Gets the table key, <c>METHOD /template</c>, shared by routing, parity and interception.</summary>
     public string Key => $"{Method} {Template}";

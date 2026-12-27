@@ -30,7 +30,9 @@ public sealed class GatewayOptionsTests
     [InlineData(4_294_967_295)]
     public void Create_HeartbeatIntervalOutOfRange_ThrowsArgumentOutOfRangeException(double milliseconds)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => FakeDiscord.Create(new() { GatewayHeartbeatInterval = TimeSpan.FromMilliseconds(milliseconds) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FakeDiscord.Create(new() { GatewayHeartbeatInterval = TimeSpan.FromMilliseconds(milliseconds) })
+        );
     }
 
     [Theory]

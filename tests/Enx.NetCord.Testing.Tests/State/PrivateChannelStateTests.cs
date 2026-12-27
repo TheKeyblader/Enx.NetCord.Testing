@@ -14,8 +14,8 @@ public sealed class PrivateChannelStateTests
         return (state, state.CreateBotIdentity(new CreateBotIdentityInput("bot")));
     }
 
-    private static ImmutableArray<ulong> Users(FakeDiscordState state, int count)
-        => [.. Enumerable.Range(0, count).Select(i => state.CreateUser(new CreateUserInput($"user{i}")).Id)];
+    private static ImmutableArray<ulong> Users(FakeDiscordState state, int count) =>
+        [.. Enumerable.Range(0, count).Select(i => state.CreateUser(new CreateUserInput($"user{i}")).Id)];
 
     [Fact]
     public void CreateGroupDmChannel_Recipients_CreatesAGroupOwnedByTheBotThatDoesNotListIt()
@@ -105,8 +105,9 @@ public sealed class PrivateChannelStateTests
         var accepted = state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, string.Concat(Enumerable.Repeat("😀", 100)))).Value;
 
         Assert.Equal(100, accepted.Name!.EnumerateRunes().Count());
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () => state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, new string('a', 101))));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, new string('a', 101)))
+        );
     }
 
     [Fact]
@@ -207,9 +208,18 @@ public sealed class PrivateChannelStateTests
         var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(alice)).Value.Channel;
         var group = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice, bob])).Value;
 
-        Assert.Equal(StateFailureKind.NotChannelRecipient, state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, bob, "x")).Failure.Kind);
-        Assert.Equal(StateFailureKind.NotChannelRecipient, state.CreateMessage(StateCaller.Bot, new CreateMessageInput(dm.Id, carol, "x")).Failure.Kind);
-        Assert.Equal(StateFailureKind.NotChannelRecipient, state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(group.Id, carol, "x")).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.NotChannelRecipient,
+            state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, bob, "x")).Failure.Kind
+        );
+        Assert.Equal(
+            StateFailureKind.NotChannelRecipient,
+            state.CreateMessage(StateCaller.Bot, new CreateMessageInput(dm.Id, carol, "x")).Failure.Kind
+        );
+        Assert.Equal(
+            StateFailureKind.NotChannelRecipient,
+            state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(group.Id, carol, "x")).Failure.Kind
+        );
 
         Assert.True(state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, alice, "hi")).IsSuccess);
         Assert.True(state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, bot.User.Id, "hi")).IsSuccess);
@@ -223,7 +233,10 @@ public sealed class PrivateChannelStateTests
         var (state, _) = NewStateWithBot();
         var group = state.CreateGroupDmChannel(new CreateGroupDmChannelInput(Users(state, 1))).Value;
 
-        Assert.Equal(StateFailureKind.UnknownUser, state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(group.Id, 4242, "x")).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.UnknownUser,
+            state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(group.Id, 4242, "x")).Failure.Kind
+        );
     }
 
     [Fact]
@@ -231,7 +244,9 @@ public sealed class PrivateChannelStateTests
     {
         var (state, _) = NewStateWithBot();
         var guild = state.CreateGuild(new CreateGuildInput("g", WithBot: true)).Value.Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var outsider = state.CreateUser(new CreateUserInput("outsider")); // not a member: a member who left keeps their messages
 
         Assert.True(state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, outsider.Id, "x")).IsSuccess);
@@ -250,7 +265,10 @@ public sealed class PrivateChannelStateTests
         var emoji = ReactionEmoji.TryParse("👍", out var parsed) ? parsed : throw new InvalidOperationException();
 
         Assert.Equal(StateFailureKind.NotChannelRecipient, state.AddReaction(StateCaller.Fixture, dm.Id, inDm.Id, emoji, bob).Failure.Kind);
-        Assert.Equal(StateFailureKind.NotChannelRecipient, state.AddReaction(StateCaller.Fixture, group.Id, inGroup.Id, emoji, carol).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.NotChannelRecipient,
+            state.AddReaction(StateCaller.Fixture, group.Id, inGroup.Id, emoji, carol).Failure.Kind
+        );
         Assert.True(state.AddReaction(StateCaller.Fixture, dm.Id, inDm.Id, emoji, alice).Value);
         Assert.True(state.AddReaction(StateCaller.Fixture, group.Id, inGroup.Id, emoji, bob).Value);
         Assert.True(state.AddReaction(StateCaller.Bot, group.Id, inGroup.Id, emoji, bot.User.Id).Value);
@@ -319,10 +337,16 @@ public sealed class PrivateChannelStateTests
         var alice = Users(state, 1)[0];
 
         var same = Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, alice)));
-        var withBot = Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bot.User.Id)));
+        var withBot = Assert.Throws<ArgumentException>(() =>
+            state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bot.User.Id))
+        );
 
         Assert.StartsWith("A DM is between two different users.", same.Message, StringComparison.Ordinal);
-        Assert.StartsWith("The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.", withBot.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.",
+            withBot.Message,
+            StringComparison.Ordinal
+        );
         Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(bot.User.Id, alice)));
         Assert.Empty(state.TakeProjection().Channels);
     }
@@ -352,7 +376,9 @@ public sealed class PrivateChannelStateTests
         var state = NewState();
         var users = Users(state, 2);
 
-        var thrown = Assert.Throws<InvalidOperationException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[0], users[1])));
+        var thrown = Assert.Throws<InvalidOperationException>(() =>
+            state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[0], users[1]))
+        );
 
         Assert.Equal("The DM cannot be created: the bot identity does not exist yet.", thrown.Message);
     }
@@ -364,13 +390,21 @@ public sealed class PrivateChannelStateTests
         var users = Users(state, 11);
         using var subscription = state.SubscribeGateway();
 
-        var tooMany = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, WithBot: false)));
+        var tooMany = Assert.Throws<ArgumentException>(() =>
+            state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, WithBot: false))
+        );
         var none = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput([], WithBot: false)));
-        var listsBot = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput([users[0], bot.User.Id], WithBot: false)));
+        var listsBot = Assert.Throws<ArgumentException>(() =>
+            state.CreateGroupDmChannel(new CreateGroupDmChannelInput([users[0], bot.User.Id], WithBot: false))
+        );
 
         Assert.StartsWith("A group DM without the bot has between 1 and 10 participants.", tooMany.Message, StringComparison.Ordinal);
         Assert.StartsWith("A group DM without the bot has between 1 and 10 participants.", none.Message, StringComparison.Ordinal);
-        Assert.StartsWith("The bot is not part of this group DM: it cannot be one of its recipients.", listsBot.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The bot is not part of this group DM: it cannot be one of its recipients.",
+            listsBot.Message,
+            StringComparison.Ordinal
+        );
         Assert.Empty(state.TakeProjection().Channels);
         var ten = state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users.RemoveAt(10), WithBot: false)).Value;
         Assert.Equal(10, ten.RecipientIds.Length);

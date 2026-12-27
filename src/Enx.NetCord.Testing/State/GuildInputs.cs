@@ -25,7 +25,8 @@ internal sealed record UpdateGuildInput(
     Change<ulong?> RulesChannel = default,
     Change<ulong?> PublicUpdatesChannel = default,
     Change<ulong?> SafetyAlertsChannel = default,
-    bool? PremiumProgressBarEnabled = null);
+    bool? PremiumProgressBarEnabled = null
+);
 
 /// <summary>One entry of <c>PATCH /guilds/{guild_id}/channels</c>: a channel and what to change about its place.</summary>
 /// <param name="ChannelId">The channel.</param>

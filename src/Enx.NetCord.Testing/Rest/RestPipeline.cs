@@ -19,7 +19,11 @@ internal sealed class RestPipeline(RestPipelineContext context)
     /// <returns>The HTTP response.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="NotSupportedException">The operation is not implemented and the fake is in strict mode.</exception>
-    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, string? defaultAuthorization, CancellationToken cancellationToken)
+    public async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        string? defaultAuthorization,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(request);
         context.ThrowIfClosed();
@@ -103,7 +107,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
         HttpRequestMessage request,
         string? defaultAuthorization,
         RestAttempt attempt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         var target = RestRequestParser.Parse(request.RequestUri, context.Hostname);
         var resolution = context.Routes.Resolve(attempt.Method, target.Segments);
@@ -132,9 +137,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
         }
 
         var entry = resolution.Entry!;
-        var authorization = request.Headers.TryGetValues("Authorization", out var values)
-            ? values.FirstOrDefault()
-            : defaultAuthorization;
+        var authorization = request.Headers.TryGetValues("Authorization", out var values) ? values.FirstOrDefault() : defaultAuthorization;
         var caller = context.Identities.Resolve(authorization);
         if (!caller.Satisfies(entry.Operation.Security))
         {
@@ -156,7 +159,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
             caller,
             context.State,
             auditLogReason: ReadAuditLogReason(request),
-            locale: ReadLocale(request));
+            locale: ReadLocale(request)
+        );
 
         // From here on the route may name the interaction of the attempt, whatever the answer is (step 6).
         if (entry.InteractionAttacher is { } attacher)
@@ -245,9 +249,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
         }
 
         var queryPayload = entry.QueryReader?.Invoke(request, errors);
-        return errors.IsEmpty
-            ? (request.WithRouteForm(ids, queryPayload), null)
-            : (request, DiscordError.InvalidFormBody(errors));
+        return errors.IsEmpty ? (request.WithRouteForm(ids, queryPayload), null) : (request, DiscordError.InvalidFormBody(errors));
     }
 
     // Resolves the scope by a state read that goes through GuildAccess with the caller of every route (StateCaller.Bot). The lock is released
@@ -292,8 +294,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
 
     // `X-Audit-Log-Reason` is URL-encoded by the client (NetCord escapes it) and decoded by Discord (reference.mdx); a malformed
     // escape is kept as sent (UnescapeDataString does not throw).
-    private static string? ReadAuditLogReason(HttpRequestMessage request)
-        => request.Headers.TryGetValues("X-Audit-Log-Reason", out var values) && values.FirstOrDefault() is { } raw
+    private static string? ReadAuditLogReason(HttpRequestMessage request) =>
+        request.Headers.TryGetValues("X-Audit-Log-Reason", out var values) && values.FirstOrDefault() is { } raw
             ? Uri.UnescapeDataString(raw)
             : null;
 
@@ -301,9 +303,11 @@ internal sealed class RestPipeline(RestPipelineContext context)
     // URL-escaped). Of an `Accept-Language` list the tag with the highest quality wins, the first one on a tie; `*` and unusable values are none.
     private static string? ReadLocale(HttpRequestMessage request)
     {
-        if (request.Headers.TryGetValues("X-Discord-Locale", out var explicitValues)
+        if (
+            request.Headers.TryGetValues("X-Discord-Locale", out var explicitValues)
             && explicitValues.FirstOrDefault() is { } explicitLocale
-            && !string.IsNullOrWhiteSpace(explicitLocale))
+            && !string.IsNullOrWhiteSpace(explicitLocale)
+        )
         {
             // Sent as is by Discord's own clients (not NetCord, which writes `Accept-Language` only): no unescaping.
             return explicitLocale.Trim();
@@ -331,8 +335,15 @@ internal sealed class RestPipeline(RestPipelineContext context)
             if (parts.Length == 2)
             {
                 var parameter = parts[1].Trim();
-                if (!parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase)
-                    || !double.TryParse(parameter.AsSpan(2), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out quality))
+                if (
+                    !parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase)
+                    || !double.TryParse(
+                        parameter.AsSpan(2),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out quality
+                    )
+                )
                 {
                     continue;
                 }
@@ -354,7 +365,11 @@ internal sealed class RestPipeline(RestPipelineContext context)
         return best;
     }
 
-    private static async Task<RestRequestBody?> ReadBodyAsync(HttpRequestMessage request, RestAttempt attempt, CancellationToken cancellationToken)
+    private static async Task<RestRequestBody?> ReadBodyAsync(
+        HttpRequestMessage request,
+        RestAttempt attempt,
+        CancellationToken cancellationToken
+    )
     {
         attempt.RequestBodyRead = true;
         if (request.Content is not { } content)
@@ -384,15 +399,22 @@ internal sealed class RestPipeline(RestPipelineContext context)
             static state => ((TaskCompletionSource)state!).TrySetResult(),
             completion,
             duration,
-            Timeout.InfiniteTimeSpan);
+            Timeout.InfiniteTimeSpan
+        );
         await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private FakeRestResponse CreateRateLimited(RouteEntry entry, int retryAfterSeconds)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(
-            new RateLimitedResponse { Message = "You are being rate limited.", RetryAfter = retryAfterSeconds, Global = false },
-            FakeDiscordJsonContext.Default.RateLimitedResponse);
+            new RateLimitedResponse
+            {
+                Message = "You are being rate limited.",
+                RetryAfter = retryAfterSeconds,
+                Global = false,
+            },
+            FakeDiscordJsonContext.Default.RateLimitedResponse
+        );
         var response = new FakeRestResponse(HttpStatusCode.TooManyRequests, body);
         RateLimitHeaders.AddRateLimited(response, entry, context.TimeProvider.GetUtcNow(), retryAfterSeconds);
         return response;

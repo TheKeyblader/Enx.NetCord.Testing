@@ -37,7 +37,8 @@ public sealed class ComponentLimitsTests
         return node is RestErrorDetailGroup details ? details.Errors : [];
     }
 
-    private static string ChannelMenu(string channelTypes) => $$"""[{"type":1,"components":[{"type":8,"custom_id":"c","channel_types":{{channelTypes}}}]}]""";
+    private static string ChannelMenu(string channelTypes) =>
+        $$"""[{"type":1,"components":[{"type":8,"custom_id":"c","channel_types":{{channelTypes}}}]}]""";
 
     [Fact]
     [Parity(CreateRoute)]
@@ -52,9 +53,22 @@ public sealed class ComponentLimitsTests
 
         var sent = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "x", Components = [new ChannelMenuProperties("typed") { ChannelTypes = [ChannelType.TextGuildChannel, ChannelType.VoiceGuildChannel] }] },
-            cancellationToken: Ct);
-        using var spelled = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{ChannelMenu("""["0","5",16,6,"21"]""")}}}""");
+            new MessageProperties
+            {
+                Content = "x",
+                Components =
+                [
+                    new ChannelMenuProperties("typed") { ChannelTypes = [ChannelType.TextGuildChannel, ChannelType.VoiceGuildChannel] },
+                ],
+            },
+            cancellationToken: Ct
+        );
+        using var spelled = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"x","components":{{ChannelMenu("""["0","5",16,6,"21"]""")}}}"""
+        );
 
         var menu = Assert.IsType<ChannelMenu>(Assert.Single(sent.Components));
         Assert.Equal([ChannelType.TextGuildChannel, ChannelType.VoiceGuildChannel], menu.ChannelTypes);
@@ -73,8 +87,13 @@ public sealed class ComponentLimitsTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        async Task<RestException> SendAsync(string channelTypes)
-            => await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{ChannelMenu(channelTypes)}}}""");
+        async Task<RestException> SendAsync(string channelTypes) =>
+            await SendRawFailingAsync(
+                rest,
+                HttpMethod.Post,
+                $"/channels/{general.Id}/messages",
+                $$"""{"content":"x","components":{{ChannelMenu(channelTypes)}}}"""
+            );
 
         var unknown = await SendAsync("[0,99]");
         var unknownNearTheEnumeration = await SendAsync("[0,7]");
@@ -107,17 +126,41 @@ public sealed class ComponentLimitsTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        static StringMenuProperties Menu(int? maxValues, int defaults)
-            => new("menu", [new("A", "a") { Default = defaults > 0 }, new("B", "b") { Default = defaults > 1 }, new("C", "c") { Default = defaults > 2 }]) { MaxValues = maxValues };
+        static StringMenuProperties Menu(int? maxValues, int defaults) =>
+            new(
+                "menu",
+                [
+                    new("A", "a") { Default = defaults > 0 },
+                    new("B", "b") { Default = defaults > 1 },
+                    new("C", "c") { Default = defaults > 2 },
+                ]
+            )
+            {
+                MaxValues = maxValues,
+            };
 
         // max_values defaults to 1.
-        var implicitMax = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(null, 2)] }, cancellationToken: Ct));
-        var explicitMax = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(2, 3)] }, cancellationToken: Ct));
-        var one = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(null, 1)] }, cancellationToken: Ct);
-        var two = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(2, 2)] }, cancellationToken: Ct);
-        var none = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(null, 0)] }, cancellationToken: Ct);
+        var implicitMax = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(null, 2)] }, cancellationToken: Ct)
+        );
+        var explicitMax = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Content = "x", Components = [Menu(2, 3)] }, cancellationToken: Ct)
+        );
+        var one = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "x", Components = [Menu(null, 1)] },
+            cancellationToken: Ct
+        );
+        var two = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "x", Components = [Menu(2, 2)] },
+            cancellationToken: Ct
+        );
+        var none = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "x", Components = [Menu(null, 0)] },
+            cancellationToken: Ct
+        );
 
         string[] options = ["components", "0", "components", "0", "options"];
         Assert.Equal("SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", Assert.Single(FieldErrors(implicitMax, options)).Code);
@@ -142,7 +185,8 @@ public sealed class ComponentLimitsTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"content":"x","components":[{"type":1,"components":[{"type":3,"custom_id":"m","max_values":99,"options":[{"label":"A","value":"a","default":true},{"label":"B","value":"b","default":true}]}]}]}""");
+            """{"content":"x","components":[{"type":1,"components":[{"type":3,"custom_id":"m","max_values":99,"options":[{"label":"A","value":"a","default":true},{"label":"B","value":"b","default":true}]}]}]}"""
+        );
 
         string[] menu = ["components", "0", "components", "0"];
         Assert.Equal("NUMBER_TYPE_MAX", Assert.Single(FieldErrors(exception, [.. menu, "max_values"])).Code);
@@ -176,7 +220,8 @@ public sealed class ComponentLimitsTests
                     new TextDisplayProperties(new string('d', 1000)),
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(3, sent.Components.Count);
     }
@@ -195,7 +240,8 @@ public sealed class ComponentLimitsTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties(emoji)] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(emoji, Assert.IsType<TextDisplay>(Assert.Single(sent.Components)).Content);
     }
@@ -212,19 +258,24 @@ public sealed class ComponentLimitsTests
         using var rest = discord.CreateRestClient();
 
         // Each text is within its own 4000; the 2000 + 2001 of a section and a top-level text are not.
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
                 general.Id,
                 new MessageProperties
                 {
                     Flags = MessageFlags.IsComponentsV2,
                     Components =
                     [
-                        new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png")) { new TextDisplayProperties(new string('a', 2000)) },
+                        new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png"))
+                        {
+                            new TextDisplayProperties(new string('a', 2000)),
+                        },
                         new TextDisplayProperties(new string('b', 2001)),
                     ],
                 },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         var error = Assert.Single(FieldErrors(exception, "components"));
@@ -244,7 +295,11 @@ public sealed class ComponentLimitsTests
         using var rest = discord.CreateRestClient();
 
         var exception = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":[{{Text(3000)}},{{Text(3000)}}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"content":"x","components":[{{Text(3000)}},{{Text(3000)}}]}"""
+        );
 
         Assert.Equal("UNION_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "components", "0", "type")).Code);
         Assert.Empty(ErrorsAt(exception, "components"));
@@ -263,7 +318,8 @@ public sealed class ComponentLimitsTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("first")] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
 
         var tooLong = await SendRawFailingAsync(rest, HttpMethod.Patch, route, $$"""{"components":[{{Text(2500)}},{{Text(2500)}}]}""");
@@ -289,7 +345,12 @@ public sealed class ComponentLimitsTests
         var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "plain" }, cancellationToken: Ct);
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
 
-        var tooLong = await SendRawFailingAsync(rest, HttpMethod.Patch, route, $$"""{"flags":32768,"content":null,"components":[{{Text(3000)}},{{Text(1001)}}]}""");
+        var tooLong = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            route,
+            $$"""{"flags":32768,"content":null,"components":[{{Text(3000)}},{{Text(1001)}}]}"""
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(tooLong, "components")).Code);
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
@@ -310,9 +371,17 @@ public sealed class ComponentLimitsTests
         const string Theme = """{"colors":["5865F2"],"gradient_angle":0,"base_mix":50,"base_theme":1}""";
 
         var refused = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"flags":32768,"shared_client_theme":{{Theme}},"components":[{"type":10,"content":"v2"}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"flags":32768,"shared_client_theme":{{Theme}},"components":[{"type":10,"content":"v2"}]}"""
+        );
         var withContent = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"flags":32768,"content":"x","shared_client_theme":{{Theme}},"components":[{"type":10,"content":"v2"}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            $$"""{"flags":32768,"content":"x","shared_client_theme":{{Theme}},"components":[{"type":10,"content":"v2"}]}"""
+        );
 
         AssertError(refused, HttpStatusCode.BadRequest, 50035);
         var error = Assert.Single(FieldErrors(refused, "shared_client_theme"));
@@ -333,9 +402,17 @@ public sealed class ComponentLimitsTests
         using var rest = discord.CreateRestClient();
 
         using var nullTheme = await SendRawAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"flags":32768,"shared_client_theme":null,"components":[{"type":10,"content":"v2"}]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"shared_client_theme":null,"components":[{"type":10,"content":"v2"}]}"""
+        );
         using var legacy = await SendRawAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"hi","shared_client_theme":{"colors":["5865F2"],"gradient_angle":0,"base_mix":50}}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"content":"hi","shared_client_theme":{"colors":["5865F2"],"gradient_angle":0,"base_mix":50}}"""
+        );
 
         Assert.Equal(JsonValueKind.Array, nullTheme.RootElement.GetProperty("components").ValueKind);
         Assert.Equal("hi", legacy.RootElement.GetProperty("content").GetString());

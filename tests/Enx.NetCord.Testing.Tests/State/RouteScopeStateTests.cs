@@ -16,7 +16,10 @@ public sealed class RouteScopeStateTests
         var dm = discord.Seed.DMChannel(alice);
         var group = discord.Seed.GroupDMChannel([alice]);
 
-        Assert.Equal(new ChannelScope(general.Id, ChannelSchema.Guild), discord.State.ResolveChannelScope(StateCaller.Bot, general.Id).Value);
+        Assert.Equal(
+            new ChannelScope(general.Id, ChannelSchema.Guild),
+            discord.State.ResolveChannelScope(StateCaller.Bot, general.Id).Value
+        );
         Assert.Equal(new ChannelScope(voice.Id, ChannelSchema.Guild), discord.State.ResolveChannelScope(StateCaller.Bot, voice.Id).Value);
         Assert.Equal(new ChannelScope(dm.Id, ChannelSchema.Dm), discord.State.ResolveChannelScope(StateCaller.Bot, dm.Id).Value);
         Assert.Equal(new ChannelScope(group.Id, ChannelSchema.GroupDm), discord.State.ResolveChannelScope(StateCaller.Bot, group.Id).Value);
@@ -42,9 +45,18 @@ public sealed class RouteScopeStateTests
 
         Assert.Equal(mine.Id, discord.State.ResolveGuildScope(StateCaller.Bot, mine.Id, GuildAccessProfile.Hidden).Value);
         Assert.Equal(mine.Id, discord.State.ResolveGuildScope(StateCaller.Bot, mine.Id, GuildAccessProfile.Denied).Value);
-        Assert.Equal(StateFailureKind.UnknownGuild, discord.State.ResolveGuildScope(StateCaller.Bot, 1, GuildAccessProfile.Denied).Failure.Kind);
-        Assert.Equal(StateFailureKind.UnknownGuild, discord.State.ResolveGuildScope(StateCaller.Bot, elsewhere.Id, GuildAccessProfile.Hidden).Failure.Kind);
-        Assert.Equal(StateFailureKind.MissingAccess, discord.State.ResolveGuildScope(StateCaller.Bot, elsewhere.Id, GuildAccessProfile.Denied).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.UnknownGuild,
+            discord.State.ResolveGuildScope(StateCaller.Bot, 1, GuildAccessProfile.Denied).Failure.Kind
+        );
+        Assert.Equal(
+            StateFailureKind.UnknownGuild,
+            discord.State.ResolveGuildScope(StateCaller.Bot, elsewhere.Id, GuildAccessProfile.Hidden).Failure.Kind
+        );
+        Assert.Equal(
+            StateFailureKind.MissingAccess,
+            discord.State.ResolveGuildScope(StateCaller.Bot, elsewhere.Id, GuildAccessProfile.Denied).Failure.Kind
+        );
         Assert.Equal(elsewhere.Id, discord.State.ResolveGuildScope(StateCaller.Fixture, elsewhere.Id, GuildAccessProfile.Denied).Value);
     }
 
@@ -71,6 +83,9 @@ public sealed class RouteScopeStateTests
 
         Assert.Equal(first, same);
         Assert.NotEqual(first, new StateFailure(StateFailureKind.InvalidChannelType, 1, Choices: EquatableArray<int>.From([0])));
-        Assert.Equal(new StateFailure(StateFailureKind.InvalidChannelType, 1), new StateFailure(StateFailureKind.InvalidChannelType, 1, Choices: default));
+        Assert.Equal(
+            new StateFailure(StateFailureKind.InvalidChannelType, 1),
+            new StateFailure(StateFailureKind.InvalidChannelType, 1, Choices: default)
+        );
     }
 }

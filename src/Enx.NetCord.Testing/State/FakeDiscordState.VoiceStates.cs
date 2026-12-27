@@ -43,11 +43,18 @@ internal sealed partial class FakeDiscordState
             var key = (input.GuildId, input.UserId);
             if (!_voiceStates.TryGetValue(key, out var voice))
             {
-                voice = new VoiceStateEntity(input.GuildId, input.UserId, channelId, input.SessionId) { Suppress = StartsSuppressed(channel) };
+                voice = new VoiceStateEntity(input.GuildId, input.UserId, channelId, input.SessionId)
+                {
+                    Suppress = StartsSuppressed(channel),
+                };
                 _voiceStates.Add(key, voice);
             }
-            else if (voice.ChannelId == channelId && voice.SelfMute == input.SelfMute && voice.SelfDeaf == input.SelfDeaf
-                && string.Equals(voice.SessionId, input.SessionId, StringComparison.Ordinal))
+            else if (
+                voice.ChannelId == channelId
+                && voice.SelfMute == input.SelfMute
+                && voice.SelfDeaf == input.SelfDeaf
+                && string.Equals(voice.SessionId, input.SessionId, StringComparison.Ordinal)
+            )
             {
                 return false;
             }
@@ -103,7 +110,10 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.UserNotConnectedToVoice, userId);
                 }
 
-                voice = new VoiceStateEntity(member.GuildId, userId, channelId, VoiceStateEntity.SeedSessionId(userId)) { Suppress = StartsSuppressed(channel) };
+                voice = new VoiceStateEntity(member.GuildId, userId, channelId, VoiceStateEntity.SeedSessionId(userId))
+                {
+                    Suppress = StartsSuppressed(channel),
+                };
                 _voiceStates.Add(key, voice);
             }
             else if (voice.ChannelId != channelId)
@@ -205,8 +215,18 @@ internal sealed partial class FakeDiscordState
     // The audience of a stage may not speak until a moderator lets it (hypothesis for a user who joins, UR-144).
     private static bool StartsSuppressed(ChannelEntity channel) => channel.Kind == ChannelKind.GuildStageVoice;
 
-    private static VoiceStateSnapshot SnapshotOf(VoiceStateEntity voice, MemberEntity member) => new(
-        voice.GuildId, voice.ChannelId, voice.UserId, voice.SessionId, member.Deaf, member.Mute, voice.SelfDeaf, voice.SelfMute, voice.Suppress);
+    private static VoiceStateSnapshot SnapshotOf(VoiceStateEntity voice, MemberEntity member) =>
+        new(
+            voice.GuildId,
+            voice.ChannelId,
+            voice.UserId,
+            voice.SessionId,
+            member.Deaf,
+            member.Mute,
+            voice.SelfDeaf,
+            voice.SelfMute,
+            voice.Suppress
+        );
 
     /// <summary>
     /// Ends the voice state of a member, if any, and publishes it with a <see langword="null"/> channel. Call it before the membership is removed,
@@ -235,10 +255,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private void PublishVoiceStateUnderLock(VoiceStateSnapshot voice, MemberEntity member)
-        => Publish(new VoiceStateUpdated(NextChangeNumber(), voice, DetailsOf(member)));
+    private void PublishVoiceStateUnderLock(VoiceStateSnapshot voice, MemberEntity member) =>
+        Publish(new VoiceStateUpdated(NextChangeNumber(), voice, DetailsOf(member)));
 
     /// <summary>The voice states of a guild, by ascending user ID. Call only under the lock.</summary>
-    private ImmutableArray<VoiceStateSnapshot> VoiceStatesOfUnderLock(ulong guildId)
-        => [.. _voiceStates.Values.Where(voice => voice.GuildId == guildId).OrderBy(voice => voice.UserId).Select(voice => SnapshotOf(voice, _members[(guildId, voice.UserId)]))];
+    private ImmutableArray<VoiceStateSnapshot> VoiceStatesOfUnderLock(ulong guildId) =>
+        [
+            .. _voiceStates
+                .Values.Where(voice => voice.GuildId == guildId)
+                .OrderBy(voice => voice.UserId)
+                .Select(voice => SnapshotOf(voice, _members[(guildId, voice.UserId)])),
+        ];
 }

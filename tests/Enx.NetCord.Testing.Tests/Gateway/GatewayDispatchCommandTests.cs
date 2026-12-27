@@ -128,7 +128,10 @@ public sealed class GatewayDispatchCommandTests
         // The virtual clock never moves: only the dispatch can complete the join.
         var join = client.JoinVoiceChannelAsync(guild.Id, lounge.Id, timeProvider: new FakeTimeProvider(), cancellationToken: Ct);
         discord.Gateway.Dispatch(
-            "VOICE_SERVER_UPDATE", $$"""{"token":"voice-token","guild_id":"{{guild.Id}}","endpoint":"voice.discord.test"}""", guild.Id);
+            "VOICE_SERVER_UPDATE",
+            $$"""{"token":"voice-token","guild_id":"{{guild.Id}}","endpoint":"voice.discord.test"}""",
+            guild.Id
+        );
 
         using var voice = await join.WaitAsync(Ct);
         Assert.Equal((guild.Id, client.SessionId), (voice.GuildId, voice.SessionId));
@@ -308,7 +311,10 @@ public sealed class GatewayDispatchCommandTests
 
         Assert.Equal(["""MISSED_EVENT {"n":1}"""], received);
         (string?, int?, bool)[] expected = [("MISSED_EVENT", sequence + 1, true), ("RESUMED", sequence + 2, false)];
-        Assert.Equal(expected, Frames(discord).Where(f => f.ConnectionNumber == 2 && f.Opcode == 0).Select(f => (f.EventName, f.Sequence, f.IsReplay)));
+        Assert.Equal(
+            expected,
+            Frames(discord).Where(f => f.ConnectionNumber == 2 && f.Opcode == 0).Select(f => (f.EventName, f.Sequence, f.IsReplay))
+        );
     }
 
     [Fact(Timeout = 30_000), Parity("resume-replay")]
@@ -449,7 +455,8 @@ public sealed class GatewayDispatchCommandTests
             RestPipelineContext.DefaultHostname,
             TimeSpan.FromSeconds(45),
             GatewayIntents.MessageContent,
-            translate: _ => throw new FormatException("translation bug"));
+            translate: _ => throw new FormatException("translation bug")
+        );
         try
         {
             using var connection = server.CreateProvider().CreateConnection();
@@ -457,8 +464,9 @@ public sealed class GatewayDispatchCommandTests
             await GatewayTestSupport.IdentifyAsync(connection, discord);
             discord.Seed.User("alice");
 
-            var error = Assert.Throws<InvalidOperationException>(
-                () => new FakeDiscordGateway(server, discord.Token).Dispatch("BRAND_NEW_EVENT", "{}"));
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                new FakeDiscordGateway(server, discord.Token).Dispatch("BRAND_NEW_EVENT", "{}")
+            );
 
             Assert.IsType<FormatException>(error.InnerException);
         }

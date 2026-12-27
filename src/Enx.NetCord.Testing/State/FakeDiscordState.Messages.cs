@@ -83,13 +83,18 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
-            if (input is { EnforceNonce: true, Nonce: { } nonce }
+            if (
+                input is { EnforceNonce: true, Nonce: { } nonce }
                 && _nonces.TryGetValue((author.Id, nonce), out var prior)
                 && now - prior.At <= NonceWindow
-                && _messages.TryGetValue(prior.MessageId, out var duplicate))
+                && _messages.TryGetValue(prior.MessageId, out var duplicate)
+            )
             {
                 // The nonce is per author, not per channel: the duplicate may live in another channel (or a DM).
-                return Snapshot(duplicate, _channels.TryGetValue(duplicate.ChannelId, out var duplicateChannel) ? duplicateChannel.GuildId : null);
+                return Snapshot(
+                    duplicate,
+                    _channels.TryGetValue(duplicate.ChannelId, out var duplicateChannel) ? duplicateChannel.GuildId : null
+                );
             }
 
             MessageEntity? referenced = null;
@@ -219,7 +224,10 @@ internal sealed partial class FakeDiscordState
     /// forwards a message it can read (<see cref="StateFailureKind.CannotForwardUnreadableMessage"/>; the order is a hypothesis). The copy is the
     /// minimal subset of fields of a snapshot; a forward that is itself forwarded copies its own fields only (the nesting depth is 1).
     /// </summary>
-    private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(StateCaller caller, MessageReferenceInput request)
+    private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(
+        StateCaller caller,
+        MessageReferenceInput request
+    )
     {
         var access = _access.ResolveChannel(caller, request.ChannelId ?? 0);
         if (!access.TryGetValue(out var source))
@@ -237,7 +245,11 @@ internal sealed partial class FakeDiscordState
             return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, original.Id);
         }
 
-        if (caller == StateCaller.Bot && !_messageContentIntent && !MessageContentAccess.CanRead(Snapshot(original, source.GuildId), _botId ?? 0))
+        if (
+            caller == StateCaller.Bot
+            && !_messageContentIntent
+            && !MessageContentAccess.CanRead(Snapshot(original, source.GuildId), _botId ?? 0)
+        )
         {
             return new StateFailure(StateFailureKind.CannotForwardUnreadableMessage, original.Id);
         }
@@ -255,25 +267,27 @@ internal sealed partial class FakeDiscordState
                 [.. original.MentionUserIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())],
                 [.. original.MentionRoleIds],
                 original.Components,
-                source.Id));
+                source.Id
+            )
+        );
     }
 
     // The poll a message is created with: the answer IDs start at 1 and go up (poll.mdx), the expiry is the creation instant plus the duration.
-    private static PollValue CreatePoll(PollInput poll, DateTimeOffset now) => new(
-        poll.Question,
-        [.. poll.Answers.Select((answer, index) => new PollAnswerValue(index + 1, answer.Text, answer.Emoji))],
-        now.AddHours(poll.DurationHours),
-        poll.AllowMultiselect,
-        poll.LayoutType);
+    private static PollValue CreatePoll(PollInput poll, DateTimeOffset now) =>
+        new(
+            poll.Question,
+            [.. poll.Answers.Select((answer, index) => new PollAnswerValue(index + 1, answer.Text, answer.Emoji))],
+            now.AddHours(poll.DurationHours),
+            poll.AllowMultiselect,
+            poll.LayoutType
+        );
 
     /// <summary>Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
     internal MessageSnapshot? FindMessage(ulong channelId, ulong messageId)
     {
         lock (_gate)
         {
-            return TryGetMessage(channelId, messageId, out var channel, out var message)
-                ? Snapshot(message, channel.GuildId)
-                : null;
+            return TryGetMessage(channelId, messageId, out var channel, out var message) ? Snapshot(message, channel.GuildId) : null;
         }
     }
 
@@ -303,7 +317,8 @@ internal sealed partial class FakeDiscordState
         int limit,
         ulong? before = null,
         ulong? after = null,
-        ulong? around = null)
+        ulong? around = null
+    )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
         if ((before is not null ? 1 : 0) + (after is not null ? 1 : 0) + (around is not null ? 1 : 0) > 1)
@@ -323,23 +338,18 @@ internal sealed partial class FakeDiscordState
             IEnumerable<ulong> ids;
             if (around is { } aroundId)
             {
-                List<ulong> older = aroundId == 0
-                    ? []
-                    : channel.MessageIds.GetViewBetween(0, aroundId - 1).Reverse().Take(limit / 2).ToList();
+                List<ulong> older =
+                    aroundId == 0 ? [] : channel.MessageIds.GetViewBetween(0, aroundId - 1).Reverse().Take(limit / 2).ToList();
                 var newer = channel.MessageIds.GetViewBetween(aroundId, ulong.MaxValue).Take(limit - older.Count);
                 ids = newer.Reverse().Concat(older);
             }
             else if (after is { } afterId)
             {
-                ids = afterId == ulong.MaxValue
-                    ? []
-                    : channel.MessageIds.GetViewBetween(afterId + 1, ulong.MaxValue).Take(limit).Reverse();
+                ids = afterId == ulong.MaxValue ? [] : channel.MessageIds.GetViewBetween(afterId + 1, ulong.MaxValue).Take(limit).Reverse();
             }
             else if (before is { } beforeId)
             {
-                ids = beforeId == 0
-                    ? []
-                    : channel.MessageIds.GetViewBetween(0, beforeId - 1).Reverse().Take(limit);
+                ids = beforeId == 0 ? [] : channel.MessageIds.GetViewBetween(0, beforeId - 1).Reverse().Take(limit);
             }
             else
             {
@@ -368,11 +378,14 @@ internal sealed partial class FakeDiscordState
             message.Content = content;
             message.EditedTimestamp = ReadClock();
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(new MessageEdited(
-                NextChangeNumber(),
-                snapshot,
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)));
+            Publish(
+                new MessageEdited(
+                    NextChangeNumber(),
+                    snapshot,
+                    _users[message.AuthorId].ToSnapshot(),
+                    AuthorMemberOf(channel, message.AuthorId)
+                )
+            );
             return snapshot;
         }
     }
@@ -397,14 +410,16 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
-            var editsContent = input.ChangeContent
+            var editsContent =
+                input.ChangeContent
                 || input.Embeds is not null
                 || input.RetainedAttachments is not null
                 || input.NewAttachments is { Count: > 0 }
                 || input.Components is not null;
             // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
             // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES is not computed).
-            var setsComponentsV2 = input.Flags is { } requestedFlags
+            var setsComponentsV2 =
+                input.Flags is { } requestedFlags
                 && (requestedFlags & MessageComponents.ComponentsV2Flag) != 0
                 && (message.Flags & MessageComponents.ComponentsV2Flag) == 0;
             if ((editsContent || setsComponentsV2) && caller == StateCaller.Bot && message.AuthorId != _botId)
@@ -420,8 +435,16 @@ internal sealed partial class FakeDiscordState
             // The message after the edit: the top level of the components it sends, and, for a Components V2 message, no legacy field left.
             var contentAfterEdit = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
             var embedsAfterEdit = input.Embeds?.Count ?? message.Embeds.Count;
-            if (MessageComponents.CheckEdited(EditedFlags(message, input.Flags), input.Components, contentAfterEdit, embedsAfterEdit, message.Poll is not null)
-                is { } refusal)
+            if (
+                MessageComponents.CheckEdited(
+                    EditedFlags(message, input.Flags),
+                    input.Components,
+                    contentAfterEdit,
+                    embedsAfterEdit,
+                    message.Poll is not null
+                ) is
+                { } refusal
+            )
             {
                 return new StateFailure(StateFailureKind.InvalidMessageComponents, message.Id, Components: refusal);
             }
@@ -434,8 +457,14 @@ internal sealed partial class FakeDiscordState
                 var components = input.Components ?? message.Components;
 
                 // A poll or a forwarded message is content of its own (poll.mdx, message.mdx): neither is ever removed by an edit.
-                if (content.Length == 0 && embedCount == 0 && keptCount + (input.NewAttachments?.Count ?? 0) == 0 && !MessageComponents.HasAny(components)
-                    && message.Poll is null && message.Forwarded is null)
+                if (
+                    content.Length == 0
+                    && embedCount == 0
+                    && keptCount + (input.NewAttachments?.Count ?? 0) == 0
+                    && !MessageComponents.HasAny(components)
+                    && message.Poll is null
+                    && message.Forwarded is null
+                )
                 {
                     return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
                 }
@@ -471,11 +500,14 @@ internal sealed partial class FakeDiscordState
             message.Flags = EditedFlags(message, input.Flags);
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(new MessageEdited(
-                NextChangeNumber(),
-                snapshot,
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)));
+            Publish(
+                new MessageEdited(
+                    NextChangeNumber(),
+                    snapshot,
+                    _users[message.AuthorId].ToSnapshot(),
+                    AuthorMemberOf(channel, message.AuthorId)
+                )
+            );
             return snapshot;
         }
     }
@@ -495,8 +527,10 @@ internal sealed partial class FakeDiscordState
         return null;
     }
 
-    private static int KeptAttachmentCount(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
-        => retained is null ? message.Attachments.Count : message.Attachments.Count(attachment => retained.Any(kept => kept.Id == attachment.Id));
+    private static int KeptAttachmentCount(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained) =>
+        retained is null
+            ? message.Attachments.Count
+            : message.Attachments.Count(attachment => retained.Any(kept => kept.Id == attachment.Id));
 
     // Null keeps every attachment.
     private static void RetainAttachments(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
@@ -513,16 +547,14 @@ internal sealed partial class FakeDiscordState
     /// whatever the edit sends (<c>developers/resources/message.mdx</c>, Edit Message, <c>flags</c>; <c>components/reference.mdx</c>). Shared by the
     /// edit of a message, the callback 7 and the edits through a token.
     /// </summary>
-    private static int EditedFlags(MessageEntity message, int? requested)
-        => requested is { } flags
+    private static int EditedFlags(MessageEntity message, int? requested) =>
+        requested is { } flags
             ? (message.Flags & ~SuppressEmbedsFlag) | (flags & (SuppressEmbedsFlag | MessageComponents.ComponentsV2Flag))
             : message.Flags;
 
     /// <summary>The author's membership in the channel's guild as of now, or null (DM, or not a member).</summary>
     private MemberSnapshot? AuthorMemberOf(ChannelEntity channel, ulong authorId) =>
-        channel.GuildId is { } guildId && _members.TryGetValue((guildId, authorId), out var member)
-            ? member.ToSnapshot()
-            : null;
+        channel.GuildId is { } guildId && _members.TryGetValue((guildId, authorId), out var member) ? member.ToSnapshot() : null;
 
     /// <summary>
     /// Deletes a message and returns what it was. Its ID is never reused in this fake. Refusals, in order: channel (<c>10003</c>/<c>50001</c>),
@@ -646,11 +678,14 @@ internal sealed partial class FakeDiscordState
 
             message.Flags |= CrosspostedFlag;
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(new MessageEdited(
-                NextChangeNumber(),
-                snapshot,
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)));
+            Publish(
+                new MessageEdited(
+                    NextChangeNumber(),
+                    snapshot,
+                    _users[message.AuthorId].ToSnapshot(),
+                    AuthorMemberOf(channel, message.AuthorId)
+                )
+            );
             return snapshot;
         }
     }
@@ -662,17 +697,29 @@ internal sealed partial class FakeDiscordState
     private MessageSnapshot Snapshot(MessageEntity message, ulong? guildId) =>
         message.ToSnapshot(
             guildId,
-            message.Reference is { } reference && reference.IsResolvedFor(message.Type) && _messages.TryGetValue(reference.MessageId, out var referenced)
+            message.Reference is { } reference
+            && reference.IsResolvedFor(message.Type)
+            && _messages.TryGetValue(reference.MessageId, out var referenced)
                 ? referenced.ToSnapshot(guildId, viewerId: _botId)
                 : null,
-            _botId);
+            _botId
+        );
 
     // The components to store: the media items of Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components
     // without media, or none, are stored as given and consume no ID.
-    private JsonElement? ResolveComponentMedia(JsonElement? components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, DateTimeOffset now)
-        => components is { } value ? ResolveComponentMedia(value, channelId, attachments, now) : null;
+    private JsonElement? ResolveComponentMedia(
+        JsonElement? components,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments,
+        DateTimeOffset now
+    ) => components is { } value ? ResolveComponentMedia(value, channelId, attachments, now) : null;
 
-    private JsonElement ResolveComponentMedia(JsonElement components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, DateTimeOffset now)
+    private JsonElement ResolveComponentMedia(
+        JsonElement components,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments,
+        DateTimeOffset now
+    )
     {
         if (!MessageComponents.HasMedia(components))
         {
@@ -715,21 +762,25 @@ internal sealed partial class FakeDiscordState
         {
             if (match.Groups["user"].Success)
             {
-                if (ulong.TryParse(match.Groups["user"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var userId)
+                if (
+                    ulong.TryParse(match.Groups["user"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var userId)
                     && _users.ContainsKey(userId)
                     && (allowed is null || allowed.ParseUsers || allowed.Users.Contains(userId))
-                    && !message.MentionUserIds.Contains(userId))
+                    && !message.MentionUserIds.Contains(userId)
+                )
                 {
                     message.MentionUserIds.Add(userId);
                 }
             }
             else if (match.Groups["role"].Success)
             {
-                if (ulong.TryParse(match.Groups["role"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var roleId)
+                if (
+                    ulong.TryParse(match.Groups["role"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var roleId)
                     && _roles.TryGetValue(roleId, out var role)
                     && role.GuildId == guildId
                     && (allowed is null || allowed.ParseRoles || allowed.Roles.Contains(roleId))
-                    && !message.MentionRoleIds.Contains(roleId))
+                    && !message.MentionRoleIds.Contains(roleId)
+                )
                 {
                     message.MentionRoleIds.Add(roleId);
                 }
@@ -752,9 +803,14 @@ internal sealed partial class FakeDiscordState
     /// without it, they are mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that rebuilds
     /// mentions goes through here.
     /// </summary>
-    private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed)
-        => ApplyMentions(
-            message, message.Content, guildId, allowed, allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId);
+    private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed) =>
+        ApplyMentions(
+            message,
+            message.Content,
+            guildId,
+            allowed,
+            allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId
+        );
 
     /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>
     private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>
@@ -767,7 +823,8 @@ internal sealed partial class FakeDiscordState
         ulong messageId,
         out ChannelEntity channel,
         out MessageEntity message,
-        out StateFailure failure)
+        out StateFailure failure
+    )
     {
         message = null!;
         var access = _access.ResolveChannel(caller, channelId);

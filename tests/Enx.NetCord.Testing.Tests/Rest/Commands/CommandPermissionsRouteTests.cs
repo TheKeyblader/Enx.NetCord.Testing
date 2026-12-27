@@ -24,14 +24,14 @@ public sealed class CommandPermissionsRouteTests
 
     private static CommandPermissionEntry Entry(ulong id, int type, bool permission) => new(id, type, permission);
 
-    private static ApplicationCommandGuildPermissionProperties Overwrite(ulong id, int type, bool permission)
-        => new(id, (ApplicationCommandGuildPermissionType)type, permission);
+    private static ApplicationCommandGuildPermissionProperties Overwrite(ulong id, int type, bool permission) =>
+        new(id, (ApplicationCommandGuildPermissionType)type, permission);
 
-    private static void Arrange(SeededGuild guild, ulong command, params ApplicationCommandGuildPermissionProperties[] overwrites)
-        => guild.SetCommandPermissions(command, overwrites);
+    private static void Arrange(SeededGuild guild, ulong command, params ApplicationCommandGuildPermissionProperties[] overwrites) =>
+        guild.SetCommandPermissions(command, overwrites);
 
-    private static void ArrangeState(FakeDiscord discord, ulong guild, ulong command, params CommandPermissionEntry[] entries)
-        => discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild, command, [.. entries]).ValueOrThrow();
+    private static void ArrangeState(FakeDiscord discord, ulong guild, ulong command, params CommandPermissionEntry[] entries) =>
+        discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild, command, [.. entries]).ValueOrThrow();
 
     [Fact]
     [Parity(GetRoute)]
@@ -40,11 +40,24 @@ public sealed class CommandPermissionsRouteTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
 
-        Assert.Equal((command.Id, discord.ApplicationId, guild.Id), (permissions.CommandId, permissions.ApplicationId, permissions.GuildId));
+        Assert.Equal(
+            (command.Id, discord.ApplicationId, guild.Id),
+            (permissions.CommandId, permissions.ApplicationId, permissions.GuildId)
+        );
         Assert.Empty(permissions.Permissions);
     }
 
@@ -57,14 +70,30 @@ public sealed class CommandPermissionsRouteTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         Arrange(guild, command.Id, Overwrite(alice, 2, true), Overwrite(general.Id, 3, false), Overwrite(guild.Id, 1, false));
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(3, permissions.Permissions.Count);
-        Assert.Equal((ApplicationCommandGuildPermissionType.User, true), (permissions.Permissions[alice].Type, permissions.Permissions[alice].Permission));
-        Assert.Equal((ApplicationCommandGuildPermissionType.Channel, false), (permissions.Permissions[general.Id].Type, permissions.Permissions[general.Id].Permission));
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.User, true),
+            (permissions.Permissions[alice].Type, permissions.Permissions[alice].Permission)
+        );
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.Channel, false),
+            (permissions.Permissions[general.Id].Type, permissions.Permissions[general.Id].Permission)
+        );
         Assert.Equal(ApplicationCommandGuildPermissionType.Role, permissions.Permissions[guild.Id].Type);
     }
 
@@ -75,12 +104,26 @@ public sealed class CommandPermissionsRouteTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var global = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var global = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         Arrange(guild, global.Id, Overwrite(guild.Id - 1, 3, false));
         Arrange(guild, discord.ApplicationId, Overwrite(guild.Id, 1, false));
 
-        var forCommand = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, global.Id, cancellationToken: Ct);
-        var forApplication = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct);
+        var forCommand = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            global.Id,
+            cancellationToken: Ct
+        );
+        var forApplication = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            discord.ApplicationId,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(guild.Id - 1, Assert.Single(forCommand.Permissions).Key);
         Assert.Equal((discord.ApplicationId, guild.Id), (forApplication.CommandId, Assert.Single(forApplication.Permissions).Key));
@@ -95,8 +138,9 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10063), (exception.StatusCode, exception.Error!.Code));
     }
@@ -109,8 +153,9 @@ public sealed class CommandPermissionsRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, 424242, 424243, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, 424242, 424243, cancellationToken: Ct)
+        );
 
         Assert.Equal(10004, exception.Error!.Code);
     }
@@ -124,8 +169,9 @@ public sealed class CommandPermissionsRouteTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, 424243, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, 424243, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
@@ -138,9 +184,24 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var first = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("one", "d"), cancellationToken: Ct);
-        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("two", "d"), cancellationToken: Ct);
-        var third = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("three", "d"), cancellationToken: Ct);
+        var first = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("one", "d"),
+            cancellationToken: Ct
+        );
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("two", "d"),
+            cancellationToken: Ct
+        );
+        var third = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("three", "d"),
+            cancellationToken: Ct
+        );
         Arrange(guild, third.Id, Overwrite(alice, 2, false));
         Arrange(guild, first.Id, Overwrite(alice, 2, true));
 
@@ -168,7 +229,9 @@ public sealed class CommandPermissionsRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
+        );
 
         Assert.Equal(10004, exception.Error!.Code);
     }
@@ -182,7 +245,9 @@ public sealed class CommandPermissionsRouteTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal(50001, exception.Error!.Code);
     }
@@ -196,17 +261,29 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.OverwriteApplicationCommandGuildPermissionsAsync(
+        var command = await rest.CreateGuildApplicationCommandAsync(
             discord.ApplicationId,
             guild.Id,
-            command.Id,
-            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
-            cancellationToken: Ct));
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.OverwriteApplicationCommandGuildPermissionsAsync(
+                discord.ApplicationId,
+                guild.Id,
+                command.Id,
+                [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 20001), (exception.StatusCode, exception.Error!.Code));
-        Assert.Empty((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)).Permissions);
+        Assert.Empty(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)
+            ).Permissions
+        );
     }
 
     [Fact]
@@ -220,12 +297,15 @@ public sealed class CommandPermissionsRouteTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.OverwriteApplicationCommandGuildPermissionsAsync(
-            discord.ApplicationId,
-            guild.Id,
-            discord.ApplicationId,
-            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.OverwriteApplicationCommandGuildPermissionsAsync(
+                discord.ApplicationId,
+                guild.Id,
+                discord.ApplicationId,
+                [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 20001), (exception.StatusCode, exception.Error!.Code));
     }
@@ -239,11 +319,14 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(async () => await rest.SendRequestAsync(
-            HttpMethod.Put,
-            new StringContent("""{"permissions":[]}""", System.Text.Encoding.UTF8, "application/json"),
-            $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands/{"nope"}/permissions",
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(
+                HttpMethod.Put,
+                new StringContent("""{"permissions":[]}""", System.Text.Encoding.UTF8, "application/json"),
+                $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands/{"nope"}/permissions",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "command_id")).Code);
     }
@@ -255,7 +338,12 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         using var subscription = discord.State.SubscribeGateway();
 
         ArrangeState(discord, guild.Id, command.Id, Entry(alice, 2, true));
@@ -281,14 +369,20 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         Arrange(guild, command.Id, Overwrite(alice, 2, true));
 
         await rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
 
         Assert.Empty(await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct));
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)
+        );
         Assert.Equal(10063, exception.Error!.Code);
     }
 
@@ -300,14 +394,39 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var command = await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         Arrange(guild, command.Id, Overwrite(alice, 2, true));
 
-        await rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, o => o.Description = "new description", cancellationToken: Ct);
-        Assert.Single((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)).Permissions);
+        await rest.ModifyGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            o => o.Description = "new description",
+            cancellationToken: Ct
+        );
+        Assert.Single(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)
+            ).Permissions
+        );
 
-        await rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, o => o.Name = "welcome", cancellationToken: Ct);
-        Assert.Empty((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)).Permissions);
+        await rest.ModifyGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            o => o.Name = "welcome",
+            cancellationToken: Ct
+        );
+        Assert.Empty(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)
+            ).Permissions
+        );
     }
 
     [Fact]
@@ -317,19 +436,30 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         var overwrites = Enumerable.Range(1, 101).Select(i => new CommandPermissionEntry((ulong)i, 2, true)).ToImmutableArray();
 
-        Assert.Throws<ArgumentException>(
-            () => discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild.Id, discord.ApplicationId, overwrites));
+        Assert.Throws<ArgumentException>(() =>
+            discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild.Id, discord.ApplicationId, overwrites)
+        );
     }
 
     [Fact]
     public void FromStateFailure_CommandKinds_MapTheirCatalogErrors()
     {
         Assert.Equal((HttpStatusCode.NotFound, 10063, "Unknown application command"), Describe(StateFailureKind.UnknownApplicationCommand));
-        Assert.Equal((HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached"), Describe(StateFailureKind.MaxApplicationCommands));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached"),
+            Describe(StateFailureKind.MaxApplicationCommands)
+        );
         Assert.Equal(50035, Describe(StateFailureKind.InvalidCommandName).Code);
         Assert.Equal(50035, Describe(StateFailureKind.DuplicateCommandName).Code);
         Assert.Equal(50035, Describe(StateFailureKind.InvalidCommandDescription).Code);
-        Assert.Equal((HttpStatusCode.Forbidden, 20001, "Bots cannot use this endpoint"), (DiscordError.BotsCannotUseThisEndpoint().Status, DiscordError.BotsCannotUseThisEndpoint().Code, DiscordError.BotsCannotUseThisEndpoint().Message));
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, 20001, "Bots cannot use this endpoint"),
+            (
+                DiscordError.BotsCannotUseThisEndpoint().Status,
+                DiscordError.BotsCannotUseThisEndpoint().Code,
+                DiscordError.BotsCannotUseThisEndpoint().Message
+            )
+        );
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.NotFound, 10063, out _));
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 30032, out _));
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.Forbidden, 20001, out _));

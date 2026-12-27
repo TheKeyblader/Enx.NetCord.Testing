@@ -44,10 +44,19 @@ public sealed class MessagesConformanceTests
             new MessageProperties
             {
                 Content = "second",
-                Embeds = [new EmbedProperties { Title = "Title", Description = "Body", Color = new Color(0x112233) }],
+                Embeds =
+                [
+                    new EmbedProperties
+                    {
+                        Title = "Title",
+                        Description = "Body",
+                        Color = new Color(0x112233),
+                    },
+                ],
                 MessageReference = MessageReferenceProperties.Reply(first.Id),
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Single(reply.Embeds);
         Assert.Equal(first.Id, reply.MessageReference?.MessageId);
@@ -70,15 +79,19 @@ public sealed class MessagesConformanceTests
                 Poll = new MessagePollProperties(
                     new MessagePollMediaProperties { Text = "Favorite?" },
                     [
-                        new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "Tea", Emoji = EmojiProperties.Standard("🍵") }),
+                        new MessagePollAnswerProperties(
+                            new MessagePollMediaProperties { Text = "Tea", Emoji = EmojiProperties.Standard("🍵") }
+                        ),
                         new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "Coffee" }),
-                    ])
+                    ]
+                )
                 {
                     AllowMultiselect = true,
                     DurationInHours = 2,
                 },
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
         Assert.Equal([1, 2], sent.Poll!.Answers.Select(answer => answer.AnswerId));
@@ -123,7 +136,8 @@ public sealed class MessagesConformanceTests
                 Embeds = [new EmbedProperties { Image = new EmbedImageProperties("attachment://pic.png") }],
                 Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1, 2, 3]))],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(sent.Attachments[0].Url, Assert.Single(sent.Embeds).Image!.Url);
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
@@ -137,17 +151,21 @@ public sealed class MessagesConformanceTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var section = new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png") { Description = "alt", Spoiler = true })
+        var section = new ComponentSectionProperties(
+            new ComponentSectionThumbnailProperties("https://example.com/a.png") { Description = "alt", Spoiler = true }
+        )
         {
             new TextDisplayProperties("# Title"),
         };
-        var container = new ComponentContainerProperties(
-            [
-                section,
-                new MediaGalleryProperties([new("attachment://pic.png") { Description = "inside", Spoiler = true }, new("https://example.com/b.png")]),
-                new FileDisplayProperties("attachment://pic.png"),
-                new ComponentSeparatorProperties { Divider = false, Spacing = ComponentSeparatorSpacingSize.Large },
-            ])
+        var container = new ComponentContainerProperties([
+            section,
+            new MediaGalleryProperties([
+                new("attachment://pic.png") { Description = "inside", Spoiler = true },
+                new("https://example.com/b.png"),
+            ]),
+            new FileDisplayProperties("attachment://pic.png"),
+            new ComponentSeparatorProperties { Divider = false, Spacing = ComponentSeparatorSpacingSize.Large },
+        ])
         {
             AccentColor = new Color(0x123456),
         };
@@ -160,7 +178,8 @@ public sealed class MessagesConformanceTests
                 Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1, 2, 3]))],
                 Components = [container, new ComponentSeparatorProperties(), new TextDisplayProperties("footer")],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(3, message.Components.Count);
         Assert.True(message.Flags.HasFlag(MessageFlags.IsComponentsV2));
@@ -185,9 +204,19 @@ public sealed class MessagesConformanceTests
             {
                 options.Content = string.Empty; // NetCord never sends null: an empty content resets it
                 options.Flags = MessageFlags.IsComponentsV2;
-                options.Components = [new ComponentContainerProperties([new TextDisplayProperties("v2"), new MediaGalleryProperties([new("https://example.com/c.png")])]) { Spoiler = true }];
+                options.Components =
+                [
+                    new ComponentContainerProperties([
+                        new TextDisplayProperties("v2"),
+                        new MediaGalleryProperties([new("https://example.com/c.png")]),
+                    ])
+                    {
+                        Spoiler = true,
+                    },
+                ];
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
         Assert.True(edited.Flags.HasFlag(MessageFlags.IsComponentsV2));
@@ -205,8 +234,18 @@ public sealed class MessagesConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(
+                general.Id,
+                new MessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Content = "legacy",
+                    Components = [new TextDisplayProperties("v2")],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50035, exception.Error!.Code);
@@ -223,8 +262,9 @@ public sealed class MessagesConformanceTests
         using var rest = discord.CreateRestClient();
         var big = new AttachmentProperties("big.bin", new MemoryStream(new byte[(20 * 1024 * 1024) + 1]));
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, new MessageProperties { Attachments = [big] }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Attachments = [big] }, cancellationToken: Ct)
+        );
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, exception.StatusCode);
         Assert.Equal(40005, exception.Error!.Code);
@@ -255,7 +295,9 @@ public sealed class MessagesConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, new MessageProperties(), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties(), cancellationToken: Ct)
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50006, exception.Error!.Code);
@@ -371,7 +413,8 @@ public sealed class MessagesConformanceTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "Panel", Components = [Row("a"), new StringMenuProperties("menu", [new("A", "a")])] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Components = [Row("b")], cancellationToken: Ct);
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
 
@@ -392,8 +435,9 @@ public sealed class MessagesConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyMessageAsync(general.Id, 123456789, o => o.Content = "v2", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, 123456789, o => o.Content = "v2", cancellationToken: Ct)
+        );
 
         Assert.Equal(10008, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}/messages/{message_id}");
@@ -423,7 +467,9 @@ public sealed class MessagesConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, 123456789, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessageAsync(general.Id, 123456789, cancellationToken: Ct)
+        );
 
         Assert.Equal(10008, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}");
@@ -436,10 +482,14 @@ public sealed class MessagesConformanceTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1)).Value;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1))
+            .Value;
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal(50021, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}");
@@ -487,7 +537,9 @@ public sealed class MessagesConformanceTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(general.Id, "news", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50024, exception.Error!.Code);

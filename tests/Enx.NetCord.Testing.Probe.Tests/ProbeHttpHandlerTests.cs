@@ -21,7 +21,8 @@ public sealed class ProbeHttpHandlerTests
                 Journal.Redactor,
                 new ProbeCredentials(Journal.Redactor, BotToken),
                 TargetPolicy.From(configuration),
-                "DiscordBot (https://example.com, 1.0.0)")
+                "DiscordBot (https://example.com, 1.0.0)"
+            )
             {
                 Journal = Journal.Writer,
                 Budget = new InvalidResponseBudget(budget),
@@ -43,11 +44,18 @@ public sealed class ProbeHttpHandlerTests
 
         public HandlerRestTransport Transport { get; }
 
-        public Task<ProbeRestResponse> SendAsync(ProbeRestRequest request) => Transport.SendAsync(request, TestContext.Current.CancellationToken);
+        public Task<ProbeRestResponse> SendAsync(ProbeRestRequest request) =>
+            Transport.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    private static ProbeRestRequest Get(string path, string step = "1", bool expect429 = false, ProbeAuth auth = ProbeAuth.Bot, int[]? expected = null, bool cleanup = false) =>
-        new(HttpMethod.Get, path, path, [], [], null, auth, step, expect429, expected?.ToHashSet(), cleanup);
+    private static ProbeRestRequest Get(
+        string path,
+        string step = "1",
+        bool expect429 = false,
+        ProbeAuth auth = ProbeAuth.Bot,
+        int[]? expected = null,
+        bool cleanup = false
+    ) => new(HttpMethod.Get, path, path, [], [], null, auth, step, expect429, expected?.ToHashSet(), cleanup);
 
     private static HttpResponseMessage Ok() => StubHandler.Reply(HttpStatusCode.OK, "{}");
 
@@ -105,7 +113,9 @@ public sealed class ProbeHttpHandlerTests
         message.Options.Set(ProbeHttpHandler.RequestKey, Get("/users/@me"));
         message.Options.Set(ProbeHttpHandler.OutcomeKey, new ProbeRequestOutcome());
 
-        await Assert.ThrowsAsync<ProbeGuardException>(() => new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeGuardException>(() =>
+            new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken)
+        );
 
         Assert.Empty(rig.Stub.Seen);
     }
@@ -116,7 +126,9 @@ public sealed class ProbeHttpHandlerTests
         var rig = new Rig(_ => Ok());
         using var message = new HttpRequestMessage(HttpMethod.Get, "https://discord.com/api/v10/users/@me");
 
-        await Assert.ThrowsAsync<ProbeGuardException>(() => new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeGuardException>(() =>
+            new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken)
+        );
     }
 
     [Fact]
@@ -176,16 +188,20 @@ public sealed class ProbeHttpHandlerTests
 
         policy.Check(HttpMethod.Post, "/users/@me/channels", $$"""{"recipient_id":"{{Ids.Operator}}"}""");
         policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"1"}""");
-        Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"800000000000000001"}"""));
+        Assert.Throws<ProbeGuardException>(() =>
+            policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"800000000000000001"}""")
+        );
     }
 
     [Fact]
     public async Task SendAsync_429_IsWaitedForThroughTheClockAndReplayed()
     {
         var calls = 0;
-        var rig = new Rig(_ => ++calls == 1
-            ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"message":"slow down","retry_after":1.5,"global":false}""")
-            : Ok());
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"message":"slow down","retry_after":1.5,"global":false}""")
+                : Ok()
+        );
         var started = rig.Time.GetUtcNow();
 
         var response = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
@@ -252,9 +268,11 @@ public sealed class ProbeHttpHandlerTests
     public async Task SendAsync_RemainingZero_WaitsTheResetAfterBeforeTheNextRequestOnTheSameRoute()
     {
         var calls = 0;
-        var rig = new Rig(_ => ++calls == 1
-            ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "2.0"))
-            : Ok());
+        var rig = new Rig(_ =>
+            ++calls == 1
+                ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "2.0"))
+                : Ok()
+        );
         await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
         var afterFirst = rig.Time.GetUtcNow();
 
@@ -348,7 +366,12 @@ public sealed class ProbeHttpHandlerTests
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
         var journal = new MemoryJournal(time: time);
         var hanging = new HangingHandler();
-        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "DiscordBot (https://example.com, 1.0.0)")
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, BotToken),
+            TargetPolicy.From(Ids.Configuration()),
+            "DiscordBot (https://example.com, 1.0.0)"
+        )
         {
             Journal = journal.Writer,
             AttemptTimeout = TimeSpan.FromSeconds(30),
@@ -372,8 +395,11 @@ public sealed class ProbeHttpHandlerTests
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
             SerializeToStreamAsync(stream, context, CancellationToken.None);
 
-        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken
+        ) => await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
 
         protected override bool TryComputeLength(out long length)
         {
@@ -394,7 +420,15 @@ public sealed class ProbeHttpHandlerTests
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
         var journal = new MemoryJournal(time: time);
         var content = new StalledContent();
-        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "ua") { Journal = journal.Writer };
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, BotToken),
+            TargetPolicy.From(Ids.Configuration()),
+            "ua"
+        )
+        {
+            Journal = journal.Writer,
+        };
         var stub = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
 
@@ -414,7 +448,10 @@ public sealed class ProbeHttpHandlerTests
 
         Assert.Equal(200, response.Status);
         Assert.Equal(2, response.Attempts);
-        Assert.Equal(120_000, rig.Journal.Of("rest.wait").Single(e => e["cause"]!.GetValue<string>() == "429")["wait_ms"]!.GetValue<long>());
+        Assert.Equal(
+            120_000,
+            rig.Journal.Of("rest.wait").Single(e => e["cause"]!.GetValue<string>() == "429")["wait_ms"]!.GetValue<long>()
+        );
     }
 
     [Fact]
@@ -422,7 +459,15 @@ public sealed class ProbeHttpHandlerTests
     {
         var time = new FakeTimeProvider();
         var journal = new MemoryJournal(time: time);
-        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "ua") { Journal = journal.Writer };
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, BotToken),
+            TargetPolicy.From(Ids.Configuration()),
+            "ua"
+        )
+        {
+            Journal = journal.Writer,
+        };
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(new HangingHandler(), runtime, time)));
         using var cancellation = new CancellationTokenSource();
 
@@ -459,7 +504,12 @@ public sealed class ProbeHttpHandlerTests
     public async Task SendAsync_WebhookTokenInAResponse_IsRegisteredBeforeTheEntryIsWritten()
     {
         const string Secret = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcdefghijklmnop";
-        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.OK, $$"""{"id":"1","token":"{{Secret}}","url":"https://discord.com/api/webhooks/100000000000000001/{{Secret}}"}"""));
+        var rig = new Rig(_ =>
+            StubHandler.Reply(
+                HttpStatusCode.OK,
+                $$"""{"id":"1","token":"{{Secret}}","url":"https://discord.com/api/webhooks/100000000000000001/{{Secret}}"}"""
+            )
+        );
 
         await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
 
@@ -470,8 +520,24 @@ public sealed class ProbeHttpHandlerTests
     [Fact]
     public async Task SendAsync_JournalEntry_HasTheFieldsOfTheAdr()
     {
-        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.BadRequest, """{"code":50035,"errors":{"x":{"_errors":[]}}}""", ("X-RateLimit-Remaining", "4"), ("Set-Cookie", "a=b")));
-        var request = new ProbeRestRequest(HttpMethod.Patch, $"/channels/{Ids.CH1}", "/channels/{channel}", [], [], """{"rate_limit_per_user":-1}""", ProbeAuth.Bot, "1.a");
+        var rig = new Rig(_ =>
+            StubHandler.Reply(
+                HttpStatusCode.BadRequest,
+                """{"code":50035,"errors":{"x":{"_errors":[]}}}""",
+                ("X-RateLimit-Remaining", "4"),
+                ("Set-Cookie", "a=b")
+            )
+        );
+        var request = new ProbeRestRequest(
+            HttpMethod.Patch,
+            $"/channels/{Ids.CH1}",
+            "/channels/{channel}",
+            [],
+            [],
+            """{"rate_limit_per_user":-1}""",
+            ProbeAuth.Bot,
+            "1.a"
+        );
 
         await rig.SendAsync(request);
 

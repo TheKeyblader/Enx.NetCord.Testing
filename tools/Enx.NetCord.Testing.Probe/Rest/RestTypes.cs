@@ -26,7 +26,8 @@ internal sealed record ProbeRestRequest(
     string Step,
     bool Expect429 = false,
     IReadOnlySet<int>? ExpectedStatuses = null,
-    bool IsCleanup = false);
+    bool IsCleanup = false
+);
 
 /// <summary>Why a request did not produce a response.</summary>
 internal enum RestFailure
@@ -63,7 +64,8 @@ internal sealed record ProbeRestResponse(
     int Attempts,
     RestFailure Failure = RestFailure.None,
     string? FailureReason = null,
-    long JournalSeq = 0)
+    long JournalSeq = 0
+)
 {
     /// <summary>A response that is a failure.</summary>
     public static ProbeRestResponse Failed(RestFailure failure, string reason, int attempts = 0, int status = 0) =>

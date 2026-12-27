@@ -57,7 +57,9 @@ internal static class ChannelRoutes
                 patch.DefaultSortOrder,
                 patch.DefaultForumLayout,
                 patch.ChangeIcon,
-                patch.IconHash));
+                patch.IconHash
+            )
+        );
         return updated.TryGetValue(out var result) ? Render(request, result) : DiscordError.FromStateFailure(updated.Failure);
     }
 
@@ -76,10 +78,7 @@ internal static class ChannelRoutes
             return ChannelWire.RenderGuildChannel(channel);
         }
 
-        var recipients = channel.RecipientIds
-            .Select(request.State.FindUser)
-            .OfType<UserSnapshot>()
-            .ToList();
+        var recipients = channel.RecipientIds.Select(request.State.FindUser).OfType<UserSnapshot>().ToList();
         return channel.Kind == ChannelKind.GroupDm
             ? RestResult.Ok(UserWire.ToGroupDmChannel(channel, recipients), FakeDiscordJsonContext.Default.PrivateGroupChannelResponse)
             : RestResult.Ok(UserWire.ToDmChannel(channel, recipients), FakeDiscordJsonContext.Default.PrivateChannelResponse);

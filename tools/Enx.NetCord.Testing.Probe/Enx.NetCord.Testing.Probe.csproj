@@ -21,10 +21,24 @@
 
   <!-- Stamps the tool version with the commit (and "-dirty" when the tree is modified): the journal records it. -->
   <Target Name="ProbeSourceRevision" BeforeTargets="InitializeSourceControlInformation">
-    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+    <Exec
+      Command="git rev-parse --short HEAD"
+      ConsoleToMSBuild="true"
+      StandardOutputImportance="low"
+      StandardErrorImportance="low"
+      IgnoreExitCode="true"
+      ContinueOnError="true"
+    >
       <Output TaskParameter="ConsoleOutput" PropertyName="ProbeGitRevision" />
     </Exec>
-    <Exec Command="git status --porcelain" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+    <Exec
+      Command="git status --porcelain"
+      ConsoleToMSBuild="true"
+      StandardOutputImportance="low"
+      StandardErrorImportance="low"
+      IgnoreExitCode="true"
+      ContinueOnError="true"
+    >
       <Output TaskParameter="ConsoleOutput" PropertyName="ProbeGitStatus" />
     </Exec>
     <PropertyGroup Condition="'$(ProbeGitRevision)' != ''">

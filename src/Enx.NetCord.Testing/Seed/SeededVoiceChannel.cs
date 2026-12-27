@@ -38,8 +38,7 @@ public sealed class SeededVoiceChannel
     /// <exception cref="InvalidOperationException">
     /// The channel or the user does not exist, the user is not a member of the guild, or is the bot outside of voice. Nothing is written.
     /// </exception>
-    public void Join(ulong userId, SeededVoiceStateOptions? options = null)
-        => SeedGuard.JoinVoice(_fake, Id, userId, options);
+    public void Join(ulong userId, SeededVoiceStateOptions? options = null) => SeedGuard.JoinVoice(_fake, Id, userId, options);
 
     /// <summary>Makes a member leave this channel, on their own or disconnected by a moderator other than the bot.</summary>
     /// <remarks>
@@ -49,8 +48,7 @@ public sealed class SeededVoiceChannel
     /// <param name="userId">The ID of a member in this channel.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The channel or the user does not exist, or the user is not in this channel. Nothing is written.</exception>
-    public void Leave(ulong userId)
-        => SeedGuard.LeaveVoice(_fake, Id, userId);
+    public void Leave(ulong userId) => SeedGuard.LeaveVoice(_fake, Id, userId);
 
     /// <summary>Creates a message by the specified user in the chat of this channel and returns the message ID.</summary>
     /// <remarks>
@@ -73,8 +71,8 @@ public sealed class SeededVoiceChannel
     /// The channel or the author does not exist in this fake, the ID was already assigned, the channel already has 250 pinned messages,
     /// or the replied-to message is not a message of this channel (unknown, deleted, ephemeral, or of another channel). Nothing is written.
     /// </exception>
-    public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null)
-        => SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
+    public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>
+        SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
 
     /// <summary>
     /// Makes a user react to a message of the chat of this channel, as a user other than the bot would (the bot reacts through REST). Idempotent
@@ -88,8 +86,8 @@ public sealed class SeededVoiceChannel
     /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The message or the user does not exist in this fake, or the message already has 20 other emojis.</exception>
-    public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false)
-        => SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
+    public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
+        SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
 
     /// <summary>Makes a user pin a message of the chat of this channel, as a user other than the bot would (the bot pins through REST).</summary>
     /// <remarks>
@@ -104,8 +102,7 @@ public sealed class SeededVoiceChannel
     /// <exception cref="InvalidOperationException">
     /// The message or the user does not exist in this fake, the message is a system message that cannot be pinned, or the channel already has 250 pinned messages.
     /// </exception>
-    public void Pin(ulong messageId, ulong userId)
-        => SeedGuard.PinMessage(_fake, Id, messageId, userId);
+    public void Pin(ulong messageId, ulong userId) => SeedGuard.PinMessage(_fake, Id, messageId, userId);
 
     /// <summary>Makes a user start typing in the chat of this channel, as a user other than the bot would (the bot types through REST).</summary>
     /// <remarks>
@@ -115,8 +112,7 @@ public sealed class SeededVoiceChannel
     /// <param name="userId">The ID of a user of this fake.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The channel or the user does not exist in this fake. Nothing is written.</exception>
-    public void Typing(ulong userId)
-        => SeedGuard.TriggerTyping(_fake, Id, userId);
+    public void Typing(ulong userId) => SeedGuard.TriggerTyping(_fake, Id, userId);
 
     /// <summary>Makes the author of a message replace its content, with no REST request (the bot under test edits through REST).</summary>
     /// <remarks>
@@ -134,8 +130,7 @@ public sealed class SeededVoiceChannel
     /// The channel or the message does not exist in this fake (an ephemeral message included), the message would be left empty, or
     /// it is a Components V2 message given a content. Nothing is written.
     /// </exception>
-    public void EditMessage(ulong messageId, string content)
-        => SeedGuard.EditMessage(_fake, Id, messageId, content);
+    public void EditMessage(ulong messageId, string content) => SeedGuard.EditMessage(_fake, Id, messageId, content);
 
     /// <summary>Deletes a message of the chat of this channel, as its author or a moderator other than the bot would.</summary>
     /// <remarks>
@@ -148,8 +143,7 @@ public sealed class SeededVoiceChannel
     /// The channel or the message does not exist in this fake (already deleted, or ephemeral), or the message is a system message
     /// that cannot be deleted. Nothing is written.
     /// </exception>
-    public void DeleteMessage(ulong messageId)
-        => SeedGuard.DeleteMessage(_fake, Id, messageId);
+    public void DeleteMessage(ulong messageId) => SeedGuard.DeleteMessage(_fake, Id, messageId);
 
     /// <summary>Removes the reaction a user added to a message: the counterpart of <see cref="Reaction"/>, with the same emoji syntax.</summary>
     /// <remarks>
@@ -166,6 +160,6 @@ public sealed class SeededVoiceChannel
     /// <exception cref="InvalidOperationException">
     /// The channel or the message does not exist in this fake, or the user has no such reaction on the message. Nothing is written.
     /// </exception>
-    public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false)
-        => SeedGuard.RemoveReaction(_fake, Id, messageId, emoji, userId, burst);
+    public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
+        SeedGuard.RemoveReaction(_fake, Id, messageId, emoji, userId, burst);
 }

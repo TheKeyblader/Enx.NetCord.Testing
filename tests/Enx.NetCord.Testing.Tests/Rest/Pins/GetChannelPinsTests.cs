@@ -62,7 +62,12 @@ public sealed class GetChannelPinsTests
         var pinned = Enumerable.Range(0, 5).Select(i => general.Message($"pin {i}", alice, options: Pinned)).ToList();
         using var rest = discord.CreateRestClient();
 
-        var pins = await rest.GetChannelPinsAsync(general.Id, new PaginationProperties<DateTimeOffset> { BatchSize = 2 }, cancellationToken: Ct).ToListAsync(Ct);
+        var pins = await rest.GetChannelPinsAsync(
+                general.Id,
+                new PaginationProperties<DateTimeOffset> { BatchSize = 2 },
+                cancellationToken: Ct
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal(Enumerable.Reverse(pinned), pins.Select(pin => pin.Message.Id));
         Assert.Equal(3, discord.Recorded.Requests.Count(r => r.Method == "GET"));
@@ -83,8 +88,14 @@ public sealed class GetChannelPinsTests
         using var limited = await GetRawAsync(rest, $"/channels/{general.Id}/messages/pins", "?limit=1");
         using var all = await GetRawAsync(rest, $"/channels/{general.Id}/messages/pins", "?limit=2");
 
-        Assert.Equal((1, true), (limited.RootElement.GetProperty("items").GetArrayLength(), limited.RootElement.GetProperty("has_more").GetBoolean()));
-        Assert.Equal((2, false), (all.RootElement.GetProperty("items").GetArrayLength(), all.RootElement.GetProperty("has_more").GetBoolean()));
+        Assert.Equal(
+            (1, true),
+            (limited.RootElement.GetProperty("items").GetArrayLength(), limited.RootElement.GetProperty("has_more").GetBoolean())
+        );
+        Assert.Equal(
+            (2, false),
+            (all.RootElement.GetProperty("items").GetArrayLength(), all.RootElement.GetProperty("has_more").GetBoolean())
+        );
     }
 
     [Fact]
@@ -108,8 +119,12 @@ public sealed class GetChannelPinsTests
         var secret = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelPinsAsync(123456789, cancellationToken: Ct).ToListAsync(Ct).AsTask());
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelPinsAsync(secret.Id, cancellationToken: Ct).ToListAsync(Ct).AsTask());
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetChannelPinsAsync(123456789, cancellationToken: Ct).ToListAsync(Ct).AsTask()
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetChannelPinsAsync(secret.Id, cancellationToken: Ct).ToListAsync(Ct).AsTask()
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
         AssertError(forbidden, HttpStatusCode.Forbidden, 50001);
@@ -125,8 +140,9 @@ public sealed class GetChannelPinsTests
         // UR-017 (observed 2026-12-06) for a category and a forum; a media channel by extrapolation.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var channel = discord.State.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet")).Value;
+        var channel = discord
+            .State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet"))
+            .Value;
         using var rest = discord.CreateRestClient();
 
         Assert.Empty(await rest.GetChannelPinsAsync(channel.Id, cancellationToken: Ct).ToListAsync(Ct));
@@ -147,7 +163,12 @@ public sealed class GetChannelPinsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/pins", "?before=yesterday", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/pins",
+                "?before=yesterday",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -169,7 +190,12 @@ public sealed class GetChannelPinsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/pins", $"?{query}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/pins",
+                $"?{query}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -189,7 +215,12 @@ public sealed class GetChannelPinsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/pins", $"?before={before}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/pins",
+                $"?before={before}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);

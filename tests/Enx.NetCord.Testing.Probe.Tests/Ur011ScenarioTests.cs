@@ -33,7 +33,15 @@ public sealed class Ur011ScenarioTests
             node = new JsonObject { [part] = node };
         }
 
-        return Replies.Json(400, new JsonObject { ["code"] = 50035, ["message"] = "Invalid Form Body", ["errors"] = node }.ToJsonString());
+        return Replies.Json(
+            400,
+            new JsonObject
+            {
+                ["code"] = 50035,
+                ["message"] = "Invalid Form Body",
+                ["errors"] = node,
+            }.ToJsonString()
+        );
     }
 
     private static ProbeRestResponse Messages(params string[] ids) =>
@@ -56,7 +64,11 @@ public sealed class Ur011ScenarioTests
             "0.d" => Replies.Json(200, $$"""{"id":"{{Throwaway}}"}"""),
             "1.a" => Form("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message"),
             "1.b" => Form("embeds", "MAX_EMBED_SIZE_EXCEEDED", "Embed size exceeds maximum size of 6000"),
-            "1.c" => Form("allowed_mentions.users", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "Parse users and allowed users cannot both be specified."),
+            "1.c" => Form(
+                "allowed_mentions.users",
+                "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE",
+                "Parse users and allowed users cannot both be specified."
+            ),
             "1.d" => Form("allowed_mentions.parse.0", "BASE_TYPE_CHOICES", "Value must be one of ('users', 'roles', 'everyone')."),
             "1.e" => Form("embeds.0.url", "URL_TYPE_INVALID_URL", "Not a well formed URL."),
             "2.a" => Form("messages", "BASE_TYPE_ARRAY_UNIQUE", "Array values must be unique."),
@@ -68,7 +80,10 @@ public sealed class Ur011ScenarioTests
             "4.d" => Replies.Json(200, $$"""{"id":"{{Message}}"}"""),
             "5" or "10.b" => Error(404, 10003, "Unknown Channel"),
             "6" => Error(403, 50003, "Cannot execute action on a DM channel"),
-            "7.a" or "7.b" or "7.c" or "7.d" or "7.e" or "7.f" or "7.g" => Replies.Json(200, $$"""{"id":"{{Pagination[request.Step[2] - 'a']}}"}"""),
+            "7.a" or "7.b" or "7.c" or "7.d" or "7.e" or "7.f" or "7.g" => Replies.Json(
+                200,
+                $$"""{"id":"{{Pagination[request.Step[2] - 'a']}}"}"""
+            ),
             "7.h" => Messages(Pagination[5], Pagination[4], Pagination[3], Pagination[2], Pagination[1]),
             "7.i" => Messages(Pagination[4], Pagination[3], Pagination[2], Pagination[1], Pagination[0], Throwaway, Message),
             "8" => Replies.Json(200, $$"""{"id":"{{Sf(9)}}","nonce":"123"}"""),
@@ -106,7 +121,8 @@ public sealed class Ur011ScenarioTests
         // Reverse order of creation; the temporary channel goes last.
         Assert.Equal(
             ["/channels/{media}", "/channels/{news}", "/channels/{forum}", "/channels/{category}", "/channels/{dm}", "{channel}"],
-            harness.Journal.Of("cleanup").Select(c => c["resource"]!.GetValue<string>()));
+            harness.Journal.Of("cleanup").Select(c => c["resource"]!.GetValue<string>())
+        );
         Assert.Equal($"/channels/{Ids.TempChannel}", harness.Transport.Requests[^1].Path);
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains(Ids.CH1, StringComparison.Ordinal));
     }
@@ -116,14 +132,20 @@ public sealed class Ur011ScenarioTests
     {
         var harness = ScenarioHarness.Create(Conforming);
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur011Messages()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(
             [new KeyValuePair<string, string>("limit", "5"), new KeyValuePair<string, string>("around", Pagination[3])],
-            harness.Request("7.h").Query);
+            harness.Request("7.h").Query
+        );
         Assert.Equal(
             [new KeyValuePair<string, string>("before", Pagination[5]), new KeyValuePair<string, string>("after", Pagination[1])],
-            harness.Request("7.i").Query);
+            harness.Request("7.i").Query
+        );
     }
 
     [Fact]
@@ -131,11 +153,17 @@ public sealed class Ur011ScenarioTests
     {
         var harness = ScenarioHarness.Create(Conforming);
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(["0", "1.b"]), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur011Messages()),
+            ScenarioHarness.Settings(["0", "1.b"]),
+            TestContext.Current.CancellationToken
+        );
 
         var embed = JsonNode.Parse(harness.Request("1.b").Body!)!["embeds"]![0]!;
         var fields = embed["fields"]!.AsArray();
-        var total = embed["title"]!.GetValue<string>().Length + embed["description"]!.GetValue<string>().Length
+        var total =
+            embed["title"]!.GetValue<string>().Length
+            + embed["description"]!.GetValue<string>().Length
             + fields.Sum(f => f!["name"]!.GetValue<string>().Length + f["value"]!.GetValue<string>().Length);
         Assert.True(total > 6000, $"{total} characters");
         Assert.True(embed["title"]!.GetValue<string>().Length <= 256);
@@ -152,21 +180,35 @@ public sealed class Ur011ScenarioTests
     {
         var harness = ScenarioHarness.Create(request => request.Step == "0.b" ? Replies.Json(200, "[]") : Conforming(request));
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur011Messages()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         var verdicts = harness.Verdicts();
         Assert.Equal("mismatch", verdicts["0.b"]);
         Assert.All(["2.c", "4.a", "6", "4.c"], step => Assert.Equal("inconclusive", verdicts[step]));
-        Assert.All(verdicts.Where(v => v.Key is not ("0.b" or "2.c" or "4.a" or "6" or "4.c")), v => Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}"));
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/messages/bulk-delete", StringComparison.Ordinal) && r.Path.Contains(Ids.Dm, StringComparison.Ordinal));
+        Assert.All(verdicts.Where(v => v.Key is not ("0.b" or "2.c" or "4.a" or "6" or "4.c")), v =>
+            Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}")
+        );
+        Assert.DoesNotContain(harness.Transport.Requests, r =>
+            r.Path.Contains("/messages/bulk-delete", StringComparison.Ordinal) && r.Path.Contains(Ids.Dm, StringComparison.Ordinal)
+        );
     }
 
     [Fact]
     public async Task RunAsync_Ur011InAGuildWithoutCommunity_TheChannelsItRefusesLeaveTheirStepsInconclusiveAndNothingToDelete()
     {
-        var harness = ScenarioHarness.Create(request => request.Step is "9.b" or "9.c" or "9.d" ? Error(400, 50035, "Invalid Form Body") : Conforming(request));
+        var harness = ScenarioHarness.Create(request =>
+            request.Step is "9.b" or "9.c" or "9.d" ? Error(400, 50035, "Invalid Form Body") : Conforming(request)
+        );
 
-        var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur011Messages()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.True(outcome.Completed, outcome.AbortReason);
         var verdicts = harness.Verdicts();
@@ -179,7 +221,8 @@ public sealed class Ur011ScenarioTests
         Assert.All(["9.a", "9.e", "9.h", "9.j", "9.n"], step => Assert.Equal("match", verdicts[step]));
         Assert.Equal(
             ["/channels/{category}", "/channels/{dm}", "{channel}"],
-            harness.Journal.Of("cleanup").Select(c => c["resource"]!.GetValue<string>()));
+            harness.Journal.Of("cleanup").Select(c => c["resource"]!.GetValue<string>())
+        );
     }
 
     [Fact]
@@ -198,8 +241,12 @@ public sealed class Ur011ScenarioTests
     {
         var plan = ScenarioPlans.Build(new Ur011Messages());
 
-        Assert.Contains(plan.Steps.Single(s => s.Number == "2.c").Expectation!.Alternatives, a => a.Label == "foreign message refused" && a.Expectation.Status == 400);
-        Assert.Contains(plan.Deviations, d => d.Contains("2.c", StringComparison.Ordinal) && d.Contains("throwaway", StringComparison.Ordinal));
+        Assert.Contains(plan.Steps.Single(s => s.Number == "2.c").Expectation!.Alternatives, a =>
+            a.Label == "foreign message refused" && a.Expectation.Status == 400
+        );
+        Assert.Contains(plan.Deviations, d =>
+            d.Contains("2.c", StringComparison.Ordinal) && d.Contains("throwaway", StringComparison.Ordinal)
+        );
         Assert.Contains(plan.Deviations, d => d.Contains("--steps 0,3", StringComparison.Ordinal));
         Assert.Contains("deviation a partial rerun (--steps) must include 0", PlanRenderer.Render(plan));
     }
@@ -207,9 +254,15 @@ public sealed class Ur011ScenarioTests
     [Fact]
     public async Task RunAsync_Ur011_WhenTheFakeAnswersAsToday_Step5IsAMismatchThatNamesTheCurrentFake()
     {
-        var harness = ScenarioHarness.Create(request => request.Step == "5" ? Error(400, 50006, "Cannot send an empty message") : Conforming(request));
+        var harness = ScenarioHarness.Create(request =>
+            request.Step == "5" ? Error(400, 50006, "Cannot send an empty message") : Conforming(request)
+        );
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur011Messages()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["5"]);
         Assert.Equal("structure checked first (current fake, before PAR-ERR-03C)", harness.AlternativeOf("5"));
@@ -229,10 +282,14 @@ public sealed class Ur011ScenarioTests
         Assert.Equal("structure checked first (current fake, before PAR-ERR-03C)", current.Label);
         Assert.Equal((400, 50006), (current.Expectation.Status, current.Expectation.ErrorCode));
         Assert.Equal((403, 50001), (Of("10.a").Status, Of("10.a").ErrorCode));
-        Assert.Contains(Of("10.a").Alternatives, a => a.Label == "structure checked first (current fake, before PAR-ERR-03C)" && a.Expectation.ErrorCode == 50006);
+        Assert.Contains(Of("10.a").Alternatives, a =>
+            a.Label == "structure checked first (current fake, before PAR-ERR-03C)" && a.Expectation.ErrorCode == 50006
+        );
         // E4: the query after the scope. E3: the message after the form.
         Assert.Equal((404, 10003), (Of("10.b").Status, Of("10.b").ErrorCode));
-        Assert.Contains(Of("10.b").Alternatives, a => a.Label == "query checked first (current fake, before PAR-ERR-03C)" && a.Expectation.Status == 400);
+        Assert.Contains(Of("10.b").Alternatives, a =>
+            a.Label == "query checked first (current fake, before PAR-ERR-03C)" && a.Expectation.Status == 400
+        );
         Assert.Equal((400, 50035), (Of("10.c").Status, Of("10.c").ErrorCode));
         Assert.Contains(Of("10.c").Alternatives, a => a.Label == "message looked up first" && a.Expectation.ErrorCode == 10008);
     }

@@ -27,7 +27,8 @@ public sealed class SeedGesturesTests
         Action<ulong> Typing,
         Action<ulong, string> EditMessage,
         Action<ulong> DeleteMessage,
-        Action<ulong, string, ulong, bool> RemoveReaction);
+        Action<ulong, string, ulong, bool> RemoveReaction
+    );
 
     private static Handle Create(FakeDiscord discord, string kind)
     {
@@ -50,35 +51,41 @@ public sealed class SeedGesturesTests
         };
     }
 
-    private static Handle Of(SeededTextChannel channel, ulong user) => new(
-        channel.Id,
-        user,
-        (content, author) => channel.Message(content, author),
-        (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
-        channel.Typing,
-        channel.EditMessage,
-        channel.DeleteMessage,
-        (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst));
+    private static Handle Of(SeededTextChannel channel, ulong user) =>
+        new(
+            channel.Id,
+            user,
+            (content, author) => channel.Message(content, author),
+            (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
+            channel.Typing,
+            channel.EditMessage,
+            channel.DeleteMessage,
+            (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst)
+        );
 
-    private static Handle Of(SeededVoiceChannel channel, ulong user) => new(
-        channel.Id,
-        user,
-        (content, author) => channel.Message(content, author),
-        (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
-        channel.Typing,
-        channel.EditMessage,
-        channel.DeleteMessage,
-        (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst));
+    private static Handle Of(SeededVoiceChannel channel, ulong user) =>
+        new(
+            channel.Id,
+            user,
+            (content, author) => channel.Message(content, author),
+            (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
+            channel.Typing,
+            channel.EditMessage,
+            channel.DeleteMessage,
+            (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst)
+        );
 
-    private static Handle Of(SeededDMChannel channel, ulong user) => new(
-        channel.Id,
-        user,
-        (content, author) => channel.Message(content, author),
-        (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
-        channel.Typing,
-        channel.EditMessage,
-        channel.DeleteMessage,
-        (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst));
+    private static Handle Of(SeededDMChannel channel, ulong user) =>
+        new(
+            channel.Id,
+            user,
+            (content, author) => channel.Message(content, author),
+            (message, emoji, userId, burst) => channel.Reaction(message, emoji, userId, burst),
+            channel.Typing,
+            channel.EditMessage,
+            channel.DeleteMessage,
+            (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst)
+        );
 
     // Unlike a drained subscription, the change number also sees the facts that are never queued (a channel without the bot).
     private static long LastChange(FakeDiscord discord) => discord.State.TakeProjection().LastChangeNumber;
@@ -410,7 +417,10 @@ public sealed class SeedGesturesTests
 
         var refused = Assert.Throws<InvalidOperationException>(() => general.EditMessage(message, string.Empty));
 
-        Assert.Equal($"Message {message} would be left empty: a message keeps a content, an embed, an attachment or a component.", refused.Message);
+        Assert.Equal(
+            $"Message {message} would be left empty: a message keeps a content, an embed, an attachment or a component.",
+            refused.Message
+        );
         Assert.Empty(Drain(subscription));
         Assert.Equal("only content", discord.State.FindMessage(general.Id, message)!.Content);
     }
@@ -420,15 +430,18 @@ public sealed class SeedGesturesTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var message = general.Message(string.Empty, discord.ApplicationId, options: new SeededMessageOptions
-        {
-            ComponentsV2 = true,
-            Components = [new TextDisplayProperties("shown")],
-        });
+        var message = general.Message(
+            string.Empty,
+            discord.ApplicationId,
+            options: new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("shown")] }
+        );
         using var subscription = discord.State.SubscribeGateway();
 
         var refused = Assert.Throws<InvalidOperationException>(() => general.EditMessage(message, "text"));
-        Assert.Equal($"Message {message} is a Components V2 message: it shows only its components and cannot be given a content.", refused.Message);
+        Assert.Equal(
+            $"Message {message} is a Components V2 message: it shows only its components and cannot be given a content.",
+            refused.Message
+        );
         Assert.Empty(Drain(subscription));
 
         general.EditMessage(message, string.Empty);
@@ -461,7 +474,9 @@ public sealed class SeedGesturesTests
         var alice = guild.Member("alice");
         general.Pin(general.Message("rules", alice), alice);
         var notice = discord.State.FindChannel(general.Id)!.LastMessageId!.Value;
-        var recipientAdd = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, alice, "added", Type: 1)).Value.Id;
+        var recipientAdd = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, alice, "added", Type: 1))
+            .Value.Id;
 
         general.DeleteMessage(notice);
         var before = LastChange(discord);
@@ -482,15 +497,18 @@ public sealed class SeedGesturesTests
         var alice = guild.Member("alice");
         var code = 0;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async interaction =>
-            {
-                await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-                var response = await interaction.GetResponseAsync(cancellationToken: Ct);
-                general.DeleteMessage(response.Id);
-                code = await ErrorCodeOfAsync(() => interaction.GetResponseAsync(cancellationToken: Ct));
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async interaction =>
+                {
+                    await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                    var response = await interaction.GetResponseAsync(cancellationToken: Ct);
+                    general.DeleteMessage(response.Id);
+                    code = await ErrorCodeOfAsync(() => interaction.GetResponseAsync(cancellationToken: Ct));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(10008, code);
     }
@@ -502,11 +520,16 @@ public sealed class SeedGesturesTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var result = await discord.Interactions.SlashCommand("secret", alice, general.Id).ExecuteAsync(
-            interaction => interaction.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("secret", alice, general.Id)
+            .ExecuteAsync(
+                interaction =>
+                    interaction.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         var message = result.Response!.Id;
         var before = LastChange(discord);
 

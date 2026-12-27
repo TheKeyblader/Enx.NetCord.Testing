@@ -26,7 +26,8 @@ public sealed class InstalledApplicationInteractionTests
     /// A guild the bot left before the application was installed there alone. Bob owns it; alice has no role. The role <c>BotRole</c>
     /// (MANAGE_MESSAGES) is for the bot, when it comes back.
     /// </summary>
-    private sealed record Fixture(FakeDiscord Discord, SeededGuild Guild, SeededTextChannel Lobby, ulong Alice, ulong Bob, ulong BotRole) : IAsyncDisposable
+    private sealed record Fixture(FakeDiscord Discord, SeededGuild Guild, SeededTextChannel Lobby, ulong Alice, ulong Bob, ulong BotRole)
+        : IAsyncDisposable
     {
         public ulong Bot => Discord.ApplicationId;
 
@@ -43,7 +44,12 @@ public sealed class InstalledApplicationInteractionTests
         var botRole = guild.Role("bot");
         using var rest = discord.CreateRestClient();
         await rest.ModifyGuildRoleAsync(guild.Id, guild.Id, role => role.Permissions = (Permissions)everyone, cancellationToken: Ct);
-        await rest.ModifyGuildRoleAsync(guild.Id, botRole, role => role.Permissions = (Permissions)BotRolePermissions, cancellationToken: Ct);
+        await rest.ModifyGuildRoleAsync(
+            guild.Id,
+            botRole,
+            role => role.Permissions = (Permissions)BotRolePermissions,
+            cancellationToken: Ct
+        );
 
         // In this order: the departure of the bot ends the installation.
         guild.RemoveMember(discord.ApplicationId);
@@ -71,20 +77,24 @@ public sealed class InstalledApplicationInteractionTests
                 return Task.CompletedTask;
             },
             new InteractionExecutionOptions { Transport = transport },
-            Ct);
+            Ct
+        );
         return received!;
     }
 
     private static async Task<string> RefusedAsync(InteractionRequest request)
     {
         var called = false;
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync(
-            _ =>
-            {
-                called = true;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            request.ExecuteAsync(
+                _ =>
+                {
+                    called = true;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            )
+        );
         Assert.False(called);
         return refused.Message;
     }
@@ -118,22 +128,38 @@ public sealed class InstalledApplicationInteractionTests
         return userInstall ? request.WithUserInstall() : request;
     }
 
-    private static Task<InteractionResult> PanelAsync(Fixture f, bool userInstall)
-        => Slash(f, "panel", f.Alice, userInstall).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = [JoinRow()] }), cancellationToken: Ct),
-            cancellationToken: Ct);
+    private static Task<InteractionResult> PanelAsync(Fixture f, bool userInstall) =>
+        Slash(f, "panel", f.Alice, userInstall)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = [JoinRow()] }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-    private static Task<InteractionResult> OpenModalAsync(Fixture f, bool userInstall)
-        => Slash(f, "form", f.Alice, userInstall).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+    private static Task<InteractionResult> OpenModalAsync(Fixture f, bool userInstall) =>
+        Slash(f, "form", f.Alice, userInstall)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "form",
+                                "Form",
+                                [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
     private static ActionRowProperties JoinRow() => new([new ButtonProperties("join", "Join", ButtonStyle.Primary)]);
 
-    private static InteractionRequest Click(Fixture f, ulong user, InteractionResult panel) => f.Discord.Interactions.Button("join", user, panel.Response!.Id);
+    private static InteractionRequest Click(Fixture f, ulong user, InteractionResult panel) =>
+        f.Discord.Interactions.Button("join", user, panel.Response!.Id);
 
     // ----- payload ----------------------------------------------------------------------------------------------------------------
 
@@ -162,7 +188,10 @@ public sealed class InstalledApplicationInteractionTests
             owners.Add("1", Id(user));
         }
 
-        Assert.Equal(owners, payload.GetProperty("authorizing_integration_owners").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!));
+        Assert.Equal(
+            owners,
+            payload.GetProperty("authorizing_integration_owners").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!)
+        );
         Assert.Equal(0, payload.GetProperty("context").GetInt32());
         Assert.Equal(Id(f.Guild.Id), payload.GetProperty("guild_id").GetString());
         Assert.Equal(Id(f.Guild.Id), payload.GetProperty("guild").GetProperty("id").GetString());
@@ -200,7 +229,10 @@ public sealed class InstalledApplicationInteractionTests
 
         var payload = Materialize(f.Discord, Slash(f, "game", f.Alice, userInstall: false).WithChannel("where", f.Lobby.Id));
 
-        AssertPartialChannel(payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(f.Lobby.Id)), EveryonePermissions);
+        AssertPartialChannel(
+            payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(f.Lobby.Id)),
+            EveryonePermissions
+        );
         AssertPartialChannel(payload.GetProperty("channel"), EveryonePermissions);
     }
 
@@ -314,7 +346,10 @@ public sealed class InstalledApplicationInteractionTests
         f.Guild.SetMemberRoles(f.Bot, [f.BotRole]);
         var joined = Materialize(f.Discord, Slash(f, "game", f.Alice, userInstall: false));
         Assert.Equal(Id(EveryonePermissions | BotRolePermissions), joined.GetProperty("app_permissions").GetString());
-        Assert.Equal(Id(EveryonePermissions | BotRolePermissions), joined.GetProperty("channel").GetProperty("app_permissions").GetString());
+        Assert.Equal(
+            Id(EveryonePermissions | BotRolePermissions),
+            joined.GetProperty("channel").GetProperty("app_permissions").GetString()
+        );
 
         // Its departure ends the installation, although it preceded the bot (hypothesis, UR-135).
         f.Guild.RemoveMember(f.Bot);
@@ -344,23 +379,31 @@ public sealed class InstalledApplicationInteractionTests
 
         Assert.Equal(
             $"The channel {f.Lobby.Id} belongs to the guild {f.Guild.Id}, where the application is not installed: Discord only delivers this interaction to an "
-            + "application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the application with "
-            + "guild.InstallApplication(), or call WithUserInstall() on the request.",
-            await RefusedAsync(Slash(f, "game", f.Alice, userInstall: false)));
+                + "application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the application with "
+                + "guild.InstallApplication(), or call WithUserInstall() on the request.",
+            await RefusedAsync(Slash(f, "game", f.Alice, userInstall: false))
+        );
         Assert.Equal(
             $"The message {panel.Response!.Id} is in the guild {f.Guild.Id}, where the application is not installed, and no user installation authorized it: "
-            + "Discord would not deliver this interaction.",
-            await RefusedAsync(Click(f, f.Alice, panel)));
+                + "Discord would not deliver this interaction.",
+            await RefusedAsync(Click(f, f.Alice, panel))
+        );
         Assert.Equal(
             $"The modal was displayed in the guild {f.Guild.Id}, where the application is no longer installed, and no user installation authorized the interaction "
-            + "that opened it: Discord would not deliver this submission.",
-            await RefusedAsync(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice")));
+                + "that opened it: Discord would not deliver this submission.",
+            await RefusedAsync(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice"))
+        );
 
         using var rest = f.Discord.CreateRestClient();
-        await rest.CreateGlobalApplicationCommandAsync(f.Bot, new SlashCommandProperties("guild", "Guild installations only"), cancellationToken: Ct);
+        await rest.CreateGlobalApplicationCommandAsync(
+            f.Bot,
+            new SlashCommandProperties("guild", "Guild installations only"),
+            cancellationToken: Ct
+        );
         Assert.Equal(
             $"The global slash command '/guild' cannot be used in the guild {f.Guild.Id}, where the application is not installed: its integration_types [0] do not "
-            + "include USER_INSTALL (1).",
-            await RefusedAsync(Slash(f, "guild", f.Alice, userInstall: true)));
+                + "include USER_INSTALL (1).",
+            await RefusedAsync(Slash(f, "guild", f.Alice, userInstall: true))
+        );
     }
 }

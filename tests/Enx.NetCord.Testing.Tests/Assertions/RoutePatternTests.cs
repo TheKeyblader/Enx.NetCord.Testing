@@ -103,7 +103,10 @@ public sealed class RoutePatternTests
         var thumbs = discord.Recorded.ShouldHaveRequestedOnce("PUT /channels/100/messages/{message_id}/reactions/👍/@me");
 
         Assert.Equal("👍", thumbs.RouteParameters["emoji_name"]);
-        Assert.Equal(2, discord.Recorded.ShouldHaveRequested("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me").Count);
+        Assert.Equal(
+            2,
+            discord.Recorded.ShouldHaveRequested("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me").Count
+        );
     }
 
     [Fact]

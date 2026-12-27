@@ -25,8 +25,14 @@ public sealed class RecipientsConformanceTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GroupDMChannelAddUserAsync(group.Id, carol, new GroupDMChannelUserAddProperties("token") { Nickname = "Carol" }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(
+                group.Id,
+                carol,
+                new GroupDMChannelUserAddProperties("token") { Nickname = "Carol" },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(50025, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/recipients/{user_id}");
@@ -42,8 +48,9 @@ public sealed class RecipientsConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GroupDMChannelAddUserAsync(general.Id, alice, new GroupDMChannelUserAddProperties("token"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(general.Id, alice, new GroupDMChannelUserAddProperties("token"), cancellationToken: Ct)
+        );
 
         Assert.Equal(50024, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/recipients/{user_id}");
@@ -59,8 +66,9 @@ public sealed class RecipientsConformanceTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct)
+        );
 
         Assert.Equal(50109, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/recipients/{user_id}");
@@ -76,12 +84,14 @@ public sealed class RecipientsConformanceTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
                 HttpMethod.Put,
                 new StringContent("""{"nick":5}""", Encoding.UTF8, "application/json"),
                 $"/channels/{group.Id}/recipients/{carol}",
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(50035, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/recipients/{user_id}");
@@ -96,8 +106,9 @@ public sealed class RecipientsConformanceTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.GroupDMChannelAddUserAsync(group.Id, 987654321, new GroupDMChannelUserAddProperties("token"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, 987654321, new GroupDMChannelUserAddProperties("token"), cancellationToken: Ct)
+        );
 
         Assert.Equal(10013, exception.Error!.Code);
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/recipients/{user_id}");
@@ -129,7 +140,9 @@ public sealed class RecipientsConformanceTests
         var dm = discord.Seed.DMChannel(alice);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(dm.Id, alice, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(dm.Id, alice, cancellationToken: Ct)
+        );
 
         Assert.Equal(50024, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/recipients/{user_id}");
@@ -144,7 +157,9 @@ public sealed class RecipientsConformanceTests
         var alice = discord.Seed.User("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(123456789, alice, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(123456789, alice, cancellationToken: Ct)
+        );
 
         Assert.Equal(10003, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/recipients/{user_id}");

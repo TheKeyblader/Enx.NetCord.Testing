@@ -41,8 +41,8 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     /// <param name="guildId">The guild of the event, or <see langword="null"/>.</param>
     /// <param name="shape">The shaping of <c>d</c> for one session.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch Shaped(string eventName, ulong? guildId, Func<GatewaySessionShape, ReadOnlyMemory<byte>> shape)
-        => new(eventName, guildId, ReadOnlyMemory<byte>.Empty) { Shape = shape };
+    public static GatewayDispatch Shaped(string eventName, ulong? guildId, Func<GatewaySessionShape, ReadOnlyMemory<byte>> shape) =>
+        new(eventName, guildId, ReadOnlyMemory<byte>.Empty) { Shape = shape };
 
     /// <summary>Gets <c>d</c> as one session receives it.</summary>
     /// <param name="shape">The session's parameters.</param>

@@ -26,38 +26,60 @@ internal sealed class Ur002BotGuild : IProbeScenario
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
 
         scenario.Deviation("the guild the bot joins and leaves is $G2 (the guild it is not a member of), which is in the whitelist");
-        scenario.Deviation("1 and 2 are human gestures (the invitation by its OAuth2 URL, the kick by a moderator): NotAutomated, with the intended dispatches kept in the plan for MP-04");
-        scenario.Deviation("0.connect is added: it connects with the privileged intent GUILD_MEMBERS (to activate in the developer portal) and checks the start of the session");
+        scenario.Deviation(
+            "1 and 2 are human gestures (the invitation by its OAuth2 URL, the kick by a moderator): NotAutomated, with the intended dispatches kept in the plan for MP-04"
+        );
+        scenario.Deviation(
+            "0.connect is added: it connects with the privileged intent GUILD_MEMBERS (to activate in the developer portal) and checks the start of the session"
+        );
 
-        scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS): the guilds it is in arrive as GUILD_CREATE alone")
+        scenario
+            .Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS): the guilds it is in arrive as GUILD_CREATE alone")
             .Connect(bot)
-            .ExpectDispatches(bot, window => window
-                .Scope(g1)
-                .InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g1)))
-                .Never("GUILD_MEMBER_ADD"));
+            .ExpectDispatches(bot, window =>
+                window.Scope(g1).InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g1))).Never("GUILD_MEMBER_ADD")
+            );
 
-        scenario.Step("1", "invite the bot to $G2: GUILD_CREATE seen, without GUILD_MEMBER_ADD for the bot")
-            .NotAutomated("the invitation is an OAuth2 authorization by a human with Manage Server on $G2 (MP-04 prints the URL and waits for the GUILD_CREATE); the bot cannot join a guild by itself")
-            .ExpectDispatches(bot, window => window
-                .Scope(g2)
-                .InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)))
-                .Never("GUILD_MEMBER_ADD")
-                .Or("a GUILD_MEMBER_ADD of the bot follows the GUILD_CREATE", other => other.InOrder(
-                    Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)),
-                    Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot))))
-                .Or("a GUILD_MEMBER_ADD of the bot comes first", other => other.InOrder(
-                    Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot)),
-                    Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)))));
+        scenario
+            .Step("1", "invite the bot to $G2: GUILD_CREATE seen, without GUILD_MEMBER_ADD for the bot")
+            .NotAutomated(
+                "the invitation is an OAuth2 authorization by a human with Manage Server on $G2 (MP-04 prints the URL and waits for the GUILD_CREATE); the bot cannot join a guild by itself"
+            )
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(g2)
+                    .InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)))
+                    .Never("GUILD_MEMBER_ADD")
+                    .Or("a GUILD_MEMBER_ADD of the bot follows the GUILD_CREATE", other =>
+                        other.InOrder(
+                            Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)),
+                            Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot))
+                        )
+                    )
+                    .Or("a GUILD_MEMBER_ADD of the bot comes first", other =>
+                        other.InOrder(
+                            Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot)),
+                            Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2))
+                        )
+                    )
+            );
 
-        scenario.Step("2", "kick the bot from $G2: GUILD_DELETE with the id only")
-            .NotAutomated("the kick is a moderator's gesture on $G2 (MP-04); the bot could leave by DELETE /users/@me/guilds/$G2, which would not be the expulsion of the point")
-            .ExpectDispatches(bot, window => window
-                .Scope(g2)
-                .InOrder(Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Absent))
-                .Or("GUILD_DELETE with unavailable false", other => other.InOrder(
-                    Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Is(false))))
-                .Or("GUILD_DELETE with unavailable true", other => other.InOrder(
-                    Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Is(true)))));
+        scenario
+            .Step("2", "kick the bot from $G2: GUILD_DELETE with the id only")
+            .NotAutomated(
+                "the kick is a moderator's gesture on $G2 (MP-04); the bot could leave by DELETE /users/@me/guilds/$G2, which would not be the expulsion of the point"
+            )
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(g2)
+                    .InOrder(Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Absent))
+                    .Or("GUILD_DELETE with unavailable false", other =>
+                        other.InOrder(Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Is(false)))
+                    )
+                    .Or("GUILD_DELETE with unavailable true", other =>
+                        other.InOrder(Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2)).Where("unavailable", Json.Is(true)))
+                    )
+            );
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
     }

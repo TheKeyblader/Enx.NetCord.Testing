@@ -352,8 +352,8 @@ internal sealed class GuildChannelUnion
 internal sealed class GuildChannelUnionConverter : JsonConverter<GuildChannelUnion>
 {
     /// <inheritdoc />
-    public override GuildChannelUnion Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException("The fake only writes channel lists.");
+    public override GuildChannelUnion Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("The fake only writes channel lists.");
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, GuildChannelUnion value, JsonSerializerOptions options)

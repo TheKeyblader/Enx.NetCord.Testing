@@ -36,15 +36,20 @@ public sealed class ComponentCallbackTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m =>
-                {
-                    m.Content = "Confirmed";
-                    m.Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true })];
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                        {
+                            m.Content = "Confirmed";
+                            m.Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true })];
+                        }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(InteractionCallbackType.ModifyMessage, result.Callback!.Type);
         Assert.False(result.Callback.IsDeferred);
@@ -96,14 +101,26 @@ public sealed class ComponentCallbackTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var panel = await client.Rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "Panel", Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))] },
-            cancellationToken: Ct);
+            new MessageProperties
+            {
+                Content = "Panel",
+                Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
+            },
+            cancellationToken: Ct
+        );
 
-        await discord.Interactions.Button("confirm", alice, panel.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m => m.Components = [Row(new ButtonProperties("confirm", "Confirmed", ButtonStyle.Success) { Disabled = true })]),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                            m.Components = [Row(new ButtonProperties("confirm", "Confirmed", ButtonStyle.Success) { Disabled = true })]
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         await discord.Gateway.FlushAsync(Ct);
 
         var message = Assert.Single(updated);
@@ -121,14 +138,22 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m => m.Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true })]),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                            m.Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true })]
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("confirm", alice, panel)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Fact]
@@ -139,16 +164,19 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-                var unchanged = await i.GetResponseAsync(cancellationToken: Ct);
-                Assert.Equal("Panel", unchanged.Content);
-                Assert.Null(unchanged.EditedAt);
-                await i.ModifyResponseAsync(m => m.Content = "Done", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                    var unchanged = await i.GetResponseAsync(cancellationToken: Ct);
+                    Assert.Equal("Panel", unchanged.Content);
+                    Assert.Null(unchanged.EditedAt);
+                    await i.ModifyResponseAsync(m => m.Content = "Done", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(InteractionCallbackType.DeferredModifyMessage, result.Callback!.Type);
         Assert.True(result.Callback.IsDeferred);
@@ -166,9 +194,17 @@ public sealed class ComponentCallbackTests
         await using var _ = discord;
         InteractionCallbackResponse? received = null;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i => received = await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Updated"), withResponse: true, cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                    received = await i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m => m.Content = "Updated"),
+                        withResponse: true,
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(panel, received!.Interaction.ResponseMessageId);
         Assert.False(received.Interaction.ResponseMessageLoading);
@@ -185,9 +221,13 @@ public sealed class ComponentCallbackTests
         await using var _ = discord;
         InteractionCallbackResponse? received = null;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i => received = await i.SendResponseAsync(InteractionCallback.LaunchActivity, withResponse: true, cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                    received = await i.SendResponseAsync(InteractionCallback.LaunchActivity, withResponse: true, cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         Assert.Equal($"i-{result.InteractionId}-activity", received!.Resource!.ActivityInstance!.Id);
         Assert.Null(result.Response);
@@ -202,19 +242,25 @@ public sealed class ComponentCallbackTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(
-                    InteractionCallback.ModifyMessage(m =>
-                    {
-                        m.Content = string.Empty;
-                        m.Components = [];
-                    }),
-                    cancellationToken: Ct));
-                Assert.Equal(50006, refused.Error!.Code);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.ModifyMessage(m =>
+                            {
+                                m.Content = string.Empty;
+                                m.Components = [];
+                            }),
+                            cancellationToken: Ct
+                        )
+                    );
+                    Assert.Equal(50006, refused.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
         var rejected = Assert.Single(result.RejectedCallbacks);
@@ -235,26 +281,36 @@ public sealed class ComponentCallbackTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var seeded = general.Message("Seeded", discord.ApplicationId, options: new SeededMessageOptions
-        {
-            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
-        });
-
-        var result = await discord.Interactions.Button("confirm", alice, seeded).ExecuteAsync(
-            async i =>
+        var seeded = general.Message(
+            "Seeded",
+            discord.ApplicationId,
+            options: new SeededMessageOptions
             {
-                // The seeded button counts: emptying the content alone is accepted, and an update that empties the components too leaves nothing to show.
-                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(
-                    InteractionCallback.ModifyMessage(m =>
-                    {
-                        m.Content = string.Empty;
-                        m.Components = [];
-                    }),
-                    cancellationToken: Ct));
-                Assert.Equal(50006, refused.Error!.Code);
-                await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+                Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+            }
+        );
+
+        var result = await discord
+            .Interactions.Button("confirm", alice, seeded)
+            .ExecuteAsync(
+                async i =>
+                {
+                    // The seeded button counts: emptying the content alone is accepted, and an update that empties the components too leaves nothing to show.
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.ModifyMessage(m =>
+                            {
+                                m.Content = string.Empty;
+                                m.Components = [];
+                            }),
+                            cancellationToken: Ct
+                        )
+                    );
+                    Assert.Equal(50006, refused.Error!.Code);
+                    await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(50006, Assert.Single(result.RejectedCallbacks).ErrorCode);
         Assert.Equal(string.Empty, result.Response!.Content);
@@ -268,9 +324,12 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(string.Empty, result.Response!.Content);
         Assert.Single(result.Response.Components);
@@ -284,14 +343,19 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-                var second = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "x"), cancellationToken: Ct));
-                Assert.Equal(40060, second.Error!.Code);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                    var second = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "x"), cancellationToken: Ct)
+                    );
+                    Assert.Equal(40060, second.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
     }
 
     [Fact]
@@ -302,10 +366,13 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Inline"), cancellationToken: Ct),
-            new InteractionExecutionOptions { Transport = InteractionTransport.Http },
-            Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Inline"), cancellationToken: Ct),
+                new InteractionExecutionOptions { Transport = InteractionTransport.Http },
+                Ct
+            );
 
         Assert.Equal(InteractionCallbackEntry.Inline, result.Callback!.Entry);
         Assert.Equal("Inline", result.Response!.Content);
@@ -319,9 +386,9 @@ public sealed class ComponentCallbackTests
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("Thanks!"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("Thanks!"), cancellationToken: Ct), cancellationToken: Ct);
 
         Assert.NotEqual(panel, result.Response!.Id);
         Assert.Equal(MessageType.Default, result.Response.Type);
@@ -337,21 +404,39 @@ public sealed class ComponentCallbackTests
     {
         var (discord, _, alice, panel) = await SetUpAsync();
         await using var _ = discord;
-        var opened = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("why", "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var opened = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "why",
+                                "Why?",
+                                [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-        var submitted = await discord.Interactions.ModalSubmit(opened).WithText("reason", "Because").ExecuteAsync(
-            i =>
-            {
-                var modal = Assert.IsType<ModalInteraction>(i);
-                Assert.Equal(panel, modal.Message!.Id);
-                var text = Assert.IsType<TextInput>(Assert.IsType<Label>(Assert.Single(modal.Data.Components)).Component);
-                return i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = $"Reason: {text.Value}"), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var submitted = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("reason", "Because")
+            .ExecuteAsync(
+                i =>
+                {
+                    var modal = Assert.IsType<ModalInteraction>(i);
+                    Assert.Equal(panel, modal.Message!.Id);
+                    var text = Assert.IsType<TextInput>(Assert.IsType<Label>(Assert.Single(modal.Data.Components)).Component);
+                    return i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m => m.Content = $"Reason: {text.Value}"),
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(panel, submitted.Response!.Id);
         Assert.Equal("Reason: Because", submitted.Response.Content);
@@ -367,20 +452,37 @@ public sealed class ComponentCallbackTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await discord.Interactions.SlashCommand("feedback", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("feedback", "Feedback", [new LabelProperties("Text", new TextInputProperties("text", TextInputStyle.Short))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var opened = await discord
+            .Interactions.SlashCommand("feedback", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "feedback",
+                                "Feedback",
+                                [new LabelProperties("Text", new TextInputProperties("text", TextInputStyle.Short))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-        var result = await discord.Interactions.ModalSubmit(opened).WithText("text", "hi").ExecuteAsync(
-            async i =>
-            {
-                Assert.Null(Assert.IsType<ModalInteraction>(i).Message);
-                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "x"), cancellationToken: Ct));
-                Assert.Equal(10008, refused.Error!.Code);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("text", "hi")
+            .ExecuteAsync(
+                async i =>
+                {
+                    Assert.Null(Assert.IsType<ModalInteraction>(i).Message);
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "x"), cancellationToken: Ct)
+                    );
+                    Assert.Equal(10008, refused.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(10008, Assert.Single(result.RejectedCallbacks).ErrorCode);
     }
@@ -395,15 +497,28 @@ public sealed class ComponentCallbackTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var result = await discord.Interactions.ModalSubmit("feedback", alice, general.Id).WithText("text", "hi").ExecuteAsync(
-            async i =>
-            {
-                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(
-                    InteractionCallback.Modal(new ModalProperties("again", "Again", [new LabelProperties("Text", new TextInputProperties("text", TextInputStyle.Short))])),
-                    cancellationToken: Ct));
-                Assert.Equal(50035, refused.Error!.Code);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.ModalSubmit("feedback", alice, general.Id)
+            .WithText("text", "hi")
+            .ExecuteAsync(
+                async i =>
+                {
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.Modal(
+                                new ModalProperties(
+                                    "again",
+                                    "Again",
+                                    [new LabelProperties("Text", new TextInputProperties("text", TextInputStyle.Short))]
+                                )
+                            ),
+                            cancellationToken: Ct
+                        )
+                    );
+                    Assert.Equal(50035, refused.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Modal);
     }
@@ -417,14 +532,19 @@ public sealed class ComponentCallbackTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                await rest.DeleteMessageAsync(channel, panel, cancellationToken: Ct);
-                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct));
-                Assert.Equal(10008, refused.Error!.Code);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await rest.DeleteMessageAsync(channel, panel, cancellationToken: Ct);
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct)
+                    );
+                    Assert.Equal(10008, refused.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
     }

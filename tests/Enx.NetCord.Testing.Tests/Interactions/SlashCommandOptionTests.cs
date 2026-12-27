@@ -13,7 +13,14 @@ public sealed class SlashCommandOptionTests
     private static async Task<SlashCommandInteraction> RunAsync(SlashCommandRequest request)
     {
         SlashCommandInteraction? received = null;
-        await request.ExecuteAsync(i => { received = (SlashCommandInteraction)i; return Task.CompletedTask; }, cancellationToken: Ct);
+        await request.ExecuteAsync(
+            i =>
+            {
+                received = (SlashCommandInteraction)i;
+                return Task.CompletedTask;
+            },
+            cancellationToken: Ct
+        );
         return received!;
     }
 
@@ -31,18 +38,22 @@ public sealed class SlashCommandOptionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("roll", alice, general.Id)
-            .WithString("label", "d20 ✨")
-            .WithInteger("count", -9007199254740991)
-            .WithNumber("bonus", 2.5)
-            .WithBoolean("secret", true));
+        var slash = await RunAsync(
+            discord
+                .Interactions.SlashCommand("roll", alice, general.Id)
+                .WithString("label", "d20 ✨")
+                .WithInteger("count", -9007199254740991)
+                .WithNumber("bonus", 2.5)
+                .WithBoolean("secret", true)
+        );
 
         Assert.Collection(
             slash.Data.Options,
             o => Assert.Equal(("label", ApplicationCommandOptionType.String, "d20 ✨"), (o.Name, o.Type, o.Value)),
             o => Assert.Equal(("count", ApplicationCommandOptionType.Integer, "-9007199254740991"), (o.Name, o.Type, o.Value)),
             o => Assert.Equal(("bonus", ApplicationCommandOptionType.Double, "2.5"), (o.Name, o.Type, o.Value)),
-            o => Assert.Equal(("secret", ApplicationCommandOptionType.Boolean, "true"), (o.Name, o.Type, o.Value)));
+            o => Assert.Equal(("secret", ApplicationCommandOptionType.Boolean, "true"), (o.Name, o.Type, o.Value))
+        );
         Assert.Null(slash.Data.ResolvedData);
     }
 
@@ -58,9 +69,9 @@ public sealed class SlashCommandOptionTests
         var bob = guild.Member("bob");
         var carol = discord.Seed.User("carol"); // not a member of the guild
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("greet", alice, general.Id)
-            .WithUser("member", bob)
-            .WithUser("stranger", carol));
+        var slash = await RunAsync(
+            discord.Interactions.SlashCommand("greet", alice, general.Id).WithUser("member", bob).WithUser("stranger", carol)
+        );
 
         Assert.Equal(Id(bob), slash.Data.Options[0].Value);
         Assert.Equal(ApplicationCommandOptionType.User, slash.Data.Options[0].Type);
@@ -90,10 +101,13 @@ public sealed class SlashCommandOptionTests
         var mods = guild.Role("mods");
         var alice = guild.Member("alice");
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("move", alice, general.Id)
-            .WithChannel("to", voice.Id)
-            .WithChannel("category", lobby.Id)
-            .WithRole("role", mods));
+        var slash = await RunAsync(
+            discord
+                .Interactions.SlashCommand("move", alice, general.Id)
+                .WithChannel("to", voice.Id)
+                .WithChannel("category", lobby.Id)
+                .WithRole("role", mods)
+        );
 
         var resolved = slash.Data.ResolvedData!;
         Assert.Equal(Id(voice.Id), slash.Data.Options[0].Value);
@@ -118,10 +132,13 @@ public sealed class SlashCommandOptionTests
         var bob = guild.Member("bob");
         var mods = guild.Role("mods");
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("ping-someone", alice, general.Id)
-            .WithMentionable("who", bob)
-            .WithMentionable("group", mods)
-            .WithUser("again", bob));
+        var slash = await RunAsync(
+            discord
+                .Interactions.SlashCommand("ping-someone", alice, general.Id)
+                .WithMentionable("who", bob)
+                .WithMentionable("group", mods)
+                .WithUser("again", bob)
+        );
 
         Assert.All(slash.Data.Options.Take(2), o => Assert.Equal(ApplicationCommandOptionType.Mentionable, o.Type));
         var resolved = slash.Data.ResolvedData!;
@@ -138,7 +155,8 @@ public sealed class SlashCommandOptionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var request = discord.Interactions.SlashCommand("upload", alice, general.Id)
+        var request = discord
+            .Interactions.SlashCommand("upload", alice, general.Id)
             .WithAttachment("file", "report v1.txt", "hello"u8.ToArray(), "text/plain");
 
         var first = await RunAsync(request);
@@ -217,7 +235,9 @@ public sealed class SlashCommandOptionTests
         var alice = discord.Seed.User("alice");
         var dm = discord.Seed.DMChannel(alice);
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("here", alice, dm.Id).WithChannel("where", dm.Id).WithUser("me", alice));
+        var slash = await RunAsync(
+            discord.Interactions.SlashCommand("here", alice, dm.Id).WithChannel("where", dm.Id).WithUser("me", alice)
+        );
 
         Assert.IsType<DMChannel>(slash.Data.ResolvedData!.Channels![dm.Id]);
         Assert.IsNotType<GuildInteractionUser>(slash.Data.ResolvedData.Users![alice]);

@@ -12,7 +12,8 @@ public sealed class ConfigurationTests
 
         public int Saves { get; private set; }
 
-        public ProbeConfiguration Load() => ProbeConfiguration.FromPairs(Values.Select(p => new KeyValuePair<string, string?>(p.Key, p.Value)));
+        public ProbeConfiguration Load() =>
+            ProbeConfiguration.FromPairs(Values.Select(p => new KeyValuePair<string, string?>(p.Key, p.Value)));
 
         public void Save(IReadOnlyDictionary<string, string> values)
         {
@@ -32,7 +33,9 @@ public sealed class ConfigurationTests
     [InlineData("Users:Token")]
     public void FromPairs_TokenKey_IsRefusedWhateverItsValue(string key)
     {
-        var error = Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([new(key, "anything"), new("ApplicationId", Ids.App)]));
+        var error = Assert.Throws<ProbeConfigurationException>(() =>
+            ProbeConfiguration.FromPairs([new(key, "anything"), new("ApplicationId", Ids.App)])
+        );
 
         Assert.Contains("regenerate the token", error.Message);
         Assert.DoesNotContain("anything", error.Message);
@@ -61,7 +64,10 @@ public sealed class ConfigurationTests
     [Fact]
     public void FromPairs_UrlAndIdsThatLookNothingLikeATokenValue_AreAccepted()
     {
-        var configuration = ProbeConfiguration.FromPairs([new("UserAgentUrl", "https://example.org/probe/1.0.0"), new("ApplicationId", Ids.App)]);
+        var configuration = ProbeConfiguration.FromPairs([
+            new("UserAgentUrl", "https://example.org/probe/1.0.0"),
+            new("ApplicationId", Ids.App),
+        ]);
 
         Assert.Equal("https://example.org/probe/1.0.0", configuration.UserAgentUrl);
     }
@@ -145,7 +151,9 @@ public sealed class ConfigurationTests
         Assert.Equal(Ids.G2, store.Values["Guilds:G2"]);
         Assert.Equal(Ids.G1, store.Values["Guilds:G1"]);
         Assert.Equal(ProbeConfiguration.KnownKeys.Count, console.Prompts.Count);
-        Assert.DoesNotContain(console.Prompts, p => p.Contains("token", StringComparison.OrdinalIgnoreCase) && !p.Contains("typed", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(console.Prompts, p =>
+            p.Contains("token", StringComparison.OrdinalIgnoreCase) && !p.Contains("typed", StringComparison.OrdinalIgnoreCase)
+        );
         Assert.Contains("Guilds:G1", console.Prompts[1]);
         Assert.Contains("[set]", console.Prompts[1]);
     }

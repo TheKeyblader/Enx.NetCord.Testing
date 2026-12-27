@@ -50,14 +50,19 @@ public sealed class ServiceExecutionResultAssertionsTests
         return service;
     }
 
-    private static Task<FakeDiscordServices> SlashBotAsync(Fixture fixture) => fixture.Discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
+    private static Task<FakeDiscordServices> SlashBotAsync(Fixture fixture) =>
+        fixture.Discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
-    private static Task<ServiceExecutionResult> RunAsync(FakeDiscordServices bot, Fixture fixture, string command)
-        => bot.ExecuteAsync(fixture.Discord.Interactions.SlashCommand(command, fixture.Alice, fixture.General), Ct);
+    private static Task<ServiceExecutionResult> RunAsync(FakeDiscordServices bot, Fixture fixture, string command) =>
+        bot.ExecuteAsync(fixture.Discord.Interactions.SlashCommand(command, fixture.Alice, fixture.General), Ct);
 
-    private static Task<ulong> ButtonsAsync(Fixture fixture, params string[] customIds)
-        => ComponentInteractionTests.PanelAsync(
-            fixture.Discord, fixture.Alice, fixture.General, new ActionRowProperties([.. customIds.Select(id => new ButtonProperties(id, id, ButtonStyle.Primary))]));
+    private static Task<ulong> ButtonsAsync(Fixture fixture, params string[] customIds) =>
+        ComponentInteractionTests.PanelAsync(
+            fixture.Discord,
+            fixture.Alice,
+            fixture.General,
+            new ActionRowProperties([.. customIds.Select(id => new ButtonProperties(id, id, ButtonStyle.Primary))])
+        );
 
     private static string Name<T>() => typeof(T).ToString();
 
@@ -113,7 +118,8 @@ public sealed class ServiceExecutionResultAssertionsTests
         await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "feedback");
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .AddComponentInteractions(Components<ButtonInteractionContext, ButtonModule>())
             .AddComponentInteractions(Components<ModalInteractionContext, ModalModule>())
             .BuildAsync(Ct);
@@ -131,7 +137,10 @@ public sealed class ServiceExecutionResultAssertionsTests
     {
         await using var fixture = Seed();
         await using var bot = await SlashBotAsync(fixture);
-        var result = await bot.ExecuteAsync(fixture.Discord.Interactions.SlashCommand("retry", fixture.Alice, fixture.General).WithInteger("again", 2), Ct);
+        var result = await bot.ExecuteAsync(
+            fixture.Discord.Interactions.SlashCommand("retry", fixture.Alice, fixture.General).WithInteger("again", 2),
+            Ct
+        );
 
         var interaction = result.ShouldHaveSucceeded();
         var failure = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFailed());
@@ -151,10 +160,14 @@ public sealed class ServiceExecutionResultAssertionsTests
         var any = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFailed());
         var typed = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveFailed<NotFoundResult>());
 
-        Assert.StartsWith($"Expected the execution of interaction {result.Interaction.InteractionId} to have failed, but it succeeded.\n", any.Message);
+        Assert.StartsWith(
+            $"Expected the execution of interaction {result.Interaction.InteractionId} to have failed, but it succeeded.\n",
+            any.Message
+        );
         Assert.StartsWith(
             $"Expected the execution of interaction {result.Interaction.InteractionId} to have failed with {Name<NotFoundResult>()}, but it succeeded.\n",
-            typed.Message);
+            typed.Message
+        );
         foreach (var failure in new[] { any, typed })
         {
             Assert.Contains("\n\nExecution: success\nInteraction: initial response Message (4)", failure.Message);
@@ -189,7 +202,12 @@ public sealed class ServiceExecutionResultAssertionsTests
         await using var fixture = Seed();
         await using var bot = await SlashBotAsync(fixture);
         using var rest = fixture.Discord.CreateRestClient();
-        await rest.CreateGuildApplicationCommandAsync(fixture.Discord.ApplicationId, fixture.Guild, new SlashCommandProperties("unknown", "Unknown"), cancellationToken: Ct);
+        await rest.CreateGuildApplicationCommandAsync(
+            fixture.Discord.ApplicationId,
+            fixture.Guild,
+            new SlashCommandProperties("unknown", "Unknown"),
+            cancellationToken: Ct
+        );
         var result = await RunAsync(bot, fixture, "unknown");
 
         Assert.Same(result.Execution, result.ShouldHaveFailed<NotFoundResult>());
@@ -201,7 +219,10 @@ public sealed class ServiceExecutionResultAssertionsTests
     {
         await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "mystery");
-        await using var bot = await fixture.Discord.Services().AddComponentInteractions(Components<ButtonInteractionContext, ButtonModule>()).BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .AddComponentInteractions(Components<ButtonInteractionContext, ButtonModule>())
+            .BuildAsync(Ct);
         var result = await bot.ExecuteAsync(fixture.Discord.Interactions.Button("mystery", fixture.Alice, panel), Ct);
 
         Assert.Same(result.Execution, result.ShouldHaveFailed<NotFoundResult>());
@@ -213,7 +234,10 @@ public sealed class ServiceExecutionResultAssertionsTests
     {
         await using var fixture = Seed();
         await using var bot = await SlashBotAsync(fixture);
-        var result = await bot.ExecuteAsync(fixture.Discord.Interactions.SlashCommand("parse", fixture.Alice, fixture.General).WithString("value", "x"), Ct);
+        var result = await bot.ExecuteAsync(
+            fixture.Discord.Interactions.SlashCommand("parse", fixture.Alice, fixture.General).WithString("value", "x"),
+            Ct
+        );
 
         var baseType = result.ShouldHaveFailed<SlashCommandTypeReaderFailResult>();
         var exact = result.ShouldHaveFailed<SlashCommandTypeReaderExceptionResult>();
@@ -236,8 +260,12 @@ public sealed class ServiceExecutionResultAssertionsTests
 
         Assert.StartsWith(
             $"Expected the execution of interaction {result.Interaction.InteractionId} to have failed with {Name<NotFoundResult>()}, but it failed with {Name<PreconditionFailResult>()}.\n",
-            failure.Message);
-        Assert.Contains($"\n\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingPreconditionAttribute.Reason}\nInteraction: no initial response", failure.Message);
+            failure.Message
+        );
+        Assert.Contains(
+            $"\n\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingPreconditionAttribute.Reason}\nInteraction: no initial response",
+            failure.Message
+        );
         Assert.Null(failure.InnerException);
     }
 
@@ -255,8 +283,9 @@ public sealed class ServiceExecutionResultAssertionsTests
 
         Assert.Equal(
             $"Expected the execution of interaction {result.Interaction.InteractionId} to have succeeded, but it failed with {Name<PreconditionFailResult>()}.\n"
-            + $"\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingPreconditionAttribute.Reason}\nInteraction: no initial response",
-            failure.Message);
+                + $"\nExecution: {Name<PreconditionFailResult>()}\n  Message: {RefusingPreconditionAttribute.Reason}\nInteraction: no initial response",
+            failure.Message
+        );
         Assert.Null(failure.InnerException);
     }
 
@@ -266,7 +295,10 @@ public sealed class ServiceExecutionResultAssertionsTests
     {
         await using var fixture = Seed();
         await using var bot = await SlashBotAsync(fixture);
-        var result = await bot.ExecuteAsync(fixture.Discord.Interactions.SlashCommand("parse", fixture.Alice, fixture.General).WithString("value", "x"), Ct);
+        var result = await bot.ExecuteAsync(
+            fixture.Discord.Interactions.SlashCommand("parse", fixture.Alice, fixture.General).WithString("value", "x"),
+            Ct
+        );
         var carried = Assert.IsType<SlashCommandTypeReaderExceptionResult>(result.Execution).Exception;
 
         var failure = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveSucceeded());
@@ -274,7 +306,8 @@ public sealed class ServiceExecutionResultAssertionsTests
         Assert.Same(carried, failure.InnerException);
         Assert.Contains(
             $"\nExecution: {Name<SlashCommandTypeReaderExceptionResult>()}\n  Message: {ThrowingTypeReader.Failure}\n  Exception: System.FormatException: {ThrowingTypeReader.Failure}\nInteraction: no initial response",
-            failure.Message);
+            failure.Message
+        );
     }
 
     [Fact]
@@ -283,7 +316,10 @@ public sealed class ServiceExecutionResultAssertionsTests
     {
         await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "tally:x");
-        await using var bot = await fixture.Discord.Services().AddComponentInteractions(Components<ButtonInteractionContext, TallyButtonModule>()).BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .AddComponentInteractions(Components<ButtonInteractionContext, TallyButtonModule>())
+            .BuildAsync(Ct);
         var result = await bot.ExecuteAsync(fixture.Discord.Interactions.Button("tally:x", fixture.Alice, panel), Ct);
         var carried = Assert.IsType<ComponentInteractionTypeReaderExceptionResult>(result.Execution).Exception;
 
@@ -311,12 +347,16 @@ public sealed class ServiceExecutionResultAssertionsTests
         var onFailure = Assert.Throws<FakeDiscordAssertionException>(() => refused.ShouldHaveFailed<IExceptionResult>());
 
         Assert.Contains($"to have failed with {Name<ExecutionExceptionResult>()}, but it succeeded.", onSuccess.Message);
-        Assert.Contains($"to have failed with {Name<IExceptionResult>()}, but it failed with {Name<PreconditionFailResult>()}.", onFailure.Message);
+        Assert.Contains(
+            $"to have failed with {Name<IExceptionResult>()}, but it failed with {Name<PreconditionFailResult>()}.",
+            onFailure.Message
+        );
         foreach (var failure in new[] { onSuccess, onFailure })
         {
             Assert.EndsWith(
                 "\n\nThe harness rethrows the exception of an IExceptionResult from ExecuteAsync, so Execution never holds one: assert that exception with the test library.",
-                failure.Message);
+                failure.Message
+            );
         }
     }
 

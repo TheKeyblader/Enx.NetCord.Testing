@@ -109,9 +109,12 @@ internal sealed class FormErrors
         }
 
         var hasConversion = _entries!.Any(entry => entry.Conversion);
-        return [.. _entries!
-            .Where(entry => !hasConversion || entry.Conversion)
-            .Select(entry => (entry.Path, entry.Error.Code, entry.Error.Message))];
+        return
+        [
+            .. _entries!
+                .Where(entry => !hasConversion || entry.Conversion)
+                .Select(entry => (entry.Path, entry.Error.Code, entry.Error.Message)),
+        ];
     }
 
     private FormErrorNode BuildRoot()

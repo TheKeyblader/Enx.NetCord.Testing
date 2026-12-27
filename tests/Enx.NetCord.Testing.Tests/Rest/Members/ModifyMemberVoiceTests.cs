@@ -41,8 +41,9 @@ public sealed class ModifyMemberVoiceTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 40032);
         Assert.Equal("Target user is not connected to voice.", exception.Error!.Message);
@@ -61,7 +62,14 @@ public sealed class ModifyMemberVoiceTests
         using var rest = discord.CreateRestClient();
 
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"mute":null,"deaf":null,"nick":"Ali"}"""), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct), Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"mute":null,"deaf":null,"nick":"Ali"}"""),
+                $"/guilds/{guild.Id}/members/{alice}",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal("Ali", json.RootElement.GetProperty("nick").GetString());
     }
@@ -80,7 +88,16 @@ public sealed class ModifyMemberVoiceTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        var updated = await client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.Muted = true; o.Deafened = true; }, cancellationToken: Ct);
+        var updated = await client.Rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o =>
+            {
+                o.Muted = true;
+                o.Deafened = true;
+            },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal((true, true), (updated.Muted, updated.Deafened));
@@ -102,7 +119,16 @@ public sealed class ModifyMemberVoiceTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        await client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.Muted = false; o.ChannelId = lounge.Id; }, cancellationToken: Ct);
+        await client.Rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o =>
+            {
+                o.Muted = false;
+                o.ChannelId = lounge.Id;
+            },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Empty(events);
@@ -152,7 +178,16 @@ public sealed class ModifyMemberVoiceTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        await client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.ChannelId = other; o.Muted = true; }, cancellationToken: Ct);
+        await client.Rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o =>
+            {
+                o.ChannelId = other;
+                o.Muted = true;
+            },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([$"member {alice} True False", $"voice {alice} {other} True False"], events);
@@ -179,7 +214,9 @@ public sealed class ModifyMemberVoiceTests
         string[] expected = muted ? [$"member {alice} True False", $"voice {alice}  True False"] : [$"voice {alice}  False False"];
         Assert.Equal(expected, events);
         Assert.Empty(client.Cache.Guilds[guild.Id].VoiceStates);
-        var again = await Assert.ThrowsAsync<RestException>(() => client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = false, cancellationToken: Ct));
+        var again = await Assert.ThrowsAsync<RestException>(() =>
+            client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = false, cancellationToken: Ct)
+        );
         AssertError(again, HttpStatusCode.BadRequest, 40032);
     }
 
@@ -221,11 +258,19 @@ public sealed class ModifyMemberVoiceTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        Task<GuildUser> Move(ulong channelId) => rest.ModifyGuildUserAsync(
-            guild.Id,
-            alice,
-            o => { o.ChannelId = channelId; o.Muted = true; o.Nickname = "Ali"; o.RoleIds = [moderators]; },
-            cancellationToken: Ct);
+        Task<GuildUser> Move(ulong channelId) =>
+            rest.ModifyGuildUserAsync(
+                guild.Id,
+                alice,
+                o =>
+                {
+                    o.ChannelId = channelId;
+                    o.Muted = true;
+                    o.Nickname = "Ali";
+                    o.RoleIds = [moderators];
+                },
+                cancellationToken: Ct
+            );
         var unknown = await Assert.ThrowsAsync<RestException>(() => Move(424242));
         var elsewhere = await Assert.ThrowsAsync<RestException>(() => Move(foreign));
         var notVoice = await Assert.ThrowsAsync<RestException>(() => Move(text));

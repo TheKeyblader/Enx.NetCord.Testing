@@ -28,14 +28,17 @@ public sealed class ReplyUpdateMentionsTests
         RestMessage? updated = null;
         RestMessage? edited = null;
 
-        await discord.Interactions.Button("go", alice, reply).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "picked"), cancellationToken: Ct);
-                updated = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
-                edited = await i.ModifyResponseAsync(m => m.Content = "confirmed", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("go", alice, reply)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "picked"), cancellationToken: Ct);
+                    updated = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
+                    edited = await i.ModifyResponseAsync(m => m.Content = "confirmed", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         ulong[] expected = ping ? [alice] : [];
         Assert.Equal("picked", updated!.Content);
@@ -62,27 +65,32 @@ public sealed class ReplyUpdateMentionsTests
         RestMessage? plain = null;
         RestMessage? edited = null;
 
-        await discord.Interactions.Button("go", alice, reply).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(
-                    InteractionCallback.ModifyMessage(m =>
-                    {
-                        m.Content = "picked";
-                        m.AllowedMentions = opposite;
-                    }),
-                    cancellationToken: Ct);
-                updated = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
-                plain = await i.ModifyResponseAsync(m => m.Content = "plain", cancellationToken: Ct);
-                edited = await i.ModifyResponseAsync(
-                    m =>
-                    {
-                        m.Content = "confirmed";
-                        m.AllowedMentions = opposite;
-                    },
-                    cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("go", alice, reply)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                        {
+                            m.Content = "picked";
+                            m.AllowedMentions = opposite;
+                        }),
+                        cancellationToken: Ct
+                    );
+                    updated = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
+                    plain = await i.ModifyResponseAsync(m => m.Content = "plain", cancellationToken: Ct);
+                    edited = await i.ModifyResponseAsync(
+                        m =>
+                        {
+                            m.Content = "confirmed";
+                            m.AllowedMentions = opposite;
+                        },
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         ulong[] asCreated = ping ? [alice] : [];
         ulong[] asAsked = ping ? [] : [alice];
@@ -110,17 +118,23 @@ public sealed class ReplyUpdateMentionsTests
                 o.Content = $"<@{bob}> @everyone";
                 o.AllowedMentions = AllowedMentionsProperties.None;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        await discord.Interactions.Button("go", alice, reply).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m =>
-                {
-                    m.Components = [Row(new ButtonProperties("go", "Again", ButtonStyle.Primary))];
-                    m.AllowedMentions = withAllowedMentions ? AllowedMentionsProperties.All : null;
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("go", alice, reply)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                        {
+                            m.Components = [Row(new ButtonProperties("go", "Again", ButtonStyle.Primary))];
+                            m.AllowedMentions = withAllowedMentions ? AllowedMentionsProperties.All : null;
+                        }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         var read = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
 
         Assert.Equal($"<@{bob}> @everyone", read.Content);
@@ -142,20 +156,27 @@ public sealed class ReplyUpdateMentionsTests
         using var rest = discord.CreateRestClient();
         var named = await rest.ModifyMessageAsync(general, reply, o => o.Content = $"<@{bob}> @everyone", cancellationToken: Ct);
 
-        await discord.Interactions.Button("go", alice, reply).ExecuteAsync(
-            async i =>
-            {
-                if (!sendsNull)
+        await discord
+            .Interactions.Button("go", alice, reply)
+            .ExecuteAsync(
+                async i =>
                 {
-                    await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
-                    return;
-                }
+                    if (!sendsNull)
+                    {
+                        await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
+                        return;
+                    }
 
-                using var body = new StringContent("""{"type":7,"data":{"content":null}}""", Encoding.UTF8, "application/json");
-                await using var stream = await rest.SendRequestAsync(
-                    HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+                    using var body = new StringContent("""{"type":7,"data":{"content":null}}""", Encoding.UTF8, "application/json");
+                    await using var stream = await rest.SendRequestAsync(
+                        HttpMethod.Post,
+                        body,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
         var read = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
 
         Assert.True(named.MentionEveryone);
@@ -170,19 +191,27 @@ public sealed class ReplyUpdateMentionsTests
 
     /// <summary>A reply of the bot, with a button, to a message of Alice; Bob is another member.</summary>
     private static (ulong Channel, ulong Alice, ulong Bob, ulong Reply) SeedReplyWithButton(
-        FakeDiscord discord, string content, bool ping, bool targetDeleted)
+        FakeDiscord discord,
+        string content,
+        bool ping,
+        bool targetDeleted
+    )
     {
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         var question = general.Message("question", alice);
-        var reply = general.Message(content, discord.ApplicationId, options: new()
-        {
-            ReplyTo = question,
-            MentionRepliedUser = ping,
-            Components = [Row(new ButtonProperties("go", "Go", ButtonStyle.Primary))],
-        });
+        var reply = general.Message(
+            content,
+            discord.ApplicationId,
+            options: new()
+            {
+                ReplyTo = question,
+                MentionRepliedUser = ping,
+                Components = [Row(new ButtonProperties("go", "Go", ButtonStyle.Primary))],
+            }
+        );
         if (targetDeleted)
         {
             general.DeleteMessage(question);

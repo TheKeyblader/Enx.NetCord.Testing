@@ -5,16 +5,25 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 
 public sealed class ExpectationEvaluatorTests
 {
-    private static EvaluationResult Evaluate(RestExpectation expectation, Rest.ProbeRestResponse response, Func<Ref, string?>? resolve = null) =>
-        ExpectationEvaluator.Evaluate(expectation, response, resolve ?? (_ => null));
+    private static EvaluationResult Evaluate(
+        RestExpectation expectation,
+        Rest.ProbeRestResponse response,
+        Func<Ref, string?>? resolve = null
+    ) => ExpectationEvaluator.Evaluate(expectation, response, resolve ?? (_ => null));
 
-    private static RestExpectation Min() => Expect.Status(400).Code(50035)
-        .FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.");
+    private static RestExpectation Min() =>
+        Expect
+            .Status(400)
+            .Code(50035)
+            .FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.");
 
     [Fact]
     public void Evaluate_ExactMatch_IsMatch()
     {
-        var result = Evaluate(Min(), Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."));
+        var result = Evaluate(
+            Min(),
+            Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")
+        );
 
         Assert.Equal(Verdict.Match, result.Verdict);
         Assert.Null(result.Alternative);
@@ -74,7 +83,10 @@ public sealed class ExpectationEvaluatorTests
     public void Evaluate_FieldErrorPresent_AcceptsAnyCode_AndMissingFieldIsMismatch()
     {
         var present = Expect.Status(400).FieldErrorPresent("name").FieldErrorPresent("type");
-        var both = Replies.Json(400, """{"code":50035,"errors":{"name":{"_errors":[{"code":"A","message":"m"}]},"type":{"_errors":[{"code":"B","message":"n"}]}}}""");
+        var both = Replies.Json(
+            400,
+            """{"code":50035,"errors":{"name":{"_errors":[{"code":"A","message":"m"}]},"type":{"_errors":[{"code":"B","message":"n"}]}}}"""
+        );
         var onlyName = Replies.FormError("name", "A", "m");
 
         Assert.Equal(Verdict.Match, Evaluate(present, both).Verdict);
@@ -87,7 +99,10 @@ public sealed class ExpectationEvaluatorTests
     public void Evaluate_NestedFieldPath_IsFound()
     {
         var expectation = Expect.Status(400).FieldError("data.components.0.label", "BASE_TYPE_REQUIRED");
-        var body = Replies.Json(400, """{"code":50035,"errors":{"data":{"components":{"0":{"label":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"Required"}]}}}}}}""");
+        var body = Replies.Json(
+            400,
+            """{"code":50035,"errors":{"data":{"components":{"0":{"label":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"Required"}]}}}}}}"""
+        );
 
         Assert.Equal(Verdict.Match, Evaluate(expectation, body).Verdict);
     }
@@ -96,7 +111,8 @@ public sealed class ExpectationEvaluatorTests
     public void Evaluate_BodyValues_AreComparedByPath()
     {
         var reference = new Ref(RefKind.Captured, "{dm}");
-        var expectation = Expect.Status(200)
+        var expectation = Expect
+            .Status(200)
             .WithBody("id", Json.Is(reference))
             .WithBody("type", Json.Is(1))
             .WithBody("name", Json.AbsentOrNull)
@@ -124,7 +140,8 @@ public sealed class ExpectationEvaluatorTests
     {
         Assert.Equal(
             "400, code 50035, errors.rate_limit_per_user: NUMBER_TYPE_MIN \"int value should be greater than or equal to 0.\"",
-            ExpectationEvaluator.Text(Min()));
+            ExpectationEvaluator.Text(Min())
+        );
     }
 
     [Fact]

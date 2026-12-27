@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing.Tests.State;
 /// </summary>
 public sealed class ReplyEditStateTests
 {
-    private static AllowedMentionsValue Allowed(bool repliedUser)
-        => new(ParseUsers: true, ParseRoles: true, ParseEveryone: true, Users: [], Roles: [], RepliedUser: repliedUser);
+    private static AllowedMentionsValue Allowed(bool repliedUser) =>
+        new(ParseUsers: true, ParseRoles: true, ParseEveryone: true, Users: [], Roles: [], RepliedUser: repliedUser);
 
     private static (FakeDiscord Discord, ulong Channel, ulong Alice, ulong Bob, ulong Question) SetUp()
     {
@@ -22,11 +22,20 @@ public sealed class ReplyEditStateTests
         return (discord, general.Id, alice, bob, general.Message("question", alice));
     }
 
-    private static IEnumerable<ulong> Edit(FakeDiscord discord, ulong channel, ulong message, string content, AllowedMentionsValue? allowed = null)
-        => discord.State.EditMessage(
+    private static IEnumerable<ulong> Edit(
+        FakeDiscord discord,
+        ulong channel,
+        ulong message,
+        string content,
+        AllowedMentionsValue? allowed = null
+    ) =>
+        discord
+            .State.EditMessage(
                 StateCaller.Fixture,
-                new EditMessageInput(channel, message, ChangeContent: true, Content: content, AllowedMentions: allowed))
-            .ValueOrThrow().MentionUserIds.AsEnumerable();
+                new EditMessageInput(channel, message, ChangeContent: true, Content: content, AllowedMentions: allowed)
+            )
+            .ValueOrThrow()
+            .MentionUserIds.AsEnumerable();
 
     [Theory]
     [InlineData(null, false, true)]
@@ -39,9 +48,18 @@ public sealed class ReplyEditStateTests
     {
         var (discord, channel, alice, bob, question) = SetUp();
         await using var _ = discord;
-        var reply = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            channel, bob, "answer", Reference: new MessageReferenceInput(question, null, true),
-            AllowedMentions: repliedUser is { } value ? Allowed(value) : null)).ValueOrThrow();
+        var reply = discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    channel,
+                    bob,
+                    "answer",
+                    Reference: new MessageReferenceInput(question, null, true),
+                    AllowedMentions: repliedUser is { } value ? Allowed(value) : null
+                )
+            )
+            .ValueOrThrow();
         if (targetDeleted)
         {
             discord.State.DeleteMessage(StateCaller.Fixture, channel, question).ValueOrThrow();
@@ -71,8 +89,12 @@ public sealed class ReplyEditStateTests
             "forward" => new MessageReferenceInput(question, channel, true, FakeDiscordState.ForwardReferenceType),
             _ => null,
         };
-        var message = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            channel, bob, kind == "forward" ? string.Empty : "hello", Reference: reference)).ValueOrThrow();
+        var message = discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(channel, bob, kind == "forward" ? string.Empty : "hello", Reference: reference)
+            )
+            .ValueOrThrow();
 
         // Even a replied_user that allows it has no one to mention.
         Assert.Empty(Edit(discord, channel, message.Id, "edited"));

@@ -13,7 +13,12 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 internal static class InteractionCallbackRefusals
 {
     // A refusal of the top level, to read the status and code of an InvalidComponents refusal from the catalog.
-    private static readonly ComponentsRefusal StatusProbe = new(MessageComponents.MaxActionRows + 1, MessageComponents.MaxActionRows, default, false);
+    private static readonly ComponentsRefusal StatusProbe = new(
+        MessageComponents.MaxActionRows + 1,
+        MessageComponents.MaxActionRows,
+        default,
+        false
+    );
 
     /// <summary>Gets the catalog error of a refusal: the body of the REST route's answer.</summary>
     /// <param name="refusal">The refusal.</param>
@@ -22,18 +27,26 @@ internal static class InteractionCallbackRefusals
     /// <param name="attachmentIndex">The position of the unknown attachment, for <see cref="InteractionCallbackRefusal.UnknownAttachment"/>.</param>
     /// <returns>The error.</returns>
     public static DiscordError ToError(
-        InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes, ComponentsRefusal? components = null, int attachmentIndex = 0) => refusal switch
+        InteractionCallbackRefusal refusal,
+        ImmutableArray<int> allowedTypes,
+        ComponentsRefusal? components = null,
+        int attachmentIndex = 0
+    ) =>
+        refusal switch
         {
             InteractionCallbackRefusal.UnknownAttachment => DiscordError.AttachmentNotFound(attachmentIndex, inData: true),
             InteractionCallbackRefusal.UnknownInteraction or InteractionCallbackRefusal.Expired => DiscordError.UnknownInteraction(),
             InteractionCallbackRefusal.AlreadyAcknowledged => DiscordError.InteractionAlreadyAcknowledged(),
-            InteractionCallbackRefusal.CallbackTypeNotAllowed => DiscordError.InvalidInteractionCallbackType(allowedTypes.IsDefault ? [] : allowedTypes),
+            InteractionCallbackRefusal.CallbackTypeNotAllowed => DiscordError.InvalidInteractionCallbackType(
+                allowedTypes.IsDefault ? [] : allowedTypes
+            ),
             InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
             InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
             InteractionCallbackRefusal.EmptyMessage => DiscordError.EmptyMessage(),
             InteractionCallbackRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
                 components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail."),
-                inData: true),
+                inData: true
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
         };
 

@@ -74,7 +74,9 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
             }
             catch (TimeoutException)
             {
-                throw new TimeoutException($"The tool did not arm {count} timer(s) of {dueTime} within {TestWait.Guard.TotalSeconds} s; armed: {Describe()}.");
+                throw new TimeoutException(
+                    $"The tool did not arm {count} timer(s) of {dueTime} within {TestWait.Guard.TotalSeconds} s; armed: {Describe()}."
+                );
             }
         }
     }
@@ -223,7 +225,9 @@ internal sealed class ScriptedOutbox
             }
             catch (TimeoutException)
             {
-                throw new TimeoutException($"The tool sent {Sent.Count} of the {count} expected messages within {TestWait.Guard.TotalSeconds} s.");
+                throw new TimeoutException(
+                    $"The tool sent {Sent.Count} of the {count} expected messages within {TestWait.Guard.TotalSeconds} s."
+                );
             }
         }
     }
@@ -289,7 +293,9 @@ internal static class VirtualTimeTask
 
             if (Stopwatch.GetElapsedTime(started) > Guard)
             {
-                throw new TimeoutException($"The task did not complete within {Guard.TotalSeconds} s ({advanced} of virtual time advanced); {world?.Describe() ?? "no scripted connection"}.");
+                throw new TimeoutException(
+                    $"The task did not complete within {Guard.TotalSeconds} s ({advanced} of virtual time advanced); {world?.Describe() ?? "no scripted connection"}."
+                );
             }
 
             await Task.Delay(1, CancellationToken.None);

@@ -32,10 +32,19 @@ public sealed class InteractionCallbackRouteTests
         return (discord, guild.Id, general.Id, alice);
     }
 
-    private static Task<InteractionResult> RespondAsync(FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties callback, bool withResponse = false)
-        => discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(
-            async i => Assert.Equal(withResponse, await i.SendResponseAsync(callback, withResponse, cancellationToken: Ct) is not null),
-            cancellationToken: Ct);
+    private static Task<InteractionResult> RespondAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties callback,
+        bool withResponse = false
+    ) =>
+        discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                async i => Assert.Equal(withResponse, await i.SendResponseAsync(callback, withResponse, cancellationToken: Ct) is not null),
+                cancellationToken: Ct
+            );
 
     [Fact]
     [Parity(CallbackRoute)]
@@ -48,17 +57,23 @@ public sealed class InteractionCallbackRouteTests
         using var subscription = discord.State.SubscribeGateway();
         using var rest = discord.CreateRestClient();
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = $"hi <@{alice}>",
-            Embeds = [new EmbedProperties { Title = "card" }],
-        }));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Message(
+                new InteractionMessageProperties { Content = $"hi <@{alice}>", Embeds = [new EmbedProperties { Title = "card" }] }
+            )
+        );
 
         var request = discord.Recorded.ShouldHaveRequestedOnce(CallbackRoute);
         Assert.Equal(HttpStatusCode.NoContent, request.StatusCode);
         Assert.Equal(result.InteractionId.ToString(CultureInfo.InvariantCulture), request.RouteParameters["interaction_id"]);
         var callback = result.Callback!;
-        Assert.Equal((InteractionCallbackType.Message, false, false, InteractionCallbackEntry.Rest), (callback.Type, callback.IsDeferred, callback.IsEphemeral, callback.Entry));
+        Assert.Equal(
+            (InteractionCallbackType.Message, false, false, InteractionCallbackEntry.Rest),
+            (callback.Type, callback.IsDeferred, callback.IsEphemeral, callback.Entry)
+        );
         var response = result.Response!;
         Assert.Equal($"hi <@{alice}>", response.Content);
         Assert.Equal(discord.ApplicationId, response.Author.Id);
@@ -81,15 +96,18 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = "secret",
-            Flags = MessageFlags.Ephemeral,
-        }));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral })
+        );
 
         Assert.True(result.Callback!.IsEphemeral);
         Assert.True(result.Response!.Flags.HasFlag(MessageFlags.Ephemeral));
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel, result.Response.Id, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageAsync(channel, result.Response.Id, cancellationToken: Ct)
+        );
         Assert.Equal(10008, unknown.Error!.Code);
         Assert.Empty(await rest.GetMessagesAsync(channel).ToListAsync(Ct));
     }
@@ -117,8 +135,18 @@ public sealed class InteractionCallbackRouteTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await RespondAsync(discord, alice, channel, InteractionCallback.Modal(
-            new ModalProperties("feedback", "Your feedback", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])));
+        var result = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            InteractionCallback.Modal(
+                new ModalProperties(
+                    "feedback",
+                    "Your feedback",
+                    [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                )
+            )
+        );
 
         Assert.Equal(("feedback", "Your feedback"), (result.Modal!.CustomId, result.Modal.Title));
         Assert.Null(result.Response);
@@ -133,9 +161,13 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         InteractionCallbackResponse? received = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i => received = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                    received = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         var request = discord.Recorded.ShouldHaveRequestedOnce(CallbackRoute);
         Assert.Equal(HttpStatusCode.OK, request.StatusCode);
@@ -159,18 +191,34 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            // NetCord would dereference the missing resource: the body is sent by hand, as the spec gives no resource to a defer.
-            using var body = Json("""{"type":5,"data":{"flags":64}}""");
-            await (await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", "?with_response=true", cancellationToken: Ct)).DisposeAsync();
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    // NetCord would dereference the missing resource: the body is sent by hand, as the spec gives no resource to a defer.
+                    using var body = Json("""{"type":5,"data":{"flags":64}}""");
+                    await (
+                        await rest.SendRequestAsync(
+                            HttpMethod.Post,
+                            body,
+                            $"/interactions/{i.Id}/{i.Token}/callback",
+                            "?with_response=true",
+                            cancellationToken: Ct
+                        )
+                    ).DisposeAsync();
+                },
+                cancellationToken: Ct
+            );
 
         var request = discord.Recorded.ShouldHaveRequestedOnce(CallbackRoute);
         Assert.Equal(HttpStatusCode.OK, request.StatusCode);
         var body = request.ResponseBody!.Value;
         var interaction = body.GetProperty("interaction");
-        Assert.Equal(result.Response!.Id.ToString(CultureInfo.InvariantCulture), interaction.GetProperty("response_message_id").GetString());
+        Assert.Equal(
+            result.Response!.Id.ToString(CultureInfo.InvariantCulture),
+            interaction.GetProperty("response_message_id").GetString()
+        );
         Assert.True(interaction.GetProperty("response_message_loading").GetBoolean());
         Assert.True(interaction.GetProperty("response_message_ephemeral").GetBoolean());
         Assert.False(body.TryGetProperty("resource", out var resource), $"Unexpected resource: {resource}");
@@ -185,11 +233,18 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         RestException? second = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
-            second = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
+                    second = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.BadRequest, 40060), (second!.StatusCode, second.Error!.Code));
         Assert.Equal("Interaction has already been acknowledged.", second.Error.Message);
@@ -197,7 +252,8 @@ public sealed class InteractionCallbackRouteTests
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
             (InteractionCallbackType.Message, HttpStatusCode.BadRequest, 40060, InteractionCallbackEntry.Rest),
-            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
         discord.Recorded.ShouldHaveRequested(CallbackRoute);
     }
 
@@ -212,11 +268,24 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
 
         // The Http transport answers inline: a REST callback sent first through another client takes the acknowledgement.
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            Assert.Null(await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("by rest"), cancellationToken: Ct));
-            await i.SendResponseAsync(InteractionCallback.Message("inline"), cancellationToken: Ct);
-        }, http, Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    Assert.Null(
+                        await rest.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.Message("by rest"),
+                            cancellationToken: Ct
+                        )
+                    );
+                    await i.SendResponseAsync(InteractionCallback.Message("inline"), cancellationToken: Ct);
+                },
+                http,
+                Ct
+            );
 
         Assert.Equal("by rest", result.Response!.Content);
         Assert.Equal(InteractionCallbackEntry.Rest, result.Callback!.Entry);
@@ -232,8 +301,9 @@ public sealed class InteractionCallbackRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionResponseAsync(424242, "no-such-token", InteractionCallback.Message("hi"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionResponseAsync(424242, "no-such-token", InteractionCallback.Message("hi"), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10062), (exception.StatusCode, exception.Error!.Code));
         Assert.Equal("Unknown interaction", exception.Error.Message);
@@ -250,12 +320,18 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            refused = await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token + "x", InteractionCallback.Message("hi"), cancellationToken: Ct));
-            Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("right token"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id, i.Token + "x", InteractionCallback.Message("hi"), cancellationToken: Ct)
+                    );
+                    Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("right token"), cancellationToken: Ct));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(10062, refused!.Error!.Code);
         Assert.Equal("right token", result.Response!.Content);
@@ -273,17 +349,27 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         RestException? late = null;
 
-        var result = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(3));
-            late = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("slow", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3));
+                    late = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.NotFound, 10062), (late!.StatusCode, late.Error!.Code));
         Assert.Null(result.Callback);
         Assert.Null(result.Response);
         var missed = Assert.Single(result.RejectedCallbacks);
-        Assert.Equal((10062, InteractionCallbackEntry.Rest, InteractionCallbackType.Message), (missed.ErrorCode, missed.Entry, missed.Type));
+        Assert.Equal(
+            (10062, InteractionCallbackEntry.Rest, InteractionCallbackType.Message),
+            (missed.ErrorCode, missed.Entry, missed.Type)
+        );
         Assert.Equal(TimeSpan.FromSeconds(3), missed.Elapsed);
     }
 
@@ -296,11 +382,16 @@ public sealed class InteractionCallbackRouteTests
         var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(3) - TimeSpan.FromTicks(1));
-            return i.SendResponseAsync(InteractionCallback.Message("just in time"), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("slow", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3) - TimeSpan.FromTicks(1));
+                    return i.SendResponseAsync(InteractionCallback.Message("just in time"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("just in time", result.Response!.Content);
         Assert.Empty(result.RejectedCallbacks);
@@ -326,9 +417,12 @@ public sealed class InteractionCallbackRouteTests
         };
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct)),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct)),
+                cancellationToken: Ct
+            );
 
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(refused!, "type")).Code);
         Assert.Null(result.Callback);
@@ -353,13 +447,18 @@ public sealed class InteractionCallbackRouteTests
             4 => InteractionCallback.Message("hi"),
             5 => InteractionCallback.DeferredMessage(),
             _ => InteractionCallback.Modal(
-                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
+                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])
+            ),
         };
         RestException? refused = null;
 
-        await discord.Interactions.SlashCommand("airhorn", alice, channel).Autocomplete("variant", "h").ExecuteAsync(
-            async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct)),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("airhorn", alice, channel)
+            .Autocomplete("variant", "h")
+            .ExecuteAsync(
+                async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct)),
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (refused!.StatusCode, refused.Error!.Code));
         var error = Assert.Single(FieldErrors(refused, "type"));
@@ -374,12 +473,17 @@ public sealed class InteractionCallbackRouteTests
     public void ToError_CallbackTypeNotAllowedForAPing_ListsTheSingleType1()
     {
         var error = InteractionCallbackRefusals.ToError(
-            InteractionCallbackRefusal.CallbackTypeNotAllowed, FakeDiscordState.AllowedCallbackTypes(InteractionKind.Ping));
+            InteractionCallbackRefusal.CallbackTypeNotAllowed,
+            FakeDiscordState.AllowedCallbackTypes(InteractionKind.Ping)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
         using var json = JsonDocument.Parse(error.ToJson());
         var type = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors")[0];
-        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (1,)."), (type.GetProperty("code").GetString(), type.GetProperty("message").GetString()));
+        Assert.Equal(
+            ("BASE_TYPE_CHOICES", "Value must be one of (1,)."),
+            (type.GetProperty("code").GetString(), type.GetProperty("message").GetString())
+        );
     }
 
     [Fact]
@@ -391,11 +495,18 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message(new string('a', 2001)), cancellationToken: Ct));
-            Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("short"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message(new string('a', 2001)), cancellationToken: Ct)
+                    );
+                    Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("short"), cancellationToken: Ct));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(refused!, "data", "content")).Code);
 
@@ -413,9 +524,15 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         RestException? refused = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct)
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50006), (refused!.StatusCode, refused.Error!.Code));
     }
@@ -430,12 +547,18 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
         RestException? refused = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            using var body = Json("{not json");
-            refused = await Assert.ThrowsAsync<RestException>(
-                () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json("{not json");
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50109), (refused!.StatusCode, refused.Error!.Code));
     }
@@ -449,8 +572,9 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
         using var body = Json("""{"type":1}""");
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/abc/token/callback", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/abc/token/callback", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "interaction_id")).Code);
     }
@@ -464,8 +588,9 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
         using var body = Json("{}");
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(exception, "type")).Code);
     }
@@ -481,14 +606,21 @@ public sealed class InteractionCallbackRouteTests
         using var interception = discord.Rest.Intercept(CallbackRoute, RestEffect.Error(HttpStatusCode.BadGateway));
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(1));
-            refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct));
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct)
+                    );
 
-            // The refusal was recorded one second after the creation: the time that passes afterwards does not move it.
-            clock.Advance(TimeSpan.FromSeconds(10));
-        }, cancellationToken: Ct);
+                    // The refusal was recorded one second after the creation: the time that passes afterwards does not move it.
+                    clock.Advance(TimeSpan.FromSeconds(10));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(HttpStatusCode.BadGateway, refused!.StatusCode);
         Assert.Null(result.Callback);
@@ -496,7 +628,8 @@ public sealed class InteractionCallbackRouteTests
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(
             (InteractionCallbackType.Message, HttpStatusCode.BadGateway, InteractionCallbackEntry.Rest),
-            (rejected.Type, rejected.StatusCode, rejected.Entry));
+            (rejected.Type, rejected.StatusCode, rejected.Entry)
+        );
         Assert.Equal(TimeSpan.FromSeconds(1), rejected.Elapsed);
     }
 
@@ -510,12 +643,19 @@ public sealed class InteractionCallbackRouteTests
         var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(3));
-            await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct));
-            clock.Advance(TimeSpan.FromSeconds(10));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("slow", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(3));
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct)
+                    );
+                    clock.Advance(TimeSpan.FromSeconds(10));
+                },
+                cancellationToken: Ct
+            );
 
         // The elapsed time is paired with the attempt by its key, not read again when the picture is taken (here 13 s after the creation).
         var missed = Assert.Single(result.RejectedCallbacks);
@@ -524,7 +664,10 @@ public sealed class InteractionCallbackRouteTests
 
         // A second picture, taken later still, gives the same value.
         using var rest = discord.CreateRestClient();
-        Assert.Equal(TimeSpan.FromSeconds(3), Assert.Single(discord.Interactions.TakeResult(result.InteractionId, rest).RejectedCallbacks).Elapsed);
+        Assert.Equal(
+            TimeSpan.FromSeconds(3),
+            Assert.Single(discord.Interactions.TakeResult(result.InteractionId, rest).RejectedCallbacks).Elapsed
+        );
     }
 
     [Fact]
@@ -536,9 +679,20 @@ public sealed class InteractionCallbackRouteTests
         await using var _ = discord;
         using var anonymous = discord.CreateAnonymousRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-            Assert.Null(await anonymous.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("anonymous"), cancellationToken: Ct)),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                    Assert.Null(
+                        await anonymous.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.Message("anonymous"),
+                            cancellationToken: Ct
+                        )
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.ShouldHaveRequestedOnce(CallbackRoute).StatusCode);
         Assert.Equal("anonymous", result.Response!.Content);
@@ -560,17 +714,25 @@ public sealed class InteractionCallbackRouteTests
         var callback = type == 4 ? InteractionCallback.Message("hi") : InteractionCallback.DeferredMessage();
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            await rest.DeleteChannelAsync(channel, cancellationToken: Ct);
-            refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await rest.DeleteChannelAsync(channel, cancellationToken: Ct);
+                    refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct));
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal((HttpStatusCode.NotFound, 10003), (refused!.StatusCode, refused.Error!.Code));
         Assert.Null(result.Callback);
         Assert.Null(result.Response);
         var rejected = Assert.Single(result.RejectedCallbacks);
-        Assert.Equal(((InteractionCallbackType?)type, HttpStatusCode.NotFound, 10003, InteractionCallbackEntry.Rest), (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+        Assert.Equal(
+            ((InteractionCallbackType?)type, HttpStatusCode.NotFound, 10003, InteractionCallbackEntry.Rest),
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry)
+        );
     }
 
     [Fact]
@@ -582,8 +744,9 @@ public sealed class InteractionCallbackRouteTests
         using var rest = discord.CreateRestClient();
         using var body = Json("""{"type":1}""");
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", "?with_response=maybe", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", "?with_response=maybe", cancellationToken: Ct)
+        );
 
         // Extrapolated from GET /guilds/{id}?with_counts=maybe, observed on Discord on 2026-12-03 (UR-004, second run).
         Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "with_response")).Code);

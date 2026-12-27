@@ -36,7 +36,10 @@ public sealed class CreateChannelInviteTests
         Assert.Equal(invite.Code, (await rest.GetInviteAsync(invite.Code, cancellationToken: Ct)).Code);
         Assert.Equal([invite.Code], (await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct)).Select(i => i.Code));
         var created = Assert.IsType<InviteCreated>(Assert.Single(Drain(subscription)));
-        Assert.Equal((invite.Code, guild.Id, general.Id, discord.ApplicationId), (created.Invite.Code, created.Invite.GuildId, created.Invite.ChannelId, created.Inviter!.Id));
+        Assert.Equal(
+            (invite.Code, guild.Id, general.Id, discord.ApplicationId),
+            (created.Invite.Code, created.Invite.GuildId, created.Invite.ChannelId, created.Inviter!.Id)
+        );
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/invites");
     }
 
@@ -50,9 +53,16 @@ public sealed class CreateChannelInviteTests
 
         var invite = await rest.CreateGuildChannelInviteAsync(
             general.Id,
-            new InviteProperties { MaxAge = 3600, MaxUses = 5, Temporary = true, Unique = true },
+            new InviteProperties
+            {
+                MaxAge = 3600,
+                MaxUses = 5,
+                Temporary = true,
+                Unique = true,
+            },
             new RestRequestProperties { AuditLogReason = "for the raid" },
-            Ct);
+            Ct
+        );
 
         Assert.Equal((3600, 5, true), (invite.MaxAge, invite.MaxUses, invite.Temporary));
         Assert.Equal(VirtualTimeProvider.DefaultNow.AddHours(1), invite.ExpiresAt);
@@ -139,7 +149,11 @@ public sealed class CreateChannelInviteTests
             var general = discord.Seed.Guild("Test").TextChannel("general");
             using var rest = discord.CreateRestClient();
             var first = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { Unique = true }, cancellationToken: Ct);
-            var second = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { Unique = true }, cancellationToken: Ct);
+            var second = await rest.CreateGuildChannelInviteAsync(
+                general.Id,
+                new InviteProperties { Unique = true },
+                cancellationToken: Ct
+            );
             return [first.Code, second.Code];
         }
 
@@ -162,9 +176,12 @@ public sealed class CreateChannelInviteTests
         await rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/channels/{general.Id}/invites", cancellationToken: Ct);
         await rest.SendRequestAsync(
             HttpMethod.Post,
-            Json("""{"max_age":null,"max_uses":null,"temporary":null,"unique":null,"target_type":null,"target_user_id":null,"role_ids":null,"target_user_ids":null}"""),
+            Json(
+                """{"max_age":null,"max_uses":null,"temporary":null,"unique":null,"target_type":null,"target_user_id":null,"role_ids":null,"target_user_ids":null}"""
+            ),
             $"/channels/{general.Id}/invites",
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var invites = await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct);
         var invite = Assert.Single(invites);
@@ -180,8 +197,21 @@ public sealed class CreateChannelInviteTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var longest = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 5184000, MaxUses = 100, Unique = true }, cancellationToken: Ct);
-        var overADocumentedWeek = await rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { MaxAge = 604801, Unique = true }, cancellationToken: Ct);
+        var longest = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties
+            {
+                MaxAge = 5184000,
+                MaxUses = 100,
+                Unique = true,
+            },
+            cancellationToken: Ct
+        );
+        var overADocumentedWeek = await rest.CreateGuildChannelInviteAsync(
+            general.Id,
+            new InviteProperties { MaxAge = 604801, Unique = true },
+            cancellationToken: Ct
+        );
 
         Assert.Equal((5184000, 100), (longest.MaxAge, longest.MaxUses));
         Assert.Equal(604801, overADocumentedWeek.MaxAge);
@@ -210,8 +240,9 @@ public sealed class CreateChannelInviteTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/channels/{general.Id}/invites", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/channels/{general.Id}/invites", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, path.Split('.')));
         Assert.Equal(code, error.Code);
@@ -228,10 +259,12 @@ public sealed class CreateChannelInviteTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var array = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("[]"), $"/channels/{general.Id}/invites", cancellationToken: Ct));
-        var malformed = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("{"), $"/channels/{general.Id}/invites", cancellationToken: Ct));
+        var array = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("[]"), $"/channels/{general.Id}/invites", cancellationToken: Ct)
+        );
+        var malformed = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("{"), $"/channels/{general.Id}/invites", cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (array.StatusCode, array.Error!.Code));
         Assert.Contains("MODEL_TYPE_CONVERT", discord.Recorded.Requests[^2].ResponseBody!.Value.GetRawText());
@@ -253,8 +286,9 @@ public sealed class CreateChannelInviteTests
             { new StringContent("1\n2\n"), "target_users_file", "target_users_file" },
         };
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{general.Id}/invites", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{general.Id}/invites", cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50109), (exception.StatusCode, exception.Error!.Code));
         Assert.Empty(await rest.GetGuildChannelInvitesAsync(general.Id, cancellationToken: Ct));
@@ -272,10 +306,12 @@ public sealed class CreateChannelInviteTests
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(424242, cancellationToken: Ct));
         var denied = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(elsewhere.Id, cancellationToken: Ct));
-        var invalidBodyOnUnknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_age":"x"}"""), $"/channels/424242/invites", cancellationToken: Ct));
-        var invalidBodyOnDenied = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_age":"x"}"""), $"/channels/{elsewhere.Id}/invites", cancellationToken: Ct));
+        var invalidBodyOnUnknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_age":"x"}"""), $"/channels/424242/invites", cancellationToken: Ct)
+        );
+        var invalidBodyOnDenied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_age":"x"}"""), $"/channels/{elsewhere.Id}/invites", cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -297,7 +333,9 @@ public sealed class CreateChannelInviteTests
         using var rest = discord.CreateRestClient();
 
         var inDm = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(dm.Id, cancellationToken: Ct));
-        var inCategory = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(category.Id, cancellationToken: Ct));
+        var inCategory = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelInviteAsync(category.Id, cancellationToken: Ct)
+        );
 
         AssertError(inDm, HttpStatusCode.Forbidden, 50003);
         AssertError(inCategory, HttpStatusCode.BadRequest, 50024);
@@ -318,11 +356,24 @@ public sealed class CreateChannelInviteTests
         using var rest = discord.CreateRestClient();
 
         var invite = await rest.CreateGuildChannelInviteAsync(
-            voice.Id, new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice }, cancellationToken: Ct);
-        var onText = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildChannelInviteAsync(text.Id, new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice }, cancellationToken: Ct));
-        var unknownUser = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildChannelInviteAsync(voice.Id, new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = 424242 }, cancellationToken: Ct));
+            voice.Id,
+            new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice },
+            cancellationToken: Ct
+        );
+        var onText = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelInviteAsync(
+                text.Id,
+                new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = alice },
+                cancellationToken: Ct
+            )
+        );
+        var unknownUser = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelInviteAsync(
+                voice.Id,
+                new InviteProperties { TargetType = InviteTargetType.Stream, TargetUserId = 424242 },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((InviteTargetType.Stream, alice), (invite.TargetType, invite.TargetUser!.Id));
         AssertError(onText, HttpStatusCode.BadRequest, 50024);
@@ -335,7 +386,14 @@ public sealed class CreateChannelInviteTests
     {
         await using var discord = CreateWithClock(out _);
         var guild = discord.Seed.Guild("Test");
-        ulong[] channels = [guild.TextChannel("t").Id, guild.AnnouncementChannel("a").Id, guild.VoiceChannel("v").Id, guild.StageChannel("s").Id, guild.ForumChannel("f").Id];
+        ulong[] channels =
+        [
+            guild.TextChannel("t").Id,
+            guild.AnnouncementChannel("a").Id,
+            guild.VoiceChannel("v").Id,
+            guild.StageChannel("s").Id,
+            guild.ForumChannel("f").Id,
+        ];
         using var rest = discord.CreateRestClient();
 
         foreach (var channel in channels)
@@ -355,8 +413,9 @@ public sealed class CreateChannelInviteTests
         using var subscription = discord.State.SubscribeGateway();
 
         await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelInviteAsync(category.Id, cancellationToken: Ct));
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_uses":500}"""), $"/channels/{category.Id}/invites", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"max_uses":500}"""), $"/channels/{category.Id}/invites", cancellationToken: Ct)
+        );
 
         Assert.Empty(Drain(subscription));
     }

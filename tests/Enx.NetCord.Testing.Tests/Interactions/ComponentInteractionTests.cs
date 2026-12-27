@@ -19,11 +19,23 @@ public sealed class ComponentInteractionTests
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Sends a message with these components as the response of a slash command, and returns its ID.</summary>
-    internal static async Task<ulong> PanelAsync(FakeDiscord discord, ulong user, ulong channel, params IMessageComponentProperties[] components)
+    internal static async Task<ulong> PanelAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        params IMessageComponentProperties[] components
+    )
     {
-        var result = await discord.Interactions.SlashCommand("panel", user, channel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = components }), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("panel", user, channel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = components }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         return result.Response!.Id;
     }
 
@@ -37,7 +49,8 @@ public sealed class ComponentInteractionTests
                 received = Assert.IsType<T>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
@@ -83,7 +96,10 @@ public sealed class ComponentInteractionTests
         var alice = guild.Member("alice");
         var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)));
 
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, panel), InteractionDelivery.Direct);
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.Button("confirm", alice, panel),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
         var data = root.GetProperty("data");
@@ -111,7 +127,11 @@ public sealed class ComponentInteractionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var panel = await PanelAsync(
-            discord, alice, general.Id, Row(new ButtonProperties("a", "A", ButtonStyle.Primary) { Id = 1 }, new ButtonProperties("b", "B", ButtonStyle.Primary)));
+            discord,
+            alice,
+            general.Id,
+            Row(new ButtonProperties("a", "A", ButtonStyle.Primary) { Id = 1 }, new ButtonProperties("b", "B", ButtonStyle.Primary))
+        );
 
         var received = await ReceiveAsync<ButtonInteraction>(discord.Interactions.Button("b", alice, panel));
 
@@ -151,8 +171,9 @@ public sealed class ComponentInteractionTests
         var panel = await PanelAsync(discord, alice, general.Id, (new StringMenuProperties("colors", [new("Red", "red")])));
         using var subscription = discord.State.SubscribeGateway();
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.StringMenu("colors", alice, panel, "purple")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.StringMenu("colors", alice, panel, "purple").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("'purple' is not an option", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Drain(subscription));
@@ -166,10 +187,18 @@ public sealed class ComponentInteractionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var panel = await PanelAsync(discord, alice, general.Id, (new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")])));
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            general.Id,
+            (new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")]))
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.StringMenu("colors", alice, panel, "red", "blue")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.StringMenu("colors", alice, panel, "red", "blue")
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("takes 1 to 1 values", refused.Message, StringComparison.Ordinal);
     }
@@ -224,8 +253,9 @@ public sealed class ComponentInteractionTests
         var other = discord.Seed.Guild("Other").Role("elsewhere");
         var panel = await PanelAsync(discord, alice, general.Id, (new RoleMenuProperties("roles")));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.RoleMenu("roles", alice, panel, other)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.RoleMenu("roles", alice, panel, other).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Fact]
@@ -241,12 +271,15 @@ public sealed class ComponentInteractionTests
         var mods = guild.Role("mods");
         var panel = await PanelAsync(discord, alice, general.Id, (new MentionableMenuProperties("ping") { MaxValues = 2 }));
 
-        var received = await ReceiveAsync<MentionableMenuInteraction>(discord.Interactions.MentionableMenu("ping", alice, panel, bob, mods));
+        var received = await ReceiveAsync<MentionableMenuInteraction>(
+            discord.Interactions.MentionableMenu("ping", alice, panel, bob, mods)
+        );
 
         Assert.Collection(
             received.Data.SelectedValues,
             first => Assert.Equal(bob, Assert.IsType<Mentionable.User>(first).Id),
-            second => Assert.Equal(mods, Assert.IsType<Mentionable.Role>(second).Id));
+            second => Assert.Equal(mods, Assert.IsType<Mentionable.Role>(second).Id)
+        );
     }
 
     [Fact]
@@ -259,7 +292,12 @@ public sealed class ComponentInteractionTests
         var general = guild.TextChannel("general");
         var news = guild.TextChannel("news");
         var alice = guild.Member("alice");
-        var panel = await PanelAsync(discord, alice, general.Id, (new ChannelMenuProperties("where") { ChannelTypes = [ChannelType.TextGuildChannel] }));
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            general.Id,
+            (new ChannelMenuProperties("where") { ChannelTypes = [ChannelType.TextGuildChannel] })
+        );
 
         var received = await ReceiveAsync<ChannelMenuInteraction>(discord.Interactions.ChannelMenu("where", alice, panel, news.Id));
 
@@ -276,10 +314,16 @@ public sealed class ComponentInteractionTests
         var general = guild.TextChannel("general");
         var voice = guild.VoiceChannel("voice");
         var alice = guild.Member("alice");
-        var panel = await PanelAsync(discord, alice, general.Id, (new ChannelMenuProperties("where") { ChannelTypes = [ChannelType.TextGuildChannel] }));
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            general.Id,
+            (new ChannelMenuProperties("where") { ChannelTypes = [ChannelType.TextGuildChannel] })
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ChannelMenu("where", alice, panel, voice.Id)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.ChannelMenu("where", alice, panel, voice.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("channel_types", refused.Message, StringComparison.Ordinal);
     }
@@ -292,10 +336,16 @@ public sealed class ComponentInteractionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true }));
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            general.Id,
+            Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Disabled = true })
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("confirm", alice, panel)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("disabled", refused.Message, StringComparison.Ordinal);
     }
@@ -308,10 +358,16 @@ public sealed class ComponentInteractionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("yes", "Yes", ButtonStyle.Success), new ButtonProperties("no", "No", ButtonStyle.Danger)));
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            general.Id,
+            Row(new ButtonProperties("yes", "Yes", ButtonStyle.Success), new ButtonProperties("no", "No", ButtonStyle.Danger))
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("maybe", alice, panel)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("maybe", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("'yes', 'no'", refused.Message, StringComparison.Ordinal);
     }
@@ -326,8 +382,9 @@ public sealed class ComponentInteractionTests
         var alice = guild.Member("alice");
         var panel = await PanelAsync(discord, alice, general.Id, (new StringMenuProperties("colors", [new("Red", "red")])));
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("colors", alice, panel)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("colors", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("is a string select, not a button", refused.Message, StringComparison.Ordinal);
     }
@@ -342,8 +399,9 @@ public sealed class ComponentInteractionTests
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("confirm", alice, message)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("confirm", alice, message).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("not by the application", refused.Message, StringComparison.Ordinal);
     }
@@ -357,8 +415,9 @@ public sealed class ComponentInteractionTests
         guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("confirm", alice, 123456789)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("confirm", alice, 123456789).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Fact]
@@ -371,18 +430,28 @@ public sealed class ComponentInteractionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
-        var shown = await discord.Interactions.SlashCommand("panel", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties
-            {
-                Content = "Only you",
-                Flags = MessageFlags.Ephemeral,
-                Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
-            }), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var shown = await discord
+            .Interactions.SlashCommand("panel", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = "Only you",
+                                Flags = MessageFlags.Ephemeral,
+                                Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         var panel = shown.Response!.Id;
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.Button("confirm", bob, panel)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("confirm", bob, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
         var received = await ReceiveAsync<ButtonInteraction>(discord.Interactions.Button("confirm", alice, panel));
 
         Assert.Contains("ephemeral", refused.Message, StringComparison.Ordinal);
@@ -401,11 +470,21 @@ public sealed class ComponentInteractionTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "Panel", Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))] },
-            cancellationToken: Ct);
+            new MessageProperties
+            {
+                Content = "Panel",
+                Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
+            },
+            cancellationToken: Ct
+        );
 
-        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, sent.Id), InteractionDelivery.Direct));
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, sent.Id), InteractionDelivery.Direct);
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, sent.Id), InteractionDelivery.Direct)
+        );
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.Button("confirm", alice, sent.Id),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
 
         // The channel routes record the components as an interaction does: checked, and shown in the message with their generated IDs.
@@ -423,13 +502,19 @@ public sealed class ComponentInteractionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var seeded = general.Message("Panel", discord.ApplicationId, options: new SeededMessageOptions
-        {
-            Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
-        });
+        var seeded = general.Message(
+            "Panel",
+            discord.ApplicationId,
+            options: new SeededMessageOptions { Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))] }
+        );
 
-        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct));
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, seeded), InteractionDelivery.Direct);
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct)
+        );
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.Button("confirm", alice, seeded),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
 
         // A seeded message records its components like a sent one: checked, with their generated IDs, shown in the message.
@@ -449,7 +534,9 @@ public sealed class ComponentInteractionTests
         var alice = guild.Member("alice");
         var seeded = general.Message("Panel", discord.ApplicationId);
 
-        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct));
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct)
+        );
 
         // Every message has a list of components, empty for a message that has none: a click on one it does not carry is refused.
         Assert.Contains("it has no component", refused.Message, StringComparison.Ordinal);
@@ -482,6 +569,8 @@ public sealed class ComponentInteractionTests
         Assert.Throws<ArgumentException>(() => discord.Interactions.StringMenu("ok", 1, 2, "a", "a"));
         Assert.Throws<ArgumentOutOfRangeException>(() => discord.Interactions.UserMenu("ok", 1, 2, 0));
         Assert.Throws<ArgumentException>(() => discord.Interactions.RoleMenu("ok", 1, 2, 3, 3));
-        Assert.Throws<ArgumentException>(() => discord.Interactions.StringMenu("ok", 1, 2, [.. Enumerable.Range(0, 26).Select(i => i.ToString(CultureInfo.InvariantCulture))]));
+        Assert.Throws<ArgumentException>(() =>
+            discord.Interactions.StringMenu("ok", 1, 2, [.. Enumerable.Range(0, 26).Select(i => i.ToString(CultureInfo.InvariantCulture))])
+        );
     }
 }

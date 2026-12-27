@@ -18,7 +18,14 @@ public sealed class SampleBotHarness : IAsyncDisposable
     private readonly ServiceProvider? _services;
 
     private SampleBotHarness(
-        FakeDiscord discord, FakeDiscordServices bot, ServiceProvider? services, ulong owner, ulong alice, ulong bob, SeededTextChannel general)
+        FakeDiscord discord,
+        FakeDiscordServices bot,
+        ServiceProvider? services,
+        ulong owner,
+        ulong alice,
+        ulong bob,
+        SeededTextChannel general
+    )
     {
         Discord = discord;
         Bot = bot;
@@ -86,7 +93,8 @@ public sealed class SampleBotHarness : IAsyncDisposable
         var modals = new ComponentInteractionService<ModalInteractionContext>();
         modals.AddModule<ModalModule>();
 
-        var builder = discord.Services()
+        var builder = discord
+            .Services()
             .AddApplicationCommands(commands)
             .AddComponentInteractions(buttons)
             .AddComponentInteractions(modals);

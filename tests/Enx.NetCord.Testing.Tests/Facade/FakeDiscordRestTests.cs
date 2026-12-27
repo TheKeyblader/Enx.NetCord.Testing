@@ -14,7 +14,9 @@ public sealed class FakeDiscordRestTests
     [Parity("0")]
     public async Task CreateRestClient_UnimplementedRouteInExplicitLenientMode_ReturnsDiscord404WithCodeZero()
     {
-        await using var discord = FacadeTestSupport.CreateWithoutHandlers(new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Lenient });
+        await using var discord = FacadeTestSupport.CreateWithoutHandlers(
+            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Lenient }
+        );
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetCurrentUserAsync(cancellationToken: Ct));
@@ -56,7 +58,9 @@ public sealed class FakeDiscordRestTests
     [Fact]
     public async Task CreateRestClient_UnimplementedRouteInStrictMode_ThrowsNotSupportedExceptionAndRecordsTheAttempt()
     {
-        await using var discord = FacadeTestSupport.CreateWithoutHandlers(new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict });
+        await using var discord = FacadeTestSupport.CreateWithoutHandlers(
+            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict }
+        );
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<NotSupportedException>(() => rest.GetCurrentUserAsync(cancellationToken: Ct));
@@ -73,8 +77,9 @@ public sealed class FakeDiscordRestTests
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict });
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<NotSupportedException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/this-route-does-not-exist", cancellationToken: Ct));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/this-route-does-not-exist", cancellationToken: Ct)
+        );
 
         Assert.Null(Assert.Single(discord.Journal.Snapshot()).StatusCode);
     }
@@ -83,7 +88,8 @@ public sealed class FakeDiscordRestTests
     public async Task CreateRestClient_ImplementedRouteInStrictMode_IsNotAffectedByStrictness()
     {
         await using var discord = FacadeTestSupport.CreateWithCurrentUserStandIn(
-            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict });
+            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict }
+        );
         using var rest = discord.CreateRestClient();
 
         Assert.NotNull(await rest.GetCurrentUserAsync(cancellationToken: Ct));

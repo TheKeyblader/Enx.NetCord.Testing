@@ -27,7 +27,8 @@ public sealed class InteractionComponentValidationTests
 
     private static ButtonProperties Confirm(string customId = "confirm") => new(customId, "Confirm", ButtonStyle.Success);
 
-    private static IMessageComponentProperties[] SixRows() => [.. Enumerable.Range(0, 6).Select(i => (IMessageComponentProperties)Row(Confirm($"b{i}")))];
+    private static IMessageComponentProperties[] SixRows() =>
+        [.. Enumerable.Range(0, 6).Select(i => (IMessageComponentProperties)Row(Confirm($"b{i}")))];
 
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
@@ -47,14 +48,24 @@ public sealed class InteractionComponentValidationTests
     }
 
     // Runs a slash command whose handler sends an initial response, and keeps the NetCord interaction for the token routes.
-    private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(FakeDiscord discord, ulong user, ulong channel, string content = "pong")
+    private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        string content = "pong"
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(i =>
-        {
-            kept = i;
-            return i.SendResponseAsync(InteractionCallback.Message(content), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(InteractionCallback.Message(content), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (result, kept);
     }
 
@@ -69,14 +80,24 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         RestException? refused = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i =>
-            {
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "x", Components = SixRows() }), cancellationToken: Ct));
-                await i.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties { Content = "ok", Components = [Row(Confirm())] }), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.Message(new InteractionMessageProperties { Content = "x", Components = SixRows() }),
+                            cancellationToken: Ct
+                        )
+                    );
+                    await i.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Content = "ok", Components = [Row(Confirm())] }),
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(refused!, "BASE_TYPE_MAX_LENGTH", "data", "components");
         Assert.Equal("ok", result.Response!.Content);
@@ -95,16 +116,25 @@ public sealed class InteractionComponentValidationTests
         using var rest = discord.CreateRestClient();
         RestException? refused = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i =>
-            {
-                using var body = Json("""{"type":4,"data":{"content":"x","components":[{"type":1,"components":[{"type":2,"style":1,"custom_id":"a"},{"type":2,"style":1,"custom_id":"a"},{"type":2,"style":5}]}]}}""");
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json(
+                        """{"type":4,"data":{"content":"x","components":[{"type":1,"components":[{"type":2,"style":1,"custom_id":"a"},{"type":2,"style":1,"custom_id":"a"},{"type":2,"style":5}]}]}}"""
+                    );
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
-        Assert.Equal("COMPONENT_CUSTOM_ID_DUPLICATED", Assert.Single(FieldErrors(refused!, "data", "components", "0", "components", "1", "custom_id")).Code);
+        Assert.Equal(
+            "COMPONENT_CUSTOM_ID_DUPLICATED",
+            Assert.Single(FieldErrors(refused!, "data", "components", "0", "components", "1", "custom_id")).Code
+        );
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(refused!, "data", "components", "0", "components", "2", "url")).Code);
     }
 
@@ -120,14 +150,18 @@ public sealed class InteractionComponentValidationTests
         using var rest = discord.CreateRestClient();
         RestException? refused = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            async i =>
-            {
-                using var body = Json("""{"type":5,"data":{"components":[{"type":10,"content":"x"}]}}""");
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json("""{"type":5,"data":{"components":[{"type":10,"content":"x"}]}}""");
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(refused!, "UNION_TYPE_CHOICES", "data", "components", "0", "type");
     }
@@ -141,15 +175,26 @@ public sealed class InteractionComponentValidationTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
-                {
-                    Flags = MessageFlags.IsComponentsV2,
-                    Components = [new TextDisplayProperties("title"), new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())])],
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Flags = MessageFlags.IsComponentsV2,
+                                Components =
+                                [
+                                    new TextDisplayProperties("title"),
+                                    new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())]),
+                                ],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(2, result.Response!.Components.Count);
         Assert.True(result.Response.Flags.HasFlag(MessageFlags.IsComponentsV2));
@@ -168,25 +213,33 @@ public sealed class InteractionComponentValidationTests
         var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
         RestException? refused = null;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(
-                        InteractionCallback.ModifyMessage(m =>
-                        {
-                            m.Content = "changed";
-                            m.Components = [Row(Confirm("same"), Confirm("same"))];
-                        }),
-                        cancellationToken: Ct));
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.ModifyMessage(m =>
+                            {
+                                m.Content = "changed";
+                                m.Components = [Row(Confirm("same"), Confirm("same"))];
+                            }),
+                            cancellationToken: Ct
+                        )
+                    );
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(refused!, "COMPONENT_CUSTOM_ID_DUPLICATED", "data", "components", "0", "components", "1", "custom_id");
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.Equal("Panel", read.Content);
-        Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Equal(
+            "confirm",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId
+        );
     }
 
     [Fact]
@@ -202,15 +255,19 @@ public sealed class InteractionComponentValidationTests
         var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
         RestException? refused = null;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                using var body = Json("""{"type":7,"data":{"content":"changed","attachments":[{"id":"424242"}]}}""");
-                refused = await Assert.ThrowsAsync<RestException>(
-                    () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json("""{"type":7,"data":{"content":"changed","attachments":[{"id":"424242"}]}}""");
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(refused!, "ATTACHMENT_NOT_FOUND", "data", "attachments", "0");
         var rejected = Assert.Single(result.RejectedCallbacks);
@@ -228,8 +285,12 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "x", Components = SixRows() }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync(
+                new InteractionMessageProperties { Content = "x", Components = SixRows() },
+                cancellationToken: Ct
+            )
+        );
 
         AssertRefused(exception, "BASE_TYPE_MAX_LENGTH", "components");
         Assert.Empty(discord.Interactions.GetResult(first.InteractionId).Followups);
@@ -245,9 +306,17 @@ public sealed class InteractionComponentValidationTests
         var (first, interaction) = await RespondAsync(discord, alice, channel);
 
         var legacy = await interaction.SendFollowupMessageAsync(
-            new InteractionMessageProperties { Content = "panel", Components = [Row(Confirm(), new LinkButtonProperties("https://example.com", "Docs"))] }, cancellationToken: Ct);
+            new InteractionMessageProperties
+            {
+                Content = "panel",
+                Components = [Row(Confirm(), new LinkButtonProperties("https://example.com", "Docs"))],
+            },
+            cancellationToken: Ct
+        );
         var v2 = await interaction.SendFollowupMessageAsync(
-            new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("hello")] }, cancellationToken: Ct);
+            new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Components = [new TextDisplayProperties("hello")] },
+            cancellationToken: Ct
+        );
 
         Assert.Single(legacy.Components);
         Assert.Single(v2.Components);
@@ -264,14 +333,16 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.ModifyResponseAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyResponseAsync(
                 o =>
                 {
                     o.Content = "changed";
                     o.Components = [Row(new ButtonProperties(new string('a', 101), "x", ButtonStyle.Primary))];
                 },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         AssertRefused(exception, "BASE_TYPE_BAD_LENGTH", "components", "0", "components", "0", "custom_id");
         Assert.Equal("pong", discord.Interactions.GetResult(first.InteractionId).Response!.Content);
@@ -303,13 +374,18 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (_, interaction) = await RespondAsync(discord, alice, channel);
-        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "more" }, cancellationToken: Ct);
+        var followup = await interaction.SendFollowupMessageAsync(
+            new InteractionMessageProperties { Content = "more" },
+            cancellationToken: Ct
+        );
         const string Body = """{"flags":32768,"components":[{"type":2,"style":1,"custom_id":"a"}]}""";
 
         async Task<RestException> PatchAsync(FormattableString route)
         {
             using var body = Json(Body);
-            return await Assert.ThrowsAsync<RestException>(() => rest.SendRequestAsync(HttpMethod.Patch, body, route, cancellationToken: Ct));
+            return await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendRequestAsync(HttpMethod.Patch, body, route, cancellationToken: Ct)
+            );
         }
 
         var original = await PatchAsync($"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original");
@@ -331,8 +407,9 @@ public sealed class InteractionComponentValidationTests
         var (_, interaction) = await RespondAsync(discord, alice, channel);
         using var body = Json("""{"content":"x","components":[{"type":10,"content":"hello"}]}""");
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", cancellationToken: Ct)
+        );
 
         AssertRefused(exception, "UNION_TYPE_CHOICES", "components", "0", "type");
     }
@@ -342,8 +419,9 @@ public sealed class InteractionComponentValidationTests
     private static async Task<RestException> RawFailingAsync(RestClient rest, HttpMethod method, string route, string json)
     {
         using var body = Json(json);
-        return await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(method, body, FormattableStringFactory.Create(route), cancellationToken: Ct));
+        return await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(method, body, FormattableStringFactory.Create(route), cancellationToken: Ct)
+        );
     }
 
     private static async Task<JsonDocument> RawAsync(RestClient rest, HttpMethod method, string route, string json)
@@ -367,16 +445,24 @@ public sealed class InteractionComponentValidationTests
         RestException? sixRows = null;
         RestException? text = null;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                sixRows = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Components = SixRows()), cancellationToken: Ct));
-                text = await RawFailingAsync(
-                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"components":[{"type":10,"content":"hello"}]}}""");
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    sixRows = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Components = SixRows()), cancellationToken: Ct)
+                    );
+                    text = await RawFailingAsync(
+                        rest,
+                        HttpMethod.Post,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        """{"type":7,"data":{"components":[{"type":10,"content":"hello"}]}}"""
+                    );
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(sixRows!, "BASE_TYPE_MAX_LENGTH", "data", "components");
         AssertRefused(text!, "UNION_TYPE_CHOICES", "data", "components", "0", "type");
@@ -384,7 +470,10 @@ public sealed class InteractionComponentValidationTests
         // Both refusals were decided by the state: status and code come from the catalog (InteractionCallbackRefusals.StatusOf).
         Assert.Equal([(400, 50035), (400, 50035)], result.RejectedCallbacks.Select(r => ((int)r.StatusCode, r.ErrorCode)));
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
-        Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Equal(
+            "confirm",
+            Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId
+        );
         Assert.Null(read.EditedAt);
     }
 
@@ -397,25 +486,35 @@ public sealed class InteractionComponentValidationTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
-        var created = await discord.Interactions.SlashCommand("panel", alice, channel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
-                {
-                    Flags = MessageFlags.IsComponentsV2,
-                    Components = [new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())])],
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var created = await discord
+            .Interactions.SlashCommand("panel", alice, channel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Flags = MessageFlags.IsComponentsV2,
+                                Components = [new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())])],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         var panel = created.Response!.Id;
 
         // No flags in data: a text display is allowed at the top level of a stored Components V2 message, and the flag stays.
-        var updated = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                using var body = Json("""{"type":7,"data":{"components":[{"type":10,"content":"updated"}]}}""");
-                await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var updated = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json("""{"type":7,"data":{"components":[{"type":10,"content":"updated"}]}}""");
+                    await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.True(read.Flags.HasFlag(MessageFlags.IsComponentsV2));
@@ -434,8 +533,14 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (first, interaction) = await RespondAsync(discord, alice, channel);
-        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "more" }, cancellationToken: Ct);
-        var sixRows = string.Join(",", Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}"""));
+        var followup = await interaction.SendFollowupMessageAsync(
+            new InteractionMessageProperties { Content = "more" },
+            cancellationToken: Ct
+        );
+        var sixRows = string.Join(
+            ",",
+            Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}""")
+        );
         var original = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original";
         var message = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{followup.Id}";
 
@@ -464,18 +569,26 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         Interaction kept = null!;
-        var first = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i =>
-            {
-                kept = i;
-                return i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var first = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         var original = $"/webhooks/{discord.ApplicationId}/{kept.Token}/messages/@original";
 
         // "You must do that with the edit original response endpoint" (receiving-and-responding.mdx): the flag is set by the edit, then kept.
         using var set = await RawAsync(rest, HttpMethod.Patch, original, """{"flags":32768,"components":[{"type":10,"content":"v2"}]}""");
-        using var next = await RawAsync(rest, HttpMethod.Patch, original, """{"components":[{"type":10,"content":"still v2"},{"type":10,"content":"two"}]}""");
+        using var next = await RawAsync(
+            rest,
+            HttpMethod.Patch,
+            original,
+            """{"components":[{"type":10,"content":"still v2"},{"type":10,"content":"two"}]}"""
+        );
         var button = await RawFailingAsync(rest, HttpMethod.Patch, original, """{"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
 
         Assert.Equal(32768, set.RootElement.GetProperty("flags").GetInt32() & 32768);
@@ -501,26 +614,56 @@ public sealed class InteractionComponentValidationTests
         RestException? content = null;
         RestException? embeds = null;
 
-        var result = await discord.Interactions.SlashCommand("panel", alice, channel).ExecuteAsync(
-            async i =>
-            {
-                content = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(
-                        InteractionCallback.Message(new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] }),
-                        cancellationToken: Ct));
-                embeds = await Assert.ThrowsAsync<RestException>(
-                    () => i.SendResponseAsync(
-                        InteractionCallback.Message(new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Embeds = [new EmbedProperties { Title = "legacy" }], Components = [new TextDisplayProperties("v2")] }),
-                        cancellationToken: Ct));
-                await i.SendResponseAsync(
-                    InteractionCallback.Message(new InteractionMessageProperties
-                    {
-                        Flags = MessageFlags.IsComponentsV2,
-                        Components = [new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png")) { new TextDisplayProperties("v2") }],
-                    }),
-                    cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("panel", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    content = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.Message(
+                                new InteractionMessageProperties
+                                {
+                                    Flags = MessageFlags.IsComponentsV2,
+                                    Content = "legacy",
+                                    Components = [new TextDisplayProperties("v2")],
+                                }
+                            ),
+                            cancellationToken: Ct
+                        )
+                    );
+                    embeds = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(
+                            InteractionCallback.Message(
+                                new InteractionMessageProperties
+                                {
+                                    Flags = MessageFlags.IsComponentsV2,
+                                    Embeds = [new EmbedProperties { Title = "legacy" }],
+                                    Components = [new TextDisplayProperties("v2")],
+                                }
+                            ),
+                            cancellationToken: Ct
+                        )
+                    );
+                    await i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Flags = MessageFlags.IsComponentsV2,
+                                Components =
+                                [
+                                    new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png"))
+                                    {
+                                        new TextDisplayProperties("v2"),
+                                    },
+                                ],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(content!, LegacyCode, "data", "content");
         AssertRefused(embeds!, LegacyCode, "data", "embeds");
@@ -539,10 +682,17 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.SendFollowupMessageAsync(
-                new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] },
-                cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync(
+                new InteractionMessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Content = "legacy",
+                    Components = [new TextDisplayProperties("v2")],
+                },
+                cancellationToken: Ct
+            )
+        );
 
         AssertRefused(exception, LegacyCode, "content");
         Assert.Empty(discord.Interactions.GetResult(first.InteractionId).Followups);
@@ -559,13 +709,21 @@ public sealed class InteractionComponentValidationTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (first, interaction) = await RespondAsync(discord, alice, channel);
-        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "more" }, cancellationToken: Ct);
+        var followup = await interaction.SendFollowupMessageAsync(
+            new InteractionMessageProperties { Content = "more" },
+            cancellationToken: Ct
+        );
         var original = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original";
         var message = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{followup.Id}";
         const string Components = "\"components\":[{\"type\":10,\"content\":\"v2\"}]";
 
         var originalRefused = await RawFailingAsync(rest, HttpMethod.Patch, original, "{\"flags\":32768," + Components + "}");
-        var messageRefused = await RawFailingAsync(rest, HttpMethod.Patch, message, "{\"flags\":32768,\"content\":\"still\"," + Components + "}");
+        var messageRefused = await RawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            message,
+            "{\"flags\":32768,\"content\":\"still\"," + Components + "}"
+        );
         var flagOnly = await RawFailingAsync(rest, HttpMethod.Patch, original, """{"flags":32768}""");
 
         AssertRefused(originalRefused, LegacyCode, "content");
@@ -593,14 +751,21 @@ public sealed class InteractionComponentValidationTests
         var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
         RestException? late = null;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-                late = await RawFailingAsync(
-                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}}""");
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                    late = await RawFailingAsync(
+                        rest,
+                        HttpMethod.Post,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        """{"type":7,"data":{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}}"""
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(HttpStatusCode.BadRequest, late!.StatusCode);
         Assert.Equal(40060, late.Error!.Code);
@@ -620,8 +785,18 @@ public sealed class InteractionComponentValidationTests
         var (_, interaction) = await RespondAsync(discord, alice, channel);
         const string Body = """{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}""";
 
-        var badToken = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/not-a-token/messages/@original", Body);
-        var unknownMessage = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{ulong.MaxValue / 2}", Body);
+        var badToken = await RawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/webhooks/{discord.ApplicationId}/not-a-token/messages/@original",
+            Body
+        );
+        var unknownMessage = await RawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{ulong.MaxValue / 2}",
+            Body
+        );
 
         Assert.Equal(401, (int)badToken.StatusCode);
         Assert.Equal(50027, badToken.Error!.Code);
@@ -642,14 +817,21 @@ public sealed class InteractionComponentValidationTests
         var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
         RestException? refused = null;
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                refused = await RawFailingAsync(
-                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"flags":32768,"components":[{"type":10,"content":"v2"}]}}""");
-                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    refused = await RawFailingAsync(
+                        rest,
+                        HttpMethod.Post,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        """{"type":7,"data":{"flags":32768,"components":[{"type":10,"content":"v2"}]}}"""
+                    );
+                    await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertRefused(refused!, LegacyCode, "data", "content");
         Assert.Single(result.RejectedCallbacks);

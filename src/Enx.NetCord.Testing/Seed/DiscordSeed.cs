@@ -53,7 +53,10 @@ public sealed class DiscordSeed
         _fake.ThrowIfDisposed();
         if (ownerId == _fake.ApplicationId && !withBot)
         {
-            throw new ArgumentException("The bot cannot own a guild it does not join: pass withBot: true or another owner.", nameof(ownerId));
+            throw new ArgumentException(
+                "The bot cannot own a guild it does not join: pass withBot: true or another owner.",
+                nameof(ownerId)
+            );
         }
 
         var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(new CreateGuildInput(name, id, ownerId, WithBot: withBot)));
@@ -107,8 +110,8 @@ public sealed class DiscordSeed
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
-    public void SetPresence(ulong userId, UserStatusType status, SeededPresenceOptions? options = null)
-        => SeedGuard.SetPresence(_fake, userId, status, options);
+    public void SetPresence(ulong userId, UserStatusType status, SeededPresenceOptions? options = null) =>
+        SeedGuard.SetPresence(_fake, userId, status, options);
 
     /// <summary>Opens the DM channel between the bot and a user, or finds the one already open; returns its handle.</summary>
     /// <remarks>
@@ -137,7 +140,8 @@ public sealed class DiscordSeed
         if (!created && id is { } requested && requested != channel.Id)
         {
             throw new InvalidOperationException(
-                $"The DM channel with user {userId} is already open as {channel.Id}; the explicit ID {requested} cannot apply to it.");
+                $"The DM channel with user {userId} is already open as {channel.Id}; the explicit ID {requested} cannot apply to it."
+            );
         }
 
         return new SeededDMChannel(_fake, channel.Id);
@@ -178,14 +182,18 @@ public sealed class DiscordSeed
         {
             throw new ArgumentException(
                 "The bot is not part of a DM between two users: use DMChannel(userId) for the DM between the bot and a user.",
-                userId == _fake.ApplicationId ? nameof(userId) : nameof(otherUserId));
+                userId == _fake.ApplicationId ? nameof(userId) : nameof(otherUserId)
+            );
         }
 
-        var (channel, created) = SeedGuard.Unwrap(_fake.State.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(userId, otherUserId, id)));
+        var (channel, created) = SeedGuard.Unwrap(
+            _fake.State.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(userId, otherUserId, id))
+        );
         if (!created && id is { } requested && requested != channel.Id)
         {
             throw new InvalidOperationException(
-                $"The DM channel between users {userId} and {otherUserId} is already open as {channel.Id}; the explicit ID {requested} cannot apply to it.");
+                $"The DM channel between users {userId} and {otherUserId} is already open as {channel.Id}; the explicit ID {requested} cannot apply to it."
+            );
         }
 
         return new SeededDMChannel(_fake, channel.Id);
@@ -232,7 +240,8 @@ public sealed class DiscordSeed
                 withBot
                     ? $"A group DM has between 1 and {FakeDiscordState.MaxGroupDmRecipients} recipients besides the bot."
                     : $"A group DM without the bot has between 1 and {FakeDiscordState.MaxGroupDmParticipants} participants.",
-                nameof(recipients));
+                nameof(recipients)
+            );
         }
 
         if (list.Distinct().Count() != list.Count)
@@ -246,7 +255,8 @@ public sealed class DiscordSeed
                 withBot
                     ? "The bot is a participant of every group DM, not one of its recipients."
                     : "The bot is not part of this group DM: it cannot be one of its recipients.",
-                nameof(recipients));
+                nameof(recipients)
+            );
         }
 
         if (name is not null)
@@ -255,7 +265,10 @@ public sealed class DiscordSeed
             if (length is < 1 or > FakeDiscordState.MaxChannelNameLength)
             {
                 throw new ArgumentOutOfRangeException(
-                    nameof(name), length, $"A group DM name is between 1 and {FakeDiscordState.MaxChannelNameLength} characters long.");
+                    nameof(name),
+                    length,
+                    $"A group DM name is between 1 and {FakeDiscordState.MaxChannelNameLength} characters long."
+                );
             }
         }
 

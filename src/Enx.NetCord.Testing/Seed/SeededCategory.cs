@@ -32,8 +32,8 @@ public sealed class SeededCategory
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The category or the guild no longer exists, the category or the guild is full, or the ID was already assigned.</exception>
-    public SeededTextChannel TextChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildText, name, id, options).Id);
+    public SeededTextChannel TextChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildText, name, id, options).Id);
 
     /// <summary>Creates an announcement channel in this category and returns its handle.</summary>
     /// <remarks>
@@ -50,8 +50,8 @@ public sealed class SeededCategory
     /// <exception cref="ArgumentException">An option has no object for an announcement channel (a nonzero slowmode).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The category or the guild no longer exists, the category or the guild is full, or the ID was already assigned.</exception>
-    public SeededTextChannel AnnouncementChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildAnnouncement, name, id, options).Id);
+    public SeededTextChannel AnnouncementChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildAnnouncement, name, id, options).Id);
 
     /// <summary>Creates a voice channel in this category and returns its handle.</summary>
     /// <param name="name">The channel name.</param>
@@ -63,8 +63,8 @@ public sealed class SeededCategory
     /// <exception cref="ArgumentException">An option has no object for a voice channel (a topic).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The category or the guild no longer exists, the category or the guild is full, or the ID was already assigned.</exception>
-    public SeededVoiceChannel VoiceChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildVoice, name, id, options).Id);
+    public SeededVoiceChannel VoiceChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildVoice, name, id, options).Id);
 
     /// <summary>Creates a stage channel in this category and returns its handle.</summary>
     /// <param name="name">The channel name.</param>
@@ -76,8 +76,8 @@ public sealed class SeededCategory
     /// <exception cref="ArgumentException">An option has no object for a stage channel (a topic).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The category or the guild no longer exists, the category or the guild is full, or the ID was already assigned.</exception>
-    public SeededVoiceChannel StageChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildStageVoice, name, id, options).Id);
+    public SeededVoiceChannel StageChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildStageVoice, name, id, options).Id);
 
     /// <summary>Creates a forum channel in this category and returns its handle.</summary>
     /// <param name="name">The channel name.</param>
@@ -88,9 +88,9 @@ public sealed class SeededCategory
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The category or the guild no longer exists, the category or the guild is full, or the ID was already assigned.</exception>
-    public SeededForumChannel ForumChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildForum, name, id, options).Id);
+    public SeededForumChannel ForumChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildForum, name, id, options).Id);
 
-    private ChannelSnapshot Create(ChannelKind kind, string name, ulong? id, SeededChannelOptions? options)
-        => SeedChannels.Create(_fake, _guildId, Id, kind, name, id, options);
+    private ChannelSnapshot Create(ChannelKind kind, string name, ulong? id, SeededChannelOptions? options) =>
+        SeedChannels.Create(_fake, _guildId, Id, kind, name, id, options);
 }

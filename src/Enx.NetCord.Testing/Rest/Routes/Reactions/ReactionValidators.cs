@@ -51,20 +51,22 @@ internal static class ReactionValidators
     /// <summary>Assembles the route of <c>DELETE …/reactions</c>.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ReactionsRoute"/> payload.</returns>
-    public static RestValidation ValidateMessageRoute(FakeRestRequest request)
-        => RestValidation.Valid(new ReactionsRoute(request.Scope.Id, request.GetRouteId("message_id")));
+    public static RestValidation ValidateMessageRoute(FakeRestRequest request) =>
+        RestValidation.Valid(new ReactionsRoute(request.Scope.Id, request.GetRouteId("message_id")));
 
     /// <summary>Assembles the route of a request on one emoji (the <c>PUT</c> and the <c>DELETE</c>s that name it).</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ReactionEmojiRoute"/> payload.</returns>
-    public static RestValidation ValidateEmojiRoute(FakeRestRequest request)
-        => RestValidation.Valid(new ReactionEmojiRoute(request.Scope.Id, request.GetRouteId("message_id"), ReadEmoji(request)));
+    public static RestValidation ValidateEmojiRoute(FakeRestRequest request) =>
+        RestValidation.Valid(new ReactionEmojiRoute(request.Scope.Id, request.GetRouteId("message_id"), ReadEmoji(request)));
 
     /// <summary>Assembles the route of <c>DELETE …/reactions/{emoji_name}/{user_id}</c>.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ReactionUserRoute"/> payload.</returns>
-    public static RestValidation ValidateUserRoute(FakeRestRequest request)
-        => RestValidation.Valid(new ReactionUserRoute(request.Scope.Id, request.GetRouteId("message_id"), ReadEmoji(request), request.GetRouteId("user_id")));
+    public static RestValidation ValidateUserRoute(FakeRestRequest request) =>
+        RestValidation.Valid(
+            new ReactionUserRoute(request.Scope.Id, request.GetRouteId("message_id"), ReadEmoji(request), request.GetRouteId("user_id"))
+        );
 
     /// <summary>Assembles the request of <c>GET …/reactions/{emoji_name}</c> from its route and the query <see cref="ReadWindow"/> parsed.</summary>
     /// <param name="request">The request.</param>
@@ -73,7 +75,15 @@ internal static class ReactionValidators
     {
         var window = request.GetQueryPayload<ReactionWindow>();
         return RestValidation.Valid(
-            new ReactionListQuery(request.Scope.Id, request.GetRouteId("message_id"), ReadEmoji(request), window.Burst, window.After, window.Limit));
+            new ReactionListQuery(
+                request.Scope.Id,
+                request.GetRouteId("message_id"),
+                ReadEmoji(request),
+                window.Burst,
+                window.After,
+                window.Limit
+            )
+        );
     }
 
     /// <summary>Reads the query (<c>type</c>, <c>after</c>, <c>limit</c>) of <c>GET …/reactions/{emoji_name}</c>, judged before the channel.</summary>
@@ -93,8 +103,8 @@ internal static class ReactionValidators
         return new ReactionWindow(type == 1, after, limit ?? DefaultLimit);
     }
 
-    private static ReactionEmoji? ReadEmoji(FakeRestRequest request)
-        => ReactionEmoji.TryParse(request.RouteParameters["emoji_name"], out var emoji) ? emoji : null;
+    private static ReactionEmoji? ReadEmoji(FakeRestRequest request) =>
+        ReactionEmoji.TryParse(request.RouteParameters["emoji_name"], out var emoji) ? emoji : null;
 
     // Discord answers two errors for type=2, the choices then the bound of the enumeration (observed, UR-014). Below 0 is not observed:
     // the lower bound mirrors the upper one (hypothesis).

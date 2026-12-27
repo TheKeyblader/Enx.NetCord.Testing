@@ -32,9 +32,21 @@ public sealed class GatewayFrameAssertionMessageTests
 
         var message = Fail(() => frames.ShouldHaveDispatched(MessageCreate, f => f.IsReplay));
 
-        Assert.StartsWith($"Expected at least one dispatch of MESSAGE_CREATE where f => f.IsReplay, but found none.\n\n", message, StringComparison.Ordinal);
-        Assert.Contains($"Dispatches of MESSAGE_CREATE (1 of {frames.Count} frames examined; * = match):\n  #5 c1 -> MESSAGE_CREATE s=3  {{\"", message, StringComparison.Ordinal);
-        Assert.Contains($"\n\nOther frames ({frames.Count - 1}):\n  #1 c1 -> Hello (10)\n  #2 c1 <- Identify (2)\n  #3 c1 -> READY s=1\n  #4 c1 -> GUILD_CREATE s=2", message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"Expected at least one dispatch of MESSAGE_CREATE where f => f.IsReplay, but found none.\n\n",
+            message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"Dispatches of MESSAGE_CREATE (1 of {frames.Count} frames examined; * = match):\n  #5 c1 -> MESSAGE_CREATE s=3  {{\"",
+            message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"\n\nOther frames ({frames.Count - 1}):\n  #1 c1 -> Hello (10)\n  #2 c1 <- Identify (2)\n  #3 c1 -> READY s=1\n  #4 c1 -> GUILD_CREATE s=2",
+            message,
+            StringComparison.Ordinal
+        );
         Assert.Contains(SnapshotNote, message, StringComparison.Ordinal);
         Assert.DoesNotContain(NothingToClientNote, message, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", message, StringComparison.Ordinal);
@@ -54,7 +66,11 @@ public sealed class GatewayFrameAssertionMessageTests
         Assert.StartsWith("Expected no dispatch of GUILD_CREATE, but found 1.", dispatched, StringComparison.Ordinal);
         Assert.Contains("\n* #4 c1 -> GUILD_CREATE s=2  {", dispatched, StringComparison.Ordinal);
         Assert.StartsWith("Expected no Identify (2) frame from a client, but found 1.", sent, StringComparison.Ordinal);
-        Assert.Contains("Identify (2) frames from a client (1 of 4 frames examined; * = match):\n* #2 c1 <- Identify (2)  {", sent, StringComparison.Ordinal);
+        Assert.Contains(
+            "Identify (2) frames from a client (1 of 4 frames examined; * = match):\n* #2 c1 <- Identify (2)  {",
+            sent,
+            StringComparison.Ordinal
+        );
         foreach (var message in new[] { dispatched, sent })
         {
             Assert.DoesNotContain("Other frames", message, StringComparison.Ordinal);
@@ -182,12 +198,20 @@ public sealed class GatewayFrameAssertionMessageTests
         var clientOnly = Fail(() => sentOnly.ShouldHaveDispatched("READY"));
         var sent = Fail(() => nothing.ShouldHaveSent(GatewayOpcode.Identify));
 
-        Assert.StartsWith("Expected exactly one dispatch of READY, but found none.\n\nNo Gateway frame was recorded.\n\n", empty, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Expected exactly one dispatch of READY, but found none.\n\nNo Gateway frame was recorded.\n\n",
+            empty,
+            StringComparison.Ordinal
+        );
         Assert.Contains(NothingToClientNote, empty, StringComparison.Ordinal);
         Assert.Contains(SnapshotNote, empty, StringComparison.Ordinal);
         Assert.Contains(NothingToClientNote, clientOnly, StringComparison.Ordinal);
         Assert.DoesNotContain("Dispatches of READY", clientOnly, StringComparison.Ordinal);
-        Assert.StartsWith("Expected at least one Identify (2) frame from a client, but found none.\n\nNo Gateway frame was recorded.\n\n", sent, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Expected at least one Identify (2) frame from a client, but found none.\n\nNo Gateway frame was recorded.\n\n",
+            sent,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain(NothingToClientNote, sent, StringComparison.Ordinal);
         Assert.Contains(SnapshotNote, sent, StringComparison.Ordinal);
     }

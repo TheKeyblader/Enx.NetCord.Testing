@@ -73,14 +73,14 @@ internal static class MessageValidators
             limit ?? DefaultLimit,
             around is null && after is null ? before : null,
             around is null ? after : null,
-            around);
+            around
+        );
     }
 
     /// <summary>Assembles the route of a request on one message.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="MessageRoute"/> payload.</returns>
-    public static RestValidation ValidateMessageRoute(FakeRestRequest request)
-        => RestValidation.Valid(ReadMessageRoute(request));
+    public static RestValidation ValidateMessageRoute(FakeRestRequest request) => RestValidation.Valid(ReadMessageRoute(request));
 
     /// <summary>Validates <c>POST /channels/{channel_id}/messages</c>: a JSON body, or a multipart one with <c>payload_json</c> and <c>files[n]</c>.</summary>
     /// <param name="request">The request.</param>
@@ -120,7 +120,15 @@ internal static class MessageValidators
             // shared_client_theme is refused with the others ("Providing content, embeds, sticker_ids, poll, or shared_client_theme will fail"); the
             // theme itself is read by nothing else, so only its presence is judged.
             var hasSharedTheme = root.TryGetProperty("shared_client_theme", out var theme) && theme.ValueKind == JsonValueKind.Object;
-            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embeds.Count > 0, stickerIds is { Count: > 0 }, poll is not null, hasSharedTheme);
+            ComponentValidation.CheckLegacyFields(
+                errors,
+                mode,
+                !string.IsNullOrEmpty(content),
+                embeds.Count > 0,
+                stickerIds is { Count: > 0 },
+                poll is not null,
+                hasSharedTheme
+            );
 
             if (!errors.IsEmpty)
             {
@@ -130,28 +138,35 @@ internal static class MessageValidators
             // Stickers and shared themes are accepted but not modeled; they only keep a message from being empty. The components and the poll
             // are kept (the components normalized: a message the route creates always knows its own, none when absent). A forward is never
             // empty: its snapshot is its content ("When forwarding a message, only message_reference is required").
-            var isEmpty = string.IsNullOrEmpty(content) && embeds.Count == 0 && attachments.Count == 0 && !hasOtherParts
+            var isEmpty =
+                string.IsNullOrEmpty(content)
+                && embeds.Count == 0
+                && attachments.Count == 0
+                && !hasOtherParts
                 && reference is not { Type: FakeDiscordState.ForwardReferenceType };
             if (isEmpty)
             {
                 return DiscordError.EmptyMessage();
             }
 
-            return RestValidation.Valid(new CreateMessageInput(
-                request.Scope.Id,
-                0,
-                content ?? string.Empty,
-                Tts: tts,
-                Flags: flags & CreatableFlags,
-                Embeds: embeds,
-                Attachments: attachments,
-                AllowedMentions: allowedMentions,
-                Reference: reference,
-                Nonce: nonce,
-                EnforceNonce: enforceNonce,
-                Components: components ?? MessageComponents.Empty,
-                Poll: poll,
-                NumericNonce: numericNonce));
+            return RestValidation.Valid(
+                new CreateMessageInput(
+                    request.Scope.Id,
+                    0,
+                    content ?? string.Empty,
+                    Tts: tts,
+                    Flags: flags & CreatableFlags,
+                    Embeds: embeds,
+                    Attachments: attachments,
+                    AllowedMentions: allowedMentions,
+                    Reference: reference,
+                    Nonce: nonce,
+                    EnforceNonce: enforceNonce,
+                    Components: components ?? MessageComponents.Empty,
+                    Poll: poll,
+                    NumericNonce: numericNonce
+                )
+            );
         }
     }
 
@@ -192,7 +207,14 @@ internal static class MessageValidators
 
             // Content, embeds and the poll the message already has are judged by the state with the stored message (MessageComponents.CheckEdited);
             // the stickers are not stored, so a request that sets the flag and sends some is refused here.
-            ComponentValidation.CheckLegacyFields(errors, mode, hasContent: false, hasEmbeds: false, hasStickers: stickerIds is { Count: > 0 }, hasPoll: false);
+            ComponentValidation.CheckLegacyFields(
+                errors,
+                mode,
+                hasContent: false,
+                hasEmbeds: false,
+                hasStickers: stickerIds is { Count: > 0 },
+                hasPoll: false
+            );
             if (components is null && root.TryGetProperty("components", out var sent) && sent.ValueKind == JsonValueKind.Null)
             {
                 components = MessageComponents.Empty;
@@ -204,17 +226,20 @@ internal static class MessageValidators
             }
 
             var target = ReadMessageRoute(request);
-            return RestValidation.Valid(new EditMessageInput(
-                target.ChannelId,
-                target.MessageId,
-                ChangeContent: changeContent,
-                Content: content,
-                Embeds: embedsPresent ? embeds : null,
-                Flags: flags,
-                AllowedMentions: allowedMentions,
-                RetainedAttachments: retained,
-                NewAttachments: newAttachments,
-                Components: components));
+            return RestValidation.Valid(
+                new EditMessageInput(
+                    target.ChannelId,
+                    target.MessageId,
+                    ChangeContent: changeContent,
+                    Content: content,
+                    Embeds: embedsPresent ? embeds : null,
+                    Flags: flags,
+                    AllowedMentions: allowedMentions,
+                    RetainedAttachments: retained,
+                    NewAttachments: newAttachments,
+                    Components: components
+                )
+            );
         }
     }
 
@@ -234,7 +259,14 @@ internal static class MessageValidators
         using (document)
         {
             var errors = new FormErrors();
-            var ids = FormValidation.ReadSnowflakeArray(document.RootElement, "messages", MinBulkDelete, MaxBulkDelete, unique: false, errors);
+            var ids = FormValidation.ReadSnowflakeArray(
+                document.RootElement,
+                "messages",
+                MinBulkDelete,
+                MaxBulkDelete,
+                unique: false,
+                errors
+            );
             if (ids is null && errors.IsEmpty)
             {
                 // Absent or null: the field is required.
@@ -248,7 +280,11 @@ internal static class MessageValidators
             {
                 if (!distinct.Add(ids![index]))
                 {
-                    errors.Add($"messages.{index.ToString(CultureInfo.InvariantCulture)}", "SET_TYPE_ALREADY_CONTAINS_VALUE", "The set already contains this value");
+                    errors.Add(
+                        $"messages.{index.ToString(CultureInfo.InvariantCulture)}",
+                        "SET_TYPE_ALREADY_CONTAINS_VALUE",
+                        "The set already contains this value"
+                    );
                 }
             }
 
@@ -258,8 +294,7 @@ internal static class MessageValidators
         }
     }
 
-    private static MessageRoute ReadMessageRoute(FakeRestRequest request)
-        => new(request.Scope.Id, request.GetRouteId("message_id"));
+    private static MessageRoute ReadMessageRoute(FakeRestRequest request) => new(request.Scope.Id, request.GetRouteId("message_id"));
 
     // The nonce keeps the JSON type it was sent with: Discord gives a number back as a number (UR-011, step 8).
     private static (string? Nonce, bool Numeric, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)
@@ -305,8 +340,11 @@ internal static class MessageValidators
         }
 
         ulong? channelId = null;
-        if (reference.TryGetProperty("channel_id", out var channelElement) && channelElement.ValueKind != JsonValueKind.Null
-            && FormValidation.TryReadSnowflake(channelElement, "channel_id", scope, out var parsedChannel))
+        if (
+            reference.TryGetProperty("channel_id", out var channelElement)
+            && channelElement.ValueKind != JsonValueKind.Null
+            && FormValidation.TryReadSnowflake(channelElement, "channel_id", scope, out var parsedChannel)
+        )
         {
             channelId = parsedChannel;
         }
@@ -326,8 +364,10 @@ internal static class MessageValidators
         }
 
         // A forward names its source channel: "Required fields: type, message_id, channel_id".
-        if (type == FakeDiscordState.ForwardReferenceType
-            && (!reference.TryGetProperty("channel_id", out var sentChannel) || sentChannel.ValueKind == JsonValueKind.Null))
+        if (
+            type == FakeDiscordState.ForwardReferenceType
+            && (!reference.TryGetProperty("channel_id", out var sentChannel) || sentChannel.ValueKind == JsonValueKind.Null)
+        )
         {
             FormValidation.AddRequired(scope, "channel_id");
         }

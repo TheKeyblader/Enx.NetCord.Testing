@@ -18,8 +18,8 @@ public sealed class InteractionMessageContentTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static FakeDiscord WithoutContentIntent()
-        => FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers });
+    private static FakeDiscord WithoutContentIntent() =>
+        FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers });
 
     [Fact]
     [Parity("message-content")]
@@ -42,20 +42,27 @@ public sealed class InteractionMessageContentTests
                 Components = [new ActionRowProperties([new ButtonProperties("go", "Go", ButtonStyle.Primary)])],
                 MessageReference = MessageReferenceProperties.Reply(original),
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         InteractionCallbackResponse? callback = null;
         RestMessage? read = null;
         RestMessage? edited = null;
-        await discord.Interactions.Button("go", alice, reply.Id).ExecuteAsync(
-            async i =>
-            {
-                callback = await i.SendResponseAsync(
-                    InteractionCallback.ModifyMessage(o => o.Content = "done"), withResponse: true, cancellationToken: Ct);
-                read = await i.GetResponseAsync(cancellationToken: Ct);
-                edited = await i.ModifyResponseAsync(o => o.Content = "edited", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("go", alice, reply.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    callback = await i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(o => o.Content = "done"),
+                        withResponse: true,
+                        cancellationToken: Ct
+                    );
+                    read = await i.GetResponseAsync(cancellationToken: Ct);
+                    edited = await i.ModifyResponseAsync(o => o.Content = "edited", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         var answered = callback!.Resource!.Message!;
         foreach (var (message, content) in new[] { (answered, "done"), (read!, "done"), (edited!, "edited") })
@@ -81,13 +88,16 @@ public sealed class InteractionMessageContentTests
         using var rest = discord.CreateRestClient();
 
         RestMessage? read = null;
-        await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
-                read = await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
+                    read = await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("target words", read!.ReferencedMessage!.Content);
 

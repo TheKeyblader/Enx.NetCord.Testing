@@ -51,7 +51,8 @@ internal sealed record ChannelPatch(
     int? DefaultSortOrder = null,
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null);
+    string? IconHash = null
+);
 
 /// <summary>
 /// Structural validators of the channel routes (ADR 0005, step 3): no state is read. The generic parts live in
@@ -161,7 +162,8 @@ internal static class ChannelValidators
     {
         ArgumentNullException.ThrowIfNull(request);
         var scope = request.Scope;
-        var schema = scope.ChannelSchema ?? throw new InvalidOperationException("PATCH /channels/{channel_id} must declare a channel scope.");
+        var schema = scope.ChannelSchema
+            ?? throw new InvalidOperationException("PATCH /channels/{channel_id} must declare a channel scope.");
 
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
@@ -219,9 +221,17 @@ internal static class ChannelValidators
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out var changeRtcRegion);
             var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", VideoQualityModes, errors);
             var autoArchive = ReadChoice(root, "default_auto_archive_duration", AutoArchiveDurations, errors);
-            var threadRateLimit = FormValidation.ReadOptionalInteger(root, "default_thread_rate_limit_per_user", 0, MaxRateLimitPerUser, errors);
+            var threadRateLimit = FormValidation.ReadOptionalInteger(
+                root,
+                "default_thread_rate_limit_per_user",
+                0,
+                MaxRateLimitPerUser,
+                errors
+            );
             var sortOrder = ReadChoice(root, "default_sort_order", SortOrders, errors);
-            var changeSortOrder = sortOrder is not null || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
+            var changeSortOrder =
+                sortOrder is not null
+                || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
             var forumLayout = ReadChoice(root, "default_forum_layout", ForumLayouts, errors);
 
             // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
@@ -231,27 +241,30 @@ internal static class ChannelValidators
             ValidateAvailableTags(root, errors);
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new ChannelPatch(
-                    scope.Id,
-                    name,
-                    changeTopic,
-                    topic,
-                    nsfw,
-                    rateLimit,
-                    position,
-                    type,
-                    changeParent,
-                    parentId,
-                    bitrate,
-                    userLimit,
-                    changeRtcRegion,
-                    rtcRegion,
-                    videoQualityMode,
-                    autoArchive,
-                    threadRateLimit,
-                    changeSortOrder,
-                    sortOrder,
-                    forumLayout))
+                ? RestValidation.Valid(
+                    new ChannelPatch(
+                        scope.Id,
+                        name,
+                        changeTopic,
+                        topic,
+                        nsfw,
+                        rateLimit,
+                        position,
+                        type,
+                        changeParent,
+                        parentId,
+                        bitrate,
+                        userLimit,
+                        changeRtcRegion,
+                        rtcRegion,
+                        videoQualityMode,
+                        autoArchive,
+                        threadRateLimit,
+                        changeSortOrder,
+                        sortOrder,
+                        forumLayout
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }

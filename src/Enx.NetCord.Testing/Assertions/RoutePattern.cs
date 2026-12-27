@@ -38,7 +38,12 @@ internal sealed class RoutePattern
     public static RoutePattern Parse(string route, RouteTable table)
     {
         var separator = route.IndexOf(' ', StringComparison.Ordinal);
-        if (separator <= 0 || !IsUpperCaseMethod(route.AsSpan(0, separator)) || route.Length == separator + 1 || route[separator + 1] != '/')
+        if (
+            separator <= 0
+            || !IsUpperCaseMethod(route.AsSpan(0, separator))
+            || route.Length == separator + 1
+            || route[separator + 1] != '/'
+        )
         {
             throw Refuse(route, "expected the form 'METHOD /path' with an upper-case method and a single space");
         }
@@ -65,12 +70,18 @@ internal sealed class RoutePattern
 
             if (HasPercentEncoding(segment))
             {
-                throw Refuse(route, $"segment '{segment}' is percent-encoded, but a pattern is not decoded; write the decoded value (such as '@me' or an emoji)");
+                throw Refuse(
+                    route,
+                    $"segment '{segment}' is percent-encoded, but a pattern is not decoded; write the decoded value (such as '@me' or an emoji)"
+                );
             }
 
             if (string.Equals(segment, RestRedaction.Mask, StringComparison.Ordinal))
             {
-                throw Refuse(route, $"'{RestRedaction.Mask}' is the mask of the journal, not a value; write the placeholder of the parameter");
+                throw Refuse(
+                    route,
+                    $"'{RestRedaction.Mask}' is the mask of the journal, not a value; write the placeholder of the parameter"
+                );
             }
         }
 
@@ -80,7 +91,10 @@ internal sealed class RoutePattern
             case RouteResolutionKind.NotFound:
                 throw Refuse(route, "no known operation matches this path");
             case RouteResolutionKind.MethodNotAllowed:
-                throw Refuse(route, $"no {method} operation exists for {resolution.Template}; the inventory has: {string.Join(", ", resolution.AllowedMethods)}");
+                throw Refuse(
+                    route,
+                    $"no {method} operation exists for {resolution.Template}; the inventory has: {string.Join(", ", resolution.AllowedMethods)}"
+                );
         }
 
         var template = resolution.Template!;
@@ -132,9 +146,9 @@ internal sealed class RoutePattern
     /// <summary>Returns whether a recorded attempt is on the resolved operation, whatever its parameter values.</summary>
     /// <param name="request">The attempt.</param>
     /// <returns><see langword="true"/> for the same method and template.</returns>
-    public bool IsSameOperation(RecordedRestRequest request)
-        => string.Equals(request.Method, Method, StringComparison.Ordinal)
-            && string.Equals(request.RouteTemplate, Template, StringComparison.Ordinal);
+    public bool IsSameOperation(RecordedRestRequest request) =>
+        string.Equals(request.Method, Method, StringComparison.Ordinal)
+        && string.Equals(request.RouteTemplate, Template, StringComparison.Ordinal);
 
     private static void CheckValue(string route, string name, string value)
     {
@@ -142,7 +156,8 @@ internal sealed class RoutePattern
         {
             throw Refuse(
                 route,
-                $"'{value}' is not the placeholder '{{{name}}}' expected at this position; write '{{{name}}}' or a value (an interpolated pattern needs the '$' prefix)");
+                $"'{value}' is not the placeholder '{{{name}}}' expected at this position; write '{{{name}}}' or a value (an interpolated pattern needs the '$' prefix)"
+            );
         }
 
         if (RestRedaction.IsTokenName(name))
@@ -154,13 +169,14 @@ internal sealed class RoutePattern
         {
             throw Refuse(
                 route,
-                $"'{name}' is a Snowflake: expected the canonical decimal form of a ulong, got '{value}' (pass the Id of a seeded resource, not its handle)");
+                $"'{name}' is a Snowflake: expected the canonical decimal form of a ulong, got '{value}' (pass the Id of a seeded resource, not its handle)"
+            );
         }
     }
 
-    private static bool IsCanonicalSnowflake(string value)
-        => ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            && string.Equals(id.ToString(CultureInfo.InvariantCulture), value, StringComparison.Ordinal);
+    private static bool IsCanonicalSnowflake(string value) =>
+        ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+        && string.Equals(id.ToString(CultureInfo.InvariantCulture), value, StringComparison.Ordinal);
 
     private static bool IsUpperCaseMethod(ReadOnlySpan<char> method)
     {
@@ -178,9 +194,7 @@ internal sealed class RoutePattern
     private static bool HasApiPrefix(string path)
     {
         const string Prefix = "/api/v";
-        return path.StartsWith(Prefix, StringComparison.Ordinal)
-            && path.Length > Prefix.Length
-            && char.IsAsciiDigit(path[Prefix.Length]);
+        return path.StartsWith(Prefix, StringComparison.Ordinal) && path.Length > Prefix.Length && char.IsAsciiDigit(path[Prefix.Length]);
     }
 
     private static bool HasPercentEncoding(string segment)
@@ -196,6 +210,6 @@ internal sealed class RoutePattern
         return false;
     }
 
-    private static ArgumentException Refuse(string route, string reason)
-        => new($"The route pattern '{route}' is not valid: {reason}.", RouteParameterName);
+    private static ArgumentException Refuse(string route, string reason) =>
+        new($"The route pattern '{route}' is not valid: {reason}.", RouteParameterName);
 }

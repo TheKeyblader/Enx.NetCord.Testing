@@ -38,7 +38,11 @@ internal static class ReactionDispatches
             BurstColors = [],
             Type = added.Burst ? 1 : 0,
         };
-        return new(MessageReactionAdd, added.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionAddPayload));
+        return new(
+            MessageReactionAdd,
+            added.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionAddPayload)
+        );
     }
 
     /// <summary>Translates a removed reaction.</summary>
@@ -56,7 +60,11 @@ internal static class ReactionDispatches
             Burst = removed.Burst,
             Type = removed.Burst ? 1 : 0,
         };
-        return new(MessageReactionRemove, removed.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemovePayload));
+        return new(
+            MessageReactionRemove,
+            removed.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemovePayload)
+        );
     }
 
     /// <summary>Translates every reaction removed from a message.</summary>
@@ -71,7 +79,10 @@ internal static class ReactionDispatches
             GuildId = DispatchJson.OptionalId(cleared.GuildId),
         };
         return new(
-            MessageReactionRemoveAll, cleared.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveAllPayload));
+            MessageReactionRemoveAll,
+            cleared.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveAllPayload)
+        );
     }
 
     /// <summary>Translates every reaction of one emoji removed from a message.</summary>
@@ -87,7 +98,10 @@ internal static class ReactionDispatches
             Emoji = Emoji(cleared.Emoji),
         };
         return new(
-            MessageReactionRemoveEmoji, cleared.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveEmojiPayload));
+            MessageReactionRemoveEmoji,
+            cleared.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveEmojiPayload)
+        );
     }
 
     private static PartialEmojiPayload Emoji(ReactionEmoji emoji) => new() { Id = DispatchJson.OptionalId(emoji.Id), Name = emoji.Name };

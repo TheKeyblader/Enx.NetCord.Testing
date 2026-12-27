@@ -36,22 +36,30 @@ public sealed class InteractionRequestsTests
 
     // Runs a slash command whose handler sends the callback (or nothing), and keeps the NetCord interaction for the token routes.
     private static async Task<(InteractionResult Result, Interaction Interaction)> ExecuteAsync(
-        FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties? callback, InteractionTransport transport = InteractionTransport.Gateway)
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties? callback,
+        InteractionTransport transport = InteractionTransport.Gateway
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(
-            i =>
-            {
-                kept = i;
-                return callback is null ? Task.CompletedTask : i.SendResponseAsync(callback, cancellationToken: Ct);
-            },
-            new InteractionExecutionOptions { Transport = transport },
-            Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return callback is null ? Task.CompletedTask : i.SendResponseAsync(callback, cancellationToken: Ct);
+                },
+                new InteractionExecutionOptions { Transport = transport },
+                Ct
+            );
         return (result, kept);
     }
 
-    private static (string? Method, string? Template, HttpStatusCode? Status) Shape(RecordedRestRequest request)
-        => (request.Method, request.RouteTemplate, request.StatusCode);
+    private static (string? Method, string? Template, HttpStatusCode? Status) Shape(RecordedRestRequest request) =>
+        (request.Method, request.RouteTemplate, request.StatusCode);
 
     [Fact]
     [Parity("harness:interaction-result")]
@@ -66,8 +74,13 @@ public sealed class InteractionRequestsTests
         var result = discord.Interactions.GetResult(first.InteractionId);
 
         Assert.Equal(
-            [("POST", CallbackTemplate, HttpStatusCode.NoContent), ("POST", ExecuteTemplate, HttpStatusCode.OK), ("PATCH", OriginalTemplate, HttpStatusCode.OK)],
-            result.Requests.Select(Shape));
+            [
+                ("POST", CallbackTemplate, HttpStatusCode.NoContent),
+                ("POST", ExecuteTemplate, HttpStatusCode.OK),
+                ("PATCH", OriginalTemplate, HttpStatusCode.OK),
+            ],
+            result.Requests.Select(Shape)
+        );
         Assert.All(result.Requests, request => Assert.Contains(discord.Recorded.Requests, recorded => ReferenceEquals(recorded, request)));
 
         // The token stays masked in the record, as in the whole journal.
@@ -91,21 +104,36 @@ public sealed class InteractionRequestsTests
 
         // Before the callback: 10015; a body the validation refuses: 50035 (kept by the pipeline); a wrong token: 10062 (kept by the state).
         await Assert.ThrowsAsync<RestException>(() => interaction.SendFollowupMessageAsync("too early", cancellationToken: Ct));
-        using (var body = new StringContent(
-            """{"type":4,"data":{"content":"hi","allowed_mentions":{"parse":["roles"],"roles":["ROLE"]}}}""".Replace("ROLE", channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
-            Encoding.UTF8,
-            "application/json"))
+        using (
+            var body = new StringContent(
+                """{"type":4,"data":{"content":"hi","allowed_mentions":{"parse":["roles"],"roles":["ROLE"]}}}""".Replace(
+                    "ROLE",
+                    channel.Id.ToString(CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal
+                ),
+                Encoding.UTF8,
+                "application/json"
+            )
+        )
         {
             await Assert.ThrowsAsync<RestException>(async () =>
             {
-                await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{interaction.Id}/{interaction.Token}/callback", cancellationToken: Ct);
+                await using var stream = await rest.SendRequestAsync(
+                    HttpMethod.Post,
+                    body,
+                    $"/interactions/{interaction.Id}/{interaction.Token}/callback",
+                    cancellationToken: Ct
+                );
             });
         }
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionResponseAsync(interaction.Id, "wrong-token", InteractionCallback.Message("no"), cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionResponseAsync(interaction.Id, "wrong-token", InteractionCallback.Message("no"), cancellationToken: Ct)
+        );
         await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-        await Assert.ThrowsAsync<RestException>(() => interaction.SendResponseAsync(InteractionCallback.Message("again"), cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendResponseAsync(InteractionCallback.Message("again"), cancellationToken: Ct)
+        );
 
         var result = discord.Interactions.GetResult(silent.InteractionId);
 
@@ -117,8 +145,14 @@ public sealed class InteractionRequestsTests
                 ("POST", CallbackTemplate, HttpStatusCode.NoContent),
                 ("POST", CallbackTemplate, HttpStatusCode.BadRequest),
             ],
-            result.Requests.Select(Shape));
-        Assert.Equal([10015, 50035, 10062, 40060], result.Requests.Where(r => r.StatusCode != HttpStatusCode.NoContent).Select(r => r.ResponseBody!.Value.GetProperty("code").GetInt32()));
+            result.Requests.Select(Shape)
+        );
+        Assert.Equal(
+            [10015, 50035, 10062, 40060],
+            result
+                .Requests.Where(r => r.StatusCode != HttpStatusCode.NoContent)
+                .Select(r => r.ResponseBody!.Value.GetProperty("code").GetInt32())
+        );
 
         // Every refused callback of the journal is a refusal kept by the state, and the other way round.
         Assert.Equal([50035, 10062, 40060], result.RejectedCallbacks.Select(refusal => refusal.ErrorCode));
@@ -155,10 +189,12 @@ public sealed class InteractionRequestsTests
 
         // A channel route on the interaction's own message, a token never issued, and a token sent with another webhook ID: none is attached.
         await rest.ModifyMessageAsync(channel.Id, first.Response!.Id, m => m.Content = "edited", cancellationToken: Ct);
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct));
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionFollowupMessageAsync(discord.ApplicationId + 1, one.Token, "hi", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct)
+        );
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(discord.ApplicationId + 1, one.Token, "hi", cancellationToken: Ct)
+        );
 
         var firstRequests = discord.Interactions.GetResult(first.InteractionId).Requests;
         var secondRequests = discord.Interactions.GetResult(second.InteractionId).Requests;
@@ -167,7 +203,8 @@ public sealed class InteractionRequestsTests
         Assert.Equal([CallbackTemplate, ExecuteTemplate], secondRequests.Select(request => request.RouteTemplate));
         Assert.Equal(
             [first.InteractionId.ToString(CultureInfo.InvariantCulture)],
-            firstRequests.Select(request => request.RouteParameters["interaction_id"]));
+            firstRequests.Select(request => request.RouteParameters["interaction_id"])
+        );
         // Two callbacks, one followup, then the three attempts attached to nothing.
         Assert.Equal(6, discord.Recorded.Requests.Count);
     }
@@ -179,7 +216,13 @@ public sealed class InteractionRequestsTests
     {
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
-        var (first, interaction) = await ExecuteAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"), InteractionTransport.Http);
+        var (first, interaction) = await ExecuteAsync(
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message("pong"),
+            InteractionTransport.Http
+        );
 
         Assert.Equal(InteractionCallbackEntry.Inline, first.Callback!.Entry);
         Assert.Empty(first.Requests);

@@ -26,10 +26,10 @@ internal readonly record struct GatewayFrameTarget(string? EventName, GatewayOpc
     /// <summary>Tells whether a frame is of the asserted kind, whatever the predicate says.</summary>
     /// <param name="frame">The frame.</param>
     /// <returns><see langword="true"/> for a candidate.</returns>
-    public bool IsCandidate(RecordedGatewayFrame frame)
-        => frame.Direction == (IsDispatch ? GatewayFrameDirection.ToClient : GatewayFrameDirection.FromClient)
-            && frame.Opcode == Opcode
-            && (!IsDispatch || string.Equals(frame.EventName, EventName, StringComparison.Ordinal));
+    public bool IsCandidate(RecordedGatewayFrame frame) =>
+        frame.Direction == (IsDispatch ? GatewayFrameDirection.ToClient : GatewayFrameDirection.FromClient)
+        && frame.Opcode == Opcode
+        && (!IsDispatch || string.Equals(frame.EventName, EventName, StringComparison.Ordinal));
 }
 
 /// <summary>Builds the failure message of the Gateway frame assertions (ADR 0012, amendment 12D).</summary>
@@ -51,7 +51,8 @@ internal static class GatewayFrameAssertionMessage
         RequestExpectation expectation,
         string? predicateText,
         IReadOnlyList<RecordedGatewayFrame> examined,
-        IReadOnlyList<bool> isMatch)
+        IReadOnlyList<bool> isMatch
+    )
     {
         var candidates = new List<int>();
         var others = new List<int>();
@@ -76,7 +77,10 @@ internal static class GatewayFrameAssertionMessage
         if (candidates.Count > 0)
         {
             var title = target.IsDispatch ? $"Dispatches of {target.EventName}" : $"{Name(target.Opcode)} frames from a client";
-            builder.Append(CultureInfo.InvariantCulture, $"\n\n{title} ({candidates.Count} of {examined.Count} frames examined; * = match):");
+            builder.Append(
+                CultureInfo.InvariantCulture,
+                $"\n\n{title} ({candidates.Count} of {examined.Count} frames examined; * = match):"
+            );
             AppendLines(builder, candidates, examined, isMatch, withData: true);
         }
 
@@ -98,7 +102,10 @@ internal static class GatewayFrameAssertionMessage
         {
             RequestExpectation.AtLeastOne => $"Expected at least one {subject}, but found none.",
             RequestExpectation.ExactlyOne when found == 0 => $"Expected exactly one {subject}, but found none.",
-            RequestExpectation.ExactlyOne => string.Create(CultureInfo.InvariantCulture, $"Expected exactly one {subject}, but found {found}."),
+            RequestExpectation.ExactlyOne => string.Create(
+                CultureInfo.InvariantCulture,
+                $"Expected exactly one {subject}, but found {found}."
+            ),
             _ => string.Create(CultureInfo.InvariantCulture, $"Expected no {subject}, but found {found}."),
         };
     }
@@ -106,8 +113,8 @@ internal static class GatewayFrameAssertionMessage
     /// <summary>Writes an opcode as <c>Name (n)</c>, or <c>opcode n</c> when NetCord does not name it.</summary>
     /// <param name="opcode">The opcode.</param>
     /// <returns>The text.</returns>
-    internal static string Name(GatewayOpcode opcode)
-        => Enum.IsDefined(opcode)
+    internal static string Name(GatewayOpcode opcode) =>
+        Enum.IsDefined(opcode)
             ? string.Create(CultureInfo.InvariantCulture, $"{opcode} ({(int)opcode})")
             : string.Create(CultureInfo.InvariantCulture, $"opcode {(int)opcode}");
 
@@ -116,7 +123,8 @@ internal static class GatewayFrameAssertionMessage
         List<int> indexes,
         IReadOnlyList<RecordedGatewayFrame> examined,
         IReadOnlyList<bool> isMatch,
-        bool withData)
+        bool withData
+    )
     {
         foreach (var index in indexes.Take(AssertionMessage.MaxLinesPerSection))
         {
@@ -190,20 +198,27 @@ internal static class GatewayFrameAssertionMessage
         GatewayFrameTarget target,
         RequestExpectation expectation,
         IReadOnlyList<RecordedGatewayFrame> examined,
-        List<RecordedGatewayFrame> matches)
+        List<RecordedGatewayFrame> matches
+    )
     {
         if (target.IsDispatch && expectation == RequestExpectation.ExactlyOne && matches.Count > 1)
         {
             if (matches.Any(static f => f.IsReplay))
             {
-                builder.Append("\n\nA frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once.");
+                builder.Append(
+                    "\n\nA frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once."
+                );
             }
             // Sessions, not connections: a resumed session changes connection, and two sessions may follow each other on one.
-            else if (matches.Select(static f => f.SessionId).OfType<string>().Distinct(StringComparer.Ordinal).Count() is var sessions && sessions > 1)
+            else if (
+                matches.Select(static f => f.SessionId).OfType<string>().Distinct(StringComparer.Ordinal).Count() is var sessions
+                && sessions > 1
+            )
             {
                 builder.Append(
                     CultureInfo.InvariantCulture,
-                    $"\n\nThe matches were written to {sessions} sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId.");
+                    $"\n\nThe matches were written to {sessions} sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId."
+                );
             }
         }
 
@@ -215,10 +230,13 @@ internal static class GatewayFrameAssertionMessage
 
         if (target.IsDispatch && !examined.Any(static f => f.Direction == GatewayFrameDirection.ToClient))
         {
-            builder.Append("\n\nNo frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow.");
+            builder.Append(
+                "\n\nNo frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow."
+            );
         }
 
         builder.Append(
-            "\n\nThe assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal.");
+            "\n\nThe assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal."
+        );
     }
 }

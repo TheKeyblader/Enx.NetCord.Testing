@@ -41,8 +41,8 @@ public sealed class FakeDiscordOptions
     /// <see cref="GatewayIntents.MessageContent"/>).
     /// </para>
     /// </remarks>
-    public GatewayIntents PrivilegedIntents { get; init; }
-        = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
+    public GatewayIntents PrivilegedIntents { get; init; } =
+        GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
 
     /// <summary>Gets the heartbeat interval announced in Hello. Defaults to 45 seconds.</summary>
     /// <remarks>

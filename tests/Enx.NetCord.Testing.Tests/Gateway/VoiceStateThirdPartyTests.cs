@@ -31,8 +31,14 @@ public sealed class VoiceStateThirdPartyTests
         Assert.Equal(StateFailureKind.UnknownGuild, SetVoiceState(discord, 42, alice, voice).Failure.Kind);
         Assert.Equal(StateFailureKind.UnknownMember, SetVoiceState(discord, guild.Id, stranger, voice).Failure.Kind);
         Assert.Equal(StateFailureKind.UnknownChannel, SetVoiceState(discord, guild.Id, alice, 42).Failure.Kind);
-        Assert.Equal(StateFailureKind.UnknownChannel, SetVoiceState(discord, guild.Id, alice, elsewhere.VoiceChannel("other").Id).Failure.Kind);
-        Assert.Equal(StateFailureKind.CannotExecuteOnChannelType, SetVoiceState(discord, guild.Id, alice, guild.TextChannel("general").Id).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.UnknownChannel,
+            SetVoiceState(discord, guild.Id, alice, elsewhere.VoiceChannel("other").Id).Failure.Kind
+        );
+        Assert.Equal(
+            StateFailureKind.CannotExecuteOnChannelType,
+            SetVoiceState(discord, guild.Id, alice, guild.TextChannel("general").Id).Failure.Kind
+        );
         Assert.False(SetVoiceState(discord, guild.Id, alice, channelId: null).Value);
         await discord.Gateway.FlushAsync(Ct);
 
@@ -131,7 +137,12 @@ public sealed class VoiceStateThirdPartyTests
     [InlineData(Intents, 50, new[] { "alice" })] // « your bot and users in voice channels »
     [InlineData(Intents | GatewayIntents.GuildPresences, 50, new[] { "alice", "bob" })]
     [InlineData(Intents | GatewayIntents.GuildPresences, 50, new[] { "alice" }, true)] // large: « or are in a voice channel »
-    public async Task GuildCreate_MemberInVoice_IsInTheMembers(GatewayIntents intents, int largeThreshold, string[] expected, bool large = false)
+    public async Task GuildCreate_MemberInVoice_IsInTheMembers(
+        GatewayIntents intents,
+        int largeThreshold,
+        string[] expected,
+        bool large = false
+    )
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -154,8 +165,17 @@ public sealed class VoiceStateThirdPartyTests
         Assert.True(!large || cached.Users.Count == 2); // the bot and alice only
     }
 
-    private static StateResult<bool> SetVoiceState(FakeDiscord discord, ulong guildId, ulong userId, ulong? channelId, string session = "third-party")
-        => discord.State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guildId, userId, channelId, SelfMute: false, SelfDeaf: false, session));
+    private static StateResult<bool> SetVoiceState(
+        FakeDiscord discord,
+        ulong guildId,
+        ulong userId,
+        ulong? channelId,
+        string session = "third-party"
+    ) =>
+        discord.State.SetVoiceState(
+            StateCaller.Fixture,
+            new SetVoiceStateInput(guildId, userId, channelId, SelfMute: false, SelfDeaf: false, session)
+        );
 
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord, GatewayIntents intents = Intents)
     {

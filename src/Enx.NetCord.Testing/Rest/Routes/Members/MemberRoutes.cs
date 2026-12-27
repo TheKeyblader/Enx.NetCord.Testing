@@ -23,8 +23,16 @@ internal static class MemberRoutes
         RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember),
         RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember),
         RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}", RemoveMember, MemberValidators.ValidateMemberRoute),
-        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}", AddMemberRole, MemberValidators.ValidateMemberRoleRoute),
-        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}", RemoveMemberRole, MemberValidators.ValidateMemberRoleRoute),
+        RouteBinding.Of(
+            "PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+            AddMemberRole,
+            MemberValidators.ValidateMemberRoleRoute
+        ),
+        RouteBinding.Of(
+            "DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+            RemoveMemberRole,
+            MemberValidators.ValidateMemberRoleRoute
+        ),
     ];
 
     private static RestResult ListMembers(FakeRestRequest request)
@@ -60,11 +68,11 @@ internal static class MemberRoutes
         return Render(request.State.GetGuildMember(StateCaller.Bot, route.GuildId, route.UserId));
     }
 
-    private static RestResult ModifyMember(FakeRestRequest request)
-        => Render(request.State.UpdateGuildMember(StateCaller.Bot, request.GetPayload<UpdateMemberInput>()));
+    private static RestResult ModifyMember(FakeRestRequest request) =>
+        Render(request.State.UpdateGuildMember(StateCaller.Bot, request.GetPayload<UpdateMemberInput>()));
 
-    private static RestResult ModifyCurrentMember(FakeRestRequest request)
-        => Render(request.State.UpdateGuildMember(StateCaller.Bot, request.GetPayload<UpdateMemberInput>()));
+    private static RestResult ModifyCurrentMember(FakeRestRequest request) =>
+        Render(request.State.UpdateGuildMember(StateCaller.Bot, request.GetPayload<UpdateMemberInput>()));
 
     private static RestResult AddMember(FakeRestRequest request)
     {
@@ -97,8 +105,8 @@ internal static class MemberRoutes
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 
-    private static RestResult Render(StateResult<MemberDetails> result)
-        => result.TryGetValue(out var member)
+    private static RestResult Render(StateResult<MemberDetails> result) =>
+        result.TryGetValue(out var member)
             ? RestResult.Json(HttpStatusCode.OK, MemberWire.ToMember(member), FakeDiscordJsonContext.Default.GuildMemberResponse)
             : DiscordError.FromStateFailure(result.Failure);
 }

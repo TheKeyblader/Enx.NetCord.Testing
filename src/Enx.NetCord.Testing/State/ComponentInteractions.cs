@@ -22,7 +22,8 @@ internal sealed record CreateComponentInput(
     ImmutableArray<string> StringValues,
     ImmutableArray<ulong> EntityValues,
     string Locale,
-    InteractionDelivery Delivery);
+    InteractionDelivery Delivery
+);
 
 /// <summary>One field of a submitted modal, as the request fills it: exactly the members of its <see cref="Type"/> are meaningful.</summary>
 /// <param name="CustomId">The <c>custom_id</c> of the field.</param>
@@ -64,7 +65,8 @@ internal sealed record CreateModalSubmitInput(
     ulong? OpenedInteractionId,
     ImmutableArray<ModalFieldInput> Fields,
     string? Locale,
-    InteractionDelivery Delivery)
+    InteractionDelivery Delivery
+)
 {
     /// <summary>
     /// Gets whether the submitting user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D); ignored for an opened modal,

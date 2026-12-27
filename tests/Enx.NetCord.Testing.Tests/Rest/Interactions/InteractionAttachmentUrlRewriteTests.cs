@@ -18,8 +18,8 @@ public sealed class InteractionAttachmentUrlRewriteTests
     private const string EditOriginalRoute = "PATCH /webhooks/{webhook_id}/{webhook_token}/messages/@original";
     private const string EditMessageRoute = "PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
 
-    private static string CdnUrl(ulong channelId, ulong attachmentId, string fileName)
-        => $"https://cdn.discordapp.com/attachments/{channelId}/{attachmentId}/{fileName}";
+    private static string CdnUrl(ulong channelId, ulong attachmentId, string fileName) =>
+        $"https://cdn.discordapp.com/attachments/{channelId}/{attachmentId}/{fileName}";
 
     private static (FakeDiscord Discord, ulong Channel, ulong Alice) Seed()
     {
@@ -36,14 +36,23 @@ public sealed class InteractionAttachmentUrlRewriteTests
 
     // Runs a slash command whose handler sends the initial response, and keeps the NetCord interaction for the token routes.
     private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(
-        FakeDiscord discord, ulong user, ulong channel, InteractionMessageProperties message)
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionMessageProperties message
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(i =>
-        {
-            kept = i;
-            return i.SendResponseAsync(InteractionCallback.Message(message), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(InteractionCallback.Message(message), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (result, kept);
     }
 
@@ -58,20 +67,25 @@ public sealed class InteractionAttachmentUrlRewriteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var (result, _) = await RespondAsync(discord, alice, channel, new InteractionMessageProperties
-        {
-            Embeds =
-            [
-                new EmbedProperties
-                {
-                    Image = new EmbedImageProperties("attachment://pic.png"),
-                    Thumbnail = new EmbedThumbnailProperties("attachment://thumb.png"),
-                    Footer = new EmbedFooterProperties { Text = "f", IconUrl = "attachment://thumb.png" },
-                    Author = new EmbedAuthorProperties { Name = "a", IconUrl = "attachment://pic.png" },
-                },
-            ],
-            Attachments = [File("pic.png"), File("thumb.png")],
-        });
+        var (result, _) = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            new InteractionMessageProperties
+            {
+                Embeds =
+                [
+                    new EmbedProperties
+                    {
+                        Image = new EmbedImageProperties("attachment://pic.png"),
+                        Thumbnail = new EmbedThumbnailProperties("attachment://thumb.png"),
+                        Footer = new EmbedFooterProperties { Text = "f", IconUrl = "attachment://thumb.png" },
+                        Author = new EmbedAuthorProperties { Name = "a", IconUrl = "attachment://pic.png" },
+                    },
+                ],
+                Attachments = [File("pic.png"), File("thumb.png")],
+            }
+        );
 
         var response = result.Response!;
         var read = await rest.GetMessageAsync(channel, response.Id, cancellationToken: Ct);
@@ -96,11 +110,12 @@ public sealed class InteractionAttachmentUrlRewriteTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
 
-        var (result, _) = await RespondAsync(discord, alice, channel, new InteractionMessageProperties
-        {
-            Embeds = [Picture("attachment://missing.png")],
-            Attachments = [File("other.png")],
-        });
+        var (result, _) = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            new InteractionMessageProperties { Embeds = [Picture("attachment://missing.png")], Attachments = [File("other.png")] }
+        );
 
         Assert.Equal("attachment://missing.png", Assert.Single(result.Response!.Embeds).Image!.Url);
     }
@@ -116,23 +131,30 @@ public sealed class InteractionAttachmentUrlRewriteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var panel = await PanelAsync(
-            discord, alice, channel, new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]));
+            discord,
+            alice,
+            channel,
+            new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])
+        );
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m =>
-                {
-                    m.Embeds = [Picture("attachment://chart.png"), Picture("attachment://unknown.png")];
-                    m.Attachments = [File("chart.png")];
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m =>
+                        {
+                            m.Embeds = [Picture("attachment://chart.png"), Picture("attachment://unknown.png")];
+                            m.Attachments = [File("chart.png")];
+                        }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         var response = result.Response!;
         var attachment = Assert.Single(response.Attachments);
-        Assert.Equal(
-            [CdnUrl(channel, attachment.Id, "chart.png"), "attachment://unknown.png"],
-            response.Embeds.Select(e => e.Image!.Url));
+        Assert.Equal([CdnUrl(channel, attachment.Id, "chart.png"), "attachment://unknown.png"], response.Embeds.Select(e => e.Image!.Url));
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.Equal(response.Embeds.Select(e => e.Image!.Url), read.Embeds.Select(e => e.Image!.Url));
     }
@@ -146,23 +168,39 @@ public sealed class InteractionAttachmentUrlRewriteTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
-        var panel = await RespondAsync(discord, alice, channel, new InteractionMessageProperties
-        {
-            Content = "Panel",
-            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
-            Attachments = [File("keep.png")],
-        });
+        var panel = await RespondAsync(
+            discord,
+            alice,
+            channel,
+            new InteractionMessageProperties
+            {
+                Content = "Panel",
+                Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+                Attachments = [File("keep.png")],
+            }
+        );
         var kept = Assert.Single(panel.Result.Response!.Attachments);
 
         // NetCord can only replace the attachments of a message: keeping one takes a raw body (the retained ID is not the index of an upload).
-        var result = await discord.Interactions.Button("confirm", alice, panel.Result.Response.Id).ExecuteAsync(
-            async i =>
-            {
-                using var body = Json(
-                    "{\"type\":7,\"data\":{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}}");
-                await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel.Result.Response.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json(
+                        "{\"type\":7,\"data\":{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\""
+                            + kept.Id
+                            + "\"}]}}"
+                    );
+                    await using var stream = await rest.SendRequestAsync(
+                        HttpMethod.Post,
+                        body,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         var response = result.Response!;
         Assert.Equal(kept.Id, Assert.Single(response.Attachments).Id);
@@ -186,13 +224,15 @@ public sealed class InteractionAttachmentUrlRewriteTests
                 Embeds = [Picture("attachment://pic.png"), Picture("attachment://missing.png")],
                 Attachments = [File("pic.png")],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var attachment = Assert.Single(followup.Attachments);
         Assert.Equal([CdnUrl(channel, attachment.Id, "pic.png"), "attachment://missing.png"], followup.Embeds.Select(e => e.Image!.Url));
         Assert.Equal(
             followup.Embeds.Select(e => e.Image!.Url),
-            Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Embeds.Select(e => e.Image!.Url));
+            Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Embeds.Select(e => e.Image!.Url)
+        );
     }
 
     [Fact]
@@ -204,15 +244,21 @@ public sealed class InteractionAttachmentUrlRewriteTests
         var (discord, channel, alice) = Seed();
         await using var _ = discord;
         Interaction interaction = null!;
-        var deferred = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(i =>
-        {
-            interaction = i;
-            return i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var deferred = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    interaction = i;
+                    return i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         var completed = await interaction.SendFollowupMessageAsync(
             new InteractionMessageProperties { Embeds = [Picture("attachment://pic.png")], Attachments = [File("pic.png")] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(deferred.Response!.Id, completed.Id);
         Assert.Equal(CdnUrl(channel, Assert.Single(completed.Attachments).Id, "pic.png"), Assert.Single(completed.Embeds).Image!.Url);
@@ -234,7 +280,8 @@ public sealed class InteractionAttachmentUrlRewriteTests
                 m.Embeds = [Picture("attachment://new.png")];
                 m.Attachments = [File("new.png")];
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(CdnUrl(channel, Assert.Single(edited.Attachments).Id, "new.png"), Assert.Single(edited.Embeds).Image!.Url);
         Assert.Equal(edited.Embeds[0].Image!.Url, discord.Interactions.GetResult(first.InteractionId).Response!.Embeds[0].Image!.Url);
@@ -248,7 +295,11 @@ public sealed class InteractionAttachmentUrlRewriteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (first, interaction) = await RespondAsync(
-            discord, alice, channel, new InteractionMessageProperties { Content = "pong", Attachments = [File("keep.png")] });
+            discord,
+            alice,
+            channel,
+            new InteractionMessageProperties { Content = "pong", Attachments = [File("keep.png")] }
+        );
         var kept = Assert.Single(first.Response!.Attachments);
 
         // NetCord can only replace the attachments of a message: keeping one takes a raw body (the retained ID is not the index of an upload).
@@ -256,11 +307,13 @@ public sealed class InteractionAttachmentUrlRewriteTests
             rest,
             HttpMethod.Patch,
             $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original",
-            "{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}");
+            "{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}"
+        );
 
         Assert.Equal(
             CdnUrl(channel, kept.Id, "keep.png"),
-            edited.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
+            edited.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString()
+        );
     }
 
     [Fact]
@@ -279,10 +332,12 @@ public sealed class InteractionAttachmentUrlRewriteTests
                 m.Embeds = [Picture("attachment://new.png"), Picture("attachment://gone.png")];
                 m.Attachments = [File("new.png")];
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(
             [CdnUrl(channel, Assert.Single(edited.Attachments).Id, "new.png"), "attachment://gone.png"],
-            edited.Embeds.Select(e => e.Image!.Url));
+            edited.Embeds.Select(e => e.Image!.Url)
+        );
     }
 }

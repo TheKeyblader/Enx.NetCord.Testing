@@ -48,11 +48,13 @@ public sealed class InteractionHandlerFaultTests
         public ulong Alice { get; }
 
         /// <summary>Creates a slash command interaction and returns its ID; nothing waits for its handler.</summary>
-        public ulong Use(string command = "ping", InteractionDelivery delivery = InteractionDelivery.Gateway)
-            => Discord.Interactions.Materialize(Discord.Interactions.SlashCommand(command, Alice, General.Id), delivery).Creation.Interaction.Id;
+        public ulong Use(string command = "ping", InteractionDelivery delivery = InteractionDelivery.Gateway) =>
+            Discord
+                .Interactions.Materialize(Discord.Interactions.SlashCommand(command, Alice, General.Id), delivery)
+                .Creation.Interaction.Id;
 
-        public ImmutableArray<InteractionHandlerFault> Faults(ulong interactionId)
-            => Discord.State.GetInteractionOutcome(interactionId, out _)!.HandlerFaults;
+        public ImmutableArray<InteractionHandlerFault> Faults(ulong interactionId) =>
+            Discord.State.GetInteractionOutcome(interactionId, out _)!.HandlerFaults;
 
         /// <summary>Waits for the faults as <c>WaitForAsync</c> does, by the signal armed with the picture; <see cref="Guard"/> bounds the whole wait.</summary>
         public Task<ImmutableArray<InteractionHandlerFault>> WaitForFaultsAsync(ulong interactionId, int count = 1)
@@ -106,7 +108,6 @@ public sealed class InteractionHandlerFaultTests
         Assert.Same(boom, fault.Exception.SourceException);
         Assert.Same(boom, Assert.Single(logger.Exceptions));
         Assert.Equal(facts + 1, world.Discord.State.TakeProjection().LastChangeNumber); // the interaction only: a fault is not a fact
-
 #pragma warning disable CS1998 // the exception must come from an async method that never suspends
         async ValueTask ThrowAsync(Interaction interaction) => throw boom;
 #pragma warning restore CS1998
@@ -167,7 +168,8 @@ public sealed class InteractionHandlerFaultTests
             Assert.True(
                 logged && marks.SequenceEqual(expected),
                 "NetCord no longer logs the failure of a handler in the flow of its frame: see PAR-SEAM-04. "
-                + $"Expected: {string.Join(", ", expected)}; logged: {string.Join(", ", marks)}.");
+                    + $"Expected: {string.Join(", ", expected)}; logged: {string.Join(", ", marks)}."
+            );
         }
     }
 
@@ -210,7 +212,10 @@ public sealed class InteractionHandlerFaultTests
         var id = world.Use();
         await world.Discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([(1L, "one"), (2L, "two")], world.Faults(id).Select(f => (f.SessionNumber, f.Exception.SourceException.Message)).Order());
+        Assert.Equal(
+            [(1L, "one"), (2L, "two")],
+            world.Faults(id).Select(f => (f.SessionNumber, f.Exception.SourceException.Message)).Order()
+        );
     }
 
     [Fact, Parity(Key), Parity("shard-routing")]
@@ -218,11 +223,13 @@ public sealed class InteractionHandlerFaultTests
     {
         await using var world = new World();
         var loggers = new ConcurrentDictionary<int, ExceptionLogger>();
-        using var client = world.Discord.CreateShardedGatewayClient(new()
-        {
-            TotalShardCount = 2,
-            LoggerFactory = shard => shard is { } s ? loggers.GetOrAdd(s.Id, _ => new ExceptionLogger()) : null,
-        });
+        using var client = world.Discord.CreateShardedGatewayClient(
+            new()
+            {
+                TotalShardCount = 2,
+                LoggerFactory = shard => shard is { } s ? loggers.GetOrAdd(s.Id, _ => new ExceptionLogger()) : null,
+            }
+        );
         client.InteractionCreate += (_, _) => throw new NotSupportedException("boom");
         await client.StartAsync(cancellationToken: Ct);
         await world.Discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -354,7 +361,9 @@ public sealed class InteractionHandlerFaultTests
         client.InteractionCreate += _ => throw new NotSupportedException("boom");
         await world.StartAsync(client);
         var (creation, payload) = world.Discord.Interactions.Materialize(
-            world.Discord.Interactions.SlashCommand("ping", world.Alice, world.General.Id), InteractionDelivery.Direct);
+            world.Discord.Interactions.SlashCommand("ping", world.Alice, world.General.Id),
+            InteractionDelivery.Direct
+        );
 
         world.Discord.Gateway.Dispatch("INTERACTION_CREATE", Encoding.UTF8.GetString(payload), world.Guild.Id);
         await world.Discord.Gateway.FlushAsync(Ct);
@@ -540,7 +549,7 @@ public sealed class InteractionHandlerFaultTests
     {
         public bool IsEnabled(LogLevel logLevel) => throw new InvalidOperationException("logger");
 
-        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => throw new InvalidOperationException("logger");
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            throw new InvalidOperationException("logger");
     }
 }

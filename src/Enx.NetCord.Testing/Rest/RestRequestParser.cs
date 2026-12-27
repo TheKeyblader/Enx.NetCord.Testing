@@ -25,7 +25,8 @@ internal static class RestRequestParser
         if (!string.Equals(uri.Host, hostname, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                $"The fake REST transport only serves host '{hostname}', not '{uri.Host}'. It never falls back to the network.");
+                $"The fake REST transport only serves host '{hostname}', not '{uri.Host}'. It never falls back to the network."
+            );
         }
 
         var text = uri.OriginalString;
@@ -53,16 +54,14 @@ internal static class RestRequestParser
             rawQuery = string.Empty;
         }
 
-        if (!path.StartsWith(ApiPrefix, StringComparison.Ordinal)
-            || (path.Length > ApiPrefix.Length && path[ApiPrefix.Length] != '/'))
+        if (!path.StartsWith(ApiPrefix, StringComparison.Ordinal) || (path.Length > ApiPrefix.Length && path[ApiPrefix.Length] != '/'))
         {
             throw new InvalidOperationException($"The fake REST transport only serves the '{ApiPrefix}' API prefix.");
         }
 
         var relative = path[ApiPrefix.Length..];
-        IReadOnlyList<string> segments = relative.Length == 0
-            ? []
-            : [.. relative[1..].Split('/').Select(static s => Uri.UnescapeDataString(s))];
+        IReadOnlyList<string> segments =
+            relative.Length == 0 ? [] : [.. relative[1..].Split('/').Select(static s => Uri.UnescapeDataString(s))];
 
         return new ParsedRequestTarget(segments, ParseQuery(rawQuery));
     }

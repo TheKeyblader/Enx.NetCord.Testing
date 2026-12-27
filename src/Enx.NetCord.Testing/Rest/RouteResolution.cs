@@ -23,7 +23,8 @@ internal sealed class RouteResolution
         RouteEntry? entry,
         string? template,
         IReadOnlyDictionary<string, string> parameters,
-        IReadOnlyList<string> allowedMethods)
+        IReadOnlyList<string> allowedMethods
+    )
     {
         Kind = kind;
         Entry = entry;
@@ -49,9 +50,15 @@ internal sealed class RouteResolution
 
     internal static RouteResolution NotFound() => new(RouteResolutionKind.NotFound, null, null, NoParameters, []);
 
-    internal static RouteResolution MethodNotAllowed(string template, IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> allowed)
-        => new(RouteResolutionKind.MethodNotAllowed, null, template, parameters, allowed);
+    internal static RouteResolution MethodNotAllowed(
+        string template,
+        IReadOnlyDictionary<string, string> parameters,
+        IReadOnlyList<string> allowed
+    ) => new(RouteResolutionKind.MethodNotAllowed, null, template, parameters, allowed);
 
-    internal static RouteResolution Found(RouteEntry entry, IReadOnlyDictionary<string, string> parameters, IReadOnlyList<string> allowed)
-        => new(RouteResolutionKind.Found, entry, entry.Operation.Template, parameters, allowed);
+    internal static RouteResolution Found(
+        RouteEntry entry,
+        IReadOnlyDictionary<string, string> parameters,
+        IReadOnlyList<string> allowed
+    ) => new(RouteResolutionKind.Found, entry, entry.Operation.Template, parameters, allowed);
 }

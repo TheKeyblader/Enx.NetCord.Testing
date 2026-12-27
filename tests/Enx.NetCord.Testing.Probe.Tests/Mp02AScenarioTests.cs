@@ -37,7 +37,11 @@ public sealed partial class Mp02AScenarioTests
         return ScenarioHarness.Create(replica.Answer, configuration);
     }
 
-    private static async Task<(ScenarioHarness Harness, RunOutcome Outcome)> RunAsync(string id, Action<PlanReplica>? configure = null, IReadOnlyList<string>? steps = null)
+    private static async Task<(ScenarioHarness Harness, RunOutcome Outcome)> RunAsync(
+        string id,
+        Action<PlanReplica>? configure = null,
+        IReadOnlyList<string>? steps = null
+    )
     {
         var harness = Harness(id, configure);
         var outcome = await harness.Runner.RunAsync(PlanOf(id), ScenarioHarness.Settings(steps), TestContext.Current.CancellationToken);
@@ -112,7 +116,10 @@ public sealed partial class Mp02AScenarioTests
             var bot = Assert.Single(plan.Gateways);
             Assert.True(bot.Intents.HasFlag(GatewayIntents.Guilds));
             Assert.Equal(1, CostAnalyzer.Analyze(plan).Identify);
-            Assert.Equal(["0.connect", "9.disconnect"], plan.Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect).Select(s => s.Number));
+            Assert.Equal(
+                ["0.connect", "9.disconnect"],
+                plan.Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect).Select(s => s.Number)
+            );
         }
 
         Assert.Empty(PlanOf("UR-001").Gateways);
@@ -164,7 +171,9 @@ public sealed partial class Mp02AScenarioTests
     [InlineData("9.c")]
     public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheCurrentFake_AndTheAccessFirstIsTheExpectation(string step)
     {
-        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides[step] = Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
+        var (harness, _) = await RunAsync("UR-001", replica =>
+            replica.Overrides[step] = Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()[step]);
         Assert.Equal("structure checked first (current fake, before PAR-ERR-03D)", harness.AlternativeOf(step));
@@ -200,8 +209,8 @@ public sealed partial class Mp02AScenarioTests
         var (harness, _) = await RunAsync("UR-003");
 
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "2.b");
-        var recipients = harness.Transport.Requests
-            .Where(r => r.Path == "/users/@me/channels" && r.Body is not null)
+        var recipients = harness
+            .Transport.Requests.Where(r => r.Path == "/users/@me/channels" && r.Body is not null)
             .Select(r => JsonNode.Parse(r.Body!)!["recipient_id"]?.GetValue<string>())
             .Where(recipient => recipient is not null)
             .ToList();
@@ -233,7 +242,9 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public async Task Ur003_ADmChannelWithABot_IsANamedAlternative_AndTheRunClosesIt()
     {
-        var (harness, outcome) = await RunAsync("UR-003", replica => replica.Overrides["2.c"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1}"""));
+        var (harness, outcome) = await RunAsync("UR-003", replica =>
+            replica.Overrides["2.c"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1}""")
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["2.c"]);
         Assert.Equal("a DM channel with a bot is created (the fake does not refuse it yet)", harness.AlternativeOf("2.c"));
@@ -251,7 +262,9 @@ public sealed partial class Mp02AScenarioTests
 
         Assert.Equal(["1.a", "1.b", "1.c", "1.d", "1.e"], plan.Steps.Where(s => s.Cleanup is not null).Select(s => s.Number));
         Assert.All(plan.Steps.Where(s => s.Cleanup is not null), s => Assert.Equal(HttpMethod.Delete, s.Cleanup!.Method));
-        Assert.All(plan.Steps.Where(s => s.Number.StartsWith("1.", StringComparison.Ordinal)), s => Assert.DoesNotContain("position", s.Request!.Body!.RenderForPlan(), StringComparison.Ordinal));
+        Assert.All(plan.Steps.Where(s => s.Number.StartsWith("1.", StringComparison.Ordinal)), s =>
+            Assert.DoesNotContain("position", s.Request!.Body!.RenderForPlan(), StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -274,7 +287,9 @@ public sealed partial class Mp02AScenarioTests
     public async Task Ur009_ACitedTwiceChannelWithTwoParents_IsAccepted_AndTheText40009OfThePointIsANamedAlternative()
     {
         var (accepted, _) = await RunAsync("UR-009");
-        var (refused, _) = await RunAsync("UR-009", replica => replica.Overrides["6.b"] = Error(400, 40009, "Only one channel can have a parent_id modified at a time"));
+        var (refused, _) = await RunAsync("UR-009", replica =>
+            replica.Overrides["6.b"] = Error(400, 40009, "Only one channel can have a parent_id modified at a time")
+        );
 
         Assert.Equal("match", accepted.Verdicts()["6.b"]);
         Assert.Equal("mismatch", refused.Verdicts()["6.b"]);
@@ -365,7 +380,9 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public async Task Ur010_AConversionToAnnouncementInAGuildWithNews_IsANamedAlternative_NotAMatch()
     {
-        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["1.b"] = Replies.Json(200, """{"type":5,"rate_limit_per_user":0}"""));
+        var (harness, _) = await RunAsync("UR-010", replica =>
+            replica.Overrides["1.b"] = Replies.Json(200, """{"type":5,"rate_limit_per_user":0}""")
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["1.b"]);
         Assert.Equal("guild with NEWS (converted, slowmode dropped)", harness.AlternativeOf("1.b"));
@@ -392,7 +409,9 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public async Task Ur016_ASettingThatWasUnset_CannotBeCaptured_SoItsStepIsInconclusiveAndNothingIsRestoredForIt()
     {
-        var (harness, _) = await RunAsync("UR-016", replica => replica.Overrides["0.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","system_channel_id":null}"""));
+        var (harness, _) = await RunAsync("UR-016", replica =>
+            replica.Overrides["0.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","system_channel_id":null}""")
+        );
 
         Assert.Contains(harness.Journal.Of("observation"), o => o["name"]!.GetValue<string>() == "capture failed");
         var restores = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Patch).ToList();
@@ -436,7 +455,12 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public async Task Ur019_APutThatAddsTheMember_IsUndoneByKickingTheAccountDiscordAdded()
     {
-        var (harness, outcome) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Json(201, new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.OtherBot } }.ToJsonString()));
+        var (harness, outcome) = await RunAsync("UR-019", replica =>
+            replica.Overrides["5.b"] = Replies.Json(
+                201,
+                new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.OtherBot } }.ToJsonString()
+            )
+        );
 
         var kick = Assert.Single(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
         Assert.Equal($"/guilds/{Ids.G1}/members/{Ids.OtherBot}", kick.Path);
@@ -450,7 +474,9 @@ public sealed partial class Mp02AScenarioTests
         var (harness, _) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Empty(204));
 
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
-        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c => c["resource"]!.GetValue<string>().Contains("{added}", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c =>
+            c["resource"]!.GetValue<string>().Contains("{added}", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -551,7 +577,9 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public async Task Ur023_ABulkDeleteThatRefusesTheSystemMessage_IsANamedAlternative()
     {
-        var (harness, _) = await RunAsync("UR-023", replica => replica.Overrides["3.b"] = Error(400, 50021, "Cannot execute action on a system message"));
+        var (harness, _) = await RunAsync("UR-023", replica =>
+            replica.Overrides["3.b"] = Error(400, 50021, "Cannot execute action on a system message")
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["3.b"]);
         Assert.Equal("the system message is refused (50021)", harness.AlternativeOf("3.b"));
@@ -572,19 +600,31 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public void Cleanup_WithABody_IsShownByThePlan_AndRefusesAReferenceCapturedByALaterStep()
     {
-        var plan = ScenarioPlans.Build(new Inline(s =>
-        {
-            s.Step("1", "read").Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}").Capture("system_channel_id", out var original)
-                .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{original}} }""");
-        }));
+        var plan = ScenarioPlans.Build(
+            new Inline(s =>
+            {
+                s.Step("1", "read")
+                    .Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}")
+                    .Capture("system_channel_id", out var original)
+                    .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{original}} }""");
+            })
+        );
 
-        Assert.Contains("cleanup   PATCH /guilds/$G1  {\"system_channel_id\":\"{original}\"}  (once 1 succeeded)", PlanRenderer.Render(plan), StringComparison.Ordinal);
-        var late = Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(new Inline(s =>
-        {
-            s.Step("1", "restore")
-                .Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}")
-                .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{LaterCapture(s)}} }""");
-        })));
+        Assert.Contains(
+            "cleanup   PATCH /guilds/$G1  {\"system_channel_id\":\"{original}\"}  (once 1 succeeded)",
+            PlanRenderer.Render(plan),
+            StringComparison.Ordinal
+        );
+        var late = Assert.Throws<ScenarioException>(() =>
+            ScenarioPlans.Build(
+                new Inline(s =>
+                {
+                    s.Step("1", "restore")
+                        .Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}")
+                        .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{LaterCapture(s)}} }""");
+                })
+            )
+        );
         Assert.Contains("before the step that captures it", late.Message, StringComparison.Ordinal);
     }
 
@@ -605,11 +645,19 @@ public sealed partial class Mp02AScenarioTests
                 .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{original}} }""")
                 .Expect(Expect.Status(200));
         });
-        var ok = ScenarioHarness.Create(request => request.IsCleanup ? Replies.Json(200, "{}") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}"""));
-        var broken = ScenarioHarness.Create(request => request.IsCleanup ? Error(500, 0, "boom") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}"""));
+        var ok = ScenarioHarness.Create(request =>
+            request.IsCleanup ? Replies.Json(200, "{}") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}""")
+        );
+        var broken = ScenarioHarness.Create(request =>
+            request.IsCleanup ? Error(500, 0, "boom") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}""")
+        );
 
         await ok.Runner.RunAsync(ScenarioPlans.Build(scenario), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
-        var outcome = await broken.Runner.RunAsync(ScenarioPlans.Build(scenario), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        var outcome = await broken.Runner.RunAsync(
+            ScenarioPlans.Build(scenario),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("restored", ok.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());
         Assert.Equal("failed", broken.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());

@@ -21,10 +21,17 @@ public sealed class IdentifySpacingTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(IWebSocketConnection Connection, ScriptedWebSocketConnection Server)> ConnectionAsync(GatewayFixture fixture, int shard)
+    private static async Task<(IWebSocketConnection Connection, ScriptedWebSocketConnection Server)> ConnectionAsync(
+        GatewayFixture fixture,
+        int shard
+    )
     {
         var server = new ScriptedWebSocketConnection();
-        var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), new HandleCapture("bot", fixture.Runtime), shard);
+        var provider = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => server),
+            new HandleCapture("bot", fixture.Runtime),
+            shard
+        );
         var connection = provider.CreateConnection();
         await connection.OpenAsync(Gateway, Ct);
         return (connection, server);
@@ -161,7 +168,9 @@ public sealed class IdentifySpacingTests
         // The clock does not move: the failure is what wakes the wait (MP-TEST-02: a stop wakes the waits).
         fixture.Runtime.Fail("a guild outside the whitelist");
 
-        await Assert.ThrowsAsync<ProbeAbortException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeAbortException>(async () =>
+            await pending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)
+        );
         Assert.Empty(secondServer.Sent);
         Assert.Equal(1, fixture.Runtime.IdentifyCount);
         Assert.Equal(1, fixture.Runtime.IdentifyRefused);
@@ -177,7 +186,9 @@ public sealed class IdentifySpacingTests
         fixture.Runtime.Fail("a guild outside the whitelist");
 
         // The clock never moves: a wait would never end.
-        await Assert.ThrowsAsync<ProbeAbortException>(async () => await Send(second).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeAbortException>(async () =>
+            await Send(second).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)
+        );
 
         Assert.Empty(secondServer.Sent);
         Assert.Empty(fixture.Journal.Of("gateway.wait"));
@@ -207,7 +218,10 @@ public sealed class IdentifySpacingTests
         await next.WaitAsync(TimeSpan.FromSeconds(10), token);
 
         // Without the release the slot of "b" would still be reserved and "c" would wait 11 s.
-        var waits = fixture.Journal.Of("gateway.wait").Select(w => (w["handle"]!.GetValue<string>(), w["wait_ms"]!.GetValue<long>())).ToList();
+        var waits = fixture
+            .Journal.Of("gateway.wait")
+            .Select(w => (w["handle"]!.GetValue<string>(), w["wait_ms"]!.GetValue<long>()))
+            .ToList();
         Assert.Equal([("b", 5500L), ("c", 5500L)], waits);
     }
 
@@ -328,7 +342,8 @@ public sealed class IdentifySpacingTests
         Assert.True(outcome.Completed);
         var wait = Assert.Single(Waits(fixture));
         Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
-        var identifies = fixture.Journal.Of("gateway.frame")
+        var identifies = fixture
+            .Journal.Of("gateway.frame")
             .Where(f => f["op"]!.GetValue<int>() == 2)
             .Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), CultureInfo.InvariantCulture))
             .ToList();

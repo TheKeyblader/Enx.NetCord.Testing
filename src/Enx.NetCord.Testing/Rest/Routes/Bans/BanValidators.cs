@@ -104,22 +104,32 @@ internal static class BanValidators
                 userIds = FormValidation.ReadSnowflakeArray(root, "user_ids", 0, FakeDiscordState.MaxBulkBanUsers, unique: true, errors);
             }
 
-            var seconds = FormValidation.ReadOptionalInteger(root, "delete_message_seconds", 0, FakeDiscordState.MaxBanDeleteMessageSeconds, errors) ?? 0;
+            var seconds = FormValidation.ReadOptionalInteger(
+                root,
+                "delete_message_seconds",
+                0,
+                FakeDiscordState.MaxBanDeleteMessageSeconds,
+                errors
+            ) ?? 0;
             return errors.IsEmpty
                 ? RestValidation.Valid(new BulkBanInput(guildId, userIds ?? [], request.AuditLogReason, seconds))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
 
-    private static BanRoute ReadBanRoute(FakeRestRequest request, FormErrors errors)
-        => new(
-            FormValidation.ReadRouteSnowflake(request, "guild_id", errors),
-            FormValidation.ReadRouteSnowflake(request, "user_id", errors));
+    private static BanRoute ReadBanRoute(FakeRestRequest request, FormErrors errors) =>
+        new(FormValidation.ReadRouteSnowflake(request, "guild_id", errors), FormValidation.ReadRouteSnowflake(request, "user_id", errors));
 
     // `delete_message_seconds` wins over the deprecated `delete_message_days`; both are validated whenever they are sent.
     private static int ReadDeleteMessageSeconds(JsonElement root, FormErrors errors)
     {
-        var seconds = FormValidation.ReadOptionalInteger(root, "delete_message_seconds", 0, FakeDiscordState.MaxBanDeleteMessageSeconds, errors);
+        var seconds = FormValidation.ReadOptionalInteger(
+            root,
+            "delete_message_seconds",
+            0,
+            FakeDiscordState.MaxBanDeleteMessageSeconds,
+            errors
+        );
         var days = FormValidation.ReadOptionalInteger(root, "delete_message_days", 0, MaxDeleteMessageDays, errors);
         return seconds ?? (days is { } value ? value * SecondsPerDay : 0);
     }

@@ -22,33 +22,39 @@ internal static class ReactionRoutes
             "DELETE /channels/{channel_id}/messages/{message_id}/reactions",
             ClearAll,
             ReactionValidators.ValidateMessageRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
         RouteBinding.Of(
             "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
             ListUsers,
             ReactionValidators.ValidateList,
             scope: RouteScope.Channel(),
-            queryReader: ReactionValidators.ReadWindow),
+            queryReader: ReactionValidators.ReadWindow
+        ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
             ClearEmoji,
             ReactionValidators.ValidateEmojiRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
         RouteBinding.Of(
             "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
             AddOwn,
             ReactionValidators.ValidateEmojiRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
             RemoveOwn,
             ReactionValidators.ValidateEmojiRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}",
             RemoveUser,
             ReactionValidators.ValidateUserRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
     ];
 
     // The status of an unknown emoji differs: 400 to add a reaction (observed, UR-014), 404 to list or remove (not observed, UR-072).
@@ -64,7 +70,9 @@ internal static class ReactionRoutes
     private static RestResult RemoveOwn(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionEmojiRoute>();
-        return NoContent(request.State.RemoveReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId));
+        return NoContent(
+            request.State.RemoveReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId)
+        );
     }
 
     private static RestResult RemoveUser(FakeRestRequest request)
@@ -88,7 +96,15 @@ internal static class ReactionRoutes
     private static RestResult ListUsers(FakeRestRequest request)
     {
         var query = request.GetPayload<ReactionListQuery>();
-        var result = request.State.ListReactionUsers(StateCaller.Bot, query.ChannelId, query.MessageId, query.Emoji, query.Burst, query.After, query.Limit);
+        var result = request.State.ListReactionUsers(
+            StateCaller.Bot,
+            query.ChannelId,
+            query.MessageId,
+            query.Emoji,
+            query.Burst,
+            query.After,
+            query.Limit
+        );
         if (!result.TryGetValue(out var users))
         {
             return DiscordError.FromStateFailure(result.Failure);
@@ -98,6 +114,6 @@ internal static class ReactionRoutes
         return RestResult.Ok(body, FakeDiscordJsonContext.Default.ListUserResponse);
     }
 
-    private static RestResult NoContent(StateResult<bool> result)
-        => result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+    private static RestResult NoContent(StateResult<bool> result) =>
+        result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
 }

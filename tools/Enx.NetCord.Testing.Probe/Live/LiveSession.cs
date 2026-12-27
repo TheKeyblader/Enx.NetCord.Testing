@@ -57,7 +57,13 @@ internal sealed class LiveConfigurationStore : IConfigurationStore
             ?? throw new InvalidOperationException("The tool has no UserSecretsId.");
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "UserSecrets", id, "secrets.json")
+            ? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Microsoft",
+                "UserSecrets",
+                id,
+                "secrets.json"
+            )
             : Path.Combine(home, ".microsoft", "usersecrets", id, "secrets.json");
     }
 }
@@ -70,7 +76,13 @@ internal sealed class LiveSession : IProbeSession
 {
     private readonly HttpClient _client;
 
-    private LiveSession(ProbeConfiguration configuration, IProbeRestTransport rest, RestRuntime runtime, HttpClient client, IProbeGatewayTransports gateway)
+    private LiveSession(
+        ProbeConfiguration configuration,
+        IProbeRestTransport rest,
+        RestRuntime runtime,
+        HttpClient client,
+        IProbeGatewayTransports gateway
+    )
     {
         Configuration = configuration;
         Rest = rest;
@@ -121,7 +133,9 @@ internal sealed class LiveSession : IProbeSession
             // No client timeout: it would also cover the waits for a 429 and the pacing. Each attempt has its own (RestRuntime.AttemptTimeout).
             Timeout = System.Threading.Timeout.InfiniteTimeSpan,
         };
-        return Task.FromResult<IProbeSession>(new LiveSession(configuration, new HandlerRestTransport(client), runtime, client, new LiveGatewayTransports(botToken)));
+        return Task.FromResult<IProbeSession>(
+            new LiveSession(configuration, new HandlerRestTransport(client), runtime, client, new LiveGatewayTransports(botToken))
+        );
     }
 
     /// <inheritdoc />
@@ -149,30 +163,42 @@ internal sealed class LiveSession : IProbeSession
                 new CapturingWebSocketConnectionProvider(new WebSocketConnectionProvider(), capture, shard, logReceived: uncompressed);
 
             IGatewayCompression Compression(int shard) =>
-                uncompressed ? new UncompressedGatewayCompression() : new CapturingGatewayCompression(new ZLibGatewayCompression(), capture, shard);
+                uncompressed
+                    ? new UncompressedGatewayCompression()
+                    : new CapturingGatewayCompression(new ZLibGatewayCompression(), capture, shard);
 
             if (spec.Shards == 1)
             {
-                return new SingleClient(new GatewayClient(token, new GatewayClientConfiguration
-                {
-                    Intents = spec.Intents,
-                    WebSocketConnectionProvider = Provider(0),
-                    Compression = Compression(0),
-                    RestClientConfiguration = rest,
-                    Logger = logger,
-                }));
+                return new SingleClient(
+                    new GatewayClient(
+                        token,
+                        new GatewayClientConfiguration
+                        {
+                            Intents = spec.Intents,
+                            WebSocketConnectionProvider = Provider(0),
+                            Compression = Compression(0),
+                            RestClientConfiguration = rest,
+                            Logger = logger,
+                        }
+                    )
+                );
             }
 
-            return new ShardedClient(new ShardedGatewayClient(token, new ShardedGatewayClientConfiguration
-            {
-                TotalShardCount = spec.Shards,
-                MaxConcurrency = spec.MaxConcurrency,
-                IntentsFactory = _ => spec.Intents,
-                WebSocketConnectionProviderFactory = shard => Provider(shard.Id),
-                CompressionFactory = shard => Compression(shard.Id),
-                RestClientConfiguration = rest,
-                LoggerFactory = _ => logger,
-            }));
+            return new ShardedClient(
+                new ShardedGatewayClient(
+                    token,
+                    new ShardedGatewayClientConfiguration
+                    {
+                        TotalShardCount = spec.Shards,
+                        MaxConcurrency = spec.MaxConcurrency,
+                        IntentsFactory = _ => spec.Intents,
+                        WebSocketConnectionProviderFactory = shard => Provider(shard.Id),
+                        CompressionFactory = shard => Compression(shard.Id),
+                        RestClientConfiguration = rest,
+                        LoggerFactory = _ => logger,
+                    }
+                )
+            );
         }
 
         public IRawSocket CreateRawSocket() => new RawClientSocket();
@@ -213,7 +239,14 @@ internal sealed class LiveSession : IProbeSession
         public Task OpenAsync(Uri uri, CancellationToken cancellationToken) => _socket.ConnectAsync(uri, cancellationToken);
 
         public async Task SendTextAsync(string text, CancellationToken cancellationToken) =>
-            await _socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(text), System.Net.WebSockets.WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+            await _socket
+                .SendAsync(
+                    System.Text.Encoding.UTF8.GetBytes(text),
+                    System.Net.WebSockets.WebSocketMessageType.Text,
+                    true,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
         public async Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken)
         {
@@ -229,7 +262,12 @@ internal sealed class LiveSession : IProbeSession
                 message.Write(_buffer, 0, result.Count);
                 if (result.EndOfMessage)
                 {
-                    return new RawSocketMessage(false, System.Text.Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length), null, null);
+                    return new RawSocketMessage(
+                        false,
+                        System.Text.Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length),
+                        null,
+                        null
+                    );
                 }
             }
         }

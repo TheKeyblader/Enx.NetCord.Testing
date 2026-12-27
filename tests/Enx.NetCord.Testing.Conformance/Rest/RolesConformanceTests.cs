@@ -23,7 +23,16 @@ public sealed class RolesConformanceTests
         var guild = discord.Seed.Guild("Test");
         var moderators = guild.Role("Moderators");
         using var rest = discord.CreateRestClient();
-        await rest.ModifyGuildRoleAsync(guild.Id, moderators, o => { o.Hoist = true; o.UnicodeIcon = "🛡️"; }, cancellationToken: Ct);
+        await rest.ModifyGuildRoleAsync(
+            guild.Id,
+            moderators,
+            o =>
+            {
+                o.Hoist = true;
+                o.UnicodeIcon = "🛡️";
+            },
+            cancellationToken: Ct
+        );
 
         var roles = await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct);
 
@@ -95,7 +104,8 @@ public sealed class RolesConformanceTests
                 Icon = new ImageProperties(ImageFormat.Png, new byte[] { 1, 2, 3 }),
                 UnicodeIcon = "🛡️",
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Moderators", role.Name);
         ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/roles");
@@ -115,7 +125,9 @@ public sealed class RolesConformanceTests
 
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildRoleAsync(guild.Id, new RoleProperties(), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildRoleAsync(guild.Id, new RoleProperties(), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 30005), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/roles");
@@ -134,7 +146,8 @@ public sealed class RolesConformanceTests
         var roles = await rest.ModifyGuildRolePositionsAsync(
             guild.Id,
             [new RolePositionProperties(first) { Position = 2 }, new RolePositionProperties(second) { Position = 1 }],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal([0, 2, 1], roles.Select(r => r.RawPosition));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/roles");
@@ -149,8 +162,9 @@ public sealed class RolesConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(guild.Id) { Position = 3 }], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(guild.Id) { Position = 3 }], cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50028), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/roles");
@@ -176,7 +190,8 @@ public sealed class RolesConformanceTests
                 o.Hoist = true;
                 o.Icon = new ImageProperties(ImageFormat.Png, new byte[] { 9, 9 });
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Admins", role.Name);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/roles/{role_id}");
@@ -192,7 +207,9 @@ public sealed class RolesConformanceTests
         var moderators = guild.Role("Moderators");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRoleAsync(guild.Id, moderators, o => o.Name = new string('n', 101), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRoleAsync(guild.Id, moderators, o => o.Name = new string('n', 101), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/roles/{role_id}");

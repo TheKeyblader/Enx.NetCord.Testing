@@ -26,7 +26,8 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 /// </remarks>
 internal sealed class JsonSchemaValidator(
     IReadOnlyDictionary<string, JsonElement> schemas,
-    IReadOnlyList<ContractException>? exceptions = null)
+    IReadOnlyList<ContractException>? exceptions = null
+)
 {
     private readonly IReadOnlyList<ContractException> _exceptions = exceptions ?? [];
     private readonly ConcurrentDictionary<ContractException, int> _hits = new();
@@ -43,7 +44,15 @@ internal sealed class JsonSchemaValidator(
 
     private static readonly HashSet<string> Annotations =
     [
-        "description", "title", "default", "format", "example", "examples", "deprecated", "readOnly", "writeOnly",
+        "description",
+        "title",
+        "default",
+        "format",
+        "example",
+        "examples",
+        "deprecated",
+        "readOnly",
+        "writeOnly",
     ];
 
     // "nonce" and "double" carry no constraint beyond their type; the others are checked in CheckString/CheckNumber.
@@ -51,13 +60,29 @@ internal sealed class JsonSchemaValidator(
 
     private static readonly HashSet<string> Supported =
     [
-        "$ref", "type", "properties", "required", "additionalProperties", "items", "uniqueItems", "enum", "const",
-        "allOf", "oneOf", "anyOf", "pattern", "minimum", "maximum", "maxLength", "minLength",
+        "$ref",
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "uniqueItems",
+        "enum",
+        "const",
+        "allOf",
+        "oneOf",
+        "anyOf",
+        "pattern",
+        "minimum",
+        "maximum",
+        "maxLength",
+        "minLength",
     ];
 
     private static readonly Regex DateTimePattern = new(
         "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled
+    );
 
     /// <summary>Validates an instance against a schema node.</summary>
     /// <param name="instance">The JSON instance.</param>
@@ -126,14 +151,14 @@ internal sealed class JsonSchemaValidator(
     /// <param name="schemaName">The component schema name.</param>
     /// <param name="property">The JSON property name.</param>
     /// <returns><see langword="true"/> when some branch of the schema lists the property.</returns>
-    public bool Declares(string schemaName, string property)
-        => DeclaresProperty(Resolve(SchemaPrefix + schemaName), property, [SchemaPrefix + schemaName]);
+    public bool Declares(string schemaName, string property) =>
+        DeclaresProperty(Resolve(SchemaPrefix + schemaName), property, [SchemaPrefix + schemaName]);
 
     /// <summary>Returns whether the spec lets a component schema carry any property (<c>additionalProperties</c> <see langword="true"/> or a schema, or an empty schema).</summary>
     /// <param name="schemaName">The component schema name.</param>
     /// <returns><see langword="true"/> when some branch accepts arbitrary properties.</returns>
-    public bool AcceptsAnyProperty(string schemaName)
-        => DeclaresProperty(Resolve(SchemaPrefix + schemaName), NoSuchProperty, [SchemaPrefix + schemaName]);
+    public bool AcceptsAnyProperty(string schemaName) =>
+        DeclaresProperty(Resolve(SchemaPrefix + schemaName), NoSuchProperty, [SchemaPrefix + schemaName]);
 
     private bool DeclaresProperty(JsonElement schema, string property, HashSet<string> visited)
     {
@@ -163,8 +188,10 @@ internal sealed class JsonSchemaValidator(
 
         foreach (var combinator in new[] { "allOf", "oneOf", "anyOf" })
         {
-            if (schema.TryGetProperty(combinator, out var branches)
-                && branches.EnumerateArray().Any(branch => DeclaresProperty(branch, property, visited)))
+            if (
+                schema.TryGetProperty(combinator, out var branches)
+                && branches.EnumerateArray().Any(branch => DeclaresProperty(branch, property, visited))
+            )
             {
                 return true;
             }
@@ -245,10 +272,15 @@ internal sealed class JsonSchemaValidator(
 
                     break;
                 case "type":
-                    var types = keyword.Value.ValueKind == JsonValueKind.Array
-                        ? keyword.Value.EnumerateArray().Select(static t => t.GetString()!)
-                        : [keyword.Value.GetString()!];
-                    foreach (var type in types.Where(static t => t is not ("object" or "array" or "string" or "boolean" or "null" or "number" or "integer")))
+                    var types =
+                        keyword.Value.ValueKind == JsonValueKind.Array
+                            ? keyword.Value.EnumerateArray().Select(static t => t.GetString()!)
+                            : [keyword.Value.GetString()!];
+                    foreach (
+                        var type in types.Where(static t =>
+                            t is not ("object" or "array" or "string" or "boolean" or "null" or "number" or "integer")
+                        )
+                    )
                     {
                         problems.Add($"{here}: unsupported type '{type}'");
                     }
@@ -271,23 +303,24 @@ internal sealed class JsonSchemaValidator(
         return raw.Length > 60 ? raw[..60] + "…" : raw;
     }
 
-    private static bool TypeMatches(JsonElement instance, string type) => type switch
-    {
-        "object" => instance.ValueKind == JsonValueKind.Object,
-        "array" => instance.ValueKind == JsonValueKind.Array,
-        "string" => instance.ValueKind == JsonValueKind.String,
-        "boolean" => instance.ValueKind is JsonValueKind.True or JsonValueKind.False,
-        "null" => instance.ValueKind == JsonValueKind.Null,
-        "number" => instance.ValueKind == JsonValueKind.Number,
-        "integer" => instance.ValueKind == JsonValueKind.Number && IsIntegral(instance),
-        _ => throw new NotSupportedException($"Unsupported schema type '{type}'."),
-    };
+    private static bool TypeMatches(JsonElement instance, string type) =>
+        type switch
+        {
+            "object" => instance.ValueKind == JsonValueKind.Object,
+            "array" => instance.ValueKind == JsonValueKind.Array,
+            "string" => instance.ValueKind == JsonValueKind.String,
+            "boolean" => instance.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "null" => instance.ValueKind == JsonValueKind.Null,
+            "number" => instance.ValueKind == JsonValueKind.Number,
+            "integer" => instance.ValueKind == JsonValueKind.Number && IsIntegral(instance),
+            _ => throw new NotSupportedException($"Unsupported schema type '{type}'."),
+        };
 
-    private static bool IsIntegral(JsonElement number)
-        => number.TryGetInt64(out _) || (number.TryGetDecimal(out var d) && d == decimal.Truncate(d));
+    private static bool IsIntegral(JsonElement number) =>
+        number.TryGetInt64(out _) || (number.TryGetDecimal(out var d) && d == decimal.Truncate(d));
 
-    private static bool SameJson(JsonElement a, JsonElement b)
-        => JsonNode.DeepEquals(JsonNode.Parse(a.GetRawText()), JsonNode.Parse(b.GetRawText()));
+    private static bool SameJson(JsonElement a, JsonElement b) =>
+        JsonNode.DeepEquals(JsonNode.Parse(a.GetRawText()), JsonNode.Parse(b.GetRawText()));
 
     private JsonElement Resolve(string reference)
     {
@@ -386,16 +419,21 @@ internal sealed class JsonSchemaValidator(
                 continue;
             }
 
-            var exception = _exceptions.FirstOrDefault(e => e.Property == property.Name && evaluation.Schemas.Contains(e.Schema, StringComparer.Ordinal));
+            var exception = _exceptions.FirstOrDefault(e =>
+                e.Property == property.Name && evaluation.Schemas.Contains(e.Schema, StringComparer.Ordinal)
+            );
             if (exception is not null)
             {
                 _hits.AddOrUpdate(exception, 1, static (_, n) => n + 1);
                 continue;
             }
 
-            var schemaNames = evaluation.Schemas.Count == 0 ? "an inline schema" : string.Join(", ", evaluation.Schemas.Distinct(StringComparer.Ordinal));
-            errors.Add($"{path}: undeclared property '{property.Name}' (the spec schema {schemaNames} does not declare it; "
-                + "fix the fake, or register a justified entry in ContractExceptions)");
+            var schemaNames =
+                evaluation.Schemas.Count == 0 ? "an inline schema" : string.Join(", ", evaluation.Schemas.Distinct(StringComparer.Ordinal));
+            errors.Add(
+                $"{path}: undeclared property '{property.Name}' (the spec schema {schemaNames} does not declare it; "
+                    + "fix the fake, or register a justified entry in ContractExceptions)"
+            );
         }
     }
 
@@ -454,9 +492,10 @@ internal sealed class JsonSchemaValidator(
 
     private bool CheckType(JsonElement instance, JsonElement type, string path, List<string> errors)
     {
-        var allowed = type.ValueKind == JsonValueKind.Array
-            ? type.EnumerateArray().Select(static t => t.GetString()!).ToArray()
-            : [type.GetString()!];
+        var allowed =
+            type.ValueKind == JsonValueKind.Array
+                ? type.EnumerateArray().Select(static t => t.GetString()!).ToArray()
+                : [type.GetString()!];
 
         if (allowed.Any(t => TypeMatches(instance, t)))
         {
@@ -549,8 +588,7 @@ internal sealed class JsonSchemaValidator(
         }
     }
 
-    private static string Summarize(List<List<string>> failures)
-        => string.Join(" | ", failures.Select(static f => f[0]));
+    private static string Summarize(List<List<string>> failures) => string.Join(" | ", failures.Select(static f => f[0]));
 
     private void CheckObject(JsonElement instance, JsonElement schema, string path, List<string> errors, Evaluation evaluation)
     {
@@ -626,8 +664,7 @@ internal sealed class JsonSchemaValidator(
     {
         var value = instance.GetString()!;
 
-        if (schema.TryGetProperty("pattern", out var pattern)
-            && !Regex.IsMatch(value, pattern.GetString()!, RegexOptions.CultureInvariant))
+        if (schema.TryGetProperty("pattern", out var pattern) && !Regex.IsMatch(value, pattern.GetString()!, RegexOptions.CultureInvariant))
         {
             errors.Add($"{path}: '{value}' does not match {pattern.GetString()}");
         }
@@ -661,7 +698,10 @@ internal sealed class JsonSchemaValidator(
 
                     break;
                 case "date-time":
-                    if (!DateTimePattern.IsMatch(value) || !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    if (
+                        !DateTimePattern.IsMatch(value)
+                        || !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                    )
                     {
                         errors.Add($"{path}: '{value}' is not an RFC 3339 date-time");
                     }

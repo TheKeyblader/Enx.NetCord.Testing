@@ -59,8 +59,38 @@ internal static class CommandValidators
     // The locales of reference.mdx#locales: the keys the localization dictionaries accept.
     private static readonly HashSet<string> Locales = new(StringComparer.Ordinal)
     {
-        "id", "da", "de", "en-GB", "en-US", "es-ES", "es-419", "fr", "hr", "it", "lt", "hu", "nl", "no", "pl", "pt-BR", "ro", "fi", "sv-SE",
-        "vi", "tr", "cs", "el", "bg", "ru", "uk", "hi", "th", "zh-CN", "ja", "zh-TW", "ko",
+        "id",
+        "da",
+        "de",
+        "en-GB",
+        "en-US",
+        "es-ES",
+        "es-419",
+        "fr",
+        "hr",
+        "it",
+        "lt",
+        "hu",
+        "nl",
+        "no",
+        "pl",
+        "pt-BR",
+        "ro",
+        "fi",
+        "sv-SE",
+        "vi",
+        "tr",
+        "cs",
+        "el",
+        "bg",
+        "ru",
+        "uk",
+        "hi",
+        "th",
+        "zh-CN",
+        "ja",
+        "zh-TW",
+        "ko",
     };
 
     /// <summary>Validates the IDs of a route with no body (<c>GET</c> and <c>DELETE</c>, and the permission routes): <see cref="CommandRoute"/> payload.</summary>
@@ -86,7 +116,9 @@ internal static class CommandValidators
         var route = ReadRoute(request, errors);
         var withLocalizations = FormValidation.ReadQueryBoolean(request, "with_localizations", errors) ?? false;
         return errors.IsEmpty
-            ? RestValidation.Valid(new CommandListRequest(route, new CommandLocalization { WithDictionaries = withLocalizations, Locale = request.Locale }))
+            ? RestValidation.Valid(
+                new CommandListRequest(route, new CommandLocalization { WithDictionaries = withLocalizations, Locale = request.Locale })
+            )
             : DiscordError.InvalidFormBody(errors);
     }
 
@@ -133,8 +165,10 @@ internal static class CommandValidators
         {
             var root = document.RootElement;
             string? name = null;
-            if (FormValidation.ReadNullableString(root, "name", errors, out _) is { } sentName
-                && FormValidation.CheckLength(sentName, "name", CommandRules.NameMinLength, CommandRules.NameMaxLength, errors))
+            if (
+                FormValidation.ReadNullableString(root, "name", errors, out _) is { } sentName
+                && FormValidation.CheckLength(sentName, "name", CommandRules.NameMinLength, CommandRules.NameMaxLength, errors)
+            )
             {
                 name = sentName;
             }
@@ -145,16 +179,29 @@ internal static class CommandValidators
                 FormValidation.CheckMaxLength(description, "description", CommandRules.DescriptionMaxLength, errors);
             }
 
-            var nameLocalizations = ReadLocalizations(root, "name_localizations", CommandRules.NameMaxLength, errors, out var nameLocalizationsSet);
-            var descriptionLocalizations = ReadLocalizations(root, "description_localizations", CommandRules.DescriptionMaxLength, errors, out var descriptionLocalizationsSet);
+            var nameLocalizations = ReadLocalizations(
+                root,
+                "name_localizations",
+                CommandRules.NameMaxLength,
+                errors,
+                out var nameLocalizationsSet
+            );
+            var descriptionLocalizations = ReadLocalizations(
+                root,
+                "description_localizations",
+                CommandRules.DescriptionMaxLength,
+                errors,
+                out var descriptionLocalizationsSet
+            );
 
             // `options: null` clears the options; an array replaces them (a value of another type is reported by the reader).
             Change<EquatableArray<CommandOptionValue>?> optionsChange = default;
             if (root.TryGetProperty("options", out var optionsElement))
             {
-                optionsChange = optionsElement.ValueKind == JsonValueKind.Null
-                    ? Change<EquatableArray<CommandOptionValue>?>.To(null)
-                    : Change<EquatableArray<CommandOptionValue>?>.To(ReadOptions(root, errors, OptionContext.Command));
+                optionsChange =
+                    optionsElement.ValueKind == JsonValueKind.Null
+                        ? Change<EquatableArray<CommandOptionValue>?>.To(null)
+                        : Change<EquatableArray<CommandOptionValue>?>.To(ReadOptions(root, errors, OptionContext.Command));
             }
 
             var permissions = ReadDefaultMemberPermissions(root, errors, out var permissionsSet);
@@ -171,7 +218,8 @@ internal static class CommandValidators
                 ReadChoiceIntegers(root, "contexts", [0, 1, 2], errors),
                 ReadChoiceIntegers(root, "integration_types", [0, 1], errors),
                 FormValidation.ReadOptionalBoolean(root, "nsfw", errors),
-                handler);
+                handler
+            );
             return errors.IsEmpty ? RestValidation.Valid(new CommandPatchRequest(route, patch)) : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -253,11 +301,12 @@ internal static class CommandValidators
         }
     }
 
-    private static CommandRoute ReadRoute(FakeRestRequest request, FormErrors errors)
-        => new(
+    private static CommandRoute ReadRoute(FakeRestRequest request, FormErrors errors) =>
+        new(
             FormValidation.ReadRouteSnowflake(request, "application_id", errors),
             request.RouteParameters.ContainsKey("guild_id") ? FormValidation.ReadRouteSnowflake(request, "guild_id", errors) : null,
-            request.RouteParameters.ContainsKey("command_id") ? FormValidation.ReadRouteSnowflake(request, "command_id", errors) : 0);
+            request.RouteParameters.ContainsKey("command_id") ? FormValidation.ReadRouteSnowflake(request, "command_id", errors) : 0
+        );
 
     // ----- the definition of a command --------------------------------------------------------
 
@@ -266,8 +315,11 @@ internal static class CommandValidators
     private static CommandDefinition? ReadDefinition(JsonElement root, FormErrors errors, bool isGuildScope, out ulong? id)
     {
         id = null;
-        if (root.TryGetProperty("id", out var idElement) && idElement.ValueKind != JsonValueKind.Null
-            && FormValidation.TryReadSnowflake(idElement, "id", errors, out var parsedId))
+        if (
+            root.TryGetProperty("id", out var idElement)
+            && idElement.ValueKind != JsonValueKind.Null
+            && FormValidation.TryReadSnowflake(idElement, "id", errors, out var parsedId)
+        )
         {
             id = parsedId;
         }
@@ -331,8 +383,15 @@ internal static class CommandValidators
             }
         }
 
-        var descriptionLocalizations = ReadLocalizations(root, "description_localizations", CommandRules.DescriptionMaxLength, errors, out _);
-        var options = type == CommandType.ChatInput ? ReadOptions(root, errors, OptionContext.Command) : EquatableArray<CommandOptionValue>.Empty;
+        var descriptionLocalizations = ReadLocalizations(
+            root,
+            "description_localizations",
+            CommandRules.DescriptionMaxLength,
+            errors,
+            out _
+        );
+        var options =
+            type == CommandType.ChatInput ? ReadOptions(root, errors, OptionContext.Command) : EquatableArray<CommandOptionValue>.Empty;
         var permissions = ReadDefaultMemberPermissions(root, errors, out _);
         var dmPermission = FormValidation.ReadOptionalBoolean(root, "dm_permission", errors);
         var contexts = ReadChoiceIntegers(root, "contexts", [0, 1, 2], errors);
@@ -357,7 +416,8 @@ internal static class CommandValidators
             contexts ?? new EquatableArray<int>([0, 1, 2]),
             integrationTypes ?? new EquatableArray<int>([0]),
             nsfw ?? false,
-            type == CommandType.PrimaryEntryPoint ? handler ?? 1 : null);
+            type == CommandType.PrimaryEntryPoint ? handler ?? 1 : null
+        );
 
         // The size is of the whole definition, so it is judged once every part has been read (a part that failed reports its own error).
         if (CommandRules.SizeOf(definition) > CommandRules.MaxSize)
@@ -410,7 +470,11 @@ internal static class CommandValidators
 
         if (value > MaxPermissions)
         {
-            errors.Add("default_member_permissions", "NUMBER_TYPE_MAX", $"int value should be less than or equal to {MaxPermissions.ToString(CultureInfo.InvariantCulture)}.");
+            errors.Add(
+                "default_member_permissions",
+                "NUMBER_TYPE_MAX",
+                $"int value should be less than or equal to {MaxPermissions.ToString(CultureInfo.InvariantCulture)}."
+            );
             present = false;
             return null;
         }
@@ -420,7 +484,13 @@ internal static class CommandValidators
 
     // A localization dictionary: at most 34 locales, each a known one, each text within the same length bounds as the field it translates.
     // Absent gives null; `null` gives null with `isSet`, so a patch can clear it. An empty object is the same as none.
-    private static EquatableArray<LocalizedText>? ReadLocalizations(JsonElement root, string name, int maxLength, FormErrors errors, out bool isSet)
+    private static EquatableArray<LocalizedText>? ReadLocalizations(
+        JsonElement root,
+        string name,
+        int maxLength,
+        FormErrors errors,
+        out bool isSet
+    )
     {
         isSet = root.TryGetProperty(name, out var element);
         if (!isSet || element.ValueKind == JsonValueKind.Null)
@@ -441,7 +511,11 @@ internal static class CommandValidators
             var path = $"{name}.{property.Name}";
             if (!Locales.Contains(property.Name))
             {
-                errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of ({string.Join(", ", Locales.Order(StringComparer.Ordinal))}).");
+                errors.Add(
+                    path,
+                    "BASE_TYPE_CHOICES",
+                    $"Value must be one of ({string.Join(", ", Locales.Order(StringComparer.Ordinal))})."
+                );
                 continue;
             }
 
@@ -459,7 +533,9 @@ internal static class CommandValidators
         }
 
         // Sorted by locale: two dictionaries with the same entries are the same definition, whatever the order the client wrote them in.
-        return entries.Count == 0 ? null : EquatableArray<LocalizedText>.From(entries.OrderBy(entry => entry.Locale, StringComparer.Ordinal));
+        return entries.Count == 0
+            ? null
+            : EquatableArray<LocalizedText>.From(entries.OrderBy(entry => entry.Locale, StringComparer.Ordinal));
     }
 
     // `contexts` and `integration_types`: a non-empty set of integers from a fixed list.
@@ -472,7 +548,11 @@ internal static class CommandValidators
 
         if (array.GetArrayLength() == 0)
         {
-            errors.Add(name, "BASE_TYPE_BAD_LENGTH", $"Must be between 1 and {allowed.Length.ToString(CultureInfo.InvariantCulture)} in length.");
+            errors.Add(
+                name,
+                "BASE_TYPE_BAD_LENGTH",
+                $"Must be between 1 and {allowed.Length.ToString(CultureInfo.InvariantCulture)} in length."
+            );
             return null;
         }
 
@@ -562,7 +642,11 @@ internal static class CommandValidators
             {
                 if (option.Required && sawOptional)
                 {
-                    scope.Add("required", "APPLICATION_COMMAND_OPTIONS_REQUIRED_INVALID_ORDER", "Required options must be listed before optional options.");
+                    scope.Add(
+                        "required",
+                        "APPLICATION_COMMAND_OPTIONS_REQUIRED_INVALID_ORDER",
+                        "Required options must be listed before optional options."
+                    );
                 }
 
                 sawOptional |= !option.Required;
@@ -571,11 +655,17 @@ internal static class CommandValidators
             options.Add(option);
         }
 
-        if (context == OptionContext.Command
+        if (
+            context == OptionContext.Command
             && options.Any(o => o.Type is CommandOptionType.SubCommand or CommandOptionType.SubCommandGroup)
-            && options.Any(o => o.Type is not (CommandOptionType.SubCommand or CommandOptionType.SubCommandGroup)))
+            && options.Any(o => o.Type is not (CommandOptionType.SubCommand or CommandOptionType.SubCommandGroup))
+        )
         {
-            errors.Add("options", "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID", "Subcommands and subcommand groups cannot be mixed with other options.");
+            errors.Add(
+                "options",
+                "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID",
+                "Subcommands and subcommand groups cannot be mixed with other options."
+            );
         }
 
         return EquatableArray<CommandOptionValue>.From(options);
@@ -648,7 +738,13 @@ internal static class CommandValidators
         }
 
         var nameLocalizations = ReadLocalizations(element, "name_localizations", CommandRules.NameMaxLength, errors, out _);
-        var descriptionLocalizations = ReadLocalizations(element, "description_localizations", CommandRules.DescriptionMaxLength, errors, out _);
+        var descriptionLocalizations = ReadLocalizations(
+            element,
+            "description_localizations",
+            CommandRules.DescriptionMaxLength,
+            errors,
+            out _
+        );
         var required = FormValidation.ReadOptionalBoolean(element, "required", errors) ?? false;
 
         var isSub = type is CommandOptionType.SubCommand or CommandOptionType.SubCommandGroup;
@@ -662,17 +758,27 @@ internal static class CommandValidators
         var autocomplete = hasChoices && (FormValidation.ReadOptionalBoolean(element, "autocomplete", errors) ?? false);
         if (autocomplete && choices.Count > 0)
         {
-            errors.Add("autocomplete", "APPLICATION_COMMAND_OPTIONS_AUTOCOMPLETE_CHOICES", "Autocomplete may not be enabled on an option that has choices.");
+            errors.Add(
+                "autocomplete",
+                "APPLICATION_COMMAND_OPTIONS_AUTOCOMPLETE_CHOICES",
+                "Autocomplete may not be enabled on an option that has choices."
+            );
         }
 
         var minValue = isNumeric ? ReadBound(element, "min_value", type, errors) : null;
         var maxValue = isNumeric ? ReadBound(element, "max_value", type, errors) : null;
-        var minLength = type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "min_length", 0, MaxStringLength, errors) : null;
-        var maxLength = type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "max_length", 1, MaxStringLength, errors) : null;
+        var minLength =
+            type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "min_length", 0, MaxStringLength, errors) : null;
+        var maxLength =
+            type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "max_length", 1, MaxStringLength, errors) : null;
         CheckBoundsOrder(minValue, maxValue, "max_value", type, errors);
         if (minLength is { } shortest && maxLength is { } longest && shortest > longest)
         {
-            errors.Add("max_length", "NUMBER_TYPE_MIN", $"int value should be greater than or equal to {shortest.ToString(CultureInfo.InvariantCulture)}.");
+            errors.Add(
+                "max_length",
+                "NUMBER_TYPE_MIN",
+                $"int value should be greater than or equal to {shortest.ToString(CultureInfo.InvariantCulture)}."
+            );
         }
 
         var channelTypes = type == CommandOptionType.Channel ? ReadChannelTypes(element, errors) : EquatableArray<int>.Empty;
@@ -694,14 +800,17 @@ internal static class CommandValidators
                 minLength,
                 maxLength,
                 autocomplete,
-                fileTypes)
+                fileTypes
+            )
             : null;
     }
 
     private static EquatableArray<CommandChoiceValue> ReadChoices(JsonElement option, int type, FormErrors errors)
     {
-        if (!FormValidation.TryReadArray(option, "choices", errors, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "choices", MaxChoices, errors))
+        if (
+            !FormValidation.TryReadArray(option, "choices", errors, out var array)
+            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "choices", MaxChoices, errors)
+        )
         {
             return EquatableArray<CommandChoiceValue>.Empty;
         }
@@ -805,7 +914,11 @@ internal static class CommandValidators
                     return true;
                 }
 
-                errors.Add(path, "NUMBER_TYPE_MAX", $"int value should be between -{MaxSafeInteger.ToString(CultureInfo.InvariantCulture)} and {MaxSafeInteger.ToString(CultureInfo.InvariantCulture)}.");
+                errors.Add(
+                    path,
+                    "NUMBER_TYPE_MAX",
+                    $"int value should be between -{MaxSafeInteger.ToString(CultureInfo.InvariantCulture)} and {MaxSafeInteger.ToString(CultureInfo.InvariantCulture)}."
+                );
                 return false;
             }
 
@@ -813,7 +926,11 @@ internal static class CommandValidators
             return false;
         }
 
-        if (raw is not null && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var real) && double.IsFinite(real))
+        if (
+            raw is not null
+            && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+            && double.IsFinite(real)
+        )
         {
             number = new CommandNumber(real, false);
             return true;
@@ -834,9 +951,10 @@ internal static class CommandValidators
 
         var kind = type == CommandOptionType.Integer ? "int" : "float";
         // A whole bound is written in full ("R" would use an exponent from 1E+15); a fractional one as the shortest round-trip text.
-        var text = type == CommandOptionType.Integer || double.IsInteger(min.Value)
-            ? min.Value.ToString("F0", CultureInfo.InvariantCulture)
-            : min.Value.ToString("R", CultureInfo.InvariantCulture);
+        var text =
+            type == CommandOptionType.Integer || double.IsInteger(min.Value)
+                ? min.Value.ToString("F0", CultureInfo.InvariantCulture)
+                : min.Value.ToString("R", CultureInfo.InvariantCulture);
         errors.Add(path, "NUMBER_TYPE_MIN", $"{kind} value should be greater than or equal to {text}.");
     }
 
@@ -881,8 +999,10 @@ internal static class CommandValidators
 
     private static EquatableArray<string> ReadFileTypes(JsonElement option, FormErrors errors)
     {
-        if (!FormValidation.TryReadArray(option, "file_types", errors, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "file_types", MaxFileTypes, errors))
+        if (
+            !FormValidation.TryReadArray(option, "file_types", errors, out var array)
+            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "file_types", MaxFileTypes, errors)
+        )
         {
             return EquatableArray<string>.Empty;
         }

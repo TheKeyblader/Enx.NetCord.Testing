@@ -45,6 +45,6 @@ internal static class MessagesTestSupport
     }
 
     /// <summary>Returns the field errors NetCord parsed at a path of the <c>errors</c> tree of a 50035 response.</summary>
-    public static IReadOnlyList<RestErrorDetail> FieldErrors(RestException exception, params string[] path)
-        => Users.UsersTestSupport.FieldErrors(exception, path);
+    public static IReadOnlyList<RestErrorDetail> FieldErrors(RestException exception, params string[] path) =>
+        Users.UsersTestSupport.FieldErrors(exception, path);
 }

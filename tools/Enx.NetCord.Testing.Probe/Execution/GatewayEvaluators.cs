@@ -24,7 +24,8 @@ internal sealed record GatewayEvaluation(
     string ExpectedText,
     string ObservedText,
     IReadOnlyList<long> Evidence,
-    IReadOnlyList<(string Name, JsonNode? Value)> Observations);
+    IReadOnlyList<(string Name, JsonNode? Value)> Observations
+);
 
 /// <summary>Compares the dispatches of a window with the expectation of a step.</summary>
 internal static class DispatchEvaluator
@@ -38,7 +39,12 @@ internal static class DispatchEvaluator
     /// <param name="frames">The frames received since the step began, in order.</param>
     /// <param name="scope">The ids of the scope (empty: no scope).</param>
     /// <param name="resolve">Gives the ID of a reference, or <see langword="null"/>.</param>
-    public static GatewayEvaluation Evaluate(DispatchExpectation expectation, IReadOnlyList<CapturedFrame> frames, HashSet<string> scope, Func<Ref, string?> resolve)
+    public static GatewayEvaluation Evaluate(
+        DispatchExpectation expectation,
+        IReadOnlyList<CapturedFrame> frames,
+        HashSet<string> scope,
+        Func<Ref, string?> resolve
+    )
     {
         var scoped = frames.Where(f => InScope(f, scope)).ToList();
         var names = scoped.Select(f => f.Frame.Type ?? "?").ToList();
@@ -67,11 +73,22 @@ internal static class DispatchEvaluator
                     expectedText,
                     observedText,
                     alternativeEvidence,
-                    alternativeObservations);
+                    alternativeObservations
+                );
             }
         }
 
-        return new GatewayEvaluation(Verdict.Mismatch, null, string.Join("; ", failures), expected, observed, expectedText, observedText, evidence, observations);
+        return new GatewayEvaluation(
+            Verdict.Mismatch,
+            null,
+            string.Join("; ", failures),
+            expected,
+            observed,
+            expectedText,
+            observedText,
+            evidence,
+            observations
+        );
     }
 
     /// <summary>True when the frame is a dispatch of the scope the journal carries (a frame of a third party is never in scope).</summary>
@@ -103,14 +120,17 @@ internal static class DispatchEvaluator
             return true;
         }
 
-        var ownId = frame.Type is not null && (frame.Type.StartsWith("CHANNEL_", StringComparison.Ordinal) || frame.Type.StartsWith("GUILD_", StringComparison.Ordinal));
+        var ownId =
+            frame.Type is not null
+            && (frame.Type.StartsWith("CHANNEL_", StringComparison.Ordinal) || frame.Type.StartsWith("GUILD_", StringComparison.Ordinal));
         return ownId && data["id"]?.ToString() is { } id && scope.Contains(id);
     }
 
     private static (List<string> Failures, List<long> Evidence, List<(string, JsonNode?)> Observations) Check(
         DispatchExpectation expectation,
         List<CapturedFrame> scoped,
-        Func<Ref, string?> resolve)
+        Func<Ref, string?> resolve
+    )
     {
         var failures = new List<string>();
         var evidence = new List<long>();
@@ -132,16 +152,23 @@ internal static class DispatchEvaluator
             if (found < 0)
             {
                 var anywhere = scoped.FindIndex(f => Matches(matcher, f, resolve));
-                failures.Add(anywhere >= 0 && anywhere < position
-                    ? $"{matcher.Describe()} arrived before the dispatch it should follow (seq {scoped[anywhere].JournalSeq})"
-                    : $"{matcher.Describe()} was not received{(scoped.Any(f => f.Frame.Type == matcher.Name) ? " with these values" : string.Empty)}");
+                failures.Add(
+                    anywhere >= 0 && anywhere < position
+                        ? $"{matcher.Describe()} arrived before the dispatch it should follow (seq {scoped[anywhere].JournalSeq})"
+                        : $"{matcher.Describe()} was not received{(scoped.Any(f => f.Frame.Type == matcher.Name) ? " with these values" : string.Empty)}"
+                );
                 continue;
             }
 
             evidence.Add(scoped[found].JournalSeq);
             foreach (var path in matcher.ObservedPaths)
             {
-                observations.Add(($"{matcher.Name}.{path}", JsonPath.TryGet(scoped[found].Frame.Data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent")));
+                observations.Add(
+                    (
+                        $"{matcher.Name}.{path}",
+                        JsonPath.TryGet(scoped[found].Frame.Data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent")
+                    )
+                );
             }
 
             position = found + 1;
@@ -257,11 +284,22 @@ internal static class FrameEvaluator
                     Text(expectation),
                     observedText,
                     evidence,
-                    []);
+                    []
+                );
             }
         }
 
-        return new GatewayEvaluation(Verdict.Mismatch, null, string.Join("; ", failures), expected, observed, Text(expectation), observedText, evidence, []);
+        return new GatewayEvaluation(
+            Verdict.Mismatch,
+            null,
+            string.Join("; ", failures),
+            expected,
+            observed,
+            Text(expectation),
+            observedText,
+            evidence,
+            []
+        );
     }
 
     /// <summary>The expectation in one line, alternatives included.</summary>
@@ -288,7 +326,9 @@ internal static class FrameEvaluator
                 }
                 else if (close.Code != expectation.Code)
                 {
-                    failures.Add($"close {close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code"} instead of {expectation.Code}");
+                    failures.Add(
+                        $"close {close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code"} instead of {expectation.Code}"
+                    );
                 }
 
                 break;
@@ -309,7 +349,9 @@ internal static class FrameEvaluator
                 {
                     // The journal does not carry this payload (ADR 0015 section 6): no value of it may reach a reason. An exchange skips such a
                     // frame before it gets here; this is the second guard.
-                    failures.Add($"{ObservedText(received)}: its payload is not compared (a guild outside the whitelist or the private message of a third party)");
+                    failures.Add(
+                        $"{ObservedText(received)}: its payload is not compared (a guild outside the whitelist or the private message of a third party)"
+                    );
                     break;
                 }
 
@@ -327,19 +369,28 @@ internal static class FrameEvaluator
         return failures;
     }
 
-    private static JsonObject Observed(RawEvent received) => received switch
-    {
-        RawEvent.Close close => new JsonObject { ["close"] = close.Code, ["description"] = close.Description },
-        RawEvent.Frame frame => new JsonObject { ["op"] = frame.Value.Op, ["t"] = frame.Value.Type, ["s"] = frame.Value.Sequence },
-        _ => new JsonObject(),
-    };
+    private static JsonObject Observed(RawEvent received) =>
+        received switch
+        {
+            RawEvent.Close close => new JsonObject { ["close"] = close.Code, ["description"] = close.Description },
+            RawEvent.Frame frame => new JsonObject
+            {
+                ["op"] = frame.Value.Op,
+                ["t"] = frame.Value.Type,
+                ["s"] = frame.Value.Sequence,
+            },
+            _ => new JsonObject(),
+        };
 
-    private static string ObservedText(RawEvent received) => received switch
-    {
-        RawEvent.Close close => $"close {close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code"}",
-        RawEvent.Frame frame => frame.Value.Op is { } op ? $"op {op}{(frame.Value.Type is null ? string.Empty : " " + frame.Value.Type)}" : "a frame that is not a frame",
-        _ => "?",
-    };
+    private static string ObservedText(RawEvent received) =>
+        received switch
+        {
+            RawEvent.Close close => $"close {close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code"}",
+            RawEvent.Frame frame => frame.Value.Op is { } op
+                ? $"op {op}{(frame.Value.Type is null ? string.Empty : " " + frame.Value.Type)}"
+                : "a frame that is not a frame",
+            _ => "?",
+        };
 
     private static string CloseText(RawEvent.Close close) => close.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code";
 }

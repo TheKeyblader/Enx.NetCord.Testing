@@ -84,7 +84,11 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
 
         foreach (var field in expectation.Fields)
         {
-            Set(ref root, "errors." + field.Path + "._errors[0]", new JsonObject { ["code"] = field.Code ?? "REPLICA", ["message"] = field.Message ?? "replica" });
+            Set(
+                ref root,
+                "errors." + field.Path + "._errors[0]",
+                new JsonObject { ["code"] = field.Code ?? "REPLICA", ["message"] = field.Message ?? "replica" }
+            );
         }
 
         foreach (var body in expectation.Body)
@@ -123,14 +127,15 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
         return Replies.Json(expectation.Status, root!.ToJsonString());
     }
 
-    private string Resolve(Ref reference) => reference.Kind switch
-    {
-        RefKind.Configured => configuration.Get(reference.ConfigurationKey!)!,
-        RefKind.Application => Ids.App,
-        RefKind.Bot => Ids.Bot,
-        RefKind.Unknown => "1",
-        _ => _ids[reference.Label],
-    };
+    private string Resolve(Ref reference) =>
+        reference.Kind switch
+        {
+            RefKind.Configured => configuration.Get(reference.ConfigurationKey!)!,
+            RefKind.Application => Ids.App,
+            RefKind.Bot => Ids.Bot,
+            RefKind.Unknown => "1",
+            _ => _ids[reference.Label],
+        };
 
     private string NewId() => (_next++).ToString(CultureInfo.InvariantCulture);
 

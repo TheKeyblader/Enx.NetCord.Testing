@@ -23,9 +23,20 @@ internal static class PinRoutes
             List,
             PinValidators.ValidateList,
             scope: RouteScope.Channel(),
-            queryReader: PinValidators.ReadWindow),
-        RouteBinding.Of("PUT /channels/{channel_id}/messages/pins/{message_id}", Pin, PinValidators.ValidatePinRoute, scope: RouteScope.Channel()),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/pins/{message_id}", Unpin, PinValidators.ValidatePinRoute, scope: RouteScope.Channel()),
+            queryReader: PinValidators.ReadWindow
+        ),
+        RouteBinding.Of(
+            "PUT /channels/{channel_id}/messages/pins/{message_id}",
+            Pin,
+            PinValidators.ValidatePinRoute,
+            scope: RouteScope.Channel()
+        ),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/pins/{message_id}",
+            Unpin,
+            PinValidators.ValidatePinRoute,
+            scope: RouteScope.Channel()
+        ),
     ];
 
     private static RestResult List(FakeRestRequest request)
@@ -64,6 +75,6 @@ internal static class PinRoutes
         return NoContent(request.State.UnpinMessage(StateCaller.Bot, route.ChannelId, route.MessageId));
     }
 
-    private static RestResult NoContent(StateResult<bool> result)
-        => result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+    private static RestResult NoContent(StateResult<bool> result) =>
+        result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
 }

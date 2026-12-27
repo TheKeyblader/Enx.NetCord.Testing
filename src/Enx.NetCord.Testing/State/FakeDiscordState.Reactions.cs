@@ -22,11 +22,20 @@ internal sealed partial class FakeDiscordState
     /// <param name="userId">The reacting user, which must exist.</param>
     /// <param name="burst">Whether it is a super reaction (the REST route only creates normal ones; the seed may create both).</param>
     /// <returns><see langword="true"/> when the reaction is new, <see langword="false"/> when it already existed.</returns>
-    internal StateResult<bool> AddReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji? emoji, ulong userId, bool burst = false)
+    internal StateResult<bool> AddReaction(
+        StateCaller caller,
+        ulong channelId,
+        ulong messageId,
+        ReactionEmoji? emoji,
+        ulong userId,
+        bool burst = false
+    )
     {
         lock (_gate)
         {
-            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
+            if (
+                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+            )
             {
                 return failure;
             }
@@ -58,16 +67,19 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
-            Publish(new ReactionAdded(
-                NextChangeNumber(),
-                channel.GuildId,
-                channel.Id,
-                message.Id,
-                message.AuthorId,
-                userId,
-                AuthorMemberOf(channel, userId),
-                reaction.Emoji,
-                burst));
+            Publish(
+                new ReactionAdded(
+                    NextChangeNumber(),
+                    channel.GuildId,
+                    channel.Id,
+                    message.Id,
+                    message.AuthorId,
+                    userId,
+                    AuthorMemberOf(channel, userId),
+                    reaction.Emoji,
+                    burst
+                )
+            );
             return true;
         }
     }
@@ -84,11 +96,20 @@ internal sealed partial class FakeDiscordState
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
     /// <param name="burst">Whether to remove the super reaction (the REST routes only remove normal ones; the seed may remove both).</param>
     /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none of that kind.</returns>
-    internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji? emoji, ulong userId, bool burst = false)
+    internal StateResult<bool> RemoveReaction(
+        StateCaller caller,
+        ulong channelId,
+        ulong messageId,
+        ReactionEmoji? emoji,
+        ulong userId,
+        bool burst = false
+    )
     {
         lock (_gate)
         {
-            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
+            if (
+                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+            )
             {
                 return failure;
             }
@@ -128,7 +149,8 @@ internal sealed partial class FakeDiscordState
         ReactionEmoji? emoji,
         bool burst,
         ulong? after,
-        int limit)
+        int limit
+    )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limit);
 
@@ -146,7 +168,9 @@ internal sealed partial class FakeDiscordState
 
             var ids = burst ? reaction.BurstUserIds : reaction.NormalUserIds;
             IEnumerable<ulong> page = after is { } lower
-                ? lower == ulong.MaxValue ? [] : ids.GetViewBetween(lower + 1, ulong.MaxValue)
+                ? lower == ulong.MaxValue
+                    ? []
+                    : ids.GetViewBetween(lower + 1, ulong.MaxValue)
                 : ids;
             return page.Take(limit).Select(id => _users[id].ToSnapshot()).ToImmutableArray();
         }
@@ -193,7 +217,9 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
+            if (
+                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+            )
             {
                 return failure;
             }
@@ -219,7 +245,8 @@ internal sealed partial class FakeDiscordState
         out ChannelEntity channel,
         out MessageEntity message,
         out ReactionEmoji named,
-        out StateFailure failure)
+        out StateFailure failure
+    )
     {
         named = emoji.GetValueOrDefault();
         if (!TryGetMessage(caller, channelId, messageId, out channel, out message, out failure))
@@ -236,6 +263,6 @@ internal sealed partial class FakeDiscordState
         return true;
     }
 
-    private static ReactionEntity? FindReaction(MessageEntity message, ReactionEmoji emoji)
-        => message.Reactions.Find(reaction => reaction.Emoji.Equals(emoji));
+    private static ReactionEntity? FindReaction(MessageEntity message, ReactionEmoji emoji) =>
+        message.Reactions.Find(reaction => reaction.Emoji.Equals(emoji));
 }

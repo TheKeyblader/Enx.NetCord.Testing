@@ -11,8 +11,14 @@ public sealed class RestJournalSignalTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
 
-    private static RestAttempt Attempt(ulong? interactionId = null)
-        => new() { Method = "GET", Path = "/x", Outcome = RestAttemptOutcome.Responded, InteractionId = interactionId };
+    private static RestAttempt Attempt(ulong? interactionId = null) =>
+        new()
+        {
+            Method = "GET",
+            Path = "/x",
+            Outcome = RestAttemptOutcome.Responded,
+            InteractionId = interactionId,
+        };
 
     [Fact]
     public void Record_AttemptWithoutAnInteraction_LeavesTheArmedSignalPending()
@@ -98,7 +104,8 @@ public sealed class RestJournalSignalTests
                 continuationThread = Environment.CurrentManagedThreadId;
                 continued.Set();
             },
-            TaskContinuationOptions.ExecuteSynchronously);
+            TaskContinuationOptions.ExecuteSynchronously
+        );
 
         // A dedicated thread records and then stays alive until the continuation ran: a continuation run inline would run on this very thread,
         // and a thread-pool one cannot reuse the identifier of a thread that is still alive.
@@ -111,7 +118,8 @@ public sealed class RestJournalSignalTests
             },
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
+            TaskScheduler.Default
+        );
 
         Assert.NotEqual(recordingThread, continuationThread);
     }

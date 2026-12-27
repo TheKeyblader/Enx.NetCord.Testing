@@ -24,9 +24,7 @@ internal sealed partial class ProbeRoute
     private readonly List<RoutePart> _parts = new();
 
     /// <summary>Creates the handler (called by the compiler).</summary>
-    public ProbeRoute(int literalLength, int formattedCount)
-    {
-    }
+    public ProbeRoute(int literalLength, int formattedCount) { }
 
     /// <summary>The pieces, in order.</summary>
     public IReadOnlyList<RoutePart> Parts => _parts;
@@ -58,7 +56,10 @@ internal sealed partial class ProbeRoute
                     route.AppendFormatted(secret);
                     break;
                 default:
-                    throw new ArgumentException($"A route piece must be text, a reference or a secret, not {piece.GetType().Name}.", nameof(pieces));
+                    throw new ArgumentException(
+                        $"A route piece must be text, a reference or a secret, not {piece.GetType().Name}.",
+                        nameof(pieces)
+                    );
             }
         }
 
@@ -86,13 +87,15 @@ internal sealed partial class ProbeRoute
         var builder = new StringBuilder();
         foreach (var part in _parts)
         {
-            builder.Append(part switch
-            {
-                RoutePart.Literal literal => literal.Text,
-                RoutePart.Reference reference => reference.Value.Label,
-                RoutePart.Secret secret => secret.Value.Label,
-                _ => string.Empty,
-            });
+            builder.Append(
+                part switch
+                {
+                    RoutePart.Literal literal => literal.Text,
+                    RoutePart.Reference reference => reference.Value.Label,
+                    RoutePart.Secret secret => secret.Value.Label,
+                    _ => string.Empty,
+                }
+            );
         }
 
         return builder.ToString();
@@ -117,7 +120,8 @@ internal sealed partial class ProbeRoute
             if (DigitsOnly().IsMatch(segment))
             {
                 throw new ScenarioException(
-                    $"Route '{template}' has the literal numeric segment '{segment}': use a Ref (a configured value, a temporary resource, a capture or scenario.Unknown).");
+                    $"Route '{template}' has the literal numeric segment '{segment}': use a Ref (a configured value, a temporary resource, a capture or scenario.Unknown)."
+                );
             }
         }
     }

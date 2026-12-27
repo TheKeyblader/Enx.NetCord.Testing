@@ -53,7 +53,12 @@ internal static partial class JsonPath
 
             foreach (Capture index in match.Groups["index"].Captures)
             {
-                if (current is not JsonArray array || !int.TryParse(index.Value, out var position) || position < 0 || position >= array.Count)
+                if (
+                    current is not JsonArray array
+                    || !int.TryParse(index.Value, out var position)
+                    || position < 0
+                    || position >= array.Count
+                )
                 {
                     value = null;
                     return false;

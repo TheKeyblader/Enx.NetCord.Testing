@@ -19,7 +19,10 @@ public sealed class JsonContextTests
     [Fact]
     public void Contexts_OfTheCoreLibrary_AreTheRestOneAndTheGatewayOne()
     {
-        var contexts = typeof(FakeDiscord).Assembly.GetTypes().Where(type => type.IsSubclassOf(typeof(JsonSerializerContext))).Select(type => type.Name);
+        var contexts = typeof(FakeDiscord)
+            .Assembly.GetTypes()
+            .Where(type => type.IsSubclassOf(typeof(JsonSerializerContext)))
+            .Select(type => type.Name);
 
         Assert.Equal([nameof(FakeDiscordJsonContext), nameof(GatewayJsonContext)], contexts.Order(StringComparer.Ordinal));
     }
@@ -33,13 +36,15 @@ public sealed class JsonContextTests
         Assert.Equal(rest, OptionsOf(typeof(GatewayJsonContext)));
 
         // No naming policy and no global converter: a DTO names its own properties.
-        Assert.DoesNotContain(rest, option => option.StartsWith(nameof(JsonSourceGenerationOptionsAttribute.PropertyNamingPolicy), StringComparison.Ordinal)
-            || option.StartsWith(nameof(JsonSourceGenerationOptionsAttribute.Converters), StringComparison.Ordinal));
+        Assert.DoesNotContain(rest, option =>
+            option.StartsWith(nameof(JsonSourceGenerationOptionsAttribute.PropertyNamingPolicy), StringComparison.Ordinal)
+            || option.StartsWith(nameof(JsonSourceGenerationOptionsAttribute.Converters), StringComparison.Ordinal)
+        );
 
         // A root may override the generation mode of its context.
-        Assert.All(
-            RootsOf(typeof(FakeDiscordJsonContext)).Concat(RootsOf(typeof(GatewayJsonContext))),
-            root => Assert.DoesNotContain(root.NamedArguments, argument => argument.MemberName == nameof(JsonSerializableAttribute.GenerationMode)));
+        Assert.All(RootsOf(typeof(FakeDiscordJsonContext)).Concat(RootsOf(typeof(GatewayJsonContext))), root =>
+            Assert.DoesNotContain(root.NamedArguments, argument => argument.MemberName == nameof(JsonSerializableAttribute.GenerationMode))
+        );
     }
 
     [Fact]
@@ -52,8 +57,9 @@ public sealed class JsonContextTests
         Assert.True(
             offenders.Count == 0,
             "A Discord resource is a root of FakeDiscordJsonContext only; write it with that context, or wrap it in a payload of Gateway/:"
-            + Environment.NewLine
-            + string.Join(Environment.NewLine, offenders));
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, offenders)
+        );
         Assert.Empty(roots.Intersect(RootTypesOf(typeof(FakeDiscordJsonContext))));
     }
 
@@ -74,16 +80,18 @@ public sealed class JsonContextTests
         return parts.Exists(part => IsIn(part, GatewayNamespace)) && !parts.Exists(part => IsIn(part, RestNamespace));
     }
 
-    private static bool IsIn(Type type, string name)
-        => type.Namespace is { } actual && (actual == name || actual.StartsWith(name + ".", StringComparison.Ordinal));
+    private static bool IsIn(Type type, string name) =>
+        type.Namespace is { } actual && (actual == name || actual.StartsWith(name + ".", StringComparison.Ordinal));
 
-    private static IEnumerable<Type> Unwrap(Type type)
-        => type.HasElementType ? Unwrap(type.GetElementType()!) : [type, .. type.GetGenericArguments().SelectMany(Unwrap)];
+    private static IEnumerable<Type> Unwrap(Type type) =>
+        type.HasElementType ? Unwrap(type.GetElementType()!) : [type, .. type.GetGenericArguments().SelectMany(Unwrap)];
 
     /// <summary>Gets the options written on the attribute of a context, constructor arguments included.</summary>
     private static List<string> OptionsOf(Type context)
     {
-        var attribute = Assert.Single(context.GetCustomAttributesData(), data => data.AttributeType == typeof(JsonSourceGenerationOptionsAttribute));
+        var attribute = Assert.Single(context.GetCustomAttributesData(), data =>
+            data.AttributeType == typeof(JsonSourceGenerationOptionsAttribute)
+        );
         return
         [
             .. attribute.ConstructorArguments.Select(argument => argument.ToString()),
@@ -91,8 +99,8 @@ public sealed class JsonContextTests
         ];
     }
 
-    private static List<CustomAttributeData> RootsOf(Type context)
-        => [.. context.GetCustomAttributesData().Where(data => data.AttributeType == typeof(JsonSerializableAttribute))];
+    private static List<CustomAttributeData> RootsOf(Type context) =>
+        [.. context.GetCustomAttributesData().Where(data => data.AttributeType == typeof(JsonSerializableAttribute))];
 
     private static List<Type> RootTypesOf(Type context) => [.. RootsOf(context).Select(root => (Type)root.ConstructorArguments[0].Value!)];
 }

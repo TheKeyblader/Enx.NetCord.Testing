@@ -18,7 +18,9 @@ public sealed class AssertionMessageTests
         await SendAsync(rest, HttpMethod.Put, $"/channels/{100}/messages/{300}/reactions/{"👍"}/@me", "{\"secret\":\"hidden\"}");
         await SendAsync(rest, HttpMethod.Post, $"/channels/{100}/messages", "{\"content\":\"Welcome bob!\"}");
 
-        var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequestedOnce("POST /channels/100/messages"));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.ShouldHaveRequestedOnce("POST /channels/100/messages")
+        );
 
         var lines = exception.Message.Split('\n');
         Assert.Equal("Expected exactly one request matching POST /channels/100/messages, but found 2.", lines[0]);
@@ -45,7 +47,11 @@ public sealed class AssertionMessageTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldNotHaveRequested(PostMessage));
 
-        Assert.Contains("Requests to POST /channels/{channel_id}/messages (1 of 2 examined; * = match):", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "Requests to POST /channels/{channel_id}/messages (1 of 2 examined; * = match):",
+            exception.Message,
+            StringComparison.Ordinal
+        );
         Assert.Contains("* #2 POST /channels/100/messages -> 200  {}", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Other requests", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("#1", exception.Message, StringComparison.Ordinal);
@@ -58,8 +64,9 @@ public sealed class AssertionMessageTests
         using var rest = discord.CreateRestClient();
         await SendAsync(rest, HttpMethod.Post, $"/channels/{200}/messages", "{}");
 
-        var exception = Assert.Throws<FakeDiscordAssertionException>(
-            () => discord.Recorded.ShouldHaveRequested(PostMessage, r => r.StatusCode == HttpStatusCode.OK));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.ShouldHaveRequested(PostMessage, r => r.StatusCode == HttpStatusCode.OK)
+        );
 
         Assert.Contains(" where r => r.StatusCode == HttpStatusCode.OK, but found none.", exception.Message, StringComparison.Ordinal);
         Assert.Contains("\n  #1 POST /channels/200/messages -> 403 (50001)", exception.Message, StringComparison.Ordinal);
@@ -75,7 +82,8 @@ public sealed class AssertionMessageTests
 
         Assert.Equal(
             $"Expected at least one request matching {PostMessage}, but found none.\n\nNo request was recorded.",
-            exception.Message);
+            exception.Message
+        );
     }
 
     [Fact]
@@ -94,9 +102,13 @@ public sealed class AssertionMessageTests
     [Fact]
     public async Task ShouldHaveRequested_AttemptWithoutAResponse_IsShownAsNoResponse()
     {
-        await using var discord = Facade.FacadeTestSupport.CreateWithoutHandlers(new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict });
+        await using var discord = Facade.FacadeTestSupport.CreateWithoutHandlers(
+            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict }
+        );
         using var rest = discord.CreateRestClient();
-        await Assert.ThrowsAsync<NotSupportedException>(() => rest.GetCurrentUserAsync(cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            rest.GetCurrentUserAsync(cancellationToken: TestContext.Current.CancellationToken)
+        );
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequested(PostMessage));
 
@@ -163,7 +175,9 @@ public sealed class AssertionMessageTests
         await SendAsync(rest, HttpMethod.Get, $"/users/@me");
         await SendAsync(rest, HttpMethod.Get, $"/users/@me");
 
-        var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.Requests.Skip(1).ShouldHaveRequestedOnce("GET /users/@me", r => false));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.Requests.Skip(1).ShouldHaveRequestedOnce("GET /users/@me", r => false)
+        );
 
         Assert.Contains("(1 of 1 examined; * = match):", exception.Message, StringComparison.Ordinal);
         Assert.Contains("\n  #1 GET /users/@me -> 200", exception.Message, StringComparison.Ordinal);

@@ -132,7 +132,10 @@ public sealed class EventIntentsTests
 
     /// <summary>The intents of a private channel: the others are guild intents.</summary>
     private const GatewayIntents Direct =
-        GatewayIntents.DirectMessages | GatewayIntents.DirectMessageReactions | GatewayIntents.DirectMessageTyping | GatewayIntents.DirectMessagePolls;
+        GatewayIntents.DirectMessages
+        | GatewayIntents.DirectMessageReactions
+        | GatewayIntents.DirectMessageTyping
+        | GatewayIntents.DirectMessagePolls;
 
     private static readonly IReadOnlyDictionary<string, GatewayIntents> Documented = Parse();
 
@@ -233,7 +236,11 @@ public sealed class EventIntentsTests
     [InlineData(GatewayIntents.GuildUsers, false, true)]
     [InlineData(GatewayIntents.GuildUsers, true, true)]
     [InlineData(GatewayIntents.GuildMessages, true, false)]
-    public void Allows_ThreadMembersUpdate_WithoutGuildMembersOnlyAboutTheBot(GatewayIntents intents, bool concernsCurrentUser, bool expected)
+    public void Allows_ThreadMembersUpdate_WithoutGuildMembersOnlyAboutTheBot(
+        GatewayIntents intents,
+        bool concernsCurrentUser,
+        bool expected
+    )
     {
         // gateway.mdx, « Caveats »; gateway-events.mdx, « Thread Members Update ».
         Assert.Equal(expected, EventIntents.Allows("THREAD_MEMBERS_UPDATE", inGuild: true, intents, concernsCurrentUser));
@@ -242,6 +249,6 @@ public sealed class EventIntentsTests
     [Theory, Parity("intents-filter")]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public void Allows_GuildMemberUpdateWithoutGuildMembers_OnlyAboutTheBot(bool concernsCurrentUser, bool expected)
-        => Assert.Equal(expected, EventIntents.Allows("GUILD_MEMBER_UPDATE", inGuild: true, GatewayIntents.Guilds, concernsCurrentUser));
+    public void Allows_GuildMemberUpdateWithoutGuildMembers_OnlyAboutTheBot(bool concernsCurrentUser, bool expected) =>
+        Assert.Equal(expected, EventIntents.Allows("GUILD_MEMBER_UPDATE", inGuild: true, GatewayIntents.Guilds, concernsCurrentUser));
 }

@@ -28,14 +28,23 @@ public sealed class InteractionResultApiTests
     }
 
     private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(
-        FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties? callback)
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties? callback
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(i =>
-        {
-            kept = i;
-            return callback is null ? Task.CompletedTask : i.SendResponseAsync(callback, cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return callback is null ? Task.CompletedTask : i.SendResponseAsync(callback, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (result, kept);
     }
 
@@ -112,7 +121,10 @@ public sealed class InteractionResultApiTests
         var (deferred, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.DeferredMessage());
 
         var shown = discord.Interactions.WaitForAsync(
-            deferred.InteractionId, r => r.Response is { } m && !m.Flags.HasFlag(MessageFlags.Loading), Ct);
+            deferred.InteractionId,
+            r => r.Response is { } m && !m.Flags.HasFlag(MessageFlags.Loading),
+            Ct
+        );
         Assert.False(shown.IsCompleted);
 
         await interaction.ModifyResponseAsync(m => m.Content = "ready", cancellationToken: Ct);
@@ -216,7 +228,11 @@ public sealed class InteractionResultApiTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (first, interaction) = await RespondAsync(
-            discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }));
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral })
+        );
         await interaction.SendFollowupMessageAsync("more", cancellationToken: Ct);
 
         var waiting = discord.Interactions.WaitForAsync(first.InteractionId, r => r.Response is null && r.Followups.Count == 0, Ct);
@@ -239,7 +255,12 @@ public sealed class InteractionResultApiTests
         var waiting = discord.Interactions.WaitForAsync(silent.InteractionId, r => r.Callback is not null, Ct);
         Assert.False(waiting.IsCompleted);
 
-        await rest.SendInteractionResponseAsync(interaction.Id, interaction.Token, InteractionCallback.Message("late but fine"), cancellationToken: Ct);
+        await rest.SendInteractionResponseAsync(
+            interaction.Id,
+            interaction.Token,
+            InteractionCallback.Message("late but fine"),
+            cancellationToken: Ct
+        );
 
         Assert.Equal("late but fine", (await waiting.WaitAsync(Guard, Ct)).Response!.Content);
     }
@@ -275,7 +296,8 @@ public sealed class InteractionResultApiTests
             _ => ranInline = Volatile.Read(ref insideDispose) == 1 && Environment.CurrentManagedThreadId == disposingThread,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+            TaskScheduler.Default
+        );
 
         Volatile.Write(ref insideDispose, 1);
         await discord.DisposeAsync();
@@ -302,7 +324,8 @@ public sealed class InteractionResultApiTests
             _ => ranInline = Volatile.Read(ref insideCancel) == 1 && Environment.CurrentManagedThreadId == cancelingThread,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+            TaskScheduler.Default
+        );
 
         Volatile.Write(ref insideCancel, 1);
         cancellation.Cancel();
@@ -341,19 +364,37 @@ public sealed class InteractionResultApiTests
         using var rest = discord.CreateRestClient();
 
         // Hypothesis UR-042 (M2-03): the callback reads allowed_mentions with the rules of the message routes.
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel.Id).ExecuteAsync(async i =>
-        {
-            using var body = new StringContent(
-                """{"type":4,"data":{"content":"hi","allowed_mentions":{"parse":["roles"],"roles":["ROLE"]}}}""".Replace("ROLE", channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
-                Encoding.UTF8,
-                "application/json");
-            var refused = await Assert.ThrowsAsync<RestException>(async () =>
-            {
-                await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
-            });
-            Assert.Equal(50035, refused.Error!.Code);
-            Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(refused, "data", "allowed_mentions")).Code);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = new StringContent(
+                        """{"type":4,"data":{"content":"hi","allowed_mentions":{"parse":["roles"],"roles":["ROLE"]}}}""".Replace(
+                            "ROLE",
+                            channel.Id.ToString(CultureInfo.InvariantCulture),
+                            StringComparison.Ordinal
+                        ),
+                        Encoding.UTF8,
+                        "application/json"
+                    );
+                    var refused = await Assert.ThrowsAsync<RestException>(async () =>
+                    {
+                        await using var stream = await rest.SendRequestAsync(
+                            HttpMethod.Post,
+                            body,
+                            $"/interactions/{i.Id}/{i.Token}/callback",
+                            cancellationToken: Ct
+                        );
+                    });
+                    Assert.Equal(50035, refused.Error!.Code);
+                    Assert.Equal(
+                        "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE",
+                        Assert.Single(FieldErrors(refused, "data", "allowed_mentions")).Code
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
         Assert.Single(result.RejectedCallbacks);

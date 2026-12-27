@@ -29,9 +29,20 @@ public sealed class GatewayPumpTests
 
         // ApplicationCommandCreated, ApplicationCommandUpdated, CommandPermissionsUpdated, ApplicationCommandDeleted.
         var command = await client.Rest.CreateGlobalApplicationCommandAsync(
-            discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
-        await client.Rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, command.Id, o => o.Description = "Say hi", cancellationToken: Ct);
-        guild.SetCommandPermissions(command.Id, [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]);
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
+        await client.Rest.ModifyGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            command.Id,
+            o => o.Description = "Say hi",
+            cancellationToken: Ct
+        );
+        guild.SetCommandPermissions(
+            command.Id,
+            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]
+        );
         await client.Rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, command.Id, cancellationToken: Ct);
 
         // MessageCreated, ChannelPinsUpdated and the pin system message, MemberRemoved (seed gestures of M1-06B).

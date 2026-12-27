@@ -6,13 +6,14 @@ namespace Enx.NetCord.Testing.Tests.Rest;
 
 public sealed class RestMultipartTests
 {
-    private static RestRequestBody Body(string text, string? contentType = "multipart/form-data")
-        => new(Encoding.Latin1.GetBytes(text), contentType);
+    private static RestRequestBody Body(string text, string? contentType = "multipart/form-data") =>
+        new(Encoding.Latin1.GetBytes(text), contentType);
 
     [Fact]
     public void TryParse_PayloadAndFile_ReturnsThePartsWithTheirExactBytes()
     {
-        var text = "--b\r\nContent-Type: application/json\r\nContent-Disposition: form-data; name=payload_json\r\n\r\n{\"content\":\"hi\"}\r\n"
+        var text =
+            "--b\r\nContent-Type: application/json\r\nContent-Disposition: form-data; name=payload_json\r\n\r\n{\"content\":\"hi\"}\r\n"
             + "--b\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"a b.txt\"; filename*=utf-8''a%20b.txt\r\nContent-Type: text/plain\r\n\r\n\u0001ÿ\r\nraw\r\n--b--\r\n";
 
         Assert.True(RestMultipart.TryParse(Body(text), out var parts));
@@ -91,7 +92,9 @@ public sealed class RestMultipartTests
         var head = Encoding.Latin1.GetBytes("--b\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"a.bin\"\r\n\r\n");
         var tail = Encoding.Latin1.GetBytes("\r\n--b--\r\n");
 
-        Assert.True(RestMultipart.TryParse(new RestRequestBody(head.Concat(bytes).Concat(tail).ToArray(), "multipart/form-data"), out var parts));
+        Assert.True(
+            RestMultipart.TryParse(new RestRequestBody(head.Concat(bytes).Concat(tail).ToArray(), "multipart/form-data"), out var parts)
+        );
 
         Assert.Equal(bytes, Assert.Single(parts).Content.ToArray());
     }
@@ -100,7 +103,8 @@ public sealed class RestMultipartTests
     public void TryParse_BoundaryLongerThanTheStackBuffer_ParsesTheParts()
     {
         var boundary = new string('b', 300);
-        var text = $"--{boundary}\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--{boundary}\r\nContent-Disposition: form-data; name=b\r\n\r\n2\r\n--{boundary}--\r\n";
+        var text =
+            $"--{boundary}\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--{boundary}\r\nContent-Disposition: form-data; name=b\r\n\r\n2\r\n--{boundary}--\r\n";
 
         Assert.True(RestMultipart.TryParse(Body(text), out var parts));
 
@@ -110,7 +114,8 @@ public sealed class RestMultipartTests
     [Fact]
     public void TryParse_SeveralFiles_ReturnsThemInOrderWithTheirSizes()
     {
-        var text = "--b\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"a\"\r\n\r\n12\r\n"
+        var text =
+            "--b\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"a\"\r\n\r\n12\r\n"
             + "--b\r\nContent-Disposition: form-data; name=\"files[1]\"; filename=\"b\"\r\n\r\n\r\n"
             + "--b\r\nContent-Disposition: form-data; name=\"files[2]\"; filename=\"c\"\r\n\r\n123\r\n--b--\r\n";
 
@@ -123,7 +128,9 @@ public sealed class RestMultipartTests
     [Fact]
     public void TryParse_Lenient_SkipsAMalformedSiblingPart()
     {
-        var bytes = Encoding.Latin1.GetBytes("--b\r\nContent-Disposition: form-data\r\n\r\nv\r\n--b\r\nContent-Disposition: form-data; name=payload_json\r\n\r\n{}\r\n--b--\r\n");
+        var bytes = Encoding.Latin1.GetBytes(
+            "--b\r\nContent-Disposition: form-data\r\n\r\nv\r\n--b\r\nContent-Disposition: form-data; name=payload_json\r\n\r\n{}\r\n--b--\r\n"
+        );
 
         Assert.False(RestMultipart.TryParse(new RestRequestBody(bytes, "multipart/form-data"), out _));
         Assert.True(RestMultipart.TryParse(bytes, lenient: true, out var parts));

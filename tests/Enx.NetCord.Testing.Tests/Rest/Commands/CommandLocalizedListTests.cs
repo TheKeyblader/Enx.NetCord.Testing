@@ -21,32 +21,54 @@ public sealed class CommandLocalizedListTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static SlashCommandProperties Birthday() => new("birthday", "Wish a friend a happy birthday")
-    {
-        NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "生日", ["fr"] = "anniversaire" },
-        DescriptionLocalizations = new Dictionary<string, string> { ["zh-CN"] = "祝你朋友生日快乐", ["fr"] = "Souhaitez un bon anniversaire" },
-        Options =
-        [
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "age", "Your friend's age")
+    private static SlashCommandProperties Birthday() =>
+        new("birthday", "Wish a friend a happy birthday")
+        {
+            NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "生日", ["fr"] = "anniversaire" },
+            DescriptionLocalizations = new Dictionary<string, string>
             {
-                NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "岁数" },
-                DescriptionLocalizations = new Dictionary<string, string> { ["zh-CN"] = "你朋友的岁数" },
+                ["zh-CN"] = "祝你朋友生日快乐",
+                ["fr"] = "Souhaitez un bon anniversaire",
             },
-            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "flavor", "Flavor")
-            {
-                Choices =
-                [
-                    new ApplicationCommandOptionChoiceProperties("Cake", "cake") { NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "蛋糕" } },
-                    new ApplicationCommandOptionChoiceProperties("Pie", "pie"),
-                ],
-            },
-        ],
-    };
+            Options =
+            [
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Integer, "age", "Your friend's age")
+                {
+                    NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "岁数" },
+                    DescriptionLocalizations = new Dictionary<string, string> { ["zh-CN"] = "你朋友的岁数" },
+                },
+                new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "flavor", "Flavor")
+                {
+                    Choices =
+                    [
+                        new ApplicationCommandOptionChoiceProperties("Cake", "cake")
+                        {
+                            NameLocalizations = new Dictionary<string, string> { ["zh-CN"] = "蛋糕" },
+                        },
+                        new ApplicationCommandOptionChoiceProperties("Pie", "pie"),
+                    ],
+                },
+            ],
+        };
 
     private static RestRequestProperties? In(string? locale) => locale is null ? null : new RestRequestProperties { Localization = locale };
 
-    private static async Task<JsonDocument> ListGlobalAsync(RestClient rest, FakeDiscord discord, string? query = null, string? locale = null)
-        => await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/applications/{discord.ApplicationId}/commands", query, properties: In(locale), cancellationToken: Ct), Ct);
+    private static async Task<JsonDocument> ListGlobalAsync(
+        RestClient rest,
+        FakeDiscord discord,
+        string? query = null,
+        string? locale = null
+    ) =>
+        await ReadJsonAsync(
+            rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/applications/{discord.ApplicationId}/commands",
+                query,
+                properties: In(locale),
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
     private static bool Has(JsonElement element, string property) => element.TryGetProperty(property, out _);
 
@@ -68,7 +90,10 @@ public sealed class CommandLocalizedListTests
         Assert.False(Has(command, "name_localizations"));
         Assert.False(Has(command, "description_localizations"));
         var age = command.GetProperty("options")[0];
-        Assert.Equal(("岁数", "你朋友的岁数"), (age.GetProperty("name_localized").GetString(), age.GetProperty("description_localized").GetString()));
+        Assert.Equal(
+            ("岁数", "你朋友的岁数"),
+            (age.GetProperty("name_localized").GetString(), age.GetProperty("description_localized").GetString())
+        );
         Assert.False(Has(age, "name_localizations"));
         var flavor = command.GetProperty("options")[1];
         Assert.False(Has(flavor, "name_localized"));
@@ -148,7 +173,10 @@ public sealed class CommandLocalizedListTests
         var age = command.GetProperty("options")[0];
         Assert.Equal("岁数", age.GetProperty("name_localizations").GetProperty("zh-CN").GetString());
         Assert.False(Has(age, "name_localized"));
-        Assert.Equal("蛋糕", command.GetProperty("options")[1].GetProperty("choices")[0].GetProperty("name_localizations").GetProperty("zh-CN").GetString());
+        Assert.Equal(
+            "蛋糕",
+            command.GetProperty("options")[1].GetProperty("choices")[0].GetProperty("name_localizations").GetProperty("zh-CN").GetString()
+        );
     }
 
     [Fact]
@@ -238,8 +266,15 @@ public sealed class CommandLocalizedListTests
         await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, Birthday(), cancellationToken: Ct);
 
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Get, $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands", "?with_localizations=true", properties: In("fr"), cancellationToken: Ct),
-            Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands",
+                "?with_localizations=true",
+                properties: In("fr"),
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal("anniversaire", json.RootElement[0].GetProperty("name_localizations").GetProperty("fr").GetString());
         Assert.False(Has(json.RootElement[0], "name_localized"));
@@ -257,14 +292,23 @@ public sealed class CommandLocalizedListTests
     [InlineData("Accept-Language", "zh-CN;q=0, fr;q=0.5", null, null, "anniversaire")]
     [InlineData("Accept-Language", "zh-CN;q=2, fr;q=0.5", null, null, "anniversaire")]
     [InlineData("Accept-Language", "zh-CN;q=abc, fr;q=0.5", null, null, "anniversaire")]
-    public async Task GetGlobalApplicationCommandsAsync_RawLocaleHeaders_ChooseTheLocaleDiscordDescribes(string header, string value, string? otherHeader, string? otherValue, string? expected)
+    public async Task GetGlobalApplicationCommandsAsync_RawLocaleHeaders_ChooseTheLocaleDiscordDescribes(
+        string header,
+        string value,
+        string? otherHeader,
+        string? otherValue,
+        string? expected
+    )
     {
         using var harness = CreateRealRoutesHarness();
         using var rest = harness.CreateClient();
         await rest.CreateGlobalApplicationCommandAsync(RestTestHarness.BotId, Birthday(), cancellationToken: Ct);
         using var handler = new FakeRestRequestHandler(harness.Context);
         handler.AddDefaultHeader("Authorization", ["Bot " + RestTestHarness.BotRawToken]);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{RestPipelineContext.DefaultHostname}/api/v10/applications/{RestTestHarness.BotId}/commands");
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"https://{RestPipelineContext.DefaultHostname}/api/v10/applications/{RestTestHarness.BotId}/commands"
+        );
         request.Headers.TryAddWithoutValidation(header, value);
         if (otherHeader is not null)
         {

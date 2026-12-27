@@ -16,58 +16,62 @@ internal static class UserWire
     /// <param name="entry">The guild, with what the bot is in it.</param>
     /// <param name="withCounts">Whether the approximate member and presence counts are requested.</param>
     /// <returns>The DTO.</returns>
-    public static MyGuildResponse ToMyGuild(CurrentUserGuild entry, bool withCounts) => new()
-    {
-        Id = Id(entry.Guild.Id),
-        Name = entry.Guild.Name,
-        Icon = entry.Guild.IconHash,
-        Banner = entry.Guild.Settings.BannerHash,
-        Owner = entry.Owner,
-        Permissions = Id(entry.Permissions),
-        Features = [],
-        ApproximateMemberCount = withCounts ? entry.MemberCount : null,
+    public static MyGuildResponse ToMyGuild(CurrentUserGuild entry, bool withCounts) =>
+        new()
+        {
+            Id = Id(entry.Guild.Id),
+            Name = entry.Guild.Name,
+            Icon = entry.Guild.IconHash,
+            Banner = entry.Guild.Settings.BannerHash,
+            Owner = entry.Owner,
+            Permissions = Id(entry.Permissions),
+            Features = [],
+            ApproximateMemberCount = withCounts ? entry.MemberCount : null,
 
-        ApproximatePresenceCount = withCounts ? entry.PresenceCount : null,
-    };
+            ApproximatePresenceCount = withCounts ? entry.PresenceCount : null,
+        };
 
-    public static UserResponse ToUser(UserSnapshot user) => new()
-    {
-        Id = Id(user.Id),
-        Username = user.Username,
-        Avatar = user.AvatarHash,
-        Discriminator = "0",
-        PublicFlags = 0,
-        Flags = 0,
-        Bot = user.IsBot,
-        Banner = user.BannerHash,
-        GlobalName = user.GlobalName,
-    };
+    public static UserResponse ToUser(UserSnapshot user) =>
+        new()
+        {
+            Id = Id(user.Id),
+            Username = user.Username,
+            Avatar = user.AvatarHash,
+            Discriminator = "0",
+            PublicFlags = 0,
+            Flags = 0,
+            Bot = user.IsBot,
+            Banner = user.BannerHash,
+            GlobalName = user.GlobalName,
+        };
 
-    public static CurrentUserResponse ToCurrentUser(UserSnapshot user) => new()
-    {
-        Id = Id(user.Id),
-        Username = user.Username,
-        Avatar = user.AvatarHash,
-        Discriminator = "0",
-        PublicFlags = 0,
-        Flags = 0,
-        Bot = user.IsBot,
-        Banner = user.BannerHash,
-        GlobalName = user.GlobalName,
-        MfaEnabled = false,
-        Locale = DefaultLocale,
-        Verified = true,
-    };
+    public static CurrentUserResponse ToCurrentUser(UserSnapshot user) =>
+        new()
+        {
+            Id = Id(user.Id),
+            Username = user.Username,
+            Avatar = user.AvatarHash,
+            Discriminator = "0",
+            PublicFlags = 0,
+            Flags = 0,
+            Bot = user.IsBot,
+            Banner = user.BannerHash,
+            GlobalName = user.GlobalName,
+            MfaEnabled = false,
+            Locale = DefaultLocale,
+            Verified = true,
+        };
 
-    public static PrivateChannelResponse ToDmChannel(ChannelSnapshot channel, IEnumerable<UserSnapshot> recipients) => new()
-    {
-        Id = Id(channel.Id),
-        Type = (int)channel.Kind,
-        LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
-        LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
-        Flags = 0,
-        Recipients = [.. recipients.Select(ToUser)],
-    };
+    public static PrivateChannelResponse ToDmChannel(ChannelSnapshot channel, IEnumerable<UserSnapshot> recipients) =>
+        new()
+        {
+            Id = Id(channel.Id),
+            Type = (int)channel.Kind,
+            LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
+            LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+            Flags = 0,
+            Recipients = [.. recipients.Select(ToUser)],
+        };
 
     public static PrivateGroupChannelResponse ToGroupDmChannel(ChannelSnapshot channel, IEnumerable<UserSnapshot> recipients)
     {

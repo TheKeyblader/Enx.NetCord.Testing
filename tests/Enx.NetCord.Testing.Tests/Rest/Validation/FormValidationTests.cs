@@ -8,14 +8,15 @@ namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
 public sealed class FormValidationTests
 {
-    private static FakeRestRequest Request(string? body = null, params (string Name, string Value)[] routeParameters)
-        => new(
+    private static FakeRestRequest Request(string? body = null, params (string Name, string Value)[] routeParameters) =>
+        new(
             new RouteOperation("POST", "/x", null, RouteSecurity.Bot),
             routeParameters.ToDictionary(p => p.Name, p => p.Value),
             [],
             body is null ? null : new RestRequestBody(Encoding.UTF8.GetBytes(body), "application/json"),
             RestCaller.Anonymous,
-            FakeDiscordState.Create());
+            FakeDiscordState.Create()
+        );
 
     private static JsonElement ErrorTree(DiscordError error)
     {
@@ -83,7 +84,8 @@ public sealed class FormValidationTests
         Assert.Equal("NUMBER_TYPE_COERCE", FirstCode(tree, "channel_id"));
         Assert.Equal(
             "Value \"abc\" is not snowflake.",
-            tree.GetProperty("channel_id").GetProperty("_errors")[0].GetProperty("message").GetString());
+            tree.GetProperty("channel_id").GetProperty("_errors")[0].GetProperty("message").GetString()
+        );
     }
 
     [Fact]
@@ -134,7 +136,8 @@ public sealed class FormValidationTests
         Assert.Equal("MODEL_TYPE_CONVERT", ErrorTree(error).GetProperty("_errors")[0].GetProperty("code").GetString());
         Assert.Equal(
             "Only dictionaries may be used in a ModelType",
-            ErrorTree(error).GetProperty("_errors")[0].GetProperty("message").GetString());
+            ErrorTree(error).GetProperty("_errors")[0].GetProperty("message").GetString()
+        );
     }
 
     [Fact]
@@ -163,7 +166,8 @@ public sealed class FormValidationTests
         Assert.Equal("BASE_TYPE_BAD_TYPE", FirstCode(tree, "name"));
         Assert.Equal(
             "Value must be of type string.",
-            tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString());
+            tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString()
+        );
     }
 
     [Theory]
@@ -185,7 +189,8 @@ public sealed class FormValidationTests
             Assert.Equal("BASE_TYPE_BAD_LENGTH", FirstCode(tree, "name"));
             Assert.Equal(
                 "Must be between 2 and 3 in length.",
-                tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString());
+                tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString()
+            );
         }
     }
 
@@ -446,8 +451,8 @@ public sealed class FormValidationTests
     [InlineData("BASE_TYPE_ARRAY_UNIQUE", false)]
     [InlineData("IMAGE_INVALID", false)]
     [InlineData("CHANNEL_NAME_INVALID", false)]
-    public void FormErrors_IsConversion_ClassifiesTheCodesOfTheFormReaders(string code, bool expected)
-        => Assert.Equal(expected, FormErrors.IsConversion(code));
+    public void FormErrors_IsConversion_ClassifiesTheCodesOfTheFormReaders(string code, bool expected) =>
+        Assert.Equal(expected, FormErrors.IsConversion(code));
 
     [Fact]
     public void FormErrors_Flatten_ListsTheErrorsInOrderAndAppliesTheConversionCutOfTheTree()
@@ -458,7 +463,8 @@ public sealed class FormValidationTests
 
         Assert.Equal(
             [("components.0.custom_id", "BASE_TYPE_REQUIRED", "required"), (string.Empty, "BASE_TYPE_BAD_LENGTH", "bad length")],
-            errors.Flatten());
+            errors.Flatten()
+        );
 
         errors.Scope("data").Add("flags", "NUMBER_TYPE_COERCE", "not a number");
 
@@ -476,7 +482,8 @@ public sealed class FormValidationTests
         Assert.Equal("BASE_TYPE_BAD_TYPE", FirstCode(tree, "tags", "0"));
         Assert.Equal(
             "Value must be of type array.",
-            tree.GetProperty("tags").GetProperty("0").GetProperty("_errors")[0].GetProperty("message").GetString());
+            tree.GetProperty("tags").GetProperty("0").GetProperty("_errors")[0].GetProperty("message").GetString()
+        );
     }
 
     [Fact]
@@ -487,8 +494,6 @@ public sealed class FormValidationTests
 
         var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
         Assert.Equal("BASE_TYPE_REQUIRED", FirstCode(tree, "name"));
-        Assert.Equal(
-            "This field is required",
-            tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString());
+        Assert.Equal("This field is required", tree.GetProperty("name").GetProperty("_errors")[0].GetProperty("message").GetString());
     }
 }

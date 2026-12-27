@@ -53,7 +53,13 @@ public sealed class ListReactionsTests
 
         using var rest = discord.CreateRestClient();
 
-        var users = await rest.GetMessageReactionsAsync(general.Id, message, "👍", new MessageReactionsPaginationProperties { BatchSize = 2 }).ToListAsync(Ct);
+        var users = await rest.GetMessageReactionsAsync(
+                general.Id,
+                message,
+                "👍",
+                new MessageReactionsPaginationProperties { BatchSize = 2 }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal(reactors, users.Select(u => u.Id));
         var gets = discord.Recorded.Requests.Where(r => r.Method == "GET").ToList();
@@ -79,7 +85,13 @@ public sealed class ListReactionsTests
 
         using var rest = discord.CreateRestClient();
 
-        var users = await rest.GetMessageReactionsAsync(general.Id, message, "👍", new MessageReactionsPaginationProperties { From = first }).ToListAsync(Ct);
+        var users = await rest.GetMessageReactionsAsync(
+                general.Id,
+                message,
+                "👍",
+                new MessageReactionsPaginationProperties { From = first }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([second, third], users.Select(u => u.Id));
     }
@@ -99,7 +111,13 @@ public sealed class ListReactionsTests
         using var rest = discord.CreateRestClient();
 
         var normal = await rest.GetMessageReactionsAsync(general.Id, message, "👍").ToListAsync(Ct);
-        var burst = await rest.GetMessageReactionsAsync(general.Id, message, "👍", new MessageReactionsPaginationProperties { Type = ReactionType.Burst }).ToListAsync(Ct);
+        var burst = await rest.GetMessageReactionsAsync(
+                general.Id,
+                message,
+                "👍",
+                new MessageReactionsPaginationProperties { Type = ReactionType.Burst }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([alice], normal.Select(u => u.Id));
         Assert.Equal([bob], burst.Select(u => u.Id));
@@ -158,9 +176,15 @@ public sealed class ListReactionsTests
         secret.Reaction(hidden, "👍", alice);
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageReactionsAsync(123456789, 1, "👍").ToListAsync(Ct).AsTask());
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageReactionsAsync(general.Id, 424242, "👍").ToListAsync(Ct).AsTask());
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageReactionsAsync(secret.Id, hidden, "👍").ToListAsync(Ct).AsTask());
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageReactionsAsync(123456789, 1, "👍").ToListAsync(Ct).AsTask()
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageReactionsAsync(general.Id, 424242, "👍").ToListAsync(Ct).AsTask()
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageReactionsAsync(secret.Id, hidden, "👍").ToListAsync(Ct).AsTask()
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -185,7 +209,12 @@ public sealed class ListReactionsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}", query, cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}",
+                query,
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, parameter)).Code);
@@ -197,7 +226,11 @@ public sealed class ListReactionsTests
     // type=2 is observed (UR-014); type=-1 is extrapolated from it.
     [InlineData("?type=2", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")]
     [InlineData("?type=-1", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.")]
-    public async Task SendRequest_GetReactionsWithATypeOutsideTheEnumeration_Returns50035WithTwoErrorsInOrder(string query, string boundCode, string boundMessage)
+    public async Task SendRequest_GetReactionsWithATypeOutsideTheEnumeration_Returns50035WithTwoErrorsInOrder(
+        string query,
+        string boundCode,
+        string boundMessage
+    )
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -207,12 +240,18 @@ public sealed class ListReactionsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}", query, cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}",
+                query,
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal(
             [("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."), (boundCode, boundMessage)],
-            FieldErrors(exception, "type").Select(error => (error.Code, error.Message)));
+            FieldErrors(exception, "type").Select(error => (error.Code, error.Message))
+        );
     }
 
     [Fact]
@@ -228,7 +267,11 @@ public sealed class ListReactionsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.NotFound, 10014);

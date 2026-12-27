@@ -87,7 +87,9 @@ public sealed class PinsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelPinsAsync(123456789, cancellationToken: Ct).ToListAsync(Ct).AsTask());
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetChannelPinsAsync(123456789, cancellationToken: Ct).ToListAsync(Ct).AsTask()
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10003), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/pins");

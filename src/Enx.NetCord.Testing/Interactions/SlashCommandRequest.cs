@@ -114,8 +114,8 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name.</exception>
-    public SlashCommandRequest WithBoolean(string name, bool value)
-        => Add(new InteractionOptionInput(Name(name), InteractionOptionType.Boolean) { Boolean = value });
+    public SlashCommandRequest WithBoolean(string name, bool value) =>
+        Add(new InteractionOptionInput(Name(name), InteractionOptionType.Boolean) { Boolean = value });
 
     /// <summary>Adds a user option and resolves the user, and the member in a guild.</summary>
     /// <param name="name">The option name.</param>
@@ -123,8 +123,13 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="userId"/> is zero.</exception>
-    public SlashCommandRequest WithUser(string name, ulong userId)
-        => Add(new InteractionOptionInput(Name(name), InteractionOptionType.User) { Id = InteractionArguments.ValidateId(userId, nameof(userId)) });
+    public SlashCommandRequest WithUser(string name, ulong userId) =>
+        Add(
+            new InteractionOptionInput(Name(name), InteractionOptionType.User)
+            {
+                Id = InteractionArguments.ValidateId(userId, nameof(userId)),
+            }
+        );
 
     /// <summary>Adds a channel option and resolves the channel.</summary>
     /// <param name="name">The option name.</param>
@@ -132,8 +137,13 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="channelId"/> is zero.</exception>
-    public SlashCommandRequest WithChannel(string name, ulong channelId)
-        => Add(new InteractionOptionInput(Name(name), InteractionOptionType.Channel) { Id = InteractionArguments.ValidateId(channelId, nameof(channelId)) });
+    public SlashCommandRequest WithChannel(string name, ulong channelId) =>
+        Add(
+            new InteractionOptionInput(Name(name), InteractionOptionType.Channel)
+            {
+                Id = InteractionArguments.ValidateId(channelId, nameof(channelId)),
+            }
+        );
 
     /// <summary>Adds a role option and resolves the role.</summary>
     /// <param name="name">The option name.</param>
@@ -141,8 +151,13 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="roleId"/> is zero.</exception>
-    public SlashCommandRequest WithRole(string name, ulong roleId)
-        => Add(new InteractionOptionInput(Name(name), InteractionOptionType.Role) { Id = InteractionArguments.ValidateId(roleId, nameof(roleId)) });
+    public SlashCommandRequest WithRole(string name, ulong roleId) =>
+        Add(
+            new InteractionOptionInput(Name(name), InteractionOptionType.Role)
+            {
+                Id = InteractionArguments.ValidateId(roleId, nameof(roleId)),
+            }
+        );
 
     /// <summary>Adds a mentionable option and resolves it as a user or a role.</summary>
     /// <param name="name">The option name.</param>
@@ -150,8 +165,13 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="id"/> is zero.</exception>
-    public SlashCommandRequest WithMentionable(string name, ulong id)
-        => Add(new InteractionOptionInput(Name(name), InteractionOptionType.Mentionable) { Id = InteractionArguments.ValidateId(id, nameof(id)) });
+    public SlashCommandRequest WithMentionable(string name, ulong id) =>
+        Add(
+            new InteractionOptionInput(Name(name), InteractionOptionType.Mentionable)
+            {
+                Id = InteractionArguments.ValidateId(id, nameof(id)),
+            }
+        );
 
     /// <summary>Adds an attachment option and resolves an attachment holding the content.</summary>
     /// <remarks>
@@ -187,7 +207,11 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <exception cref="ArgumentNullException"><paramref name="focusedOption"/> or <paramref name="input"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="focusedOption"/> is not a valid option name, or <paramref name="input"/> does not suit <paramref name="type"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a type that allows autocompletion.</exception>
-    public InteractionRequest Autocomplete(string focusedOption, string input, ApplicationCommandOptionType type = ApplicationCommandOptionType.String)
+    public InteractionRequest Autocomplete(
+        string focusedOption,
+        string input,
+        ApplicationCommandOptionType type = ApplicationCommandOptionType.String
+    )
     {
         var name = Name(focusedOption);
         var optionType = type switch
@@ -199,18 +223,25 @@ public sealed class SlashCommandRequest : InteractionRequest
         };
         var partial = InteractionArguments.ValidateAutocompleteInput(input, optionType, nameof(input));
         var focused = new InteractionOptionInput(name, optionType) { Focused = true, String = partial };
-        return new AutocompleteRequest(Owner, Locale, ToInput([.. _options, focused], InteractionDelivery.Direct) with { IsAutocomplete = true });
+        return new AutocompleteRequest(
+            Owner,
+            Locale,
+            ToInput([.. _options, focused], InteractionDelivery.Direct) with
+            {
+                IsAutocomplete = true,
+            }
+        );
     }
 
     /// <inheritdoc />
     internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindChannel(_channel);
 
     /// <inheritdoc />
-    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateSlashCommandInteraction(ToInput([.. _options], delivery));
+    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery) =>
+        state.CreateSlashCommandInteraction(ToInput([.. _options], delivery));
 
-    private CreateSlashCommandInput ToInput(ImmutableArray<InteractionOptionInput> options, InteractionDelivery delivery)
-        => new(_command, _group, _subcommand, _user, _channel, Locale, options, delivery) { UserInstall = UserInstall };
+    private CreateSlashCommandInput ToInput(ImmutableArray<InteractionOptionInput> options, InteractionDelivery delivery) =>
+        new(_command, _group, _subcommand, _user, _channel, Locale, options, delivery) { UserInstall = UserInstall };
 
     private static string Name(string name) => InteractionArguments.ValidateName(name, nameof(name));
 
