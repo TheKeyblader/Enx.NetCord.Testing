@@ -183,6 +183,7 @@ internal static class RunCommand
                         pacer
                     );
                     gatewayRuntime.Privacy.BotId = bot.BotId;
+                    gatewayRuntime.Notify = say;
                     gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
                 }
 

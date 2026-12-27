@@ -696,7 +696,7 @@ itération qui diffère, son rang et le nombre de celles qui diffèrent), plus u
 série). `Observe` écrit `nom[i]`. Avec `UntilRefused(refus)`, le premier 4xx est jugé par `refus` et
 **arrête la série** (une limite dont les refus comptent dans le quota) ; l'observation « requests
 accepted before the first refusal » en donne le rang, et une série finie sans refus est un
-`mismatch`.
+`mismatch`. L'attente de la série conforme cite le refus attendu et le rang de la requête refusée.
 
 ## Capture Gateway
 
@@ -876,7 +876,8 @@ vraie socket).
   doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
-  (complément, écrit à partir de 1 ms).
+  (complément, écrit à partir de 1 ms). `run` dit aussi à la console chaque attente de créneau
+  (`GatewayRuntime.Notify` : « [wait] 5.5 s before the IDENTIFY of bot »), pas les compléments.
 - `plan` annonce 5,5 s par `IDENTIFY` après le premier d'un scénario ; l'attente du premier
   après le scénario précédent n'y est pas comptée.
 

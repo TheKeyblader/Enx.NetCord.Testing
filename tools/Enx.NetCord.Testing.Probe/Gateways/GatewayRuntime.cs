@@ -204,6 +204,9 @@ internal sealed class GatewayRuntime
         _pacer = pacer ?? new IdentifyPacer(time);
     }
 
+    /// <summary>Where the wait between two <c>IDENTIFY</c> is announced (handle and duration): the console of the run.</summary>
+    public Action<string> Notify { get; set; } = static _ => { };
+
     /// <summary>The masking registry of the journal of the run: what a frame carries of a secret goes there first.</summary>
     public Redactor Secrets { get; set; }
 
@@ -400,6 +403,12 @@ internal sealed class GatewayRuntime
                         );
                     }
 
+                    // The complement of a late timer is too short to be worth a line.
+                    if (cause == "identify-spacing")
+                    {
+                        Announce($"[wait] {WaitText.Of(wait)} before the IDENTIFY of {handle} (spacing between two IDENTIFY)");
+                    }
+
                     if (!await DelayUnlessFailedAsync(wait, cancellationToken).ConfigureAwait(false))
                     {
                         return;
@@ -424,6 +433,18 @@ internal sealed class GatewayRuntime
     }
 
     /// <summary>Waits <paramref name="wait"/> on the clock of the run; returns <see langword="false"/> when a failure of the run ended the wait.</summary>
+    private void Announce(string line)
+    {
+        try
+        {
+            Notify(line);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A console that cannot take the line must not fail the IDENTIFY: the journal holds the wait.
+        }
+    }
+
     private async Task<bool> DelayUnlessFailedAsync(TimeSpan wait, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
