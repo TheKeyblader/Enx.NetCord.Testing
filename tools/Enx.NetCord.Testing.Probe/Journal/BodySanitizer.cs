@@ -58,11 +58,6 @@ internal static partial class BodySanitizer
         }
 
         var truncated = text.Length > MaxBodyBytes;
-        if (truncated && thirdParties is null)
-        {
-            return Truncated(text.Length, Head(text));
-        }
-
         JsonNode? node;
         try
         {
@@ -76,13 +71,20 @@ internal static partial class BodySanitizer
                 : JsonValue.Create(text);
         }
 
-        Replace(node);
+        // Images first: they are what makes a body long, and a truncated head must not hold the start of one.
+        var replaced = Replace(node);
         if (!truncated)
         {
             return node;
         }
 
-        var filtered = thirdParties!.Filter(node)?.ToJsonString() ?? "null";
+        var written = replaced ? node!.ToJsonString() : text;
+        if (written.Length <= MaxBodyBytes)
+        {
+            return node;
+        }
+
+        var filtered = thirdParties is null ? written : thirdParties.Filter(node)?.ToJsonString() ?? "null";
         return Truncated(text.Length, filtered.Length > 1024 ? Head(filtered) : filtered);
     }
 
@@ -161,8 +163,10 @@ internal static partial class BodySanitizer
         return result;
     }
 
-    private static void Replace(JsonNode? node)
+    // True when at least one image was replaced.
+    private static bool Replace(JsonNode? node)
     {
+        var replaced = false;
         switch (node)
         {
             case JsonObject obj:
@@ -171,10 +175,11 @@ internal static partial class BodySanitizer
                     if (obj[key] is JsonValue value && value.TryGetValue<string>(out var text) && Inline(text) is { } replacement)
                     {
                         obj[key] = replacement;
+                        replaced = true;
                     }
                     else
                     {
-                        Replace(obj[key]);
+                        replaced |= Replace(obj[key]);
                     }
                 }
 
@@ -185,15 +190,18 @@ internal static partial class BodySanitizer
                     if (array[i] is JsonValue value && value.TryGetValue<string>(out var text) && Inline(text) is { } replacement)
                     {
                         array[i] = replacement;
+                        replaced = true;
                     }
                     else
                     {
-                        Replace(array[i]);
+                        replaced |= Replace(array[i]);
                     }
                 }
 
                 break;
         }
+
+        return replaced;
     }
 
     private static string? Inline(string text)

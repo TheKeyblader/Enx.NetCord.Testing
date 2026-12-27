@@ -633,8 +633,8 @@ pas (il le liste, « Contrôles avant exécution »).
 **Images** (`Scenarios/Ur077Images.cs`, `EmojiImages`, seule source) : un PNG, un GIF animé et un
 WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
 d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`), `plan` abrège le
-remplissage. **Exception** : le corps d'UR-078 4 dépasse 256 Kio et `BodySanitizer.Body` le tronque
-avant de remplacer l'image ; le début de son base64 (surtout du remplissage) reste au journal.
+remplissage. `BodySanitizer.Body` remplace les images `data:` d'un corps JSON **avant** de juger sa
+longueur : le corps d'UR-078 4 n'est donc pas tronqué et ne laisse aucun base64 au journal.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
 tout si un nettoyage inscrit la couvre (`ScenarioRunner.Covers`) : la même requête (le timeout retiré

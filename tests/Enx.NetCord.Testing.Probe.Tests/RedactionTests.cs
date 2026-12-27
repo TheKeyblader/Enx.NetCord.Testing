@@ -268,6 +268,21 @@ public sealed class RedactionTests
         Assert.Equal("x", node["name"]!.GetValue<string>());
     }
 
+    // MP-01O: the image is what makes the body long, so it is replaced before the body is judged and cut.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BodySanitizer_ImageInALongBody_LeavesNoBase64(bool filtered)
+    {
+        var image = new string('Q', BodySanitizer.MaxBodyBytes);
+        var body = $$"""{"name":"x","image":"data:image/png;base64,{{image}}"}""";
+
+        var node = BodySanitizer.Body(body, thirdParties: filtered ? new MemoryJournal().Writer.ThirdParties : null);
+
+        Assert.Equal($"<image/png, {image.Length} base64 chars>", node!["image"]!.GetValue<string>());
+        Assert.DoesNotContain("QQQQ", node.ToJsonString());
+    }
+
     [Fact]
     public void BodySanitizer_BodyOver256Kib_IsTruncatedAndMarked()
     {
