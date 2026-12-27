@@ -52,6 +52,7 @@ public sealed class PreconditionTests
     [Theory]
     [InlineData("UR-001")]
     [InlineData("UR-002")]
+    [InlineData("UR-019")]
     public async Task RunAsync_BotInTheGuildThePlanNeedsWithoutIt_IsRefused(string scenario)
     {
         using var directory = new TempDirectory();
@@ -71,7 +72,10 @@ public sealed class PreconditionTests
     {
         var plans = ScenarioCatalog.Default.All.Select(ScenarioPlans.Build).ToList();
 
-        Assert.Equal(["UR-001", "UR-002", "UR-025", "UR-048"], plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order());
+        Assert.Equal(
+            ["UR-001", "UR-002", "UR-019", "UR-025", "UR-048"],
+            plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order()
+        );
         Assert.All(plans.Where(p => p.GuildsWithoutBot.Count > 0), p => Assert.Equal(["Guilds:G2"], p.GuildsWithoutBot));
         Assert.All(plans, p => Assert.DoesNotContain("Guilds:G2", p.GuildsWithBot));
     }
@@ -124,7 +128,7 @@ public sealed class PreconditionTests
 
         Assert.Contains("warn  the bot is a member of $G2, which UR-001 needs without the bot", console.Text);
         Assert.DoesNotContain("ok    UR-001 can run", console.Text);
-        Assert.Contains("ok    UR-019 can run", console.Text);
+        Assert.Contains("ok    UR-009 can run", console.Text);
     }
 
     [Fact]
@@ -137,6 +141,10 @@ public sealed class PreconditionTests
         Assert.Equal(
             [
                 ("UR-019", "0.a"),
+                ("UR-019", "0.b"),
+                ("UR-019", "14.a"),
+                ("UR-019", "14.a2"),
+                ("UR-019", "14.b"),
                 ("UR-027", "0.a"),
                 ("UR-027", "0.b"),
                 ("UR-028", "0.a"),

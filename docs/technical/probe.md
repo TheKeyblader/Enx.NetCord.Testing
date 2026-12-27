@@ -126,7 +126,7 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   guilde de `ProbePlan.GuildsWithBot` (« the bot is not a member of $G1… ») ou s'il est dans une
   guilde de `ProbePlan.GuildsWithoutBot` (« the bot is a member of $G2… »). Les premières sont
   toutes les `Guilds:*` de `Requires` moins les secondes, que le scénario déclare par
-  `ScenarioBuilder.GuildWithoutBot` (UR-001, UR-002, UR-025 et UR-048, `$G2` ; UR-002 aussi, parce que sa
+  `ScenarioBuilder.GuildWithoutBot` (UR-001, UR-002, UR-019, UR-025 et UR-048, `$G2` ; UR-002 aussi, parce que sa
   procédure commence par y inviter le bot). La sélection `--steps` ne change pas ce contrôle. Les
   guildes de `GuildOnShard` sont choisies à l'exécution parmi celles du bot.
 - `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
@@ -275,12 +275,16 @@ internal sealed class Ur900Example : IProbeScenario
 0.b, 0.d, 0.e, « guild without … ») et d'autres ne conditionnent que les étapes qui citent leur
 capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marquer une étape :
 
-- la suite ne prouve rien sans elle : UR-019 0.a (`$Second` lisible dans `$G1`) ;
+- la suite ne prouve rien sans elle : UR-019 0.a (`$Second` n'est pas lisible dans `$G1`, les requêtes
+  suivantes ne prouvent rien), 0.b (`$OtherBot` est membre : plusieurs étapes perdraient leur sens)
+  et 14.b (le ban posé, que suppose le `PUT` d'un banni) ;
 - une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**, ce que l'ADR 0015
   § 7.4 interdit (l'outil ne supprime que ce qu'il a créé) :
 
 | Étape marquée | État qui arrête le run | Ce qui le supprimerait |
 | --- | --- | --- |
+| UR-019 14.a | `$OtherBot` est devenu membre | le ban de 14.b l'exclurait de `$G1` |
+| UR-019 14.a2 | un ban d'`$OtherBot` | le nettoyage de 14.b, qui ne doit lever que le ban posé par la run |
 | UR-027 0.a, 0.b | un ban d'`$OtherBot` ou de `$Second` | 2 et les nettoyages de 1, 3 et 5 |
 | UR-028 0.a | un surnom ou une date de timeout de `$Second` | les nettoyages de 3.b et 4.timeout |
 | UR-030 0.a | une date de timeout du bot (qui rendrait aussi 2 illisible) | le nettoyage de 1 |
@@ -288,8 +292,9 @@ capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marqu
 | UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) |
 | UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe |
 
+Les étapes 14 d'UR-019 sont déclarées en dernier, pour que leurs gardes ne retiennent rien d'autre.
 `--steps` sans l'étape marquée contourne la garde : chaque `Cost.Destructive` concerné le dit,
-`RunCommand.Confirm` n'affichant que les coûts. Une liste de commandes vide est exigée en entier
+`RunCommand.Confirm` n'affichant que les coûts (UR-019 : 14 en entier ; 0 avec 2, 3 ou 13). Une liste de commandes vide est exigée en entier
 (l'attendu ne sait pas dire « aucune commande hors celles du run ») : pour garder des commandes, on
 lance sans 0.a ni le `PUT` (UR-048 : `--steps 0.b,1,2,3,4,5,6,8,9` ; UR-051 : `--steps 1,2,3`, 4
 lisant `[0]`). Discord peut rendre une date de timeout **passée** pour un membre libre (`guild.mdx`) :
@@ -729,7 +734,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur019ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -768,8 +773,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
 | UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
-| UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
+| UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
@@ -798,6 +803,33 @@ dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session d
 termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
 premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
 ou le refus.
+
+UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
+« (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
+se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
+
+| Relance | Objet | Coût hors préparation (3 ressources) |
+| --- | --- | --- |
+| `--steps 0,1,2` | idempotence, les deux ordres du dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
+| `--steps 0,4` | pins et typing d'une catégorie et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
+| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, UR-143 ; salon à part, 3.b le remplirait | 1 salon |
+| `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
+
+3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
+n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a
+besoin du message système (`1.a`, `1.d`), et sans `2.a` `$M` reste épinglé, donc le 250ᵉ pin est
+refusé.
+
+Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g) et l'envoi de C avant le
+dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
+(`MESSAGE_CREATE` de type 6).
+
+**Lire 7.connect.** L'attendu ne dit que l'arrivée du `GUILD_CREATE` : aucune primitive ne choisit
+un élément d'un tableau. L'analyse lit, pour les salons `{never}`, `{unpinned}` et `{voice}` (IDs dans
+les entrées `resource`), la valeur de la clé (`null`, une date, ou `"absent"`) :
+`jq --arg id <ID> 'select(.kind=="gateway.frame" and .step=="7.connect" and .t=="GUILD_CREATE") | .payload.d.channels[] | select(.id==$id) | if has("last_pin_timestamp") then .last_pin_timestamp else "absent" end' <journal.jsonl>`.
+Les dates de 6.d à 6.n se lisent dans le JSONL (`response_body`, chemins précis) : le résumé
+remplace une date capturée par son alias (`{afterA}`, `{afterB}`, `{pinnedB}`).
 
 UR-004 : les créations acceptées (12.a, 12.b, 12.d à 12.g, 16.b, 20.a à 20.d, 23, 24.c, 24.e, 24.g par
 `CaptureIfCreated` ; les salons vocaux de 11.a et 16.c et la catégorie de 24.a) et le DM de 4.a
@@ -844,10 +876,15 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x » et 5 l'en ferait partir, s'il y entrait en cours de run) | — |
 | UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
-| UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
+| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
-UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le membre ajouté
-(`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre) n'inscrit rien.
+UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
+lisent `roles[0]` à `roles[4]`, chacune avec un `Cleanup` `PUT …/roles/{originalRole…}`, inscrit
+avant toute écriture (un rôle gardé par la run est redonné sans effet ; un rôle géré qu'un `PUT`
+refuse ressort en geste manuel). Le rôle temporaire de 0.c (`probe-ur019-<run>`, sans permission)
+est supprimé à la fin, `sweep` le retrouve. 5.b n'inscrit l'expulsion de `$OtherBot` que si la
+réponse porte le membre ajouté (`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre)
+n'inscrit rien.
 
 ### Effets qui restent après un run (MP-02B)
 
@@ -905,13 +942,16 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-001 9.c | 403 `50001` (E2) | 400 `50035` | PAR-ERR-03D |
 | UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
 | UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
+| UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
+| UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
 | UR-004 24.g, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | aucune |
 
 UR-010 0.e attend encore le 201 du fake, avec le refus observé en alternative (MP-UR001B).
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation ou
 l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
-dit qu'elle est juste. À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
+dit qu'elle est juste pour une extrapolation (UR-001 9), mais contredit une observation datée
+pour les lignes « (observé) ». À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
 
 Deux écarts du **point lui-même** avec le fake, écrits chacun dans le sens de ce que le point dit du
 fake. UR-009 6.b : le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
@@ -963,7 +1003,8 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 - **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d,
   UR-001 7, UR-023 2), pièce jointe d'UR-011 4.c et envoi multipart d'UR-011 12.b. Deux étapes que la **garde** (ADR 0015, § 7) interdit
   à l'outil et qu'un geste humain seul peut faire : UR-003 2.b (`POST /users/@me/channels` vers le bot
-  lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire). Les
+  lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire), 19.b et
+  19.c (expulser et bannir l'utilisateur `1`, cas 9 d'UR-132). Les
   autoriser demande un amendement de l'ADR 0015 (l'`architect`), non un changement de code.
 - **MP-05** : UR-022 et étapes OAuth2 isolées, faisabilité sans jeton d'utilisateur.
 - **MP-06** : rejeu d'un plan contre le fake, REST d'abord, après un amendement de l'ADR 0015

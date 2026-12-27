@@ -262,7 +262,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
   ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
   valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
-  court ni un texte courant (un nom de guilde, par exemple) sans nécessité.
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité. **Une liste d'ID se rend par
+  indices** : une étape par position (`roles[0]`, `roles[1]`…), chacune avec son `Cleanup` qui redonne
+  l'élément ; la position absente est `inconclusive`, et ce qui dépasse le nombre d'étapes se déclare en
+  `Cost.Destructive` (UR-019).
 - **`CaptureIfCreated("id", out var created)`** : pour une étape de création invalide dont le refus est le
   résultat **attendu** (un refus n'est ni une capture ratée ni un `inconclusive`). Avec
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
@@ -291,6 +294,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».
+- **Un dispatch tardif tombe dans la fenêtre suivante** : une étape qui produit un dispatch et précède une
+  fenêtre dont un `Never` ou un ordre peut le voir porte sa **propre fenêtre** (un pin avant un « jamais de
+  `CHANNEL_PINS_UPDATE` », un envoi avant un « jamais de `MESSAGE_CREATE` »). Un `Never` vise aussi le
+  dispatch précis (`MESSAGE_CREATE` où `type = 6`), pas tout l'event. La fenêtre d'une étape ne peut pas citer
+  l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`).
 - **Étapes `0.x`** : ce que la procédure suppose (« un DM où l'opérateur a écrit », « un message `$M` du
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
@@ -300,8 +308,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
   Marque-la aussi quand une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**
-  (ADR 0015 § 7.4) : ban, surnom, timeout, liste de commandes remplacée par un `PUT` (UR-027, UR-028,
-  UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
+  (ADR 0015 § 7.4) : ban, surnom, timeout, liste de commandes remplacée par un `PUT` (UR-019 14,
+  UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
   garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
   besoin.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
