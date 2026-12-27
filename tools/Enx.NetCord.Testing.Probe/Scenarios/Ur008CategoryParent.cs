@@ -7,6 +7,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-008, lot A: the parent of a channel and the deletion of a category. The expectation of a step is the hypothesis of the point
 /// (ADR 0013), which the fake follows: the error codes of <c>parent_id</c>, then the dispatches of the deletion of a category (a
 /// <c>CHANNEL_UPDATE</c> per child, then the <c>CHANNEL_DELETE</c>) and of a channel that holds messages (no <c>MESSAGE_DELETE</c>).
+/// Step 2.c expects what was observed (2026-12-06), which the fake does not answer yet (PAR-REST-02A).
 /// </summary>
 internal sealed class Ur008CategoryParent : IProbeScenario
 {
@@ -102,7 +103,11 @@ internal sealed class Ur008CategoryParent : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("parent_id", "CHANNEL_PARENT_INVALID")
+                    .FieldError("parent_id", "CHANNEL_PARENT_INVALID_PARENT")
+                    .Or(
+                        "CHANNEL_PARENT_INVALID (current fake, before PAR-REST-02A)",
+                        Expect.Status(400).Code(50035).FieldError("parent_id", "CHANNEL_PARENT_INVALID")
+                    )
                     .Or("a category with a parent is accepted", Expect.Status(200))
             )
             .Observe("parent error message", "errors.parent_id._errors[0].message");
