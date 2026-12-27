@@ -1,0 +1,115 @@
+using Enx.NetCord.Testing.Probe.Model;
+
+namespace Enx.NetCord.Testing.Probe.Scenarios;
+
+/// <summary>
+/// UR-079: the application emojis. The fake implements none of their routes: every expectation is the recorded hypothesis of the
+/// point (ADR 0017, <c>docs/technical/state.md</c>) or the spec.
+/// </summary>
+internal sealed class Ur079ApplicationEmojis : IProbeScenario
+{
+    private const string NameTaken = "APPLICATION_EMOJI_NAME_ALREADY_TAKEN";
+
+    /// <inheritdoc />
+    public string Id => "UR-079";
+
+    /// <inheritdoc />
+    public string Title => "Application emojis";
+
+    /// <inheritdoc />
+    public void Describe(ScenarioBuilder scenario)
+    {
+        var application = scenario.Application;
+        var bot = scenario.Bot;
+        var unknown = scenario.Unknown;
+        var otherBot = scenario.OptionalUser("OtherBot");
+
+        scenario.Costs(
+            Cost.Quota("application emoji creates", 2, "2000 per application"),
+            Cost.Note(
+                "every emoji created is deleted at the end; a partial rerun (--steps) must include 1, which creates the emojis of steps 4"
+            )
+        );
+        scenario.Deviation("1.c: the other case is probe_UR079_, so that the name still starts with probe for `sweep`");
+        scenario.Deviation("3.b: the other application is taken to have the ID of its bot user ($OtherBot, optional key)");
+        scenario.Deviation("4 (rename to a taken name, get, delete) is not in the procedure: the point is about the five routes");
+        scenario.Deviation("5: the 2001st emoji and its 30008 are not automated");
+
+        scenario
+            .Step("0", "list the application emojis before the run")
+            .Rest(HttpMethod.Get, $"/applications/{application}/emojis")
+            .Expect(Expect.Status(200).WithBody("items", Json.Present))
+            .Observe("emojis before", "$");
+
+        scenario
+            .Step("1.a", "create an application emoji")
+            .Rest(HttpMethod.Post, $"/applications/{application}/emojis")
+            .Json(Emoji("probe_ur079_<run>"))
+            .Capture("id", out var first)
+            .Cleanup(HttpMethod.Delete, $"/applications/{application}/emojis/{first}")
+            .Expect(Expect.Status(201).WithBody("animated", Json.Is(false)).WithBody("user.id", Json.Is(bot)));
+
+        scenario
+            .Step("1.b", "create a second emoji of the same name")
+            .Rest(HttpMethod.Post, $"/applications/{application}/emojis")
+            .Json(Emoji("probe_ur079_<run>"))
+            .CaptureIfCreated("id", out var twin)
+            .Cleanup(HttpMethod.Delete, $"/applications/{application}/emojis/{twin}")
+            .Expect(Expect.Status(400).Code(50035).FieldError("name", NameTaken).Or("accepted", Expect.Status(201)))
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("1.c", "create the same name in another case")
+            .Rest(HttpMethod.Post, $"/applications/{application}/emojis")
+            .Json(Emoji("probe_UR079_<run>"))
+            .CaptureIfCreated("id", out var otherCase)
+            .Cleanup(HttpMethod.Delete, $"/applications/{application}/emojis/{otherCase}")
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("id", Json.Present)
+                    .Or("case is ignored", Expect.Status(400).Code(50035).FieldErrorPresent("name"))
+            );
+
+        scenario
+            .Step("2", "list the application emojis")
+            .Rest(HttpMethod.Get, $"/applications/{application}/emojis")
+            .Expect(Expect.Status(200).WithBody("items[0].id", Json.Present))
+            .Observe("emojis", "$");
+
+        scenario
+            .Step("3.a", "list the emojis of an application that does not exist")
+            .Rest(HttpMethod.Get, $"/applications/{unknown}/emojis")
+            .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)));
+
+        scenario
+            .Step("3.b", "list the emojis of another application")
+            .Rest(HttpMethod.Get, $"/applications/{otherBot}/emojis")
+            .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)));
+
+        scenario
+            .Step("4.a", "rename the emoji of 1.c to the name of the first")
+            .Rest(HttpMethod.Patch, $"/applications/{application}/emojis/{otherCase}")
+            .Json($$"""{"name": "probe_ur079_<run>"}""")
+            .Expect(Expect.Status(400).Code(50035).FieldError("name", NameTaken).Or("accepted", Expect.Status(200)))
+            .Observe("errors tree", "errors");
+
+        scenario
+            .Step("4.b", "get an application emoji")
+            .Rest(HttpMethod.Get, $"/applications/{application}/emojis/{first}")
+            .Expect(Expect.Status(200).WithBody("user.id", Json.Is(bot)));
+
+        scenario.Step("4.c", "delete it").Rest(HttpMethod.Delete, $"/applications/{application}/emojis/{first}").Expect(Expect.Status(204));
+
+        scenario
+            .Step("4.d", "get the deleted emoji")
+            .Rest(HttpMethod.Get, $"/applications/{application}/emojis/{first}")
+            .Expect(Expect.Status(404).Code(10014));
+
+        scenario
+            .Step("5", "create the 2001st application emoji")
+            .NotAutomated("needs 2000 creations: the limit is not the purpose of a run");
+    }
+
+    private static ProbeJson Emoji(string name) => ProbeJson.FromLiteral($$"""{"name":"{{name}}","image":"{{EmojiImages.Png}}"}""");
+}
