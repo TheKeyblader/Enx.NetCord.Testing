@@ -19,7 +19,7 @@ internal static partial class SummaryWriter
         var entries = Parse(lines);
 
         // Aliases first, from the entries as written; then the accounts' personal data is removed from a copy of each entry
-        // (the JSONL file keeps the full objects). The summary is made to be pasted in a conversation.
+        // (the JSONL file keeps the objects of the accounts of the run). The summary is made to be pasted in a conversation.
         var aliases = Aliases(entries);
         var scrubber = new UserScrubber(aliases);
         entries = [.. entries.Select(e => scrubber.Scrub(MaskObservation(e.DeepClone().AsObject())) as JsonObject ?? new JsonObject())];
@@ -235,6 +235,15 @@ internal static partial class SummaryWriter
                 {
                     counts.Add((step, $"{type}.{list}", int.TryParse(count?.ToString(), out var number) ? number : 0));
                 }
+            }
+        }
+
+        // And what the journal itself replaced in an entry: objects and references of accounts the configuration does not name.
+        foreach (var entry in entries)
+        {
+            if (int.TryParse(Str(entry, "third_party"), out var number))
+            {
+                counts.Add((Str(entry, "step") ?? "?", $"{Str(entry, "t") ?? Str(entry, "route") ?? Kind(entry)} objects", number));
             }
         }
 

@@ -38,9 +38,11 @@ internal static partial class SweepCommand
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, LogLocator.BaseName("sweep", services.Time.GetUtcNow()) + ".jsonl");
         await using var file = new StreamWriter(path, append: false, new UTF8Encoding(false));
-        session.Runtime.Journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
+        var thirdParties = new ThirdPartyFilter(session.Configuration);
+        session.Runtime.Journal = new JournalWriter(file, session.Runtime.Redactor, services.Time, thirdParties);
 
         var bot = await Preflight.RunAsync(session, requireWhitelist: true, cancellationToken).ConfigureAwait(false);
+        thirdParties.Trust(bot.BotId);
 
         var leftovers = new List<Leftover>();
         foreach (var guild in bot.GuildIds)

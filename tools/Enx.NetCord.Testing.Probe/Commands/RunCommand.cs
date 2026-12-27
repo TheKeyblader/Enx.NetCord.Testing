@@ -63,7 +63,7 @@ internal static class RunCommand
             throw new ProbeRefusalException($"the configuration lacks {string.Join(", ", missing)}; `configure` asks for them");
         }
 
-        var buffered = new BufferedJournal();
+        var buffered = new BufferedJournal(new ThirdPartyFilter(session.Configuration));
         session.Runtime.Journal = buffered;
         PreflightResult bot;
         List<(string Alias, string Name)> names;
@@ -150,7 +150,9 @@ internal static class RunCommand
             Directory.CreateDirectory(directory);
             await using (var file = new StreamWriter(path, append: false, new UTF8Encoding(false)))
             {
-                var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
+                var thirdParties = new ThirdPartyFilter(session.Configuration);
+                thirdParties.Trust(bot.BotId);
+                var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time, thirdParties);
                 session.Runtime.Journal = journal;
                 GatewaySession? gateway = null;
                 if (limits is not null && session.Gateway is { } transports)

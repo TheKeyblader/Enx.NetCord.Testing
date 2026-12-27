@@ -551,11 +551,15 @@ internal sealed class ScenarioRunner(
         return (reason is null ? Verdict.Observed : Verdict.Inconclusive, reason, true);
     }
 
+    // What may be written of a body: a value quoted out of its object is read from this, never from the answer itself.
+    private JsonNode? Shown(JsonNode? body) => journal.ThirdParties is { } thirdParties ? thirdParties.Filter(body) : body;
+
     private void WriteObservations(ProbeStep step, JsonNode? body)
     {
+        var shown = Shown(body);
         foreach (var observe in step.Observes)
         {
-            var found = JsonPath.TryGet(body, observe.Path, out var value);
+            var found = JsonPath.TryGet(shown, observe.Path, out var value);
             journal.Write(
                 "observation",
                 step.Number,
@@ -750,7 +754,7 @@ internal sealed class ScenarioRunner(
             }
             else
             {
-                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference));
+                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference), Shown);
                 var entry = new JsonObject
                 {
                     ["subject"] = "rest",
@@ -920,7 +924,7 @@ internal sealed class ScenarioRunner(
                     continue;
                 }
 
-                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference));
+                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference), Shown);
                 if (result.Verdict != Verdict.Match)
                 {
                     differences++;
@@ -935,7 +939,7 @@ internal sealed class ScenarioRunner(
 
             foreach (var observe in step.Observes)
             {
-                var found = JsonPath.TryGet(response.Json, observe.Path, out var observed);
+                var found = JsonPath.TryGet(Shown(response.Json), observe.Path, out var observed);
                 journal.Write(
                     "observation",
                     step.Number,

@@ -33,7 +33,7 @@ internal static class DoctorCommand
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, LogLocator.BaseName("doctor", services.Time.GetUtcNow()) + ".jsonl");
         await using var file = new StreamWriter(path, append: false, new UTF8Encoding(false));
-        session.Runtime.Journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
+        session.Runtime.Journal = new JournalWriter(file, session.Runtime.Redactor, services.Time, new ThirdPartyFilter(config));
 
         PreflightResult bot;
         try

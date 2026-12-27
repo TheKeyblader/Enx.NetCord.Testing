@@ -30,7 +30,7 @@ modifié) ; le journal la porte.
 | `Rest/` | transport REST gardé | `ProbeHttpHandler`, `HandlerRestTransport`, `TargetPolicy`, `RestRuntime`, `ProbeCredentials`, `InvalidResponseBudget`, `NetCordRequestHandler`, `IProbeNetCordRest` |
 | `Gateways/` | capture Gateway, gardes, budget et espacement des `IDENTIFY` | `GatewayRuntime`, `IdentifyPacer`, `GatewayHostPolicy`, `HandleCapture`, `CapturingWebSocketConnection`, `CapturingGatewayCompression`, `RawGatewayConnection`, `GatewayFramePrivacy`, `GatewayJournal`, `RefusingRestRequestHandler`, `HandleLogger` |
 | `Execution/` | exécution d'un plan | `ScenarioRunner`, `RunState`, `RequestFactory`, `HumanStepRunner`, `NetCordStep`, `ExpectationEvaluator`, `JsonPath`, `GatewaySession`, `DispatchEvaluator`, `FrameEvaluator` |
-| `Journal/` | JSONL, masquage, résumé | `JournalWriter`, `Redactor`, `BodySanitizer`, `SummaryWriter`, `UserScrubber`, `LogLocator` |
+| `Journal/` | JSONL, masquage, résumé | `JournalWriter`, `Redactor`, `ThirdPartyFilter`, `BodySanitizer`, `SummaryWriter`, `UserScrubber`, `UndoList`, `LogLocator` |
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
@@ -882,17 +882,48 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
 - **Ce que l'analyse ne voit plus** : les index (`members[1]`, `presences[0]`) et les comptes de
   dispatchs ne portent que sur le bot et les `Users:*`. `member_count` et les champs qui ne sont
   pas ces listes restent tels que reçus.
-- **Limite connue (tâche MP-01T)** : des données de tiers peuvent encore entrer au journal. Un
-  dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un tiers
-  (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de la
-  liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit de
-  vrais membres de `$G1`). Les dispatchs filtrés eux-mêmes en gardent hors des listes du tableau :
-  `guild_scheduled_events[].creator` de `GUILD_CREATE`, `removed_member_ids` de
-  `THREAD_MEMBERS_UPDATE`, `not_found` de `GUILD_MEMBERS_CHUNK`.
+
+**Tout ce qui est écrit** (MP-01T, renforce 15E). `JournalWriter` passe **chaque entrée** par
+`ThirdPartyFilter.Filter` (`Journal/ThirdPartyFilter.cs`) : réponses et requêtes REST, payloads
+Gateway, relevés, attendus, ressources. Le filtre ci-dessus reste : il agit avant, sur ce que les
+attendus Gateway lisent. Celui-ci ne connaît ni route ni event, seulement des formes, pour qu'un
+payload imprévu échoue du côté sûr. **Comptes connus** : le bot, les `Users:*`, `ApplicationId`,
+`SecondBot:ApplicationId` et l'ID inventé des scénarios (`TargetPolicy.Sentinel`).
+
+| Forme d'un compte inconnu | Écrit à la place |
+| --- | --- |
+| objet utilisateur : `username`, ou `id` sous `user`, `author`, `recipients`, `mentions`, `inviter`, `target_user`, `creator`, `users` | la trace |
+| objet avec `user_id` (état vocal, membre de fil, saisie, réaction, audit) | la trace |
+| objet dont l'`author` est un tiers (message, cité compris) : contenu, embeds et pièces jointes partent avec lui | la trace, avec `id`, `timestamp`, `edited_timestamp`, `pinned`, `flags` |
+| objet avec un `user` tiers et sans `name` (membre, ban, présence, votant) | la trace |
+| membre sans `user` (`resolved.members`, `member` d'un message), rattaché par sa clé ou par le champ voisin | la trace |
+| champ qui désigne un compte (`AccountIdFields`, `*user_id(s)`, `creator_id`, `not_found`, `removed_member_ids`, `participants`), surcharge de permission d'un membre | le `ref` |
+| son ID ailleurs dans l'entrée ou plus tard (chemin, query, capture, clé d'une table) | le `ref` |
+
+- **Trace** : `{"dropped":"third-party","ref":"third-party#n"}`, plus, s'ils y sont, `type`,
+  `guild_id`, `channel_id`, `message_id`, `guild_scheduled_event_id` et `joined_at` (UR-028 ordonne
+  les membres par leur arrivée). Une liste garde sa longueur et son ordre ; un même compte garde le
+  même `ref` dans un journal, sans ID, nom ni avatar. L'entrée porte `third_party` (nombre
+  d'objets et de champs remplacés), totalisé par `## Left out (third parties)`.
+- **Jugé sur la vraie réponse, écrit depuis la filtrée.** Verdicts, captures et requêtes suivantes
+  lisent la réponse ou la frame en mémoire (`ExpectationEvaluator`, `DispatchEvaluator`,
+  `FrameEvaluator`). Toute valeur **citée** (`observed`, `observed_text`, `reason`, relevés) est lue
+  dans la copie filtrée : `IJournal.ThirdParties`, donné en `show` aux évaluateurs. Une absence
+  attendue reste donc un écart même quand la valeur est écartée, et `JsonPath.TryGet` rend la trace,
+  jamais `absent`, pour un chemin qui la traverse. Un relevé ou une capture ne passe jamais une
+  valeur isolée au journal sans ce filtre : hors de son objet, un nom n'est plus reconnaissable.
+- **Corps** (`BodySanitizer.Body`) : plus de 256 Kio, la tête est coupée dans le JSON **filtré** ;
+  ce qui commence comme du JSON et ne se lit pas (clé répétée, plus de 64 niveaux, coupé) est écrit
+  `{"dropped":"unreadable","length":n}`.
+- **Ce que l'analyse ne voit plus** : le contenu et les champs de profil des tiers, et l'ordre
+  numérique de leurs IDs (UR-027 : les bans d'autres comptes que ceux de la run).
+- **Limites** : seul le texte libre reste tel quel (contenu écrit par un compte connu, nom d'un
+  salon, d'un rôle ou d'un webhook, `changes` d'un journal d'audit qu'aucun scénario ne lit).
 
 ## Journal
 
-`JournalWriter` : JSONL, une entrée par ligne, écrite et vidée aussitôt sous un verrou. Champs
+`JournalWriter` : JSONL, une entrée par ligne, écrite et vidée aussitôt sous un verrou, après le
+filtre des tiers (« Payloads de tiers ») puis le masquage des jetons. Champs
 communs `seq`, `at` (UTC, milliseconde), `kind`, `step` ; un champ propre ne peut pas porter
 l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.md`
 (`LogLocator` remonte jusqu'à `Enx.NetCord.Testing.slnx`) ; `--out` change le dossier.
@@ -1000,7 +1031,8 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
-| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests`, `GatewayThirdPartyTests` |
+| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests`, `GatewayThirdPartyTests`, `ThirdPartyFilterTests` |
+| À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
