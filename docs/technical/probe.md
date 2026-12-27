@@ -34,8 +34,7 @@ modifié) ; le journal la porte.
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017, UR-019,
-UR-023, UR-024, UR-025, UR-027,
-UR-028, UR-030, UR-039, UR-048, UR-051.
+UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-039, UR-048, UR-051.
 
 ## Commandes
 
@@ -781,8 +780,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : la garde refuse), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
 | UR-028 | 0.b (verdict) et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
 | UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
-| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, la limite de 15 arrive plus tôt (alternative de 5.x) |
-| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
+| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, si 0.a est écartée par `--steps`, la limite de 15 arrive plus tôt (alternative de 5.x) |
+| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -908,8 +907,13 @@ UR-025 déclare ses étapes 5 après 6 et 7 : le départ d'une guilde ne se déf
 **UR-030, validité du résultat.** Un 403 `50013` en 1 ne prouve le point que si le bot a
 `MODERATE_MEMBERS` et **pas** `ADMINISTRATOR` (Discord refuse le timeout d'un administrateur,
 `guild.mdx`). L'attendu ne lit pas un champ de bits : l'analyse le vérifie sur les rôles du bot (0.a)
-et les permissions des rôles de `$G1`, `@everyone` compris (0.c). 3.b est le témoin (le bot met
-`$Second` en timeout) ; il vient après 1 et 2 pour qu'une garde en 3.a ne les bloque pas.
+et les permissions des rôles de `$G1`, `@everyone` compris (0.c), **dans le journal JSONL** : le
+résumé écrit `<id>` à la place des ID de rôles, il ne relie donc pas les deux. La commande ne sort que
+des booléens, une ligne pour `@everyone` et une par rôle du bot (`ADMINISTRATOR` = bit 3,
+`MODERATE_MEMBERS` = bit 40 ; un bit vaut s'il est mis sur l'une des lignes) :
+`jq -sc '([.[] | select(.kind=="rest" and .step=="0.a" and .status==200) | .response_body.roles[]]) as $mine | .[] | select(.kind=="rest" and .step=="0.c" and .status==200) | .response_body[] | select(.name=="@everyone" or (.id | IN($mine[]))) | (.permissions | tonumber) as $p | {everyone: (.name=="@everyone"), administrator: (($p / 8 | floor) % 2 == 1), moderate_members: (($p / 1099511627776 | floor) % 2 == 1)}' <journal.jsonl>`.
+3.b est le témoin (le bot met `$Second` en timeout) ; il vient après 1 et 2 pour qu'une garde en 3.a
+ne les bloque pas.
 
 **UR-028, résumé.** 0.b capture le nom d'utilisateur et le nom d'affichage de `$Second` :
 `SummaryWriter` remplace ensuite chaque occurrence de ces textes par `{username}` et `{globalName}`,

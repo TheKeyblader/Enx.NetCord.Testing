@@ -37,7 +37,7 @@ internal sealed class Ur030SelfTimeout : IProbeScenario
             "the end of the timeout is the expires_at of a five-minute invite created on a temporary channel (0.b), not now plus one hour: a plan cannot write a date relative to the run; the invite goes with the channel"
         );
         scenario.Deviation(
-            "the answer of 1 proves something only if the bot has MODERATE_MEMBERS and no ADMINISTRATOR (Discord refuses the timeout of an administrator): read the roles of the bot (0.a) and their permissions, those of @everyone included (0.c); 3 is added as a witness that the bot can time a member out"
+            "the answer of 1 proves something only if the bot has MODERATE_MEMBERS and no ADMINISTRATOR (Discord refuses the timeout of an administrator): read the roles of the bot (0.a) and their permissions, those of @everyone included (0.c), in the JSONL journal: the summary writes <id> for the role IDs, so it cannot link the two (jq command in docs/technical/probe.md); 3 is added as a witness that the bot can time a member out"
         );
 
         scenario
@@ -120,7 +120,7 @@ internal sealed class Ur030SelfTimeout : IProbeScenario
                 Expect
                     .Status(200)
                     .Or(
-                        "refused: the bot lacks MODERATE_MEMBERS or a higher role, or is in timeout (1 accepted)",
+                        "refused: the bot lacks MODERATE_MEMBERS or a higher role, $Second is an administrator, or the bot is in timeout (1 accepted)",
                         Expect.Status(403).Code(50013)
                     )
             )
