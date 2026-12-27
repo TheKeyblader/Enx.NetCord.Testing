@@ -1800,7 +1800,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `MentionRepliedUser` (vrai par défaut) ; une cible inconnue, supprimée, éphémère ou d'un autre
   salon lève `InvalidOperationException` au lieu de créer un message sans référence ; ni transfert
   ni `fail_if_not_exists: false`. La limite « un `EditMessage` rend le ping à une réponse créée sans
-  lui » est levée par M3-04D (UR-159).
+  lui » est levée par M3-04D (UR-161).
 - **Alternatives rejetées** : un geste `channel.Reply(...)` ; `MessageReferenceProperties` de NetCord.
 - **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04M « Accepté »), M1-06E (implémentation).
 
