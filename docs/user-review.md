@@ -2196,6 +2196,61 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter une vraie notification sur tes deux comptes ⇒ amendement court, exception aux limites d'UR-164, après les résultats d'UR-163.
 - **Réponse** : _(à remplir)_
 
+### UR-172 — API des fonctionnalités de guilde : `Seed.Guild(features:)`, `SetFeatures`, `GuildFeatures` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, [ADR 0018](adr/0018-guild-features.md) (« Proposée ») § 1, § 2
+- **Concerne** : `DiscordSeed.Guild`, `SeededGuild.SetFeatures`, `GuildFeatures` ; M4-REST-10
+- **Hypothèse / décision** : des chaînes, comme Discord et NetCord ; aucune fonctionnalité par défaut ; deux constantes (`Community`, `News`), sans que l'une entraîne l'autre ; `SetFeatures` remplace l'ensemble et publie un `GUILD_UPDATE` s'il change. Écartés : énumération fermée, préréglage « guilde Community », `guild.EnableCommunity()`.
+- **Si différent** : avant M4-REST-10 si possible ; ensuite, API publique à changer.
+- **Réponse** : _(à remplir)_
+
+### UR-173 — Seed d'un salon d'annonces ou d'un stage sans la fonctionnalité : permissif (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 4 (révise l'ADR 0013 § 6)
+- **Concerne** : `SeededGuild`/`SeededCategory` `AnnouncementChannel`, `StageChannel` ; `Slowmode` d'un salon d'annonces
+- **Hypothèse / décision** : le seed n'exige ni n'ajoute de fonctionnalité (compatibilité, pas de `GUILD_UPDATE` caché). `Slowmode` devient accepté sur un salon d'annonces, comme sur Discord. Écartés : refuser, ajouter `NEWS`/`COMMUNITY` en silence.
+- **Si différent** : exiger la fonctionnalité au seed ⇒ des tests existants cassent.
+- **Réponse** : _(à remplir)_
+
+### UR-174 — `MediaChannel` au seed (`décision`, révise UR-006)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 3, § 4 (révise l'ADR 0013 § 6)
+- **Concerne** : `SeededGuild.MediaChannel`, `SeededCategory.MediaChannel` (poignée `SeededForumChannel`) ; `POST /guilds/{guild_id}/channels` ; UR-010
+- **Hypothèse / décision** : UR-006, que tu as validé le 2026-11-28, excluait le salon media du seed parce qu'il se créait par `CreateGuildChannelAsync`. Discord refuse à un bot la création du type 16 (400 `50024`), avec ou sans `COMMUNITY` et `NEWS` (UR-010), et le fake va s'aligner : le seed devient la seule façon d'en obtenir un. Le reste d'UR-006 tient, l'annuaire reste exclu.
+- **Si différent** : retirer les deux méthodes ⇒ un salon media est inatteignable dans un test.
+- **Réponse** : _(à remplir)_
+
+### UR-175 — Création des types 5, 13 et 16 par le bot refusée sans la fonctionnalité (`décision`, révise UR-066 et UR-007, décision 3)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 3, § 5 ; UR-010
+- **Concerne** : `POST /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}` ; E19 ; M4-REST-10
+- **Hypothèse / décision** : aligné sur l'observé. Changement de comportement : un test dont le bot crée un salon d'annonces ou un stage doit ajouter `features:` à sa guilde ; un salon media se prépare par le seed.
+- **Si différent** : garder la création permissive ⇒ un bot passe ses tests puis échoue sur Discord.
+- **Réponse** : _(à remplir)_
+
+### UR-176 — `NEWS` et `COMMUNITY` séparées, rang des refus, ce qui ouvre un salon media (`test-manuel`, complète UR-010)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 ; hypothèses F1 à F4 de `docs/technical/rest-validation.md`
+- **Concerne** : `POST /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}` ; `50035`, `50024` ; M4-REST-10
+- **Hypothèse / décision** : `NEWS` seule ouvre le type 5, `COMMUNITY` seule le type 13 (docs ; la sonde ne les a vues qu'ensemble).
+- **Procédure** : 1. désactiver la communauté de `$G1` et lire `features` ; s'il reste `NEWS` sans `COMMUNITY`, rejouer `POST` type 5, `POST` type 13 et `PATCH` 0 → 5. 2. Guilde sans `NEWS` : `POST` `{"name":"","type":5}`, puis `{"name":"x","type":5,"parent_id":"1"}`. 3. `POST` `{"name":"","type":13}`. 4. Relever les `features` d'une guilde où un salon media existe.
+- **Résultat attendu (fake)** : 1 ⇒ type 5 : 201, type 13 : 400 `50024` ; 2 ⇒ `name` seul, puis `type` seul ; 3 ⇒ `name` seul.
+- **Si différent** : changer la fonctionnalité lue par `CanCreate`/`CanBecome`, ou le rang du refus.
+- **Réponse** : _(à remplir)_
+
+### UR-177 — Fonctionnalités de guilde encore sans effet (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-10, ADR 0018 § 6
+- **Concerne** : `50074`, `50086`, `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, `DISCOVERABLE`, stickers Lottie, `features` de `PATCH /guilds/{guild_id}`
+- **Hypothèse / décision** : étiquettes gardées et rendues, sans effet, jusqu'à M4-REST-10B, 10C et 10D ; le Lottie reste refusé par REST. Les paliers de boost ne sont pas planifiés.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)

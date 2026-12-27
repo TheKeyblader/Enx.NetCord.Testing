@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -39,6 +40,9 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
 
     /// <summary>The identifier of this run, put in the names of the temporary resources.</summary>
     public string RunId { get; } = runId;
+
+    /// <summary>The clock of the run, which dates the bodies with a <see cref="FromNow"/>.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>The bot user ID, read by the pre-flight checks, if known.</summary>
     public string? BotId { get; set; }
@@ -164,7 +168,11 @@ internal static class RequestFactory
         string? body = spec.RawBody;
         if (spec.Body is { } json)
         {
-            var text = json.Render(reference => state.Resolve(reference)).Replace("<run>", state.RunId, StringComparison.Ordinal);
+            var text = json.Render(
+                    reference => state.Resolve(reference),
+                    offset => (state.Time.GetUtcNow() + offset).ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)
+                )
+                .Replace("<run>", state.RunId, StringComparison.Ordinal);
             var node = JsonNode.Parse(text);
             node = RequestDefaults.WithAllowedMentions(spec.Method, spec.Route.Template, node, spec.KeepAllowedMentions);
             body = node?.ToJsonString(

@@ -5,8 +5,11 @@ namespace Enx.NetCord.Testing.Probe.Rest;
 
 /// <summary>A request the tool wants to send; the transport adds the credentials and the host.</summary>
 /// <param name="Method">The HTTP method.</param>
-/// <param name="Path">The path after <c>/api/v10</c>, IDs and tokens resolved, no query.</param>
-/// <param name="RouteTemplate">The path with aliases (<c>/channels/{channel}</c>), for the journal and the quota buckets.</param>
+/// <param name="Path">
+/// The path after <c>/api/v10</c>, IDs and tokens resolved, no query. With the method it makes the key of the quota bucket: the channel,
+/// guild and webhook IDs are kept, the other IDs erased.
+/// </param>
+/// <param name="RouteTemplate">The path with aliases (<c>/channels/{channel}</c>), for the journal and the messages.</param>
 /// <param name="Query">Query parameters.</param>
 /// <param name="Headers">Extra headers from the inclusion list.</param>
 /// <param name="Body">The JSON body text, or <see langword="null"/>.</param>
@@ -107,9 +110,12 @@ internal enum RestFailure
     /// <summary>The network failed; the request is not replayed.</summary>
     Network,
 
-    /// <summary>Still a 429 after three replays.</summary>
+    /// <summary>A 429 that is not replayed any further, or a quota wait longer than the run sits through.</summary>
     RateLimited,
 }
+
+/// <summary>A request held by a quota for longer than the run waits: it was not sent.</summary>
+internal sealed class ProbeQuotaException(string message) : Exception(message);
 
 /// <summary>What came back.</summary>
 /// <param name="Status">The HTTP status (0 when there is none).</param>

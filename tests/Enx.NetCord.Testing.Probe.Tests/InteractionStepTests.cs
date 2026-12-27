@@ -216,7 +216,7 @@ public sealed class InteractionStepTests
     private static ProbePlan CommandPlan() =>
         GatewayFixture.Plan(s =>
         {
-            var command = s.TempGuildCommand(s.Guild("G1"), options: """[{"type":3,"name":"text","description":"Text"}]""");
+            var command = s.TempGuildCommand(s.Guild("G1"), "ur900", """[{"type":3,"name":"text","description":"Text"}]""");
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
             s.Step("0.connect", "connect").Connect(bot);
             s.Step("1", "the command").Human($"Run {command}", HumanCompletion.Command(command));
@@ -267,11 +267,11 @@ public sealed class InteractionStepTests
         Assert.Throws<ScenarioException>(() =>
             GatewayFixture.Plan(s =>
             {
-                s.TempGuildCommand(s.Guild("G1"));
-                s.TempGuildCommand(s.Guild("G1"));
+                s.TempGuildCommand(s.Guild("G1"), "ur900");
+                s.TempGuildCommand(s.Guild("G1"), "ur900");
             })
         );
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.TempGuildCommand(s.Guild("G1"), options: "{}")));
+        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.TempGuildCommand(s.Guild("G1"), "ur900", "{}")));
     }
 
     [Fact]

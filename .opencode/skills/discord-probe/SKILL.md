@@ -68,6 +68,13 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    seulement sur le bot ou un compte de test. Un scénario qui écrit une route nouvelle vérifie
    dans la spec et les docs ce qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou
    dire dans `probe.md` pourquoi elle est acceptable.
+   Ces gardes ne sont pas les seuls fichiers de sûreté : `Rest/ProbeHttpHandler.cs` (point de sortie,
+   hôte figé, appels à `TargetPolicy`), `GatewayHostPolicy` (`GatewayRuntime.cs`),
+   `RefusingRestRequestHandler` (`NetCordGuards.cs`) et tout appel ajouté, retiré ou déplacé à
+   `GuardExceptions.Allows`, `KnowBot`, `BeginScenario`, `AllowCreated`, `AllowCaptured`,
+   `TrustTemporaryChannel`, `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au
+   constructeur de `SendExemption` sont relus ligne à ligne, avec leurs tests : signale-les dans ton
+   rapport (liste complète : `.opencode/agents/reviewer.md`, point 12).
    `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
    `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
    « Exceptions nommées et garde des mentions ».
@@ -313,6 +320,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (le plan affiche `replaces
   $CH1 -> {channel}`). `Capture("id", out var dm)` : le nom du `Ref` est celui de la variable.
   `CaptureSecret("token", "interaction-token", out var t)` pour un secret.
+- **Noms des ressources créées** : salon, rôle et commande s'appellent `probe-urNNN…` (le numéro du point,
+  d'où `TempTextChannel(guild, "ur004")` et `TempGuildCommand(guild, "ur005")`), emoji et sticker
+  `probe_urNNN…`. `sweep` ne supprime que ces noms (`SweepCommand.IsOfARun`) : un « probe » de
+  l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie, pour les salons, rôles et commandes, sur tout le
+  catalogue.
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de
   `SecretRef`) ; `ProbeJson.FromLiteral(unJsonObject.ToJsonString())` pour un corps construit ou trop
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans
@@ -373,7 +385,7 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   suppression par élément ; `ForEach(HttpMethod.Put, lot, item => ProbeRoute.From(…, item))` envoie une
   requête par élément d'une liste capturée. `.Expect(…)` vaut pour chaque itération, `.ExpectLast(…)`
   pour la dernière ; pas de `Capture`/`Cleanup` d'une étape de série.
-- **Interactions, NetCord, fichiers** : `TempGuildCommand(guild, purpose?, options?)` ;
+- **Interactions, NetCord, fichiers** : `TempGuildCommand(guild, purpose, options?)` ;
   `NetCord(NetCordCall.InteractionResponse(id, token, NetCordCallback.Deferred(flags), withResponse: true))`
   quand le point teste **ce que NetCord écrit ou lit** (sinon `Rest`) : relevé `NetCord` et, sur une 2xx
   illisible, `netcord.log` ; `.Files(ProbeFile.Text(nom, texte), ProbeFile.Generated(nom, taille))` avec
@@ -408,17 +420,32 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   et juger la valeur par l'`ExpectDispatches` de la même étape.
 - **Étapes `0.x`** : ce que la procédure suppose (« un DM où l'opérateur a écrit », « un message `$M` du
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
-  écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
-  `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
+  écart. **`--steps 3` n'en lance qu'une partie** : les préconditions, le `Connect` des clients lus et la
+  lecture `GET` d'un `Needs` sont ajoutés d'eux-mêmes (voir « Sélection » plus bas) ; les autres `0.x`
+  (création, lecture qui ne fait que préparer un rétablissement) se nomment (`--steps 0,3`), sinon les
+  étapes qui en dépendent sont `inconclusive` ou rien n'est rétabli.
   Quand **toute la suite** n'a de sens que si une étape apparie (le membre sur lequel la run agit,
   UR-019 0.a, UR-030 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
   une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
   étapes dépendantes sont déjà `inconclusive`.
   Marque-la aussi quand une étape suivante, ou son nettoyage, **supprimerait un état antérieur au run**
   (ADR 0015 § 7.4) : ban, surnom, timeout, liste de commandes remplacée par un `PUT` (UR-019 14,
-  UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
-  garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
-  besoin.
+  UR-027, UR-028, UR-030, UR-048, UR-051). `--steps` ajoute la garde à toute sélection qui nomme une étape
+  qui la suit (avec `Precondition("7")`, une des étapes citées) : `--steps` ne la contourne pas, et le
+  `Cost.Destructive` dit qu'elle est ajoutée. La garde lit à part de toute capture dont la suite a besoin :
+  une précondition qui lit la capture d'une étape non choisie est écartée, et `plan` l'écrit
+  (« left out: … »).
+- **Sélection `--steps` et quotas** : `plan --steps` et `run` ajoutent d'eux-mêmes les préconditions, le
+  `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
+  `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une
+  étape d'un run sans `--steps` (quota long à revenir, UR-024 3.a et 3.b). `.Costs(Cost.…)` rattache un
+  coût à l'étape : il ne compte que si elle est retenue (un coût de `scenario` compte toujours).
+  Détail : `probe.md`, « Sélection ».
+- **Dates, positions, séries refusées** : `FromNow(TimeSpan)` dans un `Json(…)` écrit une date relative à
+  l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis
+  un corps de `Cleanup` `$$"""{{new CapturedArray(p)}}"""` rétablit l'ordre des rôles sous celui du bot ;
+  `UntilRefused(refus)` arrête une série au premier 4xx. `Json.Entry(ref, chemin, valeur)` juge l'entrée
+  d'un objet indexé par ID ; `Json.BotRoleAtLeast(bot, n)` la position du rôle propre du bot.
 - **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
   (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
   étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
@@ -536,7 +563,7 @@ champ.
    sinon, signale que le scénario a changé depuis l'exécution.
 3. Pour chaque étape : attendu, observé, verdict ; pour un `mismatch`, cite l'alternative
    reconnue et la preuve (`seq`) ; pour un `inconclusive`, la raison et s'il faut relancer
-   (`--steps`, avec les étapes `0.x` et `0.connect` dont elle dépend).
+   (`--steps`, avec les étapes `0.x` que `plan UR-NNN --steps …` n'ajoute pas de lui-même).
 4. Rapproche chaque écart du « Si différent » du point et des lignes de parité notées
    « à confirmer (UR-NNN) ». Compare au **résultat attendu d'un run complet** du scénario
    ([`probe.md`](../../../docs/technical/probe.md)) : les `inconclusive` d'avance et les `mismatch`

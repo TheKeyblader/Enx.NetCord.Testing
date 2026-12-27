@@ -3,7 +3,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// The images of the emoji points (UR-077 to UR-081), as the <c>data:</c> URIs the routes take: 128 by 128, opaque and of flat colours,
 /// so that they are a few hundred bytes and a human sees the emoji. Written in the code, nothing is read from the disk; the journal
-/// keeps their type and length only (but for the truncated body of the padded one), and the plan abbreviates the padded one.
+/// keeps their type and length only, and the plan abbreviates the padded one.
 /// </summary>
 internal static class EmojiImages
 {

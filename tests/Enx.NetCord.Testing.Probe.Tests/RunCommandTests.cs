@@ -451,6 +451,46 @@ public sealed class RunCommandTests
         Assert.DoesNotContain("probe_x", console.Text);
     }
 
+    // A deletion cannot be taken back: a name that only starts like the probe's can be the user's own.
+    [Fact]
+    public async Task Sweep_NamesWithoutThePointNumber_AreKept()
+    {
+        using var directory = new TempDirectory();
+        static string Named(int first, params string[] names) =>
+            "[" + string.Join(",", names.Select((name, i) => $$"""{"id":"6000000000000000{{first + i}}","name":"{{name}}"}""")) + "]";
+        ProbeRestResponse Script(ProbeRestRequest request) =>
+            request.Path switch
+            {
+                var p when p == $"/applications/{Ids.App}/commands" => Replies.Json(
+                    200,
+                    Named(10, "probe", "probe_x", "probe-x", "probe-ur033dm-1")
+                ),
+                var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(
+                    200,
+                    Named(20, "probe", "probe_x", "probe-x", "probe-ur005-1")
+                ),
+                var p when p == $"/guilds/{Ids.G1}/channels" => Replies.Json(200, Named(30, "probe-results")),
+                var p when p == $"/guilds/{Ids.G1}/roles" => Replies.Json(200, Named(40, "probe-team")),
+                var p when p == $"/applications/{Ids.App}/emojis" => Replies.Json(200, """{"items":[]}"""),
+                var p when p.EndsWith("/emojis", StringComparison.Ordinal) || p.EndsWith("/stickers", StringComparison.Ordinal) =>
+                    Replies.Json(200, "[]"),
+                _ => Preflight(request),
+            };
+        var (services, console, transport, _) = Create(directory.Path, Script, answers: "y");
+
+        var code = await ProbeApp.RunAsync(["sweep"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Equal(
+            [
+                $"/applications/{Ids.App}/guilds/{Ids.G1}/commands/600000000000000023",
+                $"/applications/{Ids.App}/commands/600000000000000013",
+            ],
+            transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
+        );
+        Assert.Contains("Delete these 2 item(s)?", Assert.Single(console.Prompts));
+    }
+
     [Fact]
     public async Task SweepAndDoctor_WithAScriptedSession_ListTheLeftoversAndTheChecks()
     {
@@ -467,6 +507,10 @@ public sealed class RunCommandTests
                 var p when p == $"/guilds/{Ids.G1}/stickers" => Replies.Json(200, "[]"),
                 var p when p == $"/applications/{Ids.App}/emojis" => Replies.Json(200, """{"items":[]}"""),
                 var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
+                var p when p == $"/applications/{Ids.App}/commands" => Replies.Json(
+                    200,
+                    """[{"id":"600000000000000050","name":"probe-ur033dm-1"},{"id":"600000000000000051","name":"mine"}]"""
+                ),
                 var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
                 var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
                 var p when p == $"/guilds/{Ids.G1}/members/{Ids.Operator}" => Replies.Json(200, "{}"),
@@ -483,6 +527,13 @@ public sealed class RunCommandTests
         Assert.Contains("found channel probe-ur004-1", sweepConsole.Text);
         Assert.DoesNotContain("general", sweepConsole.Text);
         Assert.Contains(sweepTransport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.TempChannel}");
+        Assert.Contains("found global command probe-ur033dm-1", sweepConsole.Text);
+        Assert.Equal(
+            [$"/applications/{Ids.App}/commands/600000000000000050"],
+            sweepTransport
+                .Requests.Where(r => r.Method == HttpMethod.Delete && r.Path.StartsWith("/applications/", StringComparison.Ordinal))
+                .Select(r => r.Path)
+        );
         Assert.Equal(ExitCodes.Completed, doctorCode);
         Assert.Contains("ok    $CH1 belongs to $G1", doctorConsole.Text);
         Assert.Contains("ok    the operator is a member of $G1", doctorConsole.Text);

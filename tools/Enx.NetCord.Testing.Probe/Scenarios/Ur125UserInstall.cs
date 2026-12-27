@@ -62,7 +62,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand. The messages sent in $CH2, in your DM with $Second, in the group DM and in your DM with the bot stay there"
+                "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it. The messages sent in $CH2, in your DM with $Second, in the group DM and in your DM with the bot stay there"
             ),
             Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note(

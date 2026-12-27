@@ -1,3 +1,4 @@
+using System.Globalization;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 
@@ -98,4 +99,26 @@ internal sealed class RestRuntime(Redactor redactor, ProbeCredentials credential
 
     /// <summary>How many times a 429 is replayed.</summary>
     public int MaxRetries { get; init; } = 3;
+
+    /// <summary>
+    /// The longest wait for a 429 or an exhausted quota bucket a request sits through: a longer one is not waited, the request is
+    /// not sent and its step is inconclusive with the announced duration. The pacing between two requests is not such a wait.
+    /// </summary>
+    public TimeSpan MaxWait { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The same cap for a cleanup request, wider: what it cannot remove is listed as a leftover.</summary>
+    public TimeSpan MaxCleanupWait { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Where the waits are announced (duration and route, aliases only): the console of the run.</summary>
+    public Action<string> Notify { get; set; } = static _ => { };
+}
+
+/// <summary>A wait as the console and the journal say it.</summary>
+internal static class WaitText
+{
+    /// <summary><c>47 h 59 min</c>, <c>5 min 30 s</c> or <c>1.5 s</c>.</summary>
+    public static string Of(TimeSpan wait) =>
+        wait >= TimeSpan.FromHours(1) ? string.Create(CultureInfo.InvariantCulture, $"{(long)wait.TotalHours} h {wait.Minutes} min")
+        : wait >= TimeSpan.FromMinutes(1) ? string.Create(CultureInfo.InvariantCulture, $"{wait.Minutes} min {wait.Seconds} s")
+        : string.Create(CultureInfo.InvariantCulture, $"{wait.TotalSeconds:0.#} s");
 }

@@ -39,7 +39,7 @@ internal sealed class Ur051CommandLimits : IProbeScenario
         scenario.Costs(
             Cost.Quota("guild command creations of $G1", 4, "200 per day and guild; up to 9 if Discord accepts what it should refuse"),
             Cost.Destructive(
-                "5 sends a PUT of one command of 8001 characters, expected to be refused: if Discord accepts it, every command of the application in $G1, those made by hand included, is REPLACED with its permissions and not put back. 0.a stops the run when $G1 already holds commands; without 0.a (--steps) that guard does not play. To keep them, run --steps 1,2,3, which sends neither 0.a nor 5 (4 needs an empty list)"
+                "5 sends a PUT of one command of 8001 characters, expected to be refused: if Discord accepts it, every command of the application in $G1, those made by hand included, is REPLACED with its permissions and not put back. 0.a stops the run when $G1 already holds commands, and is added to a selection with 4 or 5. To keep them, run --steps 1,2,3, which sends neither 0.a nor 5 (4 needs an empty list)"
             )
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur051-… (the point's procedure creates global ones)");
@@ -61,7 +61,7 @@ internal sealed class Ur051CommandLimits : IProbeScenario
                     )
             )
             .Observe("commands that step 5 would delete if accepted", "$")
-            .Precondition();
+            .Precondition("4", "5");
 
         DescribeLists(scenario, app, g1);
         DescribeSize(scenario, app, g1);

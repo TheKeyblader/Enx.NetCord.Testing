@@ -40,12 +40,12 @@ public sealed class LeftoverTests
             var guild = s.Guild("G1");
             if (shape == Shape.Setup)
             {
-                var channel = s.TempTextChannel(guild, "leftover");
+                var channel = s.TempTextChannel(guild, "ur900-leftover");
                 s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{channel}");
                 return;
             }
 
-            var step = s.Step("1", "create").Rest(HttpMethod.Post, $"/guilds/{guild}/channels").Json($$"""{"name": "probe-x"}""");
+            var step = s.Step("1", "create").Rest(HttpMethod.Post, $"/guilds/{guild}/channels").Json($$"""{"name": "probe-ur900"}""");
             if (shape == Shape.Series)
             {
                 step.Times(2).CaptureEach("id", out var channels).CleanupEach(HttpMethod.Delete, c => ProbeRoute.From("/channels/", c));
@@ -147,7 +147,7 @@ public sealed class LeftoverTests
             scenario
                 .Step(number, "timeout of a member")
                 .Rest(HttpMethod.Patch, $"/guilds/{guild}")
-                .Json($$"""{"name": "probe-x"}""")
+                .Json($$"""{"name": "probe-ur900"}""")
                 .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"communication_disabled_until": null}""");
         }
     }
@@ -192,6 +192,49 @@ public sealed class LeftoverTests
         Assert.Empty(outcome.CleanupFailures);
     }
 
+    // UR-092: step 1 reads the text and registers giving it back, step 2 changes it and would empty it; only step 2 gets no answer.
+    [Theory]
+    [InlineData("description", false)]
+    [InlineData("name", true)]
+    public async Task RunAsync_DoubtfulChange_IsCoveredByARestorationOfTheSameFieldsOnly(string restored, bool leftover)
+    {
+        var (outcome, _, journal) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                var read = s.Step("1", "read, to put it back")
+                    .Rest(HttpMethod.Get, $"/guilds/{guild}")
+                    .Capture("description", out var original);
+                if (restored == "name")
+                {
+                    read.Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"name": {{original}} }""");
+                }
+                else
+                {
+                    read.Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"description": {{original}} }""");
+                }
+
+                s.Step("2", "change the description")
+                    .Rest(HttpMethod.Patch, $"/guilds/{guild}")
+                    .Json($$"""{"description": "probe-ur900"}""")
+                    .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"description": null}""");
+            },
+            request =>
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    return StubHandler.Reply(HttpStatusCode.OK, """{"description":"before"}""");
+                }
+
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return body.Contains("probe-ur900", StringComparison.Ordinal) ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}") : Ok();
+            }
+        );
+
+        Assert.Equal("restored", Assert.Single(journal.Of("cleanup"))["outcome"]!.GetValue<string>());
+        Assert.Equal(leftover ? 1 : 0, outcome.CleanupFailures.Count);
+    }
+
     [Fact]
     public async Task RunAsync_ServerErrorThatTheStepExpects_LeavesNoLeftover()
     {
@@ -201,7 +244,7 @@ public sealed class LeftoverTests
                 var guild = s.Guild("G1");
                 s.Step("1", "create")
                     .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
-                    .Json($$"""{"name": "probe-x"}""")
+                    .Json($$"""{"name": "probe-ur900"}""")
                     .CaptureIfCreated("id", out var channel)
                     .Cleanup(HttpMethod.Delete, $"/channels/{channel}")
                     .Expect(Expect.Status(201).Or("observed", Expect.Status(500)));
@@ -219,7 +262,7 @@ public sealed class LeftoverTests
             s =>
             {
                 var guild = s.Guild("G1");
-                var channel = s.TempTextChannel(guild, "leftover");
+                var channel = s.TempTextChannel(guild, "ur900-leftover");
                 var message = s.TempMessage(channel, "hello");
                 s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{channel}/messages/{message}");
             },

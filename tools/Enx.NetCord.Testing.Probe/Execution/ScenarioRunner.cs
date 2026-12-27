@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Commands;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -67,7 +68,12 @@ internal sealed class ScenarioRunner(
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
     {
-        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId, MemberGuilds = settings.BotGuildIds };
+        var state = new RunState(configuration, settings.RunId)
+        {
+            BotId = settings.BotId,
+            MemberGuilds = settings.BotGuildIds,
+            Time = time,
+        };
         var cleanup = new List<CleanupItem>();
         var lost = new List<LostEffect>();
         var verdicts = new List<Verdict>();
@@ -145,12 +151,14 @@ internal sealed class ScenarioRunner(
             abort ??= leaked;
         }
 
-        // A doubtful effect that a registered cleanup undoes anyway is not a leftover, and the same one is listed once.
-        var covered = cleanup.Select(item => UndoKey(item.Request)).ToHashSet(StringComparer.Ordinal);
+        // A doubtful effect that a registered cleanup undoes anyway is not a leftover, and the same one is listed once. The cleanups
+        // run after every step, so one that restores the same target comes later than the doubt (its own failure lists its gesture).
         failures =
         [
             .. failures,
-            .. lost.Where(effect => !covered.Contains(effect.Undo)).DistinctBy(effect => effect.Undo).Select(effect => effect.Gesture),
+            .. lost.Where(effect => !cleanup.Any(item => Covers(item.Request, effect.Undo)))
+                .DistinctBy(effect => UndoKey(effect.Undo))
+                .Select(effect => effect.Gesture),
         ];
 
         var counts = new Dictionary<string, int>
@@ -167,7 +175,12 @@ internal sealed class ScenarioRunner(
             ["invalid_responses"] = budget.Count,
             ["identify"] = gateway?.Runtime.IdentifyCount ?? 0,
             ["identify_refused"] = gateway?.Runtime.IdentifyRefused ?? 0,
-            ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
+            ["quotas"] = Strings(
+                CostAnalyzer
+                    .Analyze(plan, plan.Select(settings.Steps))
+                    .Declared.OfType<QuotaCost>()
+                    .Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")
+            ),
             ["leftovers"] = Strings(failures),
             [UndoList.Kind] = new JsonArray([
                 .. ledger.Pending.Select(u => new JsonObject { ["gesture"] = u.Gesture, ["first"] = u.First }),
@@ -814,8 +827,9 @@ internal sealed class ScenarioRunner(
         EvaluationResult? firstDifference = null;
         var unresolved = new List<string>();
         string? failure = null;
+        var refused = false;
 
-        for (var i = 0; i < series.Count; i++)
+        for (var i = 0; i < series.Count && !refused; i++)
         {
             var spec = series.PerItem is { } perItem ? perItem[i] : step.Request!;
             var expectation = i == series.Count - 1 && series.LastExpectation is { } last ? last : step.Expectation;
@@ -918,6 +932,23 @@ internal sealed class ScenarioRunner(
                 journal.Write("resource", step.Number, resource);
             }
 
+            // The first refusal ends a series that watches for one: the next ones would only spend the quota.
+            if (series.Refusal is { } refusal && response.Status is >= 400 and < 500)
+            {
+                refused = true;
+                expectation = refusal;
+                journal.Write(
+                    "observation",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["name"] = "requests accepted before the first refusal",
+                        ["path"] = "$",
+                        ["value"] = i,
+                    }
+                );
+            }
+
             if (expectation is not null)
             {
                 if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
@@ -971,6 +1002,25 @@ internal sealed class ScenarioRunner(
             verdicts.Add(Verdict.Inconclusive);
         }
 
+        if (series.Refusal is { } expectedRefusal && !refused && failure is null && unresolved.Count == 0 && firstDifference is null)
+        {
+            var none = $"no refusal in {sent} requests";
+            journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "rest",
+                    ["expected_text"] = ExpectationEvaluator.Text(expectedRefusal),
+                    ["observed_text"] = none,
+                    ["verdict"] = "mismatch",
+                    ["reason"] = none,
+                    ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
+                }
+            );
+            return (Verdict.Mismatch, none, sent > 0);
+        }
+
         if (firstDifference is { } difference)
         {
             journal.Write(
@@ -995,9 +1045,11 @@ internal sealed class ScenarioRunner(
         }
         else if (step.Expectation is { } expected && failure is null && unresolved.Count == 0 && sent > 0)
         {
+            // A series that stopped at a refusal matched on it: what was expected of it, and which request got it.
             var expectedText =
                 ExpectationEvaluator.Text(expected)
-                + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
+                + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty)
+                + (refused ? $"; first refusal: {ExpectationEvaluator.Text(series.Refusal!)}" : string.Empty);
             journal.Write(
                 "expectation",
                 step.Number,
@@ -1005,7 +1057,9 @@ internal sealed class ScenarioRunner(
                 {
                     ["subject"] = "rest",
                     ["expected_text"] = expectedText,
-                    ["observed_text"] = $"all {sent} iterations as expected",
+                    ["observed_text"] = refused
+                        ? $"request {sent} of {series.Count} refused as expected, the {sent - 1} before it accepted"
+                        : $"all {sent} iterations as expected",
                     ["verdict"] = "match",
                     ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
                 }
@@ -1027,6 +1081,19 @@ internal sealed class ScenarioRunner(
         {
             // The step expects a refusal: nothing was created, so there is nothing to keep and nothing failed.
             return null;
+        }
+
+        if (capture.RolePositions is { } roles)
+        {
+            if (response.Status is >= 200 and < 300 && response.Json is JsonArray listed && capture.Reference is { } target)
+            {
+                state.Define(target, Positions(listed, state.TryResolve(roles.Guild), state.TryResolve(roles.Bot)));
+                return null;
+            }
+
+            var unread = $"the positions of the roles were not read (status {response.Status}): nothing changes them";
+            pending.Add(("observation", new JsonObject { ["name"] = "capture failed", ["value"] = unread }));
+            return unread;
         }
 
         string? captured = null;
@@ -1073,6 +1140,19 @@ internal sealed class ScenarioRunner(
         return null;
     }
 
+    // The batch that puts positions back: what the bot can move, which is every role below its own, @everyone left out.
+    private static string Positions(JsonArray roles, string? everyone, string? bot)
+    {
+        var listed = roles.OfType<JsonObject>().ToList();
+        var own = listed.FirstOrDefault(role => role["tags"]?["bot_id"]?.ToString() == bot);
+        var ceiling = own?["position"]?.GetValue<int>() ?? int.MaxValue;
+        return new JsonArray([
+            .. listed
+                .Where(role => role["id"]?.ToString() != everyone && role["position"]?.GetValue<int>() < ceiling)
+                .Select(role => new JsonObject { ["id"] = role["id"]!.DeepClone(), ["position"] = role["position"]!.DeepClone() }),
+        ]).ToJsonString();
+    }
+
     private void WriteInconclusive(ProbeStep step, string reason, long evidence = 0)
     {
         var entry = new JsonObject
@@ -1100,6 +1180,7 @@ internal sealed class ScenarioRunner(
             var item = cleanup[i];
             var done = item.Request.Method == HttpMethod.Delete ? "deleted" : "restored";
             var succeeded = false;
+            string? quota = null;
             string outcome;
             long evidence = 0;
             try
@@ -1109,6 +1190,7 @@ internal sealed class ScenarioRunner(
                 var response = await rest.SendAsync(request with { OnSuccess = _ => succeeded = true }, CancellationToken.None)
                     .ConfigureAwait(false);
                 evidence = response.JournalSeq;
+                quota = response.Failure == RestFailure.RateLimited ? $" [{response.FailureReason}]" : null;
                 outcome =
                     response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? done
                     : response.Failure == RestFailure.None && response.Status == 404 ? "already-gone"
@@ -1122,7 +1204,7 @@ internal sealed class ScenarioRunner(
 
             if (outcome == "failed")
             {
-                failures.Add(item.ManualGesture);
+                failures.Add(item.ManualGesture + quota);
             }
 
             try
@@ -1162,9 +1244,19 @@ internal sealed class ScenarioRunner(
     }
 
     /// <summary>A change the run cannot be sure of: the request that would undo it, and what to tell the user.</summary>
-    private sealed record LostEffect(string Undo, string Gesture);
+    private sealed record LostEffect(ProbeRequestSpec Undo, string Gesture);
 
     private static string UndoKey(ProbeRequestSpec undo) => $"{undo.Method.Method} {undo.Route.Render()} {undo.Body?.RenderForPlan()}";
+
+    // The same request, or one on the same route that writes every field the undo writes: the text of a description given back
+    // covers "set it to null", but a name given back says nothing about a description.
+    private static bool Covers(ProbeRequestSpec restore, ProbeRequestSpec undo) =>
+        UndoKey(restore) == UndoKey(undo)
+        || restore.Method == undo.Method
+            && restore.Route.Render() == undo.Route.Render()
+            && restore.Body?.ParseForPlan() is JsonObject written
+            && undo.Body?.ParseForPlan() is JsonObject { Count: > 0 } wanted
+            && wanted.All(field => written.ContainsKey(field.Key));
 
     /// <summary>
     /// Why a response leaves a doubt about what its request did, or <see langword="null"/>: no response at all, or a server
@@ -1176,21 +1268,23 @@ internal sealed class ScenarioRunner(
             ? $"server error {response.Status}"
         : null;
 
-    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a guild command with a probe name.</summary>
+    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a command with a probe name.</summary>
     private static bool SweepCanFind(ProbeRequestSpec sent)
     {
-        var prefix =
+        var kind =
             sent.Method != HttpMethod.Post
                 ? null
                 : sent.Route.Template switch
                 {
-                    "/guilds/{}/channels" or "/guilds/{}/roles" => "probe-",
-                    "/applications/{}/guilds/{}/commands" => "probe",
+                    "/guilds/{}/channels" => "channel",
+                    "/guilds/{}/roles" => "role",
+                    "/applications/{}/commands" or "/applications/{}/guilds/{}/commands" => "command",
                     _ => null,
                 };
-        return prefix is not null
+        return kind is not null
             && sent.Body?.ParseForPlan() is JsonObject body
-            && body["name"]?.ToString().StartsWith(prefix, StringComparison.Ordinal) == true;
+            && body["name"] is { } name
+            && SweepCommand.IsOfARun(kind, name.ToString());
     }
 
     /// <summary>The leftover of a setup creation whose ID never came back.</summary>
@@ -1203,17 +1297,17 @@ internal sealed class ScenarioRunner(
             ? "run `sweep` to remove it"
             : $"`sweep` cannot find it: check by hand what POST {resource.Create.Route.Render()} created and delete it "
                 + "(nothing to do if the run deleted that channel)";
-        return new(UndoKey(resource.Cleanup), $"{what}{name} was cut short ({cause}) and may have succeeded: {gesture}");
+        return new(resource.Cleanup, $"{what}{name} was cut short ({cause}) and may have succeeded: {gesture}");
     }
 
     /// <summary>The leftover of a request that may have changed something without the run knowing: what to check by hand.</summary>
     private static LostEffect CutShort(ProbeStep step, ProbeRequestSpec sent, ProbeRequestSpec undo, string cause, RunState state)
     {
         var gesture = SweepCanFind(sent)
-            ? "run `sweep` to remove what it created (a channel, role or guild command named probe-…)"
+            ? "run `sweep` to remove what it created (a channel, role or command named probe-…)"
             : $"`sweep` cannot find it: check by hand what \"{step.Title}\" did, and undo it "
                 + $"({undo.Method.Method} {undo.Route.Render()}{CleanupBody(undo, state)})";
-        return new(UndoKey(undo), $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");
+        return new(undo, $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");
     }
 
     /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>
