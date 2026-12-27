@@ -188,7 +188,7 @@ internal sealed partial class FakeDiscordState
     /// changes, and a DM channel has nothing to update: it is returned as it is, with no change.
     /// An update that moves a channel into a category (another one than its current parent) publishes, in the same commit and right after
     /// the <see cref="ChannelUpdated"/> of the channel, a second one for that category, unchanged (observed, UR-009). Nothing is published
-    /// for the category the channel leaves, when it leaves its category for none, or when the current parent is sent again (not observed).
+    /// for the category the channel leaves, when it leaves its category for none, or when the current parent is sent again (not observed, UR-178).
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
     /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, ADR 0018; a channel that
     /// never converts refuses any other type),

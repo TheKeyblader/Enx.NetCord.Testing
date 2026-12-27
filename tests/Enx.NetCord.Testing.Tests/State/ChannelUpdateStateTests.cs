@@ -39,6 +39,49 @@ public sealed class ChannelUpdateStateTests
     [Fact]
     [Parity("CHANNEL_UPDATE")]
     [Parity("PATCH /channels/{channel_id}")]
+    public async Task UpdateChannel_ConversionAndMoveIntoACategory_PublishesTheConvertedChannelThenTheCategory()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.News]);
+        var lobby = guild.Category("lobby");
+        var general = guild.TextChannel("general");
+        using var subscription = discord.State.SubscribeGateway();
+
+        var result = discord.State.UpdateChannel(
+            StateCaller.Bot,
+            new UpdateChannelInput(general.Id, Type: 5, ChangeParent: true, ParentId: lobby.Id)
+        );
+
+        Assert.True(result.IsSuccess);
+        var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
+        Assert.Equal([general.Id, lobby.Id], changes.Select(c => c.Channel.Id));
+        Assert.Equal((ChannelKind.GuildAnnouncement, (ulong?)lobby.Id), (changes[0].Channel.Kind, changes[0].Channel.ParentId));
+        Assert.Equal(ChannelKind.GuildCategory, changes[1].Channel.Kind);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
+    public void UpdateChannel_ValidParentWithARefusedField_PublishesNothingAndKeepsTheParent()
+    {
+        var (state, guild) = NewGuild();
+        var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
+        var voice = Create(state, guild.Id, ChannelKind.GuildVoice, "voice");
+        using var subscription = state.SubscribeGateway();
+
+        var result = state.UpdateChannel(
+            StateCaller.Fixture,
+            new UpdateChannelInput(voice.Id, ChangeParent: true, ParentId: lobby.Id, Bitrate: 96001)
+        );
+
+        Assert.Equal(StateFailureKind.ChannelBitrateTooHigh, result.Failure.Kind);
+        Assert.Null(state.FindChannel(voice.Id)!.ParentId);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("PATCH /channels/{channel_id}")]
     public void UpdateChannel_MoveFromACategoryToAnother_PublishesNothingForTheOldOne()
     {
         // UR-009 only observed a move into a category: the fake publishes no fact for the one left.
@@ -71,7 +114,7 @@ public sealed class ChannelUpdateStateTests
 
     [Fact]
     [Parity("CHANNEL_UPDATE")]
-    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("POST /guilds/{guild_id}/channels")]
     public void CreateGuildChannel_UnderACategory_PublishesNothingForTheCategory()
     {
         // UR-009 did not observe a creation under a category.
