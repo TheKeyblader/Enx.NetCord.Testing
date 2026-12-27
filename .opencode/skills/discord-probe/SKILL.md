@@ -471,7 +471,9 @@ bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 dotnet build -c Release                                    # sans warning, toute la solution
 dotnet test tests/Enx.NetCord.Testing.Probe.Tests          # hors ligne, aucun transport réel
 dotnet test --filter "FullyQualifiedName~Architecture"     # le test de la fabrique unique
-dotnet format --verify-no-changes
+dotnet tool run csharpier format .                         # mise en page (dotnet tool restore une fois par worktree)
+dotnet format style --verify-no-changes
+dotnet format analyzers --verify-no-changes
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- list
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-004 [--steps 1,3]
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>   # régénère le .md à côté

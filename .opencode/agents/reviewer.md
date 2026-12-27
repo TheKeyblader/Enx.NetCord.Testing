@@ -113,7 +113,11 @@ Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test
 ## Checklist
 
 1. **Build/tests** : `dotnet build -c Release` sans warning, `dotnet test` vert,
-   `dotnet format --verify-no-changes`. Colle la sortie en cas d'échec.
+   `dotnet tool run csharpier check .` (après `dotnet tool restore` dans un worktree neuf),
+   `dotnet format style --verify-no-changes`, `dotnet format analyzers --verify-no-changes`. Colle la
+   sortie en cas d'échec. Si ta liste blanche refuse `dotnet tool`, ce seul contrôle ne vaut pas
+   `BLOCKED` : note « mise en page non vérifiée » dans ton verdict, l'orchestrateur le lance avant
+   la fusion.
 2. **Seams** : aucune réflexion sur l'interne NetCord, uniquement des API publiques
    (vérifie dans la référence `netcord`).
 3. **Fidélité Discord** : forme JSON, codes HTTP, codes d'erreur JSON, sémantique

@@ -101,12 +101,26 @@ docs/
 ## Commandes
 
 ```bash
+dotnet tool restore                          # une fois par clone ou worktree : installe CSharpier
 dotnet build -c Release                      # doit passer sans warning
 dotnet test                                  # toute la solution
 dotnet test --filter "FullyQualifiedName~Rest"   # un domaine
-dotnet format --verify-no-changes            # style
+dotnet tool run csharpier format .           # met en page (à lancer avant de commiter)
+dotnet tool run csharpier check .            # contrôle de format 1/3 : mise en page
+dotnet format style --verify-no-changes      # contrôle de format 2/3 : règles de style
+dotnet format analyzers --verify-no-changes  # contrôle de format 3/3 : analyseurs
 dotnet pack -c Release                       # vérifie le packaging (ne jamais push)
 ```
+
+- **CSharpier décide seul de la mise en page** du C# et du XML MSBuild (`csproj`, `props`, `slnx`) :
+  ne retouche pas sa sortie à la main. Version dans `dotnet-tools.json`, largeur (140) dans
+  `.editorconfig` (`max_line_length`). Il ignore de lui-même `*.g.cs`, `obj/` et ce que `.gitignore`
+  exclut.
+- Ne lance plus `dotnet format` sans sous-commande : ses règles d'espaces contredisent CSharpier.
+- `dotnet csharpier …` est équivalent, mais la liste blanche du shell (`opencode.jsonc`) ne connaît
+  que la forme `dotnet tool …`.
+- `git blame` sans le commit de reformatage : `git config blame.ignoreRevsFile .git-blame-ignore-revs`
+  (une fois par clone). Un futur commit de mise en page seule ajoute son SHA à ce fichier.
 
 ## Principes d'architecture (résumé, détail dans `docs/architecture.md`)
 
@@ -216,7 +230,8 @@ Règles de coordination :
    le worktree. Voir « Worktrees » ci-dessous.
 4. Chaque sous-agent termine par un **rapport** : fichiers touchés, lignes de parité modifiées,
    fichier `docs/technical/` mis à jour,
-   commandes lancées + résultat (`dotnet build`/`dotnet test`/`dotnet format`), décisions prises,
+   commandes lancées + résultat (`dotnet build`, `dotnet test` et les trois contrôles de format de
+   « Commandes »), décisions prises,
    skill mise à jour, tâches à créer, **points utilisateur** (décisions à revoir, tests
    manuels à faire ; « aucun » sinon).
 5. « Fini » = build sans warning + tests verts + matrices à jour + fichier
@@ -243,10 +258,12 @@ l'orchestrateur a créée : `worktree_create` part d'une HEAD détachée) :
    dépende du dossier dans le même appel.
 2. Vérifie ensuite avec `pwd` et `git branch --show-current` que tu es dans le worktree et sur
    la branche attendue. Sinon, arrête-toi et signale-le dans ton rapport, sans rien écrire.
-3. Travaille, builde, teste et **commite** dans le worktree (Conventional Commits, ID de tâche).
+3. Si la tâche touche du code, lance `dotnet tool restore` une fois : un nouveau worktree n'a pas
+   encore CSharpier.
+4. Travaille, builde, teste et **commite** dans le worktree (Conventional Commits, ID de tâche).
    N'écris jamais dans le checkout principal, ne fusionne pas, ne supprime pas le worktree :
    c'est le rôle de l'orchestrateur.
-4. Le rapport final indique le worktree, la branche et les commits créés.
+5. Le rapport final indique le worktree, la branche et les commits créés.
 
 Sans worktree indiqué alors que la tâche écrit dans le dépôt, demande-le à l'orchestrateur
 dans ton rapport plutôt que d'écrire dans le checkout principal.
