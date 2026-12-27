@@ -833,7 +833,8 @@ en *data URI* remplacée par son type et sa taille ; corps de plus de 256 Kio tr
 
 **Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, tableau *étape / attendu /
 observé / verdict*, écarts, relevés, nettoyage. Les IDs connus deviennent leur alias, tout
-autre long nombre `<id>`. `UserScrubber` y remplace un objet utilisateur par son alias seul
+autre long nombre `<id>` ; une capture qui vaut un ID configuré garde l'alias configuré
+(`$G2`, pas `{invited}`). `UserScrubber` y remplace un objet utilisateur par son alias seul
 (`$Operator`, `$BOT`, ou `{user#n}` pour un compte non configuré), un membre sans `user` par
 `{member of …}`, une présence par `{presence of …}` ; la console de `run` passe par le même
 nettoyage, avec sa propre numérotation. Le JSONL reste complet.
@@ -958,8 +959,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
-| UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.events, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes, puis `0.undo`) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
-| UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore` et `0.undo`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
+| UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes, puis `0.undo`) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
+| UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore` et `0.undo`) ; exige la préparation d'UR-135 et MP-01S | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -1164,15 +1165,28 @@ scénario avant tout `IDENTIFY` et toute consigne, avec sa raison.
 connexion. Les témoins restent avec leur cas : `0,1,2` (clic), `0,5,6` (DM entre utilisateurs). Le
 témoin à clé `"0"` de la limite de followups est le groupe `3`.
 
-**`NotAutomated`** (`5.routes`, `6.events`, `6.commands`, `7.channel`) : les routes de salon et les
-dispatchs d'un salon privé sans le bot (gardes et group DM de la configuration : MP-UR022A, non
-livré). Les trames reçues restent dans le JSONL, sous les gardes des payloads de tiers. Ce que le
-client propose à `$Second` (UR-139, 7) se note à la main pendant `6.run`. UR-125 (7), le clic après
-l'expulsion du bot, se joue dans UR-135.
+**DM entre les deux comptes** : son ID est pris sur `5.run`. `5.a` juge le silence du message
+public, `6.run` que ni le message, ni la réaction, ni la saisie de `$Second` n'arrivent au bot,
+`6.a` l'éphémère (`EphemeralToTheBot`, comme `2.a`). `7.run` juge les deux `channel.recipients` du
+group DM.
 
-**Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes et le group DM. La
-commande globale est créée par `POST` sous un nom propre à la run et supprimée au nettoyage ;
-`sweep` ne la liste pas, la supprimer à la main après un processus tué.
+**Permissions du bot** (`3.run`, et `10.run` d'UR-135) : la fenêtre n'exclut que les quatre droits
+de réponse (`442368`) pour `app_permissions` et `channel.app_permissions`. Que ce soient ceux du bot
+se lit à l'analyse : dans UR-125, `channel.app_permissions` égale `app_permissions` à `3.run` ; dans
+UR-135, comparer `10.run` à `10c.run`.
+
+**`NotAutomated`** (`5.routes`, `6.commands`, `7.channel`) : les routes de salon d'un salon privé
+sans le bot (MP-UR139B, sur le group DM de la configuration de MP-UR022A) et le `CHANNEL_CREATE`
+d'un group DM créé avant la run. Ce que le client propose à `$Second` (UR-139, 7) se note à la main
+pendant `6.run`. UR-125 (7), le clic après l'expulsion du bot, se joue dans UR-135.
+
+**Effets qui restent** : les messages envoyés dans `$CH2`, le DM des deux comptes, le group DM et le
+DM avec le bot. La commande globale est créée par `POST` sous un nom propre à la run et supprimée au
+nettoyage ; `sweep` ne la liste pas, la supprimer à la main après un processus tué.
+
+**UR-135 ne se lance qu'après MP-01S** (liste « à défaire » affichée aussi quand le run s'arrête) :
+sans lui, un arrêt entre `6.run` et `6.restore` laisse `$G2` administré par tous ses membres sans
+que la console le redise.
 
 **UR-135, préparation en plus** (les lignes 1, 2 et 4 ci-dessus restent) :
 
@@ -1183,9 +1197,24 @@ commande globale est créée par `POST` sous un nom propre à la run et supprim�
 **`6.run` est le geste le plus risqué** : tant qu'il n'est pas retiré, **tous les membres de `$G2`
 sont administrateurs**. `$G2` ne doit contenir que des comptes de test ; sinon taper `skip`. Le
 retrait est demandé aussitôt après, par `6.restore` (après la réponse `6.a`, due en 3 s), même si
-`6.run` a été passé ou a expiré. Un run interrompu entre les deux ne l'affiche plus : le retirer à la
-main. Un rôle temporaire sur un seul compte ne répond pas au point : `app_permissions` y est tiré de
-`@everyone`, pas des rôles de l'invocateur.
+`6.run` a été passé ou a expiré. `6.restore` **ne s'affiche ni après Ctrl+C ni après un autre arrêt**
+(Gateway en échec, fusible, budget, 401, journal) : retirer alors le droit à la main. Un rôle
+temporaire sur un seul compte ne répond pas au point : `app_permissions` y est tiré de `@everyone`,
+pas des rôles de l'invocateur.
+
+**Vérification du retrait** : `7.a` relève les `roles` de `$G2`. Le rôle d'ID `$G2` est
+`@everyone` : ses `permissions` ne doivent pas porter le bit 8 (*Administrator*). S'il y est encore,
+le retirer tout de suite ; `8.click` le signale aussi par son alternative « the response bits with
+Mention everyone ». À `6.run`, « les quatre droits d'avant » veut dire qu'*Administrator* n'ajoute
+rien **ou** que le rôle n'a pas été enregistré : les `roles` de `7.a` ne les départagent pas, le
+retrait étant déjà fait ; en cas de doute, rejouer `0,1,6`.
+
+**Preuves liées aux gestes** : `7.b` et `7.c` prennent la guilde dans le `GUILD_CREATE` de `7.run`,
+`8.a`, `8.click` et `9.a` dans le `GUILD_DELETE` de `8.run` (`{invited}`, `{expelled}`, tous deux
+`$G2`, que le résumé écrit `$G2`). Sans le geste, ces étapes sont `inconclusive` et leurs requêtes ne
+partent pas. La fenêtre de `8.run` attend `GUILD_CREATE` puis `GUILD_DELETE` : un `GUILD_DELETE` seul
+(départ de `7.b` arrivé en retard) est un `mismatch`, et `8.a` à `9.a` ne prouvent alors rien.
+`11.g2r` relit la surcharge posée à `11.g2` : le silence de `11.g2` ne vaut que si elle existe.
 
 Pendant la run : `7.run` et `8.run` invitent le bot (URL à scope `bot`), `8.run` l'expulse ; `9.run`
 réautorise `applications.commands` seul ; `11.g2` et `11.g1` désactivent une commande pour
@@ -1198,7 +1227,7 @@ réautorise `applications.commands` seul ; `11.g2` et `11.g1` désactivent une c
 | `6.run` `@everyone` administrateur, commande | `$Operator` | interaction | UR-135 (6) |
 | `6.restore` retirer *Administrator* | `$Operator` | Entrée | sûreté |
 | `7.run` inviter le bot | `$Operator` | `GUILD_CREATE` | UR-135 (7) |
-| `8.run` réinviter puis expulser | `$Operator` | `GUILD_DELETE` | UR-135 (8) |
+| `8.run` réinviter puis expulser | `$Operator` | `GUILD_DELETE` (fenêtre : `GUILD_CREATE` puis lui) | UR-135 (8) |
 | `8.click` clic sur le bouton de `5.a` | `$Second` | interaction | UR-125 (7) |
 | `9.run` réautoriser | `$Operator` | Entrée | UR-135 (9) |
 | `11.g2`, `11.g1` permissions d'une commande | `$Operator` | Entrée, puis `APPLICATION_COMMAND_PERMISSIONS_UPDATE` | UR-135 (11) |
@@ -1207,7 +1236,12 @@ réautorise `applications.commands` seul ; `11.g2` et `11.g1` désactivent une c
 **Relances** : `0` porte les préconditions, la connexion et les créations de commandes globales et de
 `$G1` ; la commande de `$G2` est l'étape `1.a`. Groupes : `0,2` (lectures), `0,1` (routes de
 commandes), `0,1,4`, `0,1,6`, `0,5`, `0,5,7,8` (le clic a besoin du bouton et de l'expulsion),
-`0,1,8,9`, `0,1,11`, `0,10,10c`.
+`0,1,8,9` (`8.click` demande alors le bouton qu'un run précédent a laissé dans `$CH2`, sinon
+`skip`), `0,1,11`, `0,10,10c`.
+
+**Si `9.run` n'est pas fait** (passé, expiré, run arrêté), l'application n'est plus autorisée dans
+`$G2` et le nettoyage de la commande de `$G2` finit en `failed` (403) : réautoriser l'application
+(`applications.commands` seul), puis supprimer la commande à la main.
 
 **À défaire à la main**, aussi après un run arrêté en route :
 

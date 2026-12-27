@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// (<c>$G2</c>), in a guild with it, in the DM with the bot and in private channels without it, with the limit of five followups.
 /// Expected, as the fake does it: the keys of <c>authorizing_integration_owners</c> follow the place and the installations,
 /// <c>app_permissions</c> is that of the invoker outside a guild of the bot, and the sixth followup is 400 <c>40094</c> without
-/// the key <c>"0"</c>. Eight gestures. UR-125 (7), the click after the bot is expelled, is step 8.click of UR-135.
+/// the key <c>"0"</c>. In the DM of two users, only the interaction and the ephemeral message reach the bot. Eight gestures.
+/// UR-125 (7), the click after the bot is expelled, is step 8.click of UR-135.
 /// </summary>
 internal sealed class Ur125UserInstall : IProbeScenario
 {
@@ -20,7 +21,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
     private const string Undo =
         "TO UNDO BY HAND once UR-125 and UR-135 are done: give @everyone of $G2 \"Mention @everyone, @here and All Roles\" back, leave the group DM, remove the application from $Operator (Authorized Apps) and disable User Install if it should not stay";
     private const string PrivateChannel =
-        "private channel without the bot: the tool neither reads it by REST nor judges its dispatches (its guards and the group DM of the configuration are MP-UR022A, not delivered)";
+        "REST routes of a private channel without the bot: left to MP-UR139B, on the group DM of the configuration (MP-UR022A)";
 
     /// <inheritdoc />
     public string Id => "UR-125";
@@ -61,7 +62,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand. The messages sent in $CH2 and in your DM with $Second stay there"
+                "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand. The messages sent in $CH2, in your DM with $Second, in the group DM and in your DM with the bot stay there"
             ),
             Cost.Note(Undo),
             Cost.Quota("global application-command creates", 1, "200 per day"),
@@ -251,17 +252,10 @@ internal sealed class Ur125UserInstall : IProbeScenario
                 )
             );
 
-        var secret = Dispatch.Named("MESSAGE_CREATE").Where("content", Json.Is("ur125 ephemeral click"));
         scenario
             .Step("2.a", "UR-127 2: answer the click with an ephemeral message")
             .Respond(clicked, clickedToken, Message("ur125 ephemeral click", ephemeral: true))
-            .ExpectDispatches(handle, window =>
-                window
-                    .Scope(ch2)
-                    .InOrder(secret.Where("guild_id", Json.Absent).OnShard(0).Observing("flags"))
-                    .Or("received with guild_id, or on another shard", other => other.InOrder(secret))
-                    .Or("not sent to the bot", other => other.Never(secret))
-            );
+            .ExpectDispatches(handle, window => EphemeralToTheBot(window.Scope(ch2), "ur125 ephemeral click"));
 
         // Gesture 3: guild of the bot (UR-125 2, UR-126 3).
         var inG1 = command
@@ -277,7 +271,9 @@ internal sealed class Ur125UserInstall : IProbeScenario
             .Capture("id", out var third)
             .CaptureSecret("token", "interaction-token", out var thirdToken)
             .ObservePayload()
+            // Both are those of the bot: at analysis, channel.app_permissions equals app_permissions.
             .ExpectDispatches(handle, window =>
+            {
                 Payload(
                     window.Scope(room),
                     inG1.Where("app_permissions", Json.Present).Where("channel.app_permissions", Json.Present),
@@ -285,9 +281,14 @@ internal sealed class Ur125UserInstall : IProbeScenario
                     (
                         "app_permissions are the four response bits, not those of the bot",
                         inG1.Where("app_permissions", Json.Is(ResponseBits))
+                    ),
+                    (
+                        "channel.app_permissions are the four response bits, not those of the bot",
+                        inG1.Where("channel.app_permissions", Json.Is(ResponseBits))
                     )
-                )
-            );
+                );
+                window.Never(Interaction().Where("channel.app_permissions", Json.Is(ResponseBits)));
+            });
 
         scenario.Step("3.a", "answer in the guild of the bot").Respond(third, thirdToken, Message("ur125 g1"));
 
@@ -356,7 +357,8 @@ internal sealed class Ur125UserInstall : IProbeScenario
 
         scenario
             .Step("5.a", "UR-139 1: answer with a public message and a button")
-            .Respond(fifth, fifthToken, Message("ur125 user dm", PairButton));
+            .Respond(fifth, fifthToken, Message("ur125 user dm", PairButton))
+            .ExpectDispatches(handle, window => NoPublicMessage(window.Scope(pair), fromBot));
 
         scenario
             .Step("5.b", "UR-139 2: read @original by the token")
@@ -410,6 +412,10 @@ internal sealed class Ur125UserInstall : IProbeScenario
             .Where("authorizing_integration_owners.0", Json.Absent)
             .Where("context", Json.Is(2))
             .Where("user.id", Json.Is(second));
+        // UR-139 3: nothing of what $Second does in that DM reaches the bot but the interaction.
+        var written = Dispatch.Named("MESSAGE_CREATE").Where("author.id", Json.Is(second));
+        var reacted = Dispatch.Named("MESSAGE_REACTION_ADD").Where("user_id", Json.Is(second));
+        var typed = Dispatch.Named("TYPING_START").Where("user_id", Json.Is(second));
         scenario
             .Step("6.run", "UR-139 3, 7: $Second writes, reacts and clicks in that DM")
             .Human(
@@ -421,20 +427,25 @@ internal sealed class Ur125UserInstall : IProbeScenario
             .ObservePayload()
             .Observe("user", "user")
             .ExpectDispatches(handle, window =>
+            {
                 Payload(
                     window.Scope(pair),
                     pairClick.Where("channel.type", Json.Is(1)),
-                    alternatives: [("another channel.type", pairClick)]
-                )
-            );
+                    alternatives:
+                    [
+                        ("the message of $Second reaches the bot", written),
+                        ("the reaction of $Second reaches the bot", reacted),
+                        ("the typing of $Second reaches the bot", typed),
+                        ("another channel.type", pairClick),
+                    ]
+                );
+                window.Never(written, reacted, typed);
+            });
 
         scenario
             .Step("6.a", "UR-139 4: answer the click with an ephemeral message")
-            .Respond(sixth, sixthToken, Message("ur125 ephemeral user dm", ephemeral: true));
-
-        scenario
-            .Step("6.events", "UR-139 3, 4: what the Gateway sends for the message, the reaction and the ephemeral message of that DM")
-            .NotAutomated($"{PrivateChannel}; the frames that arrived are in the journal");
+            .Respond(sixth, sixthToken, Message("ur125 ephemeral user dm", ephemeral: true))
+            .ExpectDispatches(handle, window => EphemeralToTheBot(window.Scope(pair), "ur125 ephemeral user dm"));
 
         scenario
             .Step("6.commands", "UR-139 7: the command is not offered to $Second")
@@ -451,7 +462,9 @@ internal sealed class Ur125UserInstall : IProbeScenario
             .Where("channel.owner_id", Json.Is(second))
             .Where("channel.managed", Json.Is(false))
             .Where("channel.application_id", Json.Absent);
-        var unnamed = groupPayload.Where("channel.name", Json.Absent).Where("channel.icon", Json.Absent);
+        // UR-139 6: both participants, the invoker included; the friend who was removed is not listed.
+        var listed = groupPayload.Where("channel.recipients[1]", Json.Present).Where("channel.recipients[2]", Json.Absent);
+        var unnamed = listed.Where("channel.name", Json.Absent).Where("channel.icon", Json.Absent);
         scenario
             .Step("7.run", "UR-125 4, UR-127 3, UR-139 6: run /probe in a group DM without the bot")
             .Human(
@@ -468,10 +481,8 @@ internal sealed class Ur125UserInstall : IProbeScenario
                     alternatives:
                     [
                         ("delivered on another shard than 0", unnamed),
-                        (
-                            "name and icon are written as null",
-                            groupPayload.Where("channel.name", Json.Null).Where("channel.icon", Json.Null)
-                        ),
+                        ("name and icon are written as null", listed.Where("channel.name", Json.Null).Where("channel.icon", Json.Null)),
+                        ("channel.recipients does not list both participants", groupPayload.Where("channel.recipients[1]", Json.Absent)),
                         ("keys, context and type as expected, another field differs (see the observations)", inGroup),
                     ]
                 )
@@ -487,7 +498,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
 
         scenario
             .Step("7.channel", "UR-139 6: CHANNEL_CREATE at the creation, GET, PATCH and DELETE of the group DM")
-            .NotAutomated(PrivateChannel);
+            .NotAutomated($"the group DM is created before the run; {PrivateChannel}");
 
         // Gesture 8: a guild command (UR-125 6).
         var own = Interaction()
@@ -522,10 +533,23 @@ internal sealed class Ur125UserInstall : IProbeScenario
             );
     }
 
-    // Nothing public reaches a bot that is not in the guild: 5 s of silence, longer than a window.
-    private static void NoPublicMessage(DispatchWindowBuilder window, params DispatchMatcher[] messages) =>
+    // Nothing public reaches a bot that is not in the channel's guild or DM: 5 s of silence, longer than a window.
+    private static void NoPublicMessage(DispatchWindowBuilder window, params DispatchMatcher[] messages)
+    {
+        window.Never(messages).Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15));
+        foreach (var message in messages)
+        {
+            window.Or($"the public message reaches the bot ({message.Name})", other => other.InOrder(message));
+        }
+    }
+
+    // An ephemeral message reaches the bot, without guild, on shard 0.
+    private static void EphemeralToTheBot(DispatchWindowBuilder window, string content)
+    {
+        var message = Dispatch.Named("MESSAGE_CREATE").Where("content", Json.Is(content));
         window
-            .Never(messages)
-            .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-            .Or("the public message reaches the bot", other => other.InOrder(messages[0]));
+            .InOrder(message.Where("guild_id", Json.Absent).OnShard(0).Observing("flags"))
+            .Or("received with guild_id, or on another shard", other => other.InOrder(message))
+            .Or("not sent to the bot", other => other.Never(message));
+    }
 }

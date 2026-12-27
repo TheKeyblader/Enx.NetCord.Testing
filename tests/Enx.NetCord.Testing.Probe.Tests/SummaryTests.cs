@@ -96,6 +96,19 @@ public sealed class SummaryTests
         Assert.Contains("<id>", summary);
     }
 
+    [Fact]
+    public void Build_CaptureOfAConfiguredId_KeepsTheConfiguredAlias()
+    {
+        var summary = SummaryWriter.Build([
+            $$$"""{"seq":1,"kind":"run.start","aliases":{"$G2":"{{{Ids.G2}}}"}}""",
+            $$"""{"seq":2,"kind":"resource","step":"7.run","alias":"{invited}","id":"{{Ids.G2}}","created":false}""",
+            $$"""{"seq":3,"kind":"observation","step":"7.a","name":"guild","value":"{{Ids.G2}}"}""",
+        ]);
+
+        Assert.Contains("$G2", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("{invited}", summary, StringComparison.Ordinal);
+    }
+
     private const string OperatorName = "operator_login_zz";
     private const string OperatorGlobalName = "Operator Display Zz";
     private const string AvatarHash = "a_0123456789abcdef0123456789abcdef";

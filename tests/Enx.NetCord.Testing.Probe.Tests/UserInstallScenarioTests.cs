@@ -23,6 +23,9 @@ public sealed class UserInstallScenarioTests
     private const string BothId = "1600000000000000007";
     private const string UserOnlyId = "1600000000000000008";
 
+    // Separates the frames that one gesture makes Discord send.
+    private const char Then = '\u001e';
+
     private static string Token(int gesture) => FakeTokens.Interaction($"SyntheticUr125Token{gesture}0123456789");
 
     private static JsonObject User(string id) => new() { ["id"] = id, ["username"] = "someone" };
@@ -112,6 +115,7 @@ public sealed class UserInstallScenarioTests
             ["type"] = 3,
             ["owner_id"] = Ids.Second,
             ["managed"] = false,
+            ["recipients"] = new JsonArray(User(Ids.Operator), User(Ids.Second)),
         };
 
     private static JsonObject Command(string id) => new() { ["id"] = id, ["name"] = "probe" };
@@ -194,7 +198,10 @@ public sealed class UserInstallScenarioTests
             }
             else if (played < payloads.Length)
             {
-                shards[0].Push(payloads[played++]);
+                foreach (var frame in payloads[played++].Split(Then))
+                {
+                    shards[0].Push(frame);
+                }
             }
         };
         var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
@@ -219,25 +226,29 @@ public sealed class UserInstallScenarioTests
             case "1.e" or "3.b" or "5.d":
                 return Replies.Json(200, """{"id":"1800000000000000001"}""");
             case "2.a":
-                shard.Push(
-                    Wire.Dispatch(
-                        "MESSAGE_CREATE",
-                        200,
-                        new JsonObject
-                        {
-                            ["id"] = "1800000000000000002",
-                            ["channel_id"] = Ids.CH2,
-                            ["content"] = "ur125 ephemeral click",
-                            ["flags"] = 64,
-                            ["author"] = User(Ids.Bot),
-                        }.ToJsonString()
-                    )
-                );
+                shard.Push(Ephemeral(Ids.CH2, "ur125 ephemeral click", 200));
+                return replica.Answer(request);
+            case "6.a":
+                shard.Push(Ephemeral(PairDm, "ur125 ephemeral user dm", 201));
                 return replica.Answer(request);
             default:
                 return replica.Answer(request);
         }
     }
+
+    private static string Ephemeral(string channel, string content, int sequence) =>
+        Wire.Dispatch(
+            "MESSAGE_CREATE",
+            sequence,
+            new JsonObject
+            {
+                ["id"] = "1800000000000000002",
+                ["channel_id"] = channel,
+                ["content"] = content,
+                ["flags"] = 64,
+                ["author"] = User(Ids.Bot),
+            }.ToJsonString()
+        );
 
     private static void AssertEveryStepMatched(Run run, int gestures)
     {
@@ -305,7 +316,7 @@ public sealed class UserInstallScenarioTests
             Interaction(2, 2, Command(BothId), Owners(Ids.G2, Ids.Operator), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "311296", null)),
             Interaction(3, 2, Command(GuildCommandId), Owners(Ids.G2, null), 0, InGuild(Ids.G2, Ids.CH2, Ids.Operator, "442368", null)),
             Wire.GuildCreate(Ids.G2, 150),
-            Wire.Dispatch("GUILD_DELETE", 152, new JsonObject { ["id"] = Ids.G2 }.ToJsonString()),
+            Wire.GuildCreate(Ids.G2, 152) + Then + GuildDelete(153),
             Interaction(
                 6,
                 3,
@@ -339,6 +350,9 @@ public sealed class UserInstallScenarioTests
             }.ToJsonString()
         );
 
+    private static string GuildDelete(int sequence) =>
+        Wire.Dispatch("GUILD_DELETE", sequence, new JsonObject { ["id"] = Ids.G2 }.ToJsonString());
+
     private static ProbeRestResponse Ur135Rest(ProbeRestRequest request, ScriptedWebSocketConnection shard, PlanReplica replica)
     {
         switch (request.Step)
@@ -356,7 +370,7 @@ public sealed class UserInstallScenarioTests
             case "9.a":
                 return Replies.Json(200, $$"""{"id":"{{GuildCommandId}}"}""");
             case "7.b":
-                shard.Push(Wire.Dispatch("GUILD_DELETE", 151, new JsonObject { ["id"] = Ids.G2 }.ToJsonString()));
+                shard.Push(GuildDelete(151));
                 return replica.Answer(request);
             default:
                 return replica.Answer(request);
@@ -409,6 +423,51 @@ public sealed class UserInstallScenarioTests
         Assert.True(skipped >= 0);
         Assert.Equal(("6.restore", "done"), steps[skipped + 1]);
         Assert.Contains(run.Outcome.Said, line => line.Contains("NOW remove Administrator", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur135_WhenTheInvitationOf7IsSkipped_SendsNothingThatWouldProveTheDeparture()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest, skip: "Then invite the bot into $G2");
+
+        AssertNotSent(run, "7.b", "7.c");
+        Assert.Equal("match", run.Fixture.Verdicts()["8.a"]);
+    }
+
+    [Fact]
+    public async Task Ur135_WhenTheExpulsionOf8IsSkipped_SendsNothingThatWouldProveIt()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest, skip: "Invite the bot into $G2 again");
+
+        AssertNotSent(run, "8.a", "9.a");
+        Assert.Equal("inconclusive", run.Fixture.Verdicts()["8.click"]);
+    }
+
+    [Fact]
+    public async Task Ur135_WhenTheBotIsInvitedAgainButNotExpelled_DoesNotProveTheExpulsion()
+    {
+        var payloads = Ur135Payloads();
+        payloads[4] = Wire.GuildCreate(Ids.G2, 152);
+
+        var run = await PlayAsync("UR-135", payloads, Ur135Rest);
+
+        Assert.Contains(run.Fixture.Journal.Of("human"), e =>
+            e["step"]!.GetValue<string>() == "8.run" && e["outcome"]!.GetValue<string>() == "timeout"
+        );
+        AssertNotSent(run, "8.a", "9.a");
+        Assert.Equal("inconclusive", run.Fixture.Verdicts()["8.click"]);
+    }
+
+    // The steps that read what a gesture changed are not sent without it.
+    private static void AssertNotSent(Run run, params string[] steps)
+    {
+        Assert.Null(run.Outcome.AbortReason);
+        var verdicts = run.Fixture.Verdicts();
+        Assert.All(steps, step =>
+        {
+            Assert.Equal((step, "inconclusive"), (step, verdicts[step]));
+            Assert.DoesNotContain(run.Transport.Requests, r => r.Step == step);
+        });
     }
 
     // The run command passes this text to the journal, and the summary repeats it as "Costs accepted", even of a run cut short.

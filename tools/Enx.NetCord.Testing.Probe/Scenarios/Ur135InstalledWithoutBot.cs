@@ -48,6 +48,9 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             "UR-125 (7) is played here in $G2 after 8: the message of step 5 ({\"0\": $G2, \"1\": $Operator}) was created before the bot joined, and $Second clicks it after the expulsion"
         );
         scenario.Deviation("data.resolved is keyed by ID: it is observed, the analysis reads it");
+        scenario.Deviation(
+            "10: that channel.app_permissions are those of the bot is read by comparing 10.run with 10c.run; the window only excludes the four response bits"
+        );
 
         scenario.Costs(
             Cost.Destructive(
@@ -59,7 +62,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                 "before the run (docs/technical/probe.md, \"Application installée par l'utilisateur\"): User Install enabled and the application installed on $Operator; $G2 authorized with the scope applications.commands ALONE, without the bot; $Operator owns $G2, $Second is a member without any role, @everyone has NOT \"Mention @everyone, @here and All Roles\" and not Administrator"
             ),
             Cost.Note(
-                "a partial rerun (--steps) takes 0 and whole groups: 0,2 (reads) 0,1 (guild command routes) 0,1,4 0,5 0,1,6 0,5,7,8 (bot invited, leaving, expelled, then the click) 0,1,8,9 0,1,11 0,10,10c"
+                "a partial rerun (--steps) takes 0 and whole groups: 0,2 (reads) 0,1 (guild command routes) 0,1,4 0,5 0,1,6 0,5,7,8 (bot invited, leaving, expelled, then the click) 0,1,8,9 (8.click then needs the button left in $CH2 by an earlier run, else type skip) 0,1,11 0,10,10c"
             )
         );
 
@@ -74,7 +77,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                 Expect
                     .Status(200)
                     .Or(
-                        "not authorized: open the install link with the scope applications.commands alone and choose $G2",
+                        "not authorized: open a URL Generator URL with the scope applications.commands alone and choose $G2",
                         Expect.Status(403).Code(50001)
                     )
             )
@@ -110,7 +113,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
         // UR-135 3.
         var joined = Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2));
         scenario
-            .Step("0.connect", "UR-135 3: connect; no GUILD_CREATE for $G2 (read the guilds of READY in the observations)")
+            .Step("0.connect", "UR-135 3: connect; no GUILD_CREATE for $G2 (the guilds of READY are in its frame, in the journal)")
             .Connect(handle)
             .ExpectDispatches(handle, window =>
                 window
@@ -292,7 +295,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                     alternatives:
                     [
                         (
-                            "Administrator adds nothing to the four bits of @everyone",
+                            "the four bits are those of before: Administrator adds nothing, or the role change was not saved (if in doubt, run 0,1,6 again)",
                             guildOnly.Where("app_permissions", Json.Is(ResponseBitsWithoutMention))
                         ),
                         ("another app_permissions value", guildOnly),
@@ -312,41 +315,57 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 
         // UR-135 7.
         var left = Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2));
+        // The steps that prove 7 and 8 take the guild from the dispatch of the gesture ({invited}, {expelled}, both $G2): without the
+        // gesture they are not sent, instead of reading a state that no gesture made.
         scenario
             .Step("7.run", "UR-135 7: invite the bot into $G2")
             .Human(
-                $"Check that Administrator is off on @everyone of $G2. Then invite the bot into $G2 (install link with the scope bot alone).",
+                $"Check that Administrator is off on @everyone of $G2. Then invite the bot into $G2 (URL Generator, scope bot alone).",
                 HumanCompletion.Event(joined)
-            );
+            )
+            .Capture("id", out var invited);
 
+        // Sent even without 7.run: its cleanup is what takes the bot out if it is there.
         scenario
             .Step("7.a", "the bot reads the guild it joined (the cleanup makes it leave again)")
             .Rest(HttpMethod.Get, $"/guilds/{g2}")
             .Cleanup(HttpMethod.Delete, $"/users/@me/guilds/{g2}")
-            .Expect(Expect.Status(200));
+            .Expect(Expect.Status(200).Or("the bot is not in $G2 (was step 7 done?)", Expect.Status(404).Code(10004)))
+            .Observe("roles of $G2: on @everyone (id $G2), permissions must not have bit 8 (Administrator), else remove it now", "roles");
 
         scenario
             .Step("7.b", "the bot leaves $G2")
-            .Rest(HttpMethod.Delete, $"/users/@me/guilds/{g2}")
+            .Rest(HttpMethod.Delete, $"/users/@me/guilds/{invited}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(handle, window => window.Scope(g2).InOrder(left).Window(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15)));
 
         scenario
             .Step("7.c", "read the commands of $G2 after the departure")
-            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{g2}/commands")
+            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{invited}/commands")
             .Expect(Expect.Status(403).Code(50001).Or("the authorization survives the departure of the bot", Expect.Status(200)));
 
         // UR-135 8.
         scenario
             .Step("8.run", "UR-135 8: invite the bot again, then expel it")
             .Human(
-                $"Invite the bot into $G2 again (scope bot alone), wait until it is in the member list, then kick it (right click > Kick).",
+                $"Invite the bot into $G2 again (URL Generator, scope bot alone), wait until it is in the member list, then kick it (right click > Kick).",
                 HumanCompletion.Event(left)
+            )
+            .Capture("id", out var expelled)
+            .ExpectDispatches(handle, window =>
+                window
+                    .Scope(g2)
+                    .InOrder(joined, left)
+                    .Window(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15))
+                    .Or(
+                        "a GUILD_DELETE without the return of the bot (the departure of 7.b arriving late?): 8.a to 9.a prove nothing",
+                        other => other.InOrder(left)
+                    )
             );
 
         scenario
             .Step("8.a", "read the commands of $G2 after the expulsion")
-            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{g2}/commands")
+            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{expelled}/commands")
             .Expect(Expect.Status(403).Code(50001).Or("the authorization survives the expulsion of the bot", Expect.Status(200)));
 
         // UR-125 7.
@@ -358,21 +377,26 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
         scenario
             .Step("8.click", "UR-125 7: $Second clicks the button of step 5 after the expulsion")
             .Human(
-                $"As $Second (who has NOT installed the application), in {ch2} of $G2, click the button 'Probe: click me' of the message of step 5.",
+                $"If 8.run was not done (skipped or timed out), type skip. Else, as $Second (who has NOT installed the application), in {ch2} of $G2, click the button 'Probe: click me' of the message of step 5.",
                 HumanCompletion.Component(Button).By(HumanActor.Second).In(ch2)
             )
             .Capture("id", out var clicked)
             .CaptureSecret("token", "interaction-token", out var clickedToken)
             .ObservePayload()
+            // Scoped by {expelled} too: without 8.run the reference has no value and the click is not judged (inconclusive).
             .ExpectDispatches(handle, window =>
                 Payload(
-                    window.Scope(ch2),
+                    window.Scope(ch2, expelled),
                     userKeyOnly.Where("app_permissions", Json.Is(ResponseBitsWithoutMention)),
                     alternatives:
                     [
                         (
                             "the key \"0\" is still written after the expulsion",
                             click.Where("authorizing_integration_owners.0", Json.Present)
+                        ),
+                        (
+                            "the response bits with Mention everyone: Administrator is probably still on @everyone of $G2 (see the roles of 7.a)",
+                            userKeyOnly.Where("app_permissions", Json.Is(ResponseBits))
                         ),
                         ("\"1\" alone, another app_permissions value", userKeyOnly),
                     ]
@@ -385,13 +409,13 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
         scenario
             .Step("9.run", "UR-135 9: authorize applications.commands alone again")
             .Human(
-                $"Authorize the application in $G2 again with the scope applications.commands alone (install link), then press Enter.",
+                $"Authorize the application in $G2 again (URL Generator, scope applications.commands alone), then press Enter.",
                 HumanCompletion.Enter()
             );
 
         scenario
             .Step("9.a", "read the guild command by its ID")
-            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{g2}/commands/{guildCommand}")
+            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{expelled}/commands/{guildCommand}")
             .Expect(
                 Expect
                     .Status(200)
@@ -415,6 +439,20 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                     .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
                     .Or("the bot receives the event of a guild it is not in", other => other.InOrder(changedInG2))
             );
+
+        // The witness of 11.g2: a silence says nothing about a change that was not made.
+        scenario
+            .Step("11.g2r", "the change of 11.g2 is recorded")
+            .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{g2}/commands/{guildCommand}/permissions")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("permissions[0].id", Json.Is(g2))
+                    .WithBody("permissions[0].permission", Json.Is(false))
+                    .Or("no override is recorded (11.g2 not done or not saved): its silence proves nothing", Expect.Status(404).Code(10066))
+                    .Or("another override than @everyone switched off (read the body)", Expect.Status(200))
+            )
+            .Observe("command permissions", "permissions");
 
         scenario
             .Step("11.g1", "UR-135 11 control: the same change in the guild of the bot")
@@ -446,18 +484,21 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             .Capture("id", out var tenth)
             .CaptureSecret("token", "interaction-token", out var tenthToken)
             .ObservePayload()
+            // channel.app_permissions are those of the bot: at analysis, they equal those of 10c.run.
             .ExpectDispatches(handle, window =>
                 Payload(
                     window.Scope(room),
                     userInGuild.Where("app_permissions", Json.Is(ResponseBits)),
-                    alternatives:
-                    [
-                        (
-                            "the root app_permissions are not the four bits of $Operator (compare with their permissions in $G1 and with the command of step 10c)",
-                            userInGuild
-                        ),
-                        ("keys and context as expected, another field differs (see the observations)", installedByUser),
-                    ]
+                    Interaction().Where("channel.app_permissions", Json.Is(ResponseBits)),
+                    (
+                        "channel.app_permissions are the four response bits, not those of the bot",
+                        installedByUser.Where("channel.app_permissions", Json.Is(ResponseBits))
+                    ),
+                    (
+                        "the root app_permissions are not the four bits of $Operator (compare with their permissions in $G1 and with the command of step 10c)",
+                        userInGuild
+                    ),
+                    ("keys and context as expected, another field differs (see the observations)", installedByUser)
                 )
             );
 
@@ -477,6 +518,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             .CaptureSecret("token", "interaction-token", out var witnessToken)
             .ObservePayload()
             .ExpectDispatches(handle, window =>
+            {
                 Payload(
                     window.Scope(room),
                     installedInGuild.Where("app_permissions", Json.Present).Where("channel.app_permissions", Json.Present),
@@ -484,9 +526,14 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                     (
                         "app_permissions are the four response bits, not those of the bot",
                         installedInGuild.Where("app_permissions", Json.Is(ResponseBits))
+                    ),
+                    (
+                        "channel.app_permissions are the four response bits, not those of the bot",
+                        installedInGuild.Where("channel.app_permissions", Json.Is(ResponseBits))
                     )
-                )
-            );
+                );
+                window.Never(Interaction().Where("channel.app_permissions", Json.Is(ResponseBits)));
+            });
 
         scenario.Step("10c.a", "answer").Respond(witness, witnessToken, Message("ur135 guild control"));
 
