@@ -41,7 +41,7 @@ public sealed class SeededDMChannel
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists (the bot left the group), the author is unknown or is not a participant of the channel, the ID was already assigned,
     /// the channel already has 250 pinned messages, or the replied-to message is not a message of this channel (unknown, deleted, ephemeral,
-    /// or of another channel). Nothing is written.
+    /// or of another channel) or is a system message. Nothing is written.
     /// </exception>
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>
         SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);

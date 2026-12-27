@@ -338,12 +338,12 @@ public sealed class PinMessageTests
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
     [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
     [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
-    public async Task DeletingTheNewestPinnedMessage_AnyRoute_RefreshesLastPinTimestampWithoutAChannelPinsUpdate(
+    public async Task DeletingTheNewestPinnedMessage_AnyRoute_KeepsLastPinTimestampWithoutAChannelPinsUpdate(
         string route,
         bool olderPinRemains
     )
     {
-        // Hypothesis (UR-143): Discord was only observed to dispatch the deletion. The key follows the pins that remain.
+        // UR-143 (observed 2026-12-27 for the single deletion, extrapolated to the other routes): the date of the deleted pin stays.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -368,12 +368,9 @@ public sealed class PinMessageTests
         );
 
         using var channel = await GetRawAsync(rest, $"/channels/{general.Id}");
-        Assert.Equal(olderPinRemains, channel.RootElement.TryGetProperty("last_pin_timestamp", out var lastPin));
-        if (olderPinRemains)
-        {
-            Assert.Equal(Now, lastPin.GetDateTimeOffset());
-        }
-
+        // A second pin in the same second of the frozen clock is one second later.
+        var doomedPinnedAt = olderPinRemains ? Now.AddSeconds(1) : Now;
+        Assert.Equal(doomedPinnedAt, channel.RootElement.GetProperty("last_pin_timestamp").GetDateTimeOffset());
         Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
     }
 

@@ -44,7 +44,7 @@ internal sealed class TextChannelResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the timestamp of the last pin; omitted when no message is pinned (observed on <c>GET /channels/{channel_id}</c>, UR-017).</summary>
+    /// <summary>Gets the timestamp of the last pin; omitted when the channel has none (observed on <c>GET /channels/{channel_id}</c>, UR-017).</summary>
     [JsonPropertyName("last_pin_timestamp")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastPinTimestamp { get; init; }
@@ -110,7 +110,7 @@ internal sealed class VoiceChannelResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the timestamp of the last pin; omitted when no message is pinned (observed on a text channel, UR-017).</summary>
+    /// <summary>Gets the timestamp of the last pin; omitted when the channel has none (observed on a text channel, UR-017).</summary>
     [JsonPropertyName("last_pin_timestamp")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastPinTimestamp { get; init; }

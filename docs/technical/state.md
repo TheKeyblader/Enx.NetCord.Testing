@@ -1507,7 +1507,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce, hypothèse) ;
   le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
   (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
-  `UnknownMessageReference` si la réponse doit échouer) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
+  `UnknownMessageReference` si la réponse doit échouer ; un message cité qui est un message système, c'est-à-dire d'un
+  type hors de `IsUserMessageType` (0, 19, 20, 23), ⇒ `CannotReplyToSystemMessage`, quel que soit
+  `fail_if_not_exists` : observé pour le type 6, UR-153, extrapolé aux autres) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
   l'ID, les pièces jointes, l'entité, les mentions (lues dans son texte : « Texte lu pour les mentions »),
   `last_message_id` (le plus grand ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
@@ -1518,7 +1520,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **Forward** (`message_reference.type` 1, `FakeDiscordState.ForwardReferenceType`). À la place de la
   référence de réponse, `ResolveForward` (sous le verrou) résout le salon source par `GuildAccess` (`10003`,
   `50001`), le message dans ce salon (`UnknownMessageReference`, même si `fail_if_not_exists` est faux), puis son type
-  (0, 19, 20, 23, sans sondage : sinon `CannotExecuteOnSystemMessage`). Le message créé a le type 0 (pas 19), le drapeau
+  (`IsUserMessageType` : 0, 19, 20, 23, et sans sondage : sinon `CannotExecuteOnSystemMessage`). Le message créé a le type 0 (pas 19), le drapeau
   `HAS_SNAPSHOT` (`1 << 14`, posé par l'état seul), `MessageEntity.Reference` de type 1 (IDs du message source et de
   son salon, `guild_id` du salon source) et `MessageEntity.Forwarded`, un `ForwardedMessageValue` : copie **immuable**
   des champs minimaux d'un snapshot (type, contenu, embeds, pièces, instants, drapeaux, mentions, composants) prise à la
@@ -1708,7 +1710,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   pour la catégorie et le forum, UR-011, 9.h et 9.i ; extrapolé au media).
 - **Réactions.** `AddReaction`, `RemoveReaction`, `ListReactionUsers` et `ClearEmojiReactions` prennent un
   `ReactionEmoji?` : après l'accès et le message (`TryGetReactionTarget`), `null` (le texte n'est pas un emoji) rend
-  `UnknownEmoji` (UR-014 au `PUT`, extrapolé aux autres). Pour ce cas, le seed lève avant d'en arriver là.
+  `UnknownEmoji` (observé, UR-014). Pour ce cas, le seed lève avant d'en arriver là.
   Puis, pour `AddReaction` : `UnknownUser`, `NotChannelRecipient`, idempotence
   (la même réaction du même type ne change rien), puis, si le message n'a pas encore cet emoji, l'emoji
   personnalisé (`UnknownEmoji`, « Réactions avec un emoji personnalisé ») et `MaxReactions` pour un 21ᵉ emoji
@@ -1721,29 +1723,31 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (rend `false`, rien d'écrit, aucun message système, aucun ID), `MaxPins` (250, `MaxPinsPerChannel`). Un
   nouveau pin publie dans l'ordre `MessageEdited` (`pinned`), `ChannelPinsUpdated`, puis `MessageCreated` du
   message système de type 6, d'auteur `userId`, qui pointe le message épinglé et devient le `last_message_id`.
-  `UnpinMessage` publie toujours deux faits, dans l'ordre observé sur Discord (UR-017) : d'un message épinglé
-  (rend `true`), `ChannelPinsUpdated` puis `MessageEdited` (observé une seule fois) ; d'un message non épinglé
-  (rend `false`, rien d'écrit), `MessageEdited` puis `ChannelPinsUpdated` avec le `last_pin_timestamp` courant
-  du salon. Ni le pin ni le dépin ne posent `edited_timestamp` (hypothèse, à confirmer (UR-142)), et le message
-  système d'un pin reste.
+  `UnpinMessage` publie toujours deux faits et recalcule d'abord `last_pin_timestamp` sur les pins restants
+  (`RefreshLastPinTimestamp`, `null` s'il n'en reste pas) : d'un message épinglé (rend `true`),
+  `ChannelPinsUpdated` puis `MessageEdited` ; d'un message non épinglé (rend `false`), `MessageEdited` puis
+  `ChannelPinsUpdated`. Cet ordre est l'une des observations : Discord n'en a pas de stable (UR-017). La valeur
+  publiée par le dépin d'un message non épinglé est observée (UR-143) ; qu'elle remplace aussi la valeur stockée,
+  lue ensuite par `GET`, est une extrapolation. Ni le pin ni le dépin ne posent `edited_timestamp` (observé,
+  UR-142), et le message système d'un pin reste.
   `ListPins` rend les pins du plus récent au plus ancien (par `pinned_at`, puis par ID), `before` exclusif ;
   comme `TriggerTyping`, il ne regarde pas `IsMessageable` : une catégorie, un forum ou un media rend une page
   vide (observé pour les deux premiers, UR-017).
 - **Saisie.** `TriggerTyping(caller, channelId, userId)` (`FakeDiscordState.Typing.cs`) : accès au salon, puis
-  `UnknownUser`, puis `NotChannelRecipient` (salon privé), puis un `TypingStarted` par appel, sur tout type de salon
-  (204 observé sur une catégorie et un forum, UR-017 ; le fait publié là est une hypothèse). Rien n'est stocké.
-- **`pinned_at`** (`NextPinTime`) : l'horloge tronquée à la seconde, et au moins une seconde après le pin le
-  plus récent du salon ; strictement croissant dans un salon, que le pin vienne du seed ou du REST. Il ne dépend
+  `UnknownUser`, puis `NotChannelRecipient` (salon privé), puis un `TypingStarted` par appel. Tout type de salon est
+  accepté ; une catégorie (`ChannelTraits.AnnouncesTyping` faux) ne publie **rien** (observé, UR-141), un forum
+  publie comme un salon texte (observé ; le media par extrapolation). Rien n'est stocké.
+- **`pinned_at`** (`NextPinTime`) : l'horloge tronquée à la seconde, et au moins une seconde après le
+  `last_pin_timestamp` du salon ; strictement croissant dans un salon, que le pin vienne du seed ou du REST. Il ne dépend
   pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
   la seconde, que Discord compare de façon exclusive : avec l'horloge figée, deux pins de la même seconde se
   perdraient à la page suivante. Un message supprimé sort des pins.
-- **`last_pin_timestamp` après une suppression** (`RefreshLastPinTimestamp`, partagé avec `UnpinMessage`) : les
-  quatre opérations qui retirent un message d'un salon qui reste (`DeleteMessage`, `BulkDeleteMessages`, la purge
-  d'un ban, `DeleteInteractionWebhookMessage`) le recalculent sur les pins restants, `null` s'il n'en reste pas, sans
-  `ChannelPinsUpdated`. Le dépin d'un message non épinglé ne publie donc jamais la date d'un pin disparu. L'absence
-  de `CHANNEL_PINS_UPDATE` n'est observée que pour la suppression simple (`MESSAGE_DELETE` seul, UR-017 § 2) ; pour
-  les trois autres chemins, elle s'appuie sur la doc (« This is not sent when a pinned message is deleted »,
-  `gateway-events.mdx`). La valeur relue ensuite n'est pas observée : hypothèse, à confirmer (UR-143).
+- **`last_pin_timestamp` après une suppression** : les quatre opérations qui retirent un message d'un salon qui
+  reste (`DeleteMessage`, `BulkDeleteMessages`, la purge d'un ban, `DeleteInteractionWebhookMessage`) **ne le
+  touchent pas** et ne publient pas de `ChannelPinsUpdated` : le salon garde la date du pin supprimé, même sans
+  aucun pin restant, jusqu'au dépin suivant. Observé pour la suppression simple (UR-143) ; les trois autres chemins
+  sont extrapolés (l'absence de l'event s'appuie aussi sur `gateway-events.mdx`, « This is not sent when a pinned
+  message is deleted »).
 
 ## Emojis et stickers
 
@@ -1843,9 +1847,9 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
 5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
-- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()`, choisi par
-  `ReactionRoutes.AddOwn` (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des autres routes de
-  réactions). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai (`ReactionWire`) ;
+- **REST** : `UnknownEmoji` d'une route de réactions ⇒ 400 `10014`, par `DiscordError.UnknownReactionEmoji()`,
+  choisi par `ReactionRoutes.ToError` (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des ressources
+  d'emojis). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai (`ReactionWire`) ;
   `ReactionAdded`, `ReactionRemoved` et `ReactionEmojiCleared` portent l'emoji gardé par la réaction, pas celui
   que nomme l'appelant ; leurs dispatchs écrivent `animated` selon la même règle ([`gateway.md`](gateway.md),
   « Réactions »).
@@ -2284,7 +2288,7 @@ Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.m
 - `AllowedMentions` : `null` quand `MentionRepliedUser` est vrai (tout est permis, ping compris) ; sinon tout reste
   permis sauf `RepliedUser`, et les mentions du contenu sont celles d'un message sans l'option ;
 - `UnknownMessageReference` est traduit dans `CreateMessage`, avant `UnwrapInChannel` : le message cite l'ID du salon,
-  que `Describe` n'a pas.
+  que `Describe` n'a pas. `CannotReplyToSystemMessage` y est traduit de même (`InvalidOperationException`).
 
 Tout le reste est dans l'opération de la route (`FakeDiscordState.CreateMessage`), que le seed ne duplique pas :
 
@@ -2307,7 +2311,7 @@ du bot sur sa propre réponse) mentionne l'auteur cité selon `MentionRepliedUse
 | --- | --- | --- |
 | forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | validée | UR-147 |
 | réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
-| aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
+| un message système n'est pas cité (règle de l'opération, partagée avec la route) ; un forward, une réponse et une réponse d'interaction (types 0, 19, 20, 23) le sont | type 6 observé le 2026-12-27 (sur la route) ; les autres types système et la citation d'un forward extrapolés | UR-153 |
 | contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
 | ping d'une réponse après édition, cible présente ou supprimée | hypothèse | UR-161 |
 
@@ -2388,7 +2392,7 @@ l'égalité de `ReactionEmoji` (l'ID seul), le nom écrit dans `name:id` ne comp
   du bot s'édite aussi (le fait est celui de son `PATCH`), y compris un message d'interaction non éphémère, avec le
   réveil des attentes que l'opération fait déjà.
 - `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated`, et le
-  `last_pin_timestamp` du salon suit les pins restants (UR-143) ;
+  `last_pin_timestamp` du salon ne change pas (UR-143) ;
   `last_message_id` du salon ne recule pas ; un `MessageDeleted`. Un second appel lève (`UnknownMessage`). Supprimer la
   réponse non éphémère d'une interaction est permis : la route à jeton `@original` rend ensuite `10008`.
 - `RemoveReaction` : la réaction disparaît du message quand son dernier utilisateur part (`IsEmpty`) ; un
@@ -2628,11 +2632,11 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
-| ordre `CHANNEL_PINS_UPDATE`, `MESSAGE_UPDATE` au dépin d'un message épinglé | observé une seule fois, à confirmer (MP-RUN-04) | UR-017 |
+| ordre entre `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au dépin | non stable chez Discord ; le fake garde un ordre fixe | UR-017 |
 | types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |
-| `TypingStarted` publié sur une catégorie, un forum ou un media | hypothèse | UR-141 |
-| `edited_timestamp` inchangé par un pin ou un dépin | hypothèse | UR-142 |
-| `last_pin_timestamp` recalculé à la suppression d'un message épinglé, sans `ChannelPinsUpdated` | hypothèse (l'absence de l'event est observée) | UR-143 |
+| aucun `TypingStarted` sur une catégorie ; publié sur un forum | observé le 2026-12-27 (media comme forum : hypothèse) | UR-141 |
+| `edited_timestamp` inchangé par un pin ou un dépin | observé le 2026-12-27 | UR-142 |
+| `last_pin_timestamp` inchangé par la suppression d'un message épinglé ; recalculé et publié par le dépin d'un message non épinglé | observé le 2026-12-27 (suppression en masse, purge d'un ban, route à jeton, et valeur stockée après ce dépin : extrapolation) | UR-143 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
 | membres : `10013` et `10007` (`ResolveMember`), rôle avant membre sur `PUT …/roles/{role_id}`, `@everyone` en `10011` sur cette route, rôles inconnus et `@everyone` ignorés dans `roles` d'un `PATCH`, `50025` avant « déjà membre », `40032` pour `mute` hors vocal, code du timeout à plus de 28 jours | observé le 2026-12-10 et le 2026-12-11 | UR-019 |

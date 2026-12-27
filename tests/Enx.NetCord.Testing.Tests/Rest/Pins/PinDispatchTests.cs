@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Enx.NetCord.Testing.State;
 using Enx.NetCord.Testing.Tests.Gateway;
 using NetCord.Gateway;
 using NetCord.Gateway.WebSockets;
@@ -42,6 +43,35 @@ public sealed class PinDispatchTests
             Assert.Equal(JsonValueKind.Null, update.GetProperty("edited_timestamp").ValueKind);
         });
         Assert.Equal(JsonValueKind.Null, again[1].Data.GetProperty("last_pin_timestamp").ValueKind);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_PINS_UPDATE")]
+    [Parity("DELETE /channels/{channel_id}/messages/pins/{message_id}")]
+    public async Task DeletingTheOnlyPinThenUnpinning_Dispatches_NoPinsUpdateUntilTheUnpinThatReportsNone()
+    {
+        // UR-143 (observed 2026-12-27): deleting a pinned message dispatches MESSAGE_DELETE alone and keeps its date on the channel; the
+        // unpin of a message that was never pinned then reports null, the latest of the pins that remain.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var pinned = general.Message("pinned", alice);
+        var other = general.Message("never pinned", alice);
+        using var rest = discord.CreateRestClient();
+        await rest.PinMessageAsync(general.Id, pinned, cancellationToken: Ct);
+        using var connection = await IdentifyRawAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+
+        await rest.DeleteMessageAsync(general.Id, pinned, cancellationToken: Ct);
+        using var stale = await GetRawAsync(rest, $"/channels/{general.Id}");
+        await rest.UnpinMessageAsync(general.Id, other, cancellationToken: Ct);
+        var dispatches = await NextDispatchesAsync(connection, 3);
+        using var refreshed = await GetRawAsync(rest, $"/channels/{general.Id}");
+
+        Assert.Equal(["MESSAGE_DELETE", "MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE"], dispatches.Select(d => d.Name));
+        Assert.Equal(JsonValueKind.Null, dispatches[2].Data.GetProperty("last_pin_timestamp").ValueKind);
+        Assert.Equal(VirtualTimeProvider.DefaultNow, stale.RootElement.GetProperty("last_pin_timestamp").GetDateTimeOffset());
+        Assert.False(refreshed.RootElement.TryGetProperty("last_pin_timestamp", out _));
     }
 
     [Fact]

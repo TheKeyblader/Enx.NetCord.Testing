@@ -114,6 +114,11 @@ internal static class CommandValidators
     {
         var errors = new FormErrors();
         var route = ReadRoute(request, errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         var withLocalizations = FormValidation.ReadQueryBoolean(request, "with_localizations", errors) ?? false;
         return errors.IsEmpty
             ? RestValidation.Valid(

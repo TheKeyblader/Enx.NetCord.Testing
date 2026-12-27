@@ -143,26 +143,27 @@ query.
   profil d'une guilde est le `GuildAccessProfile` de sa famille : `Hidden` pour
   `/guilds/{guild_id}` et `…/preview` (guilde hors du bot : 404 `10004`), `Denied` pour le reste
   (403 `50001`). Une liaison sans portée saute l'étape.
-- **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`). Dans **un** `FormErrors` :
+- **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`) :
   1. chaque paramètre du template que `RouteInventory.IsSnowflakeParameter` dit Snowflake, dans l'ordre du
      chemin, est lu par `FormValidation.ReadRouteSnowflake` (portée et ID secondaires : `message_id`,
-     `user_id`…) ;
+     `user_id`…), dans **un** `FormErrors` ; non vide ⇒ rendu, la query n'est pas lue (UR-160) ;
   2. puis le lecteur de query de la liaison, s'il y en a un : `RouteBinding.Of(…, queryReader: …)`,
      `delegate object? RestQueryReader(FakeRestRequest request, FormErrors errors)`. Il juge **toute** la query
      (types, bornes, paramètre requis) et rend sa charge utile, sans lire ni le corps ni l'état.
 
   `FormErrors` non vide ⇒ `DiscordError.InvalidFormBody`, rendu **seul** : ni le corps ni l'état ne sont lus ;
-  la règle de coupure s'y applique (un ID non numérique écarte les erreurs de bornes de la query, UR-074).
+  la règle de coupure (UR-074) joue à l'intérieur de chacune des deux passes.
   Sinon la requête est reprise par `WithRouteForm(ids, queryPayload)` : `request.GetRouteId("user_id")` rend
   l'ID lu et `request.GetQueryPayload<T>()` la charge utile de la query
   (`InvalidOperationException` pour un paramètre qui n'est pas un Snowflake du template ou un type que le
   lecteur ne rend pas, fautes de liaison). Le validateur d'une route à portée ne relit ni `RouteParameters`
   (sauf un segment qui n'est pas un Snowflake, comme `emoji_name`) ni `Query`. Une liaison sans portée saute le
   pas : son validateur lit tout lui-même (routes à jeton, où `{message_id}` admet `@original` ; commandes de
-  guilde).
+  guilde), dans le même ordre : les ID du chemin, rendus seuls, puis la query.
 
-  Observé pour un ID de message et pour la query (UR-014, UR-011) ; l'union de plusieurs erreurs et leur réponse
-  seule, avant le corps, sont des hypothèses.
+  Observé pour un ID de message et pour la query (UR-014, UR-011), et sur une route pour le chemin sans la query
+  (UR-160, extrapolé aux autres) ; l'union de plusieurs ID et la réponse seule, avant le corps, sont des
+  hypothèses.
 - **Résolution** (pas 2 bis c, `RestPipeline.ResolveScope`) : avec l'ID lu au pas précédent, appelle
   `FakeDiscordState.ResolveChannelScope(StateCaller.Bot, id)` ou
   `ResolveGuildScope(StateCaller.Bot, id, profile)` (`State/RouteScopes.cs`), qui prennent le
@@ -222,7 +223,7 @@ d'état de la portée se place avant ou après le validateur :
 
 | Pas | Contenu | Refus | Introduit par |
 | --- | --- | --- | --- |
-| 2 bis a | forme du chemin et de la query (`ReadRouteForm`, « Portée ») | **un** `50035` | livré |
+| 2 bis a | forme du chemin, puis de la query si le chemin est valide (`ReadRouteForm`, « Portée ») | `50035` du chemin, sinon `50035` de la query | livré |
 | 2 bis b | préalable, si la liaison en déclare un | `10013` | après PAR-ERR-03D (UR-019) |
 | 2 bis c | lecture d'état de la portée, ordre `BeforeValidation` | `10003`, `10004`, `50001` | livré |
 | 3 | validateur : le corps | `50109`, `50035`, `50006` | livré |

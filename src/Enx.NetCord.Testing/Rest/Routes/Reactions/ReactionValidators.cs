@@ -95,7 +95,7 @@ internal static class ReactionValidators
         var type = FormValidation.ReadQueryInteger(request, "type", int.MinValue, int.MaxValue, errors);
         if (type is { } value && !ReactionTypes.Contains(value))
         {
-            AddReactionTypeErrors(errors, value);
+            AddReactionTypeErrors(errors, value, request.GetQuery("type")!);
         }
 
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
@@ -106,18 +106,17 @@ internal static class ReactionValidators
     private static ReactionEmoji? ReadEmoji(FakeRestRequest request) =>
         ReactionEmoji.TryParse(request.RouteParameters["emoji_name"], out var emoji) ? emoji : null;
 
-    // Discord answers two errors for type=2, the choices then the bound of the enumeration (observed, UR-014). Below 0 is not observed:
-    // the lower bound mirrors the upper one (hypothesis).
-    private static void AddReactionTypeErrors(FormErrors errors, int value)
+    // Discord answers two errors for type=2, the choices then the bound of the enumeration, and a single conversion error for type=-1
+    // (observed, UR-014). A conversion error cuts the other constraints of the query (UR-074).
+    private static void AddReactionTypeErrors(FormErrors errors, int value, string raw)
     {
+        if (value < ReactionTypes[0])
+        {
+            FormValidation.AddEnumCoerce(errors, "type", raw);
+            return;
+        }
+
         FormValidation.AddChoices(errors, "type", ReactionTypes);
-        if (value > ReactionTypes[^1])
-        {
-            errors.Add("type", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.");
-        }
-        else
-        {
-            errors.Add("type", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.");
-        }
+        errors.Add("type", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.");
     }
 }

@@ -149,9 +149,9 @@ public sealed class ClearReactionsTests
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
     [Parity("10014")]
-    public async Task SendRequest_DeleteAllReactionsWithASegmentThatIsNoEmoji_Returns404UnknownEmoji()
+    public async Task SendRequest_DeleteAllReactionsWithASegmentThatIsNoEmoji_Returns400UnknownEmoji()
     {
-        // The status of a malformed emoji on the DELETE routes is not observed yet (UR-072).
+        // UR-014 (observed 2026-12-27).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -167,7 +167,7 @@ public sealed class ClearReactionsTests
             );
         });
 
-        AssertError(exception, HttpStatusCode.NotFound, 10014);
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
     }
 
     [Fact]

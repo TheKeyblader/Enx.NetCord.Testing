@@ -126,20 +126,19 @@ internal sealed class DiscordError
     }
 
     /// <summary>
-    /// 404 with code 10014: the emoji is unknown. The fake answers it when the <c>emoji_name</c> segment of the listing or of a removal of
-    /// reactions is no emoji; that status is not observed (hypothesis, UR-072, see <c>docs/parity/errors.md</c>). Adding a reaction uses
-    /// <see cref="UnknownEmojiOnAddReaction"/> instead.
+    /// 404 with code 10014: the emoji is unknown. It is the error of the emoji resources (hypothesis, see <c>docs/parity/errors.md</c>);
+    /// the reaction routes use <see cref="UnknownReactionEmoji"/> instead.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownEmoji() => new(HttpStatusCode.NotFound, 10014, "Unknown Emoji");
 
     /// <summary>
-    /// 400 with code 10014: the emoji of <c>PUT …/reactions/{emoji_name}/@me</c> cannot be used. Observed on Discord (UR-014) for a
-    /// segment that is no emoji and for a custom emoji that does not exist. The fake also answers it for a custom emoji the bot cannot use
-    /// in a new reaction: unavailable, or of a guild it is not in (hypothesis, UR-077).
+    /// 400 with code 10014: the <c>emoji_name</c> of a reaction route cannot be used. Observed on Discord (UR-014) for a segment that is no
+    /// emoji, on the addition, the listing and the three removals, and for the addition of a custom emoji that does not exist. The fake also
+    /// answers it for a custom emoji the bot cannot use in a new reaction: unavailable, or of a guild it is not in (hypothesis, UR-077).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError UnknownEmojiOnAddReaction() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
+    public static DiscordError UnknownReactionEmoji() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
 
     /// <summary>
     /// 403 with code 30010: the message already has 20 distinct reactions. The code is documented; the status and the message are observed
@@ -620,6 +619,11 @@ internal sealed class DiscordError
                 failure.Field ?? throw new InvalidOperationException("An InvalidGuildChannelReference failure carries its field.")
             ),
 
+            // Observed for the system message of a pin (UR-153).
+            StateFailureKind.CannotReplyToSystemMessage => InvalidFormBody(
+                new FormErrors().Add("message_reference", "REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE", "Cannot reply to a system message")
+            ),
+
             // Hypothesis (docs/parity/errors.md): the code of the field error of a reply to a message that does not exist.
             StateFailureKind.UnknownMessageReference => InvalidFormBody(
                 new FormErrors().Add("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message")
@@ -664,7 +668,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30013) => MaxGuildChannels(),
             (HttpStatusCode.BadRequest, 40009) => OnlyOneParentChange(),
             (HttpStatusCode.NotFound, 10014) => UnknownEmoji(),
-            (HttpStatusCode.BadRequest, 10014) => UnknownEmojiOnAddReaction(),
+            (HttpStatusCode.BadRequest, 10014) => UnknownReactionEmoji(),
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),

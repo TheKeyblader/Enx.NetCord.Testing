@@ -220,17 +220,41 @@ public sealed class ListReactionsTests
         Assert.Equal(code, Assert.Single(FieldErrors(exception, parameter)).Code);
     }
 
+    [Fact]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
+    [Parity("50035")]
+    // UR-014 (observed).
+    public async Task SendRequest_GetReactionsWithATypeAboveTheEnumeration_Returns50035WithTwoErrorsInOrder()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}",
+                "?type=2",
+                cancellationToken: Ct
+            );
+        });
+
+        Assert.Equal(
+            [("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."), ("NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")],
+            FieldErrors(exception, "type").Select(error => (error.Code, error.Message))
+        );
+    }
+
+    // UR-014 (observed 2026-12-27): a negative type is a conversion error, which also cuts the bound of limit (UR-074).
     [Theory]
     [Parity("GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
     [Parity("50035")]
-    // type=2 is observed (UR-014); type=-1 is extrapolated from it.
-    [InlineData("?type=2", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")]
-    [InlineData("?type=-1", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.")]
-    public async Task SendRequest_GetReactionsWithATypeOutsideTheEnumeration_Returns50035WithTwoErrorsInOrder(
-        string query,
-        string boundCode,
-        string boundMessage
-    )
+    [InlineData("?type=-1")]
+    [InlineData("?type=-1&limit=0")]
+    public async Task SendRequest_GetReactionsWithANegativeType_Returns50035EnumCoerceAlone(string query)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -248,17 +272,18 @@ public sealed class ListReactionsTests
             );
         });
 
-        Assert.Equal(
-            [("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."), (boundCode, boundMessage)],
-            FieldErrors(exception, "type").Select(error => (error.Code, error.Message))
-        );
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("ENUM_TYPE_COERCE", "Value \"-1\" is not a valid enum value."), (error.Code, error.Message));
+        var tree = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors");
+        Assert.Equal(["type"], tree.EnumerateObject().Select(field => field.Name));
     }
 
     [Fact]
     [Parity("GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
     [Parity("10014")]
-    public async Task SendRequest_GetReactionsWithASegmentThatIsNoEmoji_Returns404UnknownEmoji()
+    public async Task SendRequest_GetReactionsWithASegmentThatIsNoEmoji_Returns400UnknownEmoji()
     {
+        // UR-014 (observed 2026-12-27).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -274,6 +299,6 @@ public sealed class ListReactionsTests
             );
         });
 
-        AssertError(exception, HttpStatusCode.NotFound, 10014);
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
     }
 }

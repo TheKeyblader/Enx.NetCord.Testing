@@ -688,9 +688,9 @@ public sealed class InteractionWebhookRouteTests
     [Fact]
     [Parity(DeleteOriginalRoute)]
     [Parity("GET /channels/{channel_id}")]
-    public async Task DeleteResponseAsync_PinnedResponse_ClearsTheLastPinOfTheChannel()
+    public async Task DeleteResponseAsync_PinnedResponse_KeepsTheLastPinOfTheChannel()
     {
-        // Hypothesis (UR-143), as for the other ways to delete a pinned message.
+        // UR-143 (extrapolated from the single deletion), as for the other ways to delete a pinned message.
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
@@ -722,12 +722,13 @@ public sealed class InteractionWebhookRouteTests
                 cancellationToken: Ct
             );
         await rest.PinMessageAsync(channel.Id, pressed.Response!.Id, cancellationToken: Ct);
-        Assert.NotNull(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        var pinnedAt = discord.State.FindChannel(channel.Id)?.LastPinTimestamp;
+        Assert.NotNull(pinnedAt);
         using var subscription = discord.State.SubscribeGateway();
 
         await interaction.DeleteResponseAsync(cancellationToken: Ct);
 
-        Assert.Null(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        Assert.Equal(pinnedAt, discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
         Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
     }
 

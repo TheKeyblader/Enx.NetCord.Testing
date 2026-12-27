@@ -69,7 +69,8 @@ public sealed class SeededVoiceChannel
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel or the author does not exist in this fake, the ID was already assigned, the channel already has 250 pinned messages,
-    /// or the replied-to message is not a message of this channel (unknown, deleted, ephemeral, or of another channel). Nothing is written.
+    /// or the replied-to message is not a message of this channel (unknown, deleted, ephemeral, or of another channel) or is a system
+    /// message. Nothing is written.
     /// </exception>
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>
         SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);

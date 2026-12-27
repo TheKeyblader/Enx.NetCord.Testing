@@ -394,9 +394,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   segment n'en est pas un : c'est l'opération qui répond (`10014`), **après** le salon et le message ; un test qui
   envoie un segment brut passe un littéral interpolé (NetCord encode `%` et `:` : on ne peut pas simuler un
   pourcentage mal formé).
-- Un même code dont le **statut dépend de la route** (`10014` : 400 au `PUT`, 404 ailleurs) a **une fabrique par
-  statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure` n'en rend qu'une, le handler de
-  l'autre route traduit le kind lui-même.
+- Un même code dont le **statut dépend de la route** (`10014` : 400 sur les routes de réactions, 404 pour une
+  ressource d'emoji) a **une fabrique par statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure`
+  n'en rend qu'une, les handlers de l'autre famille traduisent le kind eux-mêmes (`ReactionRoutes.ToError`).
 - **Message système créé par une opération** (pin ⇒ type 6) : construit **dans** l'opération d'état, sous le
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
@@ -543,6 +543,8 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Une route **sans portée** à plusieurs IDs : tous les `50035` d'ID dans **un** `FormErrors`
   (`ReadRouteSnowflake`) ; son validateur lit l'ID de la route en premier et le met dans son payload. Une route à
   portée ne lit ni ID ni query dans son validateur (voir plus bas).
+- **Chemin avant query** : un validateur sans portée rend le `50035` des ID **avant** de lire la query
+  (`if (!errors.IsEmpty) return DiscordError.InvalidFormBody(errors);`), jamais les deux réunis (observé, UR-160).
 - Un objet imbriqué se lit par **`errors.Scope("embeds.0")`**, en y repassant les mêmes helpers `Read*`
   (`Scope` se chaîne ; son `IsEmpty` ne reflète que ce que la vue a ajouté).
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
@@ -657,7 +659,7 @@ les `50035`/`50109`/`50006` du corps). Description :
 Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Routes à jeton ».
 
 - Le validateur rend un record détaché (`InteractionCallbackRequest(Input, WithResponse)`) : ID de route par
-  `ReadRouteSnowflake` + query par `ReadQueryBoolean` dans **un** `FormErrors`, puis le lecteur partagé avec
+  `ReadRouteSnowflake`, rendu seul, puis la query par `ReadQueryBoolean`, puis le lecteur partagé avec
   l'entrée inline. Le jeton reste une chaîne opaque que **l'état** compare (un jeton étranger = `10062`, jamais
   un `50035`).
 - Aucun `StateCaller`, aucun `GuildAccess` : l'opération d'état de portée jeton (`RespondToInteraction`) figure

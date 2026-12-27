@@ -178,7 +178,9 @@ public sealed class StateChangeFlowTests
             );
 
         Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
-        Assert.Null(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
+
+        // The deletion keeps the date of the pin (UR-143).
+        Assert.NotNull(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
     }
 
     [Fact]

@@ -75,6 +75,9 @@ internal readonly record struct ChannelTraits(
     /// <summary>Gets whether the kind has default thread settings (<c>default_auto_archive_duration</c>, <c>default_thread_rate_limit_per_user</c>): text, announcement, forum and media.</summary>
     internal bool HasThreadDefaults => Family is ChannelFamily.Text or ChannelFamily.Forum;
 
+    /// <summary>Gets whether typing in the channel is announced: not in a category, which accepts the request silently (observed, UR-141).</summary>
+    internal bool AnnouncesTyping => Family is not ChannelFamily.Category;
+
     private static readonly ChannelKind[] TextConversions = [ChannelKind.GuildAnnouncement];
     private static readonly ChannelKind[] AnnouncementConversions = [ChannelKind.GuildText];
 
