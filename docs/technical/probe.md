@@ -744,7 +744,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
 | UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
-| UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
+| UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
@@ -767,6 +767,33 @@ dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session d
 termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
 premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
 ou le refus.
+
+UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
+« (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
+se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
+
+| Relance | Objet | Coût hors préparation (3 ressources) |
+| --- | --- | --- |
+| `--steps 0,1,2` | idempotence, les deux ordres du dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
+| `--steps 0,4` | pins et typing d'une catégorie et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
+| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, UR-143 ; salon à part, 3.b le remplirait | 1 salon |
+| `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
+
+3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
+n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a
+besoin du message système (`1.a`, `1.d`), et sans `2.a` `$M` reste épinglé, donc le 250ᵉ pin est
+refusé.
+
+Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g) et l'envoi de C avant le
+dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
+(`MESSAGE_CREATE` de type 6).
+
+**Lire 7.connect.** L'attendu ne dit que l'arrivée du `GUILD_CREATE` : aucune primitive ne choisit
+un élément d'un tableau. L'analyse lit, pour les salons `{never}`, `{unpinned}` et `{voice}` (IDs dans
+les entrées `resource`), la valeur de la clé (`null`, une date, ou `"absent"`) :
+`jq --arg id <ID> 'select(.kind=="gateway.frame" and .step=="7.connect" and .t=="GUILD_CREATE") | .payload.d.channels[] | select(.id==$id) | if has("last_pin_timestamp") then .last_pin_timestamp else "absent" end' <journal.jsonl>`.
+Les dates de 6.d à 6.n se lisent dans le JSONL (`response_body`, chemins précis) : le résumé
+remplace une date capturée par son alias (`{afterA}`, `{afterB}`, `{pinnedB}`).
 
 UR-004 : les créations acceptées (12.a, 12.b, 12.d à 12.g, 16.b, 20.a à 20.d, 23, 24.c, 24.e, 24.g par
 `CaptureIfCreated` ; les salons vocaux de 11.a et 16.c et la catégorie de 24.a) et le DM de 4.a
