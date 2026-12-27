@@ -962,8 +962,32 @@ salon temporaire : l'application n'a pas d'*Interactions Endpoint URL* (sinon ri
 Gateway), le bot est invité avec le scope `applications.commands`, `Users:Operator` peut utiliser les
 commandes. UR-005 dure environ 16 min (jeton de plus de 15 min, attente en dernier, sans geste).
 Leurs requêtes doivent partir dans les 3 s du geste : un `since_interaction_ms` au-delà explique un
-`10062`. Une relance partielle inclut `0.connect` et l'étape de geste des cas visés (`1.run`…).
-UR-041 supprime à l'étape 5.a son **propre** salon temporaire (le nettoyage le note `already-gone`).
+`10062`. UR-041 supprime à l'étape 5.a son **propre** salon temporaire (le nettoyage le note
+`already-gone`).
+
+**Geste manqué** (UR-005, UR-041). Chaque geste a 5 minutes. Passé ce délai, ou après `skip`, son
+étape est `inconclusive` et la run **continue** : les étapes qui citent son jeton ou son ID ne sont
+pas envoyées (`inconclusive`, « {…} has no value »), un `Wait` compté depuis ce jeton n'attend pas,
+et le geste suivant est demandé. Dans UR-005 :
+
+| Geste manqué | Étapes `inconclusive` | Effet sur la suite | Relance |
+| --- | --- | --- | --- |
+| A (`1.run`) | 1.a à 1.h, 4.a, 4.b | B et C sont demandés ; pas d'attente de 15 minutes, la run finit après C | `--steps 0.connect,1,4` |
+| B (`2.run`) | 2.a, 2.b | aucun ; l'attente de B compte dans les 930 s de 4.a | `--steps 0.connect,2` |
+| C (`3.run`) | 3.a, 3.b | idem | `--steps 0.connect,3` |
+
+Un geste fait **trop tard**, après l'apparition de la consigne suivante, compte pour le geste
+suivant s'il est du même genre (dans UR-005, les trois sont la même commande) : ses cas portent sur
+une interaction neuve et restent justes, ceux du geste manqué restent `inconclusive`. Fait avant
+cette consigne, il est ignoré. Le nettoyage ne dépend d'aucun geste : la commande et le salon
+temporaires sont supprimés dans le `finally`, Ctrl+C compris (`ScenarioRunner.RunAsync`) ; après un
+processus tué, `sweep` les retrouve. Dans UR-041, 5.a supprime le salon temporaire même si le geste
+E a été manqué (seule 5.b est alors `inconclusive`), et les groupes de relance sont
+`0.connect,1.run,1.a,1.b,1.c,1.d` (A), `0.connect,2,6.a` (B), `0.connect,3,1.e,4` (C),
+`0.connect,6.run,6.b` (D) et `0.connect,5` (E), à passer à `--steps`.
+
+**Lire UR-005 3.b.** Sans réponse, `@original` n'existe pas non plus : un `match` de 3.b ne prouve
+le cas « après un modal » que si 3.a est `match`.
 
 ### Effets qui restent après un run (MP-02A)
 

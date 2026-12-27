@@ -41,7 +41,11 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
         );
         scenario.Deviation("6: the autocomplete choice has a value of 101 characters; the modal has 6 action rows of one text input");
         scenario.Deviation("5 runs last, because it deletes the temporary channel the other gestures are made in");
-        scenario.Deviation("a partial rerun (--steps) must include 0.connect and the gesture step of the cases it reruns");
+        scenario.Costs(
+            Cost.Destructive(
+                "5.a deletes the temporary channel of this run, never one of yours; a partial rerun (--steps) takes 0.connect and whole gesture groups (0.connect,1.run,1.a,1.b,1.c,1.d or 0.connect,2,6.a or 0.connect,3,1.e,4 or 0.connect,6.run,6.b or 0.connect,5): a step run without those before it is inconclusive or answers another question"
+            )
+        );
 
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
         scenario.Step("0.connect", "connect: the interactions arrive on the Gateway").Connect(bot);
