@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -29,9 +30,16 @@ public sealed partial class Mp02AScenarioTests
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
+    private const string MediaChannel = "500000000000000009";
+
+    // Every optional key is set, so that no step is left out: the runs without one say it.
     private static ScenarioHarness Harness(string id, Action<PlanReplica>? configure = null)
     {
-        var configuration = Ids.ConfigurationWithOtherBot();
+        var configuration = ProbeConfiguration.FromPairs(
+            Ids.ConfigurationWithOtherBot()
+                .Pairs.Select(p => new KeyValuePair<string, string?>(p.Key, p.Value))
+                .Append(new KeyValuePair<string, string?>("Channels:Media", MediaChannel))
+        );
         var replica = new PlanReplica(PlanOf(id), configuration);
         configure?.Invoke(replica);
         return ScenarioHarness.Create(replica.Answer, configuration);
@@ -69,7 +77,7 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public void Plans_RequireTheKeysTheirStepsNeed_AndNothingElse()
     {
-        Assert.Equal(["ApplicationId", "Channels:CH2", "Guilds:G2"], PlanOf("UR-001").Requires);
+        Assert.Equal(["ApplicationId", "Channels:CH2", "Guilds:G1", "Guilds:G2"], PlanOf("UR-001").Requires);
         Assert.Equal(["Users:OtherBot"], PlanOf("UR-003").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-009").Requires);
         Assert.Equal(["Guilds:G1"], PlanOf("UR-010").Requires);
@@ -169,9 +177,22 @@ public sealed partial class Mp02AScenarioTests
     // --- UR-001 -------------------------------------------------------------------------------------------------------
 
     [Theory]
+    [InlineData("2.b", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("2.c", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("2.f", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("4.b", 404, 10004, "the unknown guild is 404 (current fake, before PAR-ERR-02A)")]
+    [InlineData("9.c", 403, 50001, "the access is judged before the form")]
+    public async Task Ur001_TheObservedAnswerIsTheExpectation_AndTheOtherOneIsNamed(string step, int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides[step] = Error(status, code, "replica"));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
+    }
+
+    [Theory]
     [InlineData("9.a")]
     [InlineData("9.b")]
-    [InlineData("9.c")]
     public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheCurrentFake_AndTheAccessFirstIsTheExpectation(string step)
     {
         var (harness, _) = await RunAsync("UR-001", replica =>
@@ -204,6 +225,73 @@ public sealed partial class Mp02AScenarioTests
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "7");
     }
 
+    [Fact]
+    public async Task Ur001_Step10_SendsTheSevenCasesOfUr132_AsThePointWritesThem()
+    {
+        var (harness, _) = await RunAsync("UR-001");
+
+        Assert.Equal("""{"color":"x"}""", harness.Request("10.1").Body);
+        Assert.Equal("{}", harness.Request("10.2").Body);
+        Assert.Equal("""[{"id":"x"}]""", harness.Request("10.3").Body);
+        Assert.Equal($"/guilds/{Ids.G2}/roles/1", harness.Request("10.4").Path);
+        Assert.Equal($"/guilds/{Ids.G2}/bans/{Ids.Second}", harness.Request("11").Path);
+        Assert.Equal([new KeyValuePair<string, string>("limit", "abc")], harness.Request("10.6a").Query);
+        Assert.Equal([new KeyValuePair<string, string>("with_counts", "x")], harness.Request("10.6b").Query);
+        Assert.Equal($"/guilds/{Ids.G1}/roles/abc", harness.Request("10.7").Path);
+    }
+
+    [Fact]
+    public async Task Ur001_Case7_TheBodyErrorsGatheredWithThePath_IsTheCurrentFake()
+    {
+        var (harness, _) = await RunAsync("UR-001", replica =>
+            replica.Overrides["10.7"] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"role_id":{"_errors":[{"code":"NUMBER_TYPE_COERCE","message":"x"}]},"color":{"_errors":[{"code":"NUMBER_TYPE_COERCE","message":"x"}]}}}"""
+            )
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["10.7"]);
+        Assert.Equal(
+            "the errors of the body are gathered with those of the path (current fake, before PAR-ERR-03D)",
+            harness.AlternativeOf("10.7")
+        );
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_WithoutTheSecondAccount_IsInconclusive_AndTheOtherStepsRun()
+    {
+        var configuration = ProbeConfiguration.FromPairs(
+            Ids.Configuration().Pairs.Where(p => p.Key != "Users:Second").Select(p => new KeyValuePair<string, string?>(p.Key, p.Value))
+        );
+        var replica = new PlanReplica(PlanOf("UR-001"), configuration);
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        await harness.Runner.RunAsync(PlanOf("UR-001"), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("inconclusive", harness.Verdicts()["11"]);
+        Assert.Equal("match", harness.Verdicts()["10.6a"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_IsNotSentWhenTheBotIsAMember_SoNoEarlierBanIsOverwrittenOrLifted()
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides["11.0"] = Replies.Json(200, "{}"));
+
+        Assert.Equal("inconclusive", harness.Verdicts()["11"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_TheBanIsLiftedOnlyWhenDiscordAcceptsIt()
+    {
+        var (refused, _) = await RunAsync("UR-001", steps: ["11"]);
+        var (accepted, _) = await RunAsync("UR-001", replica => replica.Overrides["11"] = Replies.Empty(204), ["11"]);
+
+        Assert.Equal([HttpMethod.Get, HttpMethod.Put], refused.Transport.Requests.Select(r => r.Method));
+        Assert.Equal([HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete], accepted.Transport.Requests.Select(r => r.Method));
+    }
+
     // --- UR-003 -------------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -225,8 +313,34 @@ public sealed partial class Mp02AScenarioTests
     {
         var plan = PlanOf("UR-003");
 
-        Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3"], plan.Steps.Select(s => s.Number));
+        Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3.0", "3"], plan.Steps.Select(s => s.Number));
         Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("avatar", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur003_ABotWithoutAnAvatar_GetsOne_AndTheCleanupRemovesIt()
+    {
+        var (harness, _) = await RunAsync("UR-003");
+
+        var restore = Assert.Single(harness.Transport.Requests, r => r.IsCleanup && r.Method == HttpMethod.Patch);
+        Assert.Equal("/users/@me", restore.Path);
+        Assert.Equal("""{"avatar":null}""", restore.Body);
+    }
+
+    // `--steps 3` selects 3.0 too: the guard cannot be left out.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("3")]
+    public async Task Ur003_ABotThatHasAnAvatar_KeepsIt(string? selection)
+    {
+        var (harness, _) = await RunAsync(
+            "UR-003",
+            replica => replica.Overrides["3.0"] = Replies.Json(200, """{"avatar":"0123456789abcdef0123456789abcdef"}"""),
+            selection is null ? null : [selection]
+        );
+
+        Assert.Equal("inconclusive", harness.Verdicts()["3"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Patch);
     }
 
     [Fact]
@@ -250,10 +364,21 @@ public sealed partial class Mp02AScenarioTests
         );
 
         Assert.Equal("mismatch", harness.Verdicts()["2.c"]);
-        Assert.Equal("a DM channel with a bot is created (the fake does not refuse it yet)", harness.AlternativeOf("2.c"));
+        Assert.Equal("a DM channel with a bot is created (current fake, before PAR-REST-01A)", harness.AlternativeOf("2.c"));
         Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^1].Path);
         Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
         Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Theory]
+    [InlineData("1", 403, 50025, "the grant is refused as a permission (current fake, before PAR-REST-01A)")]
+    [InlineData("2.a", 404, 10013, "the user is unknown (current fake, before PAR-REST-01A)")]
+    public async Task Ur003_TheObservedRefusalIsTheExpectation_AndTheAnswerOfTheFakeIsNamed(string step, int status, int code, string label)
+    {
+        var (harness, _) = await RunAsync("UR-003", replica => replica.Overrides[step] = Error(status, code, "replica"));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
     }
 
     // --- UR-009 -------------------------------------------------------------------------------------------------------
@@ -286,17 +411,71 @@ public sealed partial class Mp02AScenarioTests
         Assert.NotEqual(sameChannel[0]!["parent_id"]?.GetValue<string>(), sameChannel[1]!["parent_id"]?.GetValue<string>());
     }
 
-    [Fact]
-    public async Task Ur009_ACitedTwiceChannelWithTwoParents_IsAccepted_AndTheText40009OfThePointIsANamedAlternative()
+    [Theory]
+    [InlineData("5.a", 204, "accepted: the entry that keeps its parent does not count (current fake, before PAR-REST-02B)")]
+    [InlineData("6.b", 204, "the channel cited twice counts once (current fake, before PAR-REST-02B)")]
+    public async Task Ur009_TheObserved40009IsTheExpectation_AndTheAcceptanceOfTheFakeIsNamed(string step, int status, string label)
     {
-        var (accepted, _) = await RunAsync("UR-009");
+        var (observed, _) = await RunAsync("UR-009");
+        var (accepted, _) = await RunAsync("UR-009", replica => replica.Overrides[step] = Replies.Empty(status));
+
+        Assert.Equal("match", observed.Verdicts()[step]);
+        Assert.Equal("mismatch", accepted.Verdicts()[step]);
+        Assert.Equal(label, accepted.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur009_AnUnknownChannelIsIgnored_AndThe404OfTheFakeIsNamed()
+    {
+        var (harness, _) = await RunAsync("UR-009", replica => replica.Overrides["5.c"] = Error(404, 10003, "Unknown Channel"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["5.c"]);
+        Assert.Equal("the unknown channel is refused (current fake, before PAR-REST-02B)", harness.AlternativeOf("5.c"));
+    }
+
+    [Fact]
+    public async Task Ur009_TheEntryWithoutAnId_ExpectsThe500OfDiscord_AndTheRefusalOfTheFakeIsNamed()
+    {
+        var (observed, _) = await RunAsync("UR-009");
         var (refused, _) = await RunAsync("UR-009", replica =>
-            replica.Overrides["6.b"] = Error(400, 40009, "Only one channel can have a parent_id modified at a time")
+            replica.Overrides["6.a"] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"0":{"id":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"x"}]}}}}"""
+            )
         );
 
-        Assert.Equal("match", accepted.Verdicts()["6.b"]);
-        Assert.Equal("mismatch", refused.Verdicts()["6.b"]);
-        Assert.Equal("two parents count as two changes (the text of the point)", refused.AlternativeOf("6.b"));
+        Assert.Equal("match", observed.Verdicts()["4"]);
+        Assert.Equal("match", observed.Verdicts()["6.a"]);
+        Assert.Equal("refused as a required field (the fake, on purpose: PAR-REST-02B)", refused.AlternativeOf("6.a"));
+    }
+
+    [Fact]
+    public void Ur009_TheMoveUnderACategoryExpectsTheChannelThenTheCategory_AndOneUpdateIsTheCurrentFake()
+    {
+        var window = PlanOf("UR-009").Steps.Single(s => s.Number == "4").Dispatches!.Expectation;
+
+        Assert.Equal(["CHANNEL_UPDATE", "CHANNEL_UPDATE"], window.Ordered.Select(m => m.Name));
+        Assert.Equal("only the moved channel is published (current fake, before M3-03C)", Assert.Single(window.Alternatives).Label);
+    }
+
+    [Fact]
+    public async Task Ur009_ThePartialRerunTheCostAdvises_HasTheChannelsItNeeds()
+    {
+        var (harness, _) = await RunAsync("UR-009", steps: ["0", "1", "3"]);
+
+        Assert.Contains("--steps 0,1,3", Assert.Single(PlanOf("UR-009").DeclaredCosts.OfType<DestructiveCost>()).Describe());
+        Assert.All(new[] { "3.a", "3.b", "3.c" }, step => Assert.Equal("match", harness.Verdicts()[step]));
+    }
+
+    [Fact]
+    public void Ur009_TheListingIsReadAgainAfterTheMove_WhenPositionAndIdOrderDiffer()
+    {
+        var steps = PlanOf("UR-009").Steps.ToList();
+        var listing = steps.FindIndex(s => s.Number == "3.c");
+
+        Assert.True(listing > steps.FindIndex(s => s.Number == "3.a"));
+        Assert.True(listing < steps.FindIndex(s => s.Number == "4"));
+        Assert.Contains(steps[listing].Observes, o => o.Path == "$");
     }
 
     [Fact]
@@ -339,7 +518,7 @@ public sealed partial class Mp02AScenarioTests
         var verdicts = harness.Verdicts();
         Assert.Equal("mismatch", verdicts["0.d"]);
         Assert.Equal("guild without the Community feature", harness.AlternativeOf("0.d"));
-        Assert.All(new[] { "2.b", "4", "7.f", "7.g", "7.h", "7.i", "7.j", "7.m" }, step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.All(new[] { "2.b", "7.f", "7.g", "7.h", "7.i", "7.j", "7.m" }, step => Assert.Equal("inconclusive", verdicts[step]));
         Assert.Equal("match", verdicts["2.a"]);
         Assert.Equal("match", verdicts["7.a"]);
         Assert.Empty(outcome.CleanupFailures);
@@ -380,15 +559,68 @@ public sealed partial class Mp02AScenarioTests
         Assert.Contains(plan.Deviations, d => d.Contains("UR-004 12.a", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task Ur010_AConversionToAnnouncementInAGuildWithNews_IsANamedAlternative_NotAMatch()
+    [Theory]
+    [InlineData("1.b", """{"type":5,"rate_limit_per_user":0}""", "converted, the slowmode dropped")]
+    [InlineData("6.a", """{"rate_limit_per_user":0}""", "the field is ignored")]
+    [InlineData("6.b", "{}", "the topic is ignored")]
+    [InlineData("7.l", """{"default_thread_rate_limit_per_user":0}""", "the field is present")]
+    public async Task Ur010_WhatTheFakeAnswersToday_IsANamedAlternative_NotAMatch(string step, string body, string label)
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides[step] = Replies.Json(200, body));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal($"{label} (current fake, before PAR-REST-02C)", harness.AlternativeOf(step));
+    }
+
+    [Theory]
+    [InlineData("1.b")]
+    [InlineData("9.e")]
+    public async Task Ur010_AGuildWithoutNewsRefusingTheConversion_IsANamedAlternative(string step)
     {
         var (harness, _) = await RunAsync("UR-010", replica =>
-            replica.Overrides["1.b"] = Replies.Json(200, """{"type":5,"rate_limit_per_user":0}""")
+            replica.Overrides[step] = Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"type":{"_errors":[{"code":"BASE_TYPE_CHOICES","message":"Value must be one of (0,)."}]}}}"""
+            )
         );
 
-        Assert.Equal("mismatch", harness.Verdicts()["1.b"]);
-        Assert.Equal("guild with NEWS (converted, slowmode dropped)", harness.AlternativeOf("1.b"));
+        Assert.Equal("guild without NEWS (the fake has no other)", harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur010_WithoutChannelsMedia_Step4IsInconclusive_AndTheRestRuns()
+    {
+        var configuration = Ids.Configuration();
+        var replica = new PlanReplica(PlanOf("UR-010"), configuration);
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        await harness.Runner.RunAsync(PlanOf("UR-010"), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("match", harness.Verdicts()["0.e"]);
+        Assert.Equal("inconclusive", harness.Verdicts()["4"]);
+        Assert.Equal("match", harness.Verdicts()["5.a"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "4" or "4.0");
+        Assert.DoesNotContain("Channels:Media", PlanOf("UR-010").Requires);
+    }
+
+    [Fact]
+    public async Task Ur010_AForumConfiguredAsMedia_IsSaidBy40_EvenWhen4Matches()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["4.0"] = Replies.Json(200, """{"type":15}"""));
+
+        Assert.Equal("$Media is not a media channel", harness.AlternativeOf("4.0"));
+        Assert.Equal("match", harness.Verdicts()["4"]);
+    }
+
+    [Fact]
+    public async Task Ur010_AMessageAcceptedInTheMediaChannel_IsDeleted_AndTheChannelIsNot()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["4"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}"}"""));
+
+        Assert.Equal("accepted", harness.AlternativeOf("4"));
+        var deletes = harness.Transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path).ToList();
+        Assert.Contains($"/channels/{MediaChannel}/messages/{Ids.Dm}", deletes);
+        Assert.DoesNotContain($"/channels/{MediaChannel}", deletes);
     }
 
     // --- UR-016 -------------------------------------------------------------------------------------------------------
@@ -453,7 +685,7 @@ public sealed partial class Mp02AScenarioTests
 
         Assert.DoesNotContain(plan.Steps.SelectMany(s => s.Observes), o => o.Path is "avatar" or "banner");
         var current = plan.Steps.Single(s => s.Number == "4").Expectation!;
-        Assert.Contains(current.Body, b => b.Path == "avatar" && b.Value is JsonExpectation.AbsentOrNullValue);
+        Assert.DoesNotContain(current.Body, b => b.Path is "avatar" or "discriminator" or "mfa_enabled");
         Assert.Contains(current.Body, b => b.Path == "banner" && b.Value is JsonExpectation.AbsentOrNullValue);
     }
 
@@ -515,6 +747,46 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal(harness.Request("4.a").Path.Split('/')[2], harness.Request("4.b").Path.Split('/')[2]);
         Assert.NotEqual(harness.Request("4.a").Path.Split('/')[2], harness.Request("1.a").Path.Split('/')[2]);
         Assert.Equal([new KeyValuePair<string, string>("limit", "1")], harness.Request("4.b").Query);
+    }
+
+    // --- Optional keys ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task OptionalKey_IsNotRequired_AndItsStepIsInconclusiveWithoutIt_WhileTheRestRuns()
+    {
+        var plan = ScenarioPlans.Build(
+            new Inline(s =>
+            {
+                s.Step("1", "send to the optional channel")
+                    .Rest(HttpMethod.Get, $"/channels/{s.OptionalChannel("Media")}")
+                    .Expect(Expect.Status(200));
+                s.Step("2", "read").Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}").Expect(Expect.Status(200));
+            })
+        );
+        var harness = ScenarioHarness.Create(_ => Replies.Json(200, "{}"));
+
+        await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Guilds:G1"], plan.Requires);
+        Assert.Equal("inconclusive", harness.Verdicts()["1"]);
+        Assert.Equal("match", harness.Verdicts()["2"]);
+        Assert.Equal("2", Assert.Single(harness.Transport.Requests).Step);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OptionalKey_AlsoAskedAsRequired_IsAPlanError(bool optionalFirst)
+    {
+        var channel = new Inline(s =>
+            _ = optionalFirst ? (s.OptionalChannel("Media"), s.Channel("Media")) : (s.Channel("Media"), s.OptionalChannel("Media"))
+        );
+        var user = new Inline(s =>
+            _ = optionalFirst ? (s.OptionalUser("Second"), s.User("Second")) : (s.User("Second"), s.OptionalUser("Second"))
+        );
+
+        Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(channel));
+        Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(user));
     }
 
     // --- The cleanup of a value ---------------------------------------------------------------------------------------
