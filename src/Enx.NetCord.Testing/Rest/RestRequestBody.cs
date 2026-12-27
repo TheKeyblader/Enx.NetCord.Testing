@@ -15,20 +15,16 @@ internal sealed class RestRequestBody(ReadOnlyMemory<byte> content, string? cont
     /// <summary>Parses the content as one JSON document.</summary>
     /// <param name="document">The document when parsing succeeds; the caller disposes it.</param>
     /// <param name="error">The Discord 50109 error when the content is not valid JSON.</param>
-    /// <returns><see langword="true"/> when the content is valid JSON.</returns>
+    /// <returns><see langword="true"/> when the content is valid JSON whose strings are all Unicode text (<see cref="RestJson"/>).</returns>
     public bool TryParseJson([NotNullWhen(true)] out JsonDocument? document, [NotNullWhen(false)] out DiscordError? error)
     {
-        try
+        if (RestJson.TryParse(Content, out document))
         {
-            document = JsonDocument.Parse(Content);
             error = null;
             return true;
         }
-        catch (JsonException)
-        {
-            document = null;
-            error = DiscordError.InvalidJson();
-            return false;
-        }
+
+        error = DiscordError.InvalidJson();
+        return false;
     }
 }

@@ -28,14 +28,14 @@ internal static class InteractionCallbackPeek
             }
         }
 
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
+        if (!RestJson.TryParse(json, out var document))
         {
             return null;
+        }
+
+        using (document)
+        {
+            return document.RootElement.Clone();
         }
     }
 
