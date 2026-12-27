@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030", "UR-048"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030", "UR-048", "UR-051"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -285,6 +285,55 @@ public sealed partial class Mp02BScenarioTests
         Assert.DoesNotContain(harness.Transport.Requests, r =>
             r.Method == HttpMethod.Put && r.Path.EndsWith($"/guilds/{Ids.G1}/commands", StringComparison.Ordinal)
         );
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    // --- UR-051 -------------------------------------------------------------------------------------------------------
+
+    // The characters Discord's documentation counts, without localizations: the replica knows nothing of the size limit.
+    private static int CountedCharacters(JsonNode command)
+    {
+        var total = command["name"]!.GetValue<string>().Length + command["description"]!.GetValue<string>().Length;
+        foreach (var option in command["options"]!.AsArray())
+        {
+            total += option!["name"]!.GetValue<string>().Length + option["description"]!.GetValue<string>().Length;
+            foreach (var choice in option["choices"]!.AsArray())
+            {
+                total += choice!["name"]!.GetValue<string>().Length;
+                if (choice["value"] is JsonValue value && value.TryGetValue<string>(out var text))
+                {
+                    total += text.Length;
+                }
+            }
+        }
+
+        return total;
+    }
+
+    [Theory]
+    [InlineData("1.a", 8000)]
+    [InlineData("1.b", 8001)]
+    [InlineData("1.c", 8000)]
+    [InlineData("1.d", 8000)]
+    [InlineData("1.e", 8000)]
+    public async Task Ur051_TheCommandsOfTheSizeSteps_HaveExactlyTheSizeTheySay(string step, int size)
+    {
+        var (harness, _) = await RunAsync("UR-051");
+
+        var command = JsonNode.Parse(harness.Request(step).Body!)!;
+
+        Assert.Equal(size, CountedCharacters(command));
+        Assert.All(command["options"]!.AsArray(), option => Assert.InRange(option!["choices"]!.AsArray().Count, 1, 25));
+    }
+
+    [Fact]
+    public async Task Ur051_WithoutStep5_NoListIsReplaced()
+    {
+        var steps = PlanOf("UR-051").Steps.Select(s => s.Number).Where(n => n != "5").ToList();
+
+        var (harness, outcome) = await RunAsync("UR-051", steps: steps);
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Put);
         Assert.Empty(outcome.CleanupFailures);
     }
 

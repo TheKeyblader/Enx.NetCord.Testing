@@ -498,6 +498,9 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).
 - **Journal** : un champ de `fields` ne peut pas s'appeler `seq`, `at`, `kind` ni `step` (`ArgumentException`).
+- **Date relative au run** : un plan est statique. Pour « maintenant + 5 min », créer une invitation
+  (`max_age` 300) sur un salon temporaire, capturer son `expires_at` (le code en `CaptureSecret`, supprimé au
+  nettoyage) et l'envoyer tel quel (UR-030, UR-028 étape 4).
 
 ## Où lire le reste
 
