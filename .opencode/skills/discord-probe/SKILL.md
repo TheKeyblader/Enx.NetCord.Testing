@@ -235,6 +235,11 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
    reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
    (confirmation typée).
+   **Ce qui reste à défaire à la main** (autorisation, droit donné, group DM) : mets-en la liste dans
+   un `Cost.Note` (elle paraît dans la confirmation et à « Costs accepted » du résumé) et redemande-la
+   par une dernière étape `Enter()` numérotée `0.undo`, qu'une relance partielle reprend. Elle ne
+   s'affiche pas quand le run s'arrête : convention provisoire, que MP-01S (liste affichée par le
+   socle en fin de run) remplacera.
 8. Gestes humains : recette « Écrire une étape humaine » ci-dessous.
 9. `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` : relis la sortie
    (pas d'erreur de plan, coûts justes, nettoyage complet), joins-la au rapport.
@@ -256,7 +261,10 @@ Types : [`probe.md`](../../../docs/technical/probe.md), « Gestes humains ». Ex
    (`#probe-…`, `/probe-…`). `Command(command).In(salon)` quand le salon compte : indispensable avant
    de supprimer ou de modifier « le salon du geste ».
 4. **La fin est un fait observable** ; `Enter()` seulement si Discord ne montre rien. Capture
-   `id` et `CaptureSecret("token", "interaction-token", …)` sur l'étape humaine.
+   `id` et `CaptureSecret("token", "interaction-token", …)` sur l'étape humaine. **Une étape qui
+   prouve l'effet d'un geste emploie une `Ref` capturée sur lui** (l'`id` de la guilde du
+   `GUILD_DELETE`, dans la route) : geste passé ou expiré, elle est `inconclusive` au lieu de rendre
+   un faux `match`.
 5. **Les requêtes qui suivent un geste** sont des étapes `Rest` à `ProbeAuth.None` sur les routes à
    jeton, sans rien qui attende entre le geste et la première (250 ms d'espacement chacune : trois
    requêtes au plus avant les 3 s restent sûres).

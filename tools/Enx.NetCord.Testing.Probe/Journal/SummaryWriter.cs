@@ -255,6 +255,15 @@ internal static partial class SummaryWriter
     private static Dictionary<string, string> Aliases(List<JsonObject> entries)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var resource in entries.Where(e => Kind(e) == "resource"))
+        {
+            if (Str(resource, "id") is { } id && Str(resource, "alias") is { } alias)
+            {
+                map[id] = alias;
+            }
+        }
+
+        // Read after the resources: a capture of a configured ID (a guild taken from a dispatch) keeps the configured alias.
         if (entries.FirstOrDefault(e => Kind(e) == "run.start")?["aliases"] is JsonObject configured)
         {
             foreach (var (alias, id) in configured)
@@ -263,14 +272,6 @@ internal static partial class SummaryWriter
                 {
                     map[value] = alias;
                 }
-            }
-        }
-
-        foreach (var resource in entries.Where(e => Kind(e) == "resource"))
-        {
-            if (Str(resource, "id") is { } id && Str(resource, "alias") is { } alias)
-            {
-                map[id] = alias;
             }
         }
 

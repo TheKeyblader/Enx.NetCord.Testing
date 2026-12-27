@@ -73,7 +73,7 @@ public sealed class PreconditionTests
         var plans = ScenarioCatalog.Default.All.Select(ScenarioPlans.Build).ToList();
 
         Assert.Equal(
-            ["UR-001", "UR-002", "UR-019", "UR-025", "UR-048"],
+            ["UR-001", "UR-002", "UR-019", "UR-025", "UR-048", "UR-125", "UR-135"],
             plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order()
         );
         Assert.All(plans.Where(p => p.GuildsWithoutBot.Count > 0), p => Assert.Equal(["Guilds:G2"], p.GuildsWithoutBot));
@@ -162,6 +162,16 @@ public sealed class PreconditionTests
                 ("UR-052", "4.0"),
                 // The twenty reactions that fill the message: the last step of the plan needs them.
                 .. Enumerable.Range(0, 20).Select(i => ("UR-077", "7." + (char)('a' + i))),
+                ("UR-125", "0.app"),
+                ("UR-125", "0.g2"),
+                ("UR-125", "0.global"),
+                ("UR-125", "0.dm"),
+                ("UR-135", "0.app"),
+                ("UR-135", "0.g2"),
+                ("UR-135", "1.a"),
+                ("UR-135", "0.global01"),
+                ("UR-135", "0.global1"),
+                ("UR-135", "0.g1cmd"),
                 ("UR-145", "0.g"),
                 ("UR-145", "0.a"),
                 ("UR-150", "0.g1"),

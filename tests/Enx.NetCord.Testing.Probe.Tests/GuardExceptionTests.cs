@@ -979,10 +979,14 @@ public sealed class GuardExceptionTests
             return request;
         }
 
-        // What Discord would answer: the reference the step expects at this path (the guild it read), the user the request added
-        // (user.id of PUT …/members/{user}), the ID of what it created (which the guard records), else an ID nothing else names.
+        // What Discord would answer: the reference the step expects at this path (the guild it read) or the awaited dispatch of its
+        // gesture names (the guild the bot joined), the user the request added (user.id of PUT …/members/{user}), the ID of what it
+        // created (which the guard records), else an ID nothing else names.
         string Captured(ProbeStep step, CaptureSpec capture, ProbeRestRequest? request, string responseId) =>
-            step.Expectation?.Body.FirstOrDefault(b => b.Path == capture.Path)?.Value is JsonExpectation.IsReference expected
+            (step.Expectation?.Body ?? (step.Human?.Completion as EventCompletion)?.Matcher.Conditions)
+                ?.FirstOrDefault(b => b.Path == capture.Path)
+                ?.Value
+                is JsonExpectation.IsReference expected
                 ? state.Resolve(expected.Reference)
             : capture.Path == "user.id" && request?.Path.Split('/')[^1] is { } user && user.All(char.IsAsciiDigit) ? user
             : capture.Path == "id" ? responseId

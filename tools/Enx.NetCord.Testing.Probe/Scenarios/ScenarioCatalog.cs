@@ -47,6 +47,8 @@ internal sealed class ScenarioCatalog
             new Ur044EphemeralDispatches(),
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
+            new Ur125UserInstall(),
+            new Ur135InstalledWithoutBot(),
             new Ur145VoiceByMemberPatch(),
             new Ur150Presences(),
             new Ur153Replies(),
