@@ -102,8 +102,9 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
 
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
   avant la validation, validation en deux phases) et 05I (proposé : forme du chemin et de la query jugée
-  avant la portée, livré par PAR-ERR-03C pour les routes sous `/channels/{channel_id}` ; routes sous
-  `/guilds/{guild_id}` et ordre corps / accès déclaré par la route : à implémenter, PAR-ERR-03D) ; visibilité
+  avant la portée, livré par PAR-ERR-03C pour les routes sous `/channels/{channel_id}` ; les routes sous
+  `/guilds/{guild_id}` (sauf `…/invites`, déjà à portée) et l'ordre corps / accès déclaré par la route :
+  à implémenter, PAR-ERR-03D) ; visibilité
   des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (accepté, livré par M2-13F : les commandes
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
   (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées).
@@ -253,8 +254,8 @@ Gateway/Dispatch/   (GatewayDispatches : fait → dispatchs ; <Domaine>Dispatche
 Interactions/ (FakeDiscordInteractions, requêtes par type d'interaction, exécution directe,
                traitement des callbacks, InteractionResult)
 Seed/         (builders d'état fluents)
-Recording/    (DiscordRecording, RecordedRestRequest, RecordedGatewayFrame ; journal interne des frames
-               Gateway et masquage de leurs jetons)
+Recording/    (DiscordRecording, RecordedRestRequest, RecordedGatewayFrame, GatewayFrameDirection ;
+               journal interne des frames Gateway et masquage de leurs jetons)
 Assertions/   (FakeDiscordAssertionException, RecordedRequestAssertions, InteractionResultAssertions,
                RecordedGatewayFrameAssertions, motif de route, messages d'échec)
 Serialization/ (FakeDiscordJsonContext, DTO internes du protocole Discord)
