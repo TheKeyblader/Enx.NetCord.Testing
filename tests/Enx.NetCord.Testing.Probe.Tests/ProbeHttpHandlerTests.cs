@@ -14,7 +14,7 @@ public sealed class ProbeHttpHandlerTests
     {
         public Rig(Func<HttpRequestMessage, HttpResponseMessage> respond, int budget = InvalidResponseBudget.DefaultLimit)
         {
-            Time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+            Time = new DelayClock(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
             Journal = new MemoryJournal(time: Time);
             var configuration = Ids.Configuration();
             Runtime = new RestRuntime(
@@ -32,7 +32,7 @@ public sealed class ProbeHttpHandlerTests
             Transport = new HandlerRestTransport(new HttpMessageInvoker(Handler));
         }
 
-        public FakeTimeProvider Time { get; }
+        public DelayClock Time { get; }
 
         public MemoryJournal Journal { get; }
 
@@ -352,9 +352,13 @@ public sealed class ProbeHttpHandlerTests
     {
         public int Calls { get; private set; }
 
+        /// <summary>Completes once the handler hangs, with the token of the attempt it hangs on.</summary>
+        public TaskCompletionSource<CancellationToken> Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            Reached.TrySetResult(cancellationToken);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
@@ -377,14 +381,19 @@ public sealed class ProbeHttpHandlerTests
             AttemptTimeout = TimeSpan.FromSeconds(30),
         };
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(hanging, runtime, time)));
-        var started = time.GetUtcNow();
+        var token = TestContext.Current.CancellationToken;
 
-        var response = await time.CompleteAsync(transport.SendAsync(Get($"/channels/{Ids.CH1}"), TestContext.Current.CancellationToken));
+        var sending = transport.SendAsync(Get($"/channels/{Ids.CH1}"), token);
+        var attempt = await hanging.Reached.Task.WaitAsync(TestWait.Guard, token);
+        time.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromMilliseconds(1));
+        Assert.False(attempt.IsCancellationRequested, "the attempt must not time out before its 30 s");
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(attempt.IsCancellationRequested, "the attempt must time out at its 30 s");
+        var response = await sending.WaitAsync(TestWait.Guard, token);
 
         Assert.Equal(RestFailure.Network, response.Failure);
         Assert.Contains("timeout", response.FailureReason);
         Assert.Equal(1, hanging.Calls);
-        Assert.True(time.GetUtcNow() - started >= TimeSpan.FromSeconds(30), "the attempt must not time out before its 30 s");
     }
 
     /// <summary>A body that never arrives, and that remembers whether it was disposed.</summary>
@@ -392,14 +401,17 @@ public sealed class ProbeHttpHandlerTests
     {
         public bool Disposed { get; private set; }
 
+        /// <summary>Completes once the body is being read.</summary>
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
             SerializeToStreamAsync(stream, context, CancellationToken.None);
 
-        protected override async Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context,
-            CancellationToken cancellationToken
-        ) => await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            Reached.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
 
         protected override bool TryComputeLength(out long length)
         {
@@ -432,7 +444,12 @@ public sealed class ProbeHttpHandlerTests
         var stub = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
 
-        var response = await time.CompleteAsync(transport.SendAsync(Get($"/channels/{Ids.CH1}"), TestContext.Current.CancellationToken));
+        var token = TestContext.Current.CancellationToken;
+
+        var sending = transport.SendAsync(Get($"/channels/{Ids.CH1}"), token);
+        await content.Reached.Task.WaitAsync(TestWait.Guard, token);
+        time.Advance(runtime.AttemptTimeout);
+        var response = await sending.WaitAsync(TestWait.Guard, token);
 
         Assert.Equal(RestFailure.Network, response.Failure);
         Assert.True(content.Disposed);

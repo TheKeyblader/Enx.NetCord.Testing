@@ -537,7 +537,7 @@ public sealed class ScenarioRunnerTests
             s.Step("1", "needs a user token").NotAutomated("an OAuth2 user token is required");
             s.Step("2", "wait").Wait(TimeSpan.FromMilliseconds(10), "pause");
         });
-        var time = new FakeTimeProvider();
+        var time = new DelayClock();
         var runner = new ScenarioRunner(
             harness.Transport,
             harness.Journal.Writer,

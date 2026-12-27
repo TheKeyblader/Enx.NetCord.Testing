@@ -200,26 +200,6 @@ internal sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> 
     }
 }
 
-/// <summary>Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes.</summary>
-internal static class VirtualTime
-{
-    public static async Task<T> CompleteAsync<T>(this FakeTimeProvider time, Task<T> task)
-    {
-        for (var turns = 0; !task.IsCompleted; turns++)
-        {
-            if (turns > 200_000)
-            {
-                throw new TimeoutException("The task did not complete while virtual time advanced.");
-            }
-
-            time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Yield();
-        }
-
-        return await task;
-    }
-}
-
 /// <summary>A journal that fails for some entries, like a full disk would.</summary>
 internal sealed class FlakyJournal(IJournal inner, Func<string, string?, bool> fails) : IJournal
 {

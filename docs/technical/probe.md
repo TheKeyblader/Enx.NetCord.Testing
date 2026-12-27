@@ -845,10 +845,10 @@ qui n'est pas du JSON sur un de ces chemins est masqué.
 
 `tests/Enx.NetCord.Testing.Probe.Tests/` (xUnit v3), hors ligne : aucun transport réel, aucune
 source de configuration. Appuis : `TestSupport.cs` (`ScriptedTransport`, `StubHandler`,
-`MemoryJournal`, `VirtualTime`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
+`MemoryJournal`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
 `GatewayTestSupport.cs` (`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par
 le vrai décorateur, `ScriptedRawSocket`, `TestWait`), `VirtualClockSupport.cs`
-(`ObservedTimeProvider`, `ScriptedWorld`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
+(`DelayClock`, `ObservedTimeProvider`, `ScriptedWorld`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
 `ScenarioHarness.cs` (la configuration se passe en paramètre : `Ids.ConfigurationWithOtherBot()` pour
 les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
 
@@ -880,6 +880,13 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
 
+**Horloge virtuelle sans Gateway.** `DelayClock.CompleteAsync` n'avance que pour finir un délai que
+l'outil attend (`Task.Delay` sur l'horloge : espacement, 429, `Wait`), droit à son échéance ; tant
+que l'outil travaille, il attend sans rien avancer, avec un garde-fou réel de 30 s. Un minuteur de
+`CancellationTokenSource` (délai d'une tentative) garde un travail en cours : il ne fait jamais
+avancer l'horloge, et le test qui veut son expiration avance lui-même, une fois le serveur bloqué
+(`ProbeHttpHandlerTests`). `VirtualTimeTests` le prouve avec une vraie seconde de calcul.
+
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
 traité (le lecteur a demandé le suivant ou a fini de lire), ou le lecteur attend l'horloge
@@ -894,7 +901,8 @@ journal. `ObservedTimeProvider` a deux crochets, `OnArm` (création d'un minuteu
 l'outil.
 
 **Rien ne bloque sans borne.** Les attentes des appuis échouent avec un message (`TestWait.Guard`,
-10 s ; `CompleteRealAsync`, 25 s). `hang.runsettings` (propriété `RunSettingsFilePath` du
+10 s ; `CompleteRealAsync`, 25 s ; `DelayClock.CompleteAsync`, 30 s), toujours en temps réel, jamais
+en nombre de tours. `hang.runsettings` (propriété `RunSettingsFilePath` du
 projet de tests) arrête l'hôte après 3 minutes sans test terminé et le fichier de séquence nomme
 les tests en cours. Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde
 (`Timeout`, 30 s au plus) ; les suites se lancent en Debug et en Release.
