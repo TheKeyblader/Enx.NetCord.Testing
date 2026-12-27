@@ -50,7 +50,7 @@ internal sealed class Ur153Replies : IProbeScenario
         scenario
             .Step("1.b", "reply to the bot's own message with a ping (replied_user true)")
             .NotAutomated(
-                "the mention guard refuses a reply whose allowed_mentions is not inert (ADR 0015, amendment 15F); the hypothesis of the point is that the mentions of such a reply hold the bot"
+                "the mention guard refuses a reply whose allowed_mentions is not inert: waiting for the decision of task MP-ADR-15G; the hypothesis of the point is that the mentions of such a reply hold the bot"
             );
 
         scenario

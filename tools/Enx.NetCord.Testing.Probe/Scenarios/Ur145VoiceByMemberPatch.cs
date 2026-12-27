@@ -24,14 +24,20 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
     public void Describe(ScenarioBuilder scenario)
     {
         var guild = scenario.Guild("G1");
-        var operatorUser = scenario.User("Operator");
         var second = scenario.User("Second");
         var text = scenario.TempTextChannel(guild, "ur145", replaces: "T");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildVoiceStates);
 
         DeclareCostsAndDeviations(scenario);
 
-        UrKnownMembers.Require(scenario, "0.g", guild, operatorUser, second, withoutServerVoiceFlags: true);
+        UrKnownMembers.Require(
+            scenario,
+            "0.g",
+            "guard: $Second is a member of $G1, not server muted nor deafened (a mute from before the run must not be lifted)",
+            guild,
+            second,
+            withoutServerVoiceFlags: true
+        );
 
         scenario
             .Step("0.a", "guard: $Second is in no voice channel (UR-145, step 1 needs it, and a join must be seen)")
@@ -92,14 +98,14 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
                 "1.b asks to deafen $Second out of voice, which Discord is expected to refuse: if it accepts, the cleanup sets deaf false"
             ),
             Cost.Note(
-                "before the run: $G1 has no other member than the bot, $Operator and $Second, the bot is in no other guild, $Second is in no voice channel and neither server muted nor deafened; the bot has MANAGE_CHANNELS, MUTE_MEMBERS, DEAFEN_MEMBERS and MOVE_MEMBERS; Server Members intent enabled"
+                "before the run: $Second is in no voice channel and neither server muted nor deafened; the bot has MANAGE_CHANNELS, MUTE_MEMBERS, DEAFEN_MEMBERS and MOVE_MEMBERS; Server Members intent enabled"
             ),
             Cost.Note(
-                "ALWAYS select 0 whole, never 0.connect alone: 0.g1 to 0.g4 keep other members out of the journal. UR-145 alone: --steps 0,1,2,3,4,5; UR-152 case 2 alone: --steps 0,2,152,5"
+                "select 0 whole (0.g keeps a server mute set before the run). UR-145 alone: --steps 0,1,2,3,4,5; UR-152 case 2 alone: --steps 0,2,152,5"
             )
         );
         scenario.Deviation(
-            "0.g1 to 0.g4 are added: the capture keeps every payload of $G1, so nobody else may be in it (ADR 0015, amendment 15E)"
+            "the voice states and members of the other accounts of $G1 are left out of the frames (MP-01P); the field filtered of a frame counts them"
         );
         scenario.Deviation("$T is a temporary text channel of $G1; $V1 and $V2 are temporary voice channels");
         scenario.Deviation(

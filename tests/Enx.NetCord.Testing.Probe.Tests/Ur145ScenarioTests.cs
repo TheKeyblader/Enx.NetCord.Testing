@@ -30,7 +30,7 @@ public sealed class Ur145ScenarioTests
     {
         var connect = Assert.Single(Scenario.Steps, s => s.Trigger == StepTrigger.Connect);
         Assert.Equal("0.connect", connect.Number);
-        Assert.All(new[] { "0.g1", "0.g2", "0.g3", "0.g4", "0.a" }, number =>
+        Assert.All(new[] { "0.g", "0.a" }, number =>
         {
             Assert.True(Step(number).Precondition, number);
             Assert.True(IndexOf(number) < IndexOf("0.connect"), number);
@@ -71,9 +71,7 @@ public sealed class Ur145ScenarioTests
     }
 
     [Theory(Timeout = 30_000)]
-    [InlineData("0.g1", 200, """[{"id":"100000000000000001"},{"id":"100000000000000002"}]""")]
-    [InlineData("0.g3", 200, """{"user":{"id":"300000000000000002"},"mute":true,"deaf":false}""")]
-    [InlineData("0.g4", 200, """{"approximate_member_count":4}""")]
+    [InlineData("0.g", 200, """{"user":{"id":"300000000000000002"},"mute":true,"deaf":false}""")]
     [InlineData("0.a", 200, """{"channel_id":"200000000000000001"}""")]
     public async Task RunAsync_AGuardDoesNotHold_NothingIsSentAfterIt(string step, int status, string body)
     {

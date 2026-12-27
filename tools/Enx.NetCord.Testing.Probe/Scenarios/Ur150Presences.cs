@@ -33,7 +33,14 @@ internal sealed class Ur150Presences : IProbeScenario
 
         DeclareCostsAndDeviations(scenario);
 
-        UrKnownMembers.Require(scenario, "0.g", guild, operatorUser, second);
+        UrKnownMembers.Require(scenario, "0.g1", "guard: $Second is a member of $G1", guild, second);
+        UrKnownMembers.Require(
+            scenario,
+            "0.g2",
+            "guard: $Operator is a member of $G1 (4.b needs a known member who is not in voice)",
+            guild,
+            operatorUser
+        );
 
         scenario
             .Step("0.a", "guard: $Second is in no voice channel (the join of 4.a must be seen)")
@@ -52,7 +59,7 @@ internal sealed class Ur150Presences : IProbeScenario
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS, GUILD_PRESENCES, GUILD_VOICE_STATES)").Connect(bot);
 
         Updates(scenario, bot, guild, second);
-        GuildCreatePresences(scenario, bot, offline, online, guild, operatorUser, second);
+        GuildCreatePresences(scenario, bot, offline, online, guild, second);
 
         scenario
             .Step("3", "op 8 with presences: true: read presences in GUILD_MEMBERS_CHUNK")
@@ -60,7 +67,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 "a plan cannot send an op 8 with a guild ID: a raw frame takes no reference; the intended result is the presences of the point's hypothesis"
             );
 
-        MembersWithoutPresences(scenario, bot, plain, guild, operatorUser, second, voice);
+        MembersWithoutPresences(scenario, bot, plain, guild, second, voice);
         DepartureAndArrival(scenario, bot, guild, second);
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
@@ -73,15 +80,16 @@ internal sealed class Ur150Presences : IProbeScenario
                 "151.3 asks $Second to LEAVE $G1: the roles and the nickname of $Second are lost and not given back; 151.1 rejoins with an invite link prepared BEFORE the run; if the run stops between them, rejoin by hand"
             ),
             Cost.Note(
-                "before the run: $G1 has no other member than the bot, $Operator and $Second; the bot is in no other guild; $Operator AND $Second are Invisible; $Second has no custom status, runs no game and no music (activities go to the journal), is in no voice channel, does not own $G1 and has an invite link to it; Server Members and Presence intents enabled; bot has MANAGE_CHANNELS"
+                "before the run: $Operator AND $Second are Invisible, $Operator is in no voice channel; $Second has no custom status, runs no game and no music (activities go to the journal), is in no voice channel, does not own $G1 and has an invite link to it; Server Members and Presence intents enabled; bot has MANAGE_CHANNELS"
             ),
             Cost.Note("after the run, $Second sets the wanted status and removes the custom status probe; the invite link can be revoked"),
-            Cost.Note(
-                "ALWAYS select 0 whole, with 1, 2, 4 or 151 (--steps 0,151): 0 holds the guards and the connection of the bot; never 0.connect, 2.a, 2.c or 4.b alone, which would skip the guards"
-            )
+            Cost.Note("select 0 with 1, 2, 4 or 151 (--steps 0,151): it holds the preconditions and the connection of the bot")
         );
         scenario.Deviation(
-            "0.g*, 2.g* and 4.g* are added before each connection: the capture keeps every payload of $G1, so nobody else may be in it (ADR 0015, amendment 15E)"
+            "the presences, voice states and members of the other accounts of $G1 are left out of the frames (MP-01P): the indexes and counts of 2.a, 2.c and 4.b are those of the bot, $Operator and $Second; the field filtered of a frame counts what was left out"
+        );
+        scenario.Deviation(
+            "151.2b expects 1 with no other member of $G1 online; else the analysis subtracts the presences left out of the GUILD_CREATE of 2.c"
         );
         scenario.Deviation("1.b: the activity the point asks to start is a custom status with the text probe");
         scenario.Deviation(
@@ -177,12 +185,9 @@ internal sealed class Ur150Presences : IProbeScenario
         GatewayHandle offline,
         GatewayHandle online,
         Ref guild,
-        Ref operatorUser,
         Ref second
     )
     {
-        UrKnownMembers.Require(scenario, "2.g", guild, operatorUser, second);
-
         scenario
             .Step("2.a", "UR-150 (2): connect again, $Second offline: presences of GUILD_CREATE")
             .Connect(offline)
@@ -241,13 +246,10 @@ internal sealed class Ur150Presences : IProbeScenario
         GatewayHandle bot,
         GatewayHandle plain,
         Ref guild,
-        Ref operatorUser,
         Ref second,
         Ref voice
     )
     {
-        UrKnownMembers.Require(scenario, "4.g", guild, operatorUser, second);
-
         scenario
             .Step("4.a", "UR-150 (4): $Second joins the voice channel")
             .Human(

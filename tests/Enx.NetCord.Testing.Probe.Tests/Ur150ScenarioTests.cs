@@ -23,20 +23,13 @@ public sealed class Ur150ScenarioTests
         Assert.NotNull(ScenarioCatalog.Default.Find("UR-150"));
     }
 
-    [Theory]
-    [InlineData("0.g", "0.connect")]
-    [InlineData("2.g", "2.a")]
-    [InlineData("2.g", "2.c")]
-    [InlineData("4.g", "4.b")]
-    public void Plan_EveryConnectionFollowsTheGuardsOfItsSection(string guards, string connect)
+    // The third parties are left out by the capture (MP-01P): the only preconditions left are those an expectation needs.
+    [Fact]
+    public void Plan_ThePreconditionsAreThoseTheExpectationsNeed()
     {
-        Assert.Equal(StepTrigger.Connect, Step(connect).Trigger);
-        Assert.All(Enumerable.Range(1, 4), index =>
-        {
-            Assert.True(Step(guards + index).Precondition);
-            Assert.True(IndexOf(guards + index) < IndexOf(connect));
-        });
-        Assert.Equal(4, Scenario.Steps.Count(s => s.Trigger == StepTrigger.Connect));
+        Assert.Equal(["0.g1", "0.g2", "0.a"], Scenario.Steps.Where(s => s.Precondition).Select(s => s.Number));
+        Assert.True(IndexOf("0.a") < IndexOf("0.connect"));
+        Assert.DoesNotContain(Scenario.Steps, s => s.Request?.Route.Render() == "/users/@me/guilds");
     }
 
     [Fact]

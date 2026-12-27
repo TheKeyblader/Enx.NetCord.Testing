@@ -167,11 +167,16 @@ s'assouplit pour les besoins d'un scénario.
       `Frame.Op(0)`, listée par son nom dans `skipped`, jamais capturée ni citée dans un
       `reason`). Gardes de second rang : `FrameEvaluator.Check` ne lit pas un payload `Dropped`,
       `CaptureFromLast` ne lit jamais une frame écartée.
-    - **Une seule décision par frame** : `DropReason` **apprend**, elle n'est donc pas
-      idempotente. L'appelant la pose une fois à la réception (`HandleCapture.OnFrame`,
-      `RawGatewayConnection.Handle`) et la fait voyager (`GatewayJournal.Frame`,
-      `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`) ; un nouveau chemin qui lit une frame
-      reçue prend la décision de l'entrée, jamais `DropReason`.
+    - **Une seule entrée par frame** : `GatewayFramePrivacy.Screen` (`DropReason`, puis le filtre
+      des membres), posée une fois à la réception (`HandleCapture.OnFrame`,
+      `RawGatewayConnection.Handle`). `DropReason` **apprend**, elle n'est donc pas idempotente.
+      La frame **rendue** voyage seule (`GatewayJournal.Frame`, `CapturedFrame`,
+      `RawEvent.Frame`) ; un nouveau chemin qui lit une frame reçue ne garde pas l'original.
+    - **Membres, présences, états vocaux** (MP-01P) : dans **toutes** les guildes, ce qui porte
+      sur un compte autre que le bot ou un `Users:*` est écarté (`dropped: "third-party"`, ou un
+      élément retiré d'une liste et compté dans `filtered`). Un nouveau dispatch ou une nouvelle
+      liste qui porte un membre ou une présence s'ajoute à `MemberDispatches` ou `MemberLists`
+      et à `GatewayThirdPartyTests`.
     - Un event ajouté à la règle ajoute une ligne à `Families()` dans `GatewayPrivacyTests` (trois
       voies : la règle seule, la voie NetCord avec le journal, la voie brute avec attente et
       capture) ; les charges de ces tests donnent au tiers un nom d'utilisateur secret et
@@ -375,11 +380,13 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   elle est fausse, c'est `0.b` qui est en `mismatch`.
 - Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015
   qui ne nomme aucun message) et le dit dans un `Deviation`.
-- **Présences et états vocaux** : la capture garde tout ce qui vient d'une guilde de la liste blanche, les
-  autres membres compris. Un scénario dont la connexion les reçoit (`GUILD_PRESENCES`,
-  `GUILD_VOICE_STATES`, membres) appelle `UrKnownMembers.Require` **dans la section de chaque `Connect`**
-  (`0.g*`, `2.g*`), pour que `--steps` ne la saute pas, et ne relève jamais `activities` ni `presences`
-  (`Observe`, `Observing`) : ils seraient recopiés dans le résumé.
+- **Présences et états vocaux** : les autres membres sont écartés par le socle (règle 14), un scénario
+  n'exige donc ni guilde unique ni nombre de membres. Ses index et ses comptes sur `members`,
+  `presences` et `voice_states` ne portent que sur le bot et les `Users:*` : s'il lui faut distinguer
+  « tous les membres » d'une partie, il exige qu'un compte connu soit membre
+  (`UrKnownMembers.Require`). Un compteur de Discord (`approximate_presence_count`) n'est pas
+  filtré : le dire par un `Deviation`. Il ne relève jamais `activities` ni `presences` (`Observe`,
+  `Observing`) : celles d'un `Users:*` seraient recopiées dans le résumé.
 
 ### Convention des attendus
 

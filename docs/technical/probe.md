@@ -398,16 +398,16 @@ Limites d'UR-092 :
   les relevés « description after the PATCH » et « description before the run ». « no
   GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé.
 
-**Présences et états vocaux d'autres membres** (`Scenarios/UrKnownMembers.cs`). La règle des payloads
-de tiers écarte une guilde hors liste blanche et le privé d'un tiers, **pas** un autre membre d'une
-guilde de la liste blanche : son `PRESENCE_UPDATE`, sa présence ou son état vocal dans un
-`GUILD_CREATE` entreraient au journal. Un scénario dont la connexion les reçoit (UR-145, UR-150)
-appelle donc `UrKnownMembers.Require` avant ses `Connect` : quatre préconditions (`0.g1` à `0.g4`,
-répétées en `2.g*` et `4.g*` dans UR-150 pour que `--steps 0,2` les garde) prouvent que le bot n'est
-que dans `$G1` et que `$G1` compte trois membres (le bot, `$Operator`, `$Second`), par
-`approximate_member_count`, qui ne journalise aucun profil d'un tiers. La garde est portée par les
-étapes, pas par le socle : sélectionner un `Connect` seul (`--steps 0.connect`, `2.a`) la contourne
-(le coût du scénario le dit).
+**Présences et états vocaux (UR-145, UR-150).** Les autres membres de `$G1` sont écartés par le
+socle (« Payloads de tiers ») : les scénarios n'exigent ni guilde unique ni nombre de membres, et
+aucune sélection d'étapes n'expose un tiers. Les index de `presences` et de `members` (UR-150 2.a,
+2.c, 4.b) ne portent que sur le bot et les `Users:*`. Restent les préconditions dont un attendu ou
+le nettoyage a besoin (`UrKnownMembers.Require`) : UR-145 `0.g` (`$Second` membre, ni muet ni
+sourd) et `0.a` (hors vocal) ; UR-150 `0.g1` (`$Second` membre), `0.g2` (`$Operator` membre : sans
+un membre connu hors vocal, 4.b ne distinguerait pas « le bot et les membres en vocal » de « tous »)
+et `0.a`. UR-150 151.2b lit un compteur de Discord, que le filtre ne touche pas : il attend 1 si
+aucun autre membre n'est en ligne, sinon l'analyse retranche les présences écartées du
+`GUILD_CREATE` de 2.c (`filtered.presences`).
 
 **Activités (UR-150).** Les activités de `$Second` restent au JSONL (compte `Users:*`) ; aucune
 étape ne les relève, ni par `Observe` ni par `Observing` sur `activities` ou `presences`, pour
@@ -415,7 +415,7 @@ qu'aucun nom de jeu ou de morceau n'entre dans le résumé (`Ur150ScenarioTests`
 
 **Voix (UR-145).** Un membre hors vocal ne peut pas être modifié (`40032`) : le nettoyage
 `mute: false` inscrit par 2.b ne passe que si `$Second` est en vocal à la fin. L'étape humaine 5.c l'y
-ramène après la déconnexion de 5.b ; la précondition `0.g3` refuse de démarrer si `$Second` est déjà
+ramène après la déconnexion de 5.b ; la précondition `0.g` refuse de démarrer si `$Second` est déjà
 muet ou sourd côté serveur, pour ne pas lever un réglage antérieur à la run.
 
 ### Attendus
@@ -983,8 +983,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
-| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g1` à `0.g4`, `0.a`) qui n'est pas `match` ; exige `Users:Operator`, `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
-| UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a et 151.2b sont faussés si `$Operator` n'est pas invisible |
+| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
+| UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.2b vaut plus de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de 2.c) |
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
