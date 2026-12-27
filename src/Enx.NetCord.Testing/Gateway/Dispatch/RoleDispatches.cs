@@ -6,8 +6,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// <summary>
 /// The role dispatches (<c>gateway-events.mdx</c>, « Guild Role Create / Update / Delete »), under <c>GUILDS</c>. <c>_CREATE</c> and
 /// <c>_UPDATE</c> carry <c>guild_id</c> and the role object of the REST routes (<see cref="RoleWire"/>); <c>_DELETE</c> carries the two IDs
-/// only. Deleting a role sends no <c>GUILD_MEMBER_UPDATE</c> for the members that had it (the state publishes no <c>MemberUpdated</c>;
-/// hypothesis, UR-024).
+/// only. The <c>GUILD_MEMBER_UPDATE</c> of each member that had a deleted role comes before it (observed, UR-024), from the
+/// <see cref="MemberUpdated"/> facts the state publishes first (<see cref="MemberDispatches"/>).
 /// </summary>
 internal static class RoleDispatches
 {

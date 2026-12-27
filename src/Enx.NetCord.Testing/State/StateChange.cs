@@ -99,7 +99,7 @@ internal sealed record RoleUpdated(long Number, RoleSnapshot Role) : StateChange
 
 /// <summary>
 /// A role was deleted; the snapshot is the role as it was (the Gateway turns it into <c>GUILD_ROLE_DELETE</c>, which carries only the IDs). The
-/// members that had it lose it in the same commit, with no <see cref="MemberUpdated"/>: Discord sends none.
+/// members that had it lose it in the same commit, which publishes one <see cref="MemberUpdated"/> for each before this fact (observed, UR-024).
 /// </summary>
 internal sealed record RoleDeleted(long Number, RoleSnapshot Role) : StateChange(Number);
 
