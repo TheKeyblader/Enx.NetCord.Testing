@@ -516,7 +516,8 @@ changement, écrite avant la consigne. `ScenarioRunner` l'affiche (`UndoList.Lin
 - puis `RunCommand` la redonne en **dernier**, après le nettoyage et ses échecs, moins les lignes que
   le nettoyage a retirées (« Nothing is left to undo by hand » s'il les a toutes retirées). Un
   journal qui ne se ferme pas ou un résumé qui ne s'écrit pas est dit, sans empêcher les
-  `CLEANUP FAILED` ni la liste (`report` refait le résumé).
+  `CLEANUP FAILED` ni la liste (`report` refait le résumé). Un journal qui ne se ferme pas arrête
+  en plus le lancement, après la liste : aucun scénario suivant ne démarre.
 
 `run.end` porte la liste finale (`by_hand`) ; le résumé la met dans sa section « TO UNDO BY HAND »,
 avant le tableau des étapes. `report` la refait, au résumé et à la console : depuis `run.end`, ou,

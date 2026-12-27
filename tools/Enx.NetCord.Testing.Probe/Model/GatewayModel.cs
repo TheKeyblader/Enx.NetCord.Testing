@@ -143,14 +143,7 @@ internal sealed record DispatchExpectation
     /// <summary>Every reference the expectation uses.</summary>
     public IEnumerable<Ref> References() =>
         Scope
-            .Concat(
-                Ordered
-                    .Concat(Forbidden)
-                    .SelectMany(m => m.Conditions)
-                    .Select(c => c.Value)
-                    .OfType<JsonExpectation.IsReference>()
-                    .Select(r => r.Reference)
-            )
+            .Concat(Ordered.Concat(Forbidden).SelectMany(m => m.Conditions).Select(c => c.Value.Referenced).OfType<Ref>())
             .Concat(Alternatives.SelectMany(a => a.Expectation.References()));
 }
 

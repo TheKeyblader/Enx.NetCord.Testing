@@ -537,6 +537,21 @@ public sealed class UserInstallScenarioTests
         Assert.Equal(listed, ListedAtTheEnd(run).Any(gesture => gesture.StartsWith("Administrator OFF", StringComparison.Ordinal)));
     }
 
+    // No role to read is no proof either: @everyone missing, no roles at all, or the bot not in $G2.
+    [Theory]
+    [InlineData(200, """{"roles":[{"id":"100000000000000001","permissions":"0"}]}""")]
+    [InlineData(200, """{"name":"a guild without roles"}""")]
+    [InlineData(404, """{"message":"Unknown Guild","code":10004}""")]
+    public async Task Ur135_AdministratorStaysListed_WhenEveryoneCannotBeRead(int status, string body)
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), (request, shard, replica) =>
+            request.Step == "7.a" ? Replies.Json(status, body) : Ur135Rest(request, shard, replica)
+        );
+
+        Assert.Equal("mismatch", run.Fixture.Verdicts()["7.a"]);
+        Assert.Contains(ListedAtTheEnd(run), gesture => gesture.StartsWith("Administrator OFF", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Ur125_ListsItsPreparation()
     {

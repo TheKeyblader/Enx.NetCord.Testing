@@ -218,8 +218,9 @@ internal static class RunCommand
                 throw new ProbeRefusalException($"cannot write the journal under '{directory}': {exception.Message}");
             }
 
-            // The run is over: what it leaves to do is still to be said.
-            say($"the journal could not be closed: {exception.Message}");
+            // The run is over: what it leaves to do is still to be said, and no other scenario starts.
+            var reason = $"the journal could not be closed: {exception.Message}";
+            outcome = outcome with { Completed = false, AbortReason = outcome.AbortReason is { } first ? $"{first}; {reason}" : reason };
         }
 
         say($"{plan.Id}: {string.Join(", ", outcome!.Counts.Select(c => $"{c.Key} {c.Value}"))}");

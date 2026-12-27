@@ -1182,7 +1182,7 @@ internal sealed partial class StepBuilder
     public StepBuilder Expect(RestExpectation expectation)
     {
         _expectation = expectation;
-        foreach (var reference in expectation.Body.Select(b => b.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference))
+        foreach (var reference in expectation.Body.Select(b => b.Value.Referenced).OfType<Ref>())
         {
             CheckDefined([reference]);
         }

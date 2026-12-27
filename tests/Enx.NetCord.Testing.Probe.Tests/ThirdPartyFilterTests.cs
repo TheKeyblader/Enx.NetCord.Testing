@@ -178,6 +178,33 @@ public sealed class ThirdPartyFilterTests
                 ["\"type\":3", "200000000000000001"]
             },
             {
+                "an autocomplete of a third party",
+                """{"d":{"type":4,"channel_id":"200000000000000001","member":{"user":USER,"roles":[]},"data":{"name":"say","options":[{"type":3,"name":"text","value":"zz words of a third party","focused":true}]}}}""",
+                ["\"type\":4", "200000000000000001"]
+            },
+            // The known account of the object keeps it whole; the member of a third party in it goes.
+            {
+                "a known author beside the member of a third party",
+                """{"author":{"id":"300000000000000001","username":"op"},"content":"hello","member":{"user":USER,"nick":"zz third nick","roles":[]}}""",
+                ["hello", "300000000000000001"]
+            },
+            {
+                "a known user beside the member of a third party",
+                """{"user":{"id":"300000000000000001","username":"op"},"status":"online","member":{"user":USER,"nick":"zz third nick","roles":[]}}""",
+                ["online", "300000000000000001"]
+            },
+            // The other way round: the account of the object is the third party, whoever its member is.
+            {
+                "a third author beside a known member",
+                """{"author":USER,"content":"zz words of a third party","member":{"user":{"id":"300000000000000001","username":"op"},"nick":"zz third nick","roles":[]}}""",
+                []
+            },
+            {
+                "a third user beside a known member",
+                """{"user":USER,"nick":"zz third nick","member":{"user":{"id":"300000000000000001","username":"op"},"roles":[]}}""",
+                []
+            },
+            {
                 "the resource of a callback",
                 """{"interaction":{"id":"600000000000000004","type":3},"resource":{"type":4,"message":MESSAGE}}""",
                 ["600000000000000004", "600000000000000001"]

@@ -156,16 +156,16 @@ public sealed class GestureDependencyTests
     // The departure of 151.3 is undone by the return of 151.1, which gives back neither the roles nor the nickname; the custom
     // status and the preparation have no undoing step.
     [Theory]
-    [InlineData(null, false, true)]
-    [InlineData("151.1", true, true)]
-    [InlineData("151.3", false, true)]
-    public async Task Run_Ur150_ListsWhatIsLeftToUndo(string? skipped, bool departed, bool membership)
+    [InlineData(null, false)]
+    [InlineData("151.1", true)]
+    [InlineData("151.3", false)]
+    public async Task Run_Ur150_ListsWhatIsLeftToUndo(string? skipped, bool departed)
     {
         var run = await RunAsync(Presences, skipped);
 
         var listed = Listed(run);
         Assert.Equal(departed, listed[0].StartsWith("$Second may be out of $G1", StringComparison.Ordinal));
-        Assert.Equal(membership, listed.Contains("give $Second its roles and nickname back in $G1 (lost if it left at 151.3)"));
+        Assert.Contains("give $Second its roles and nickname back in $G1 (lost if it left at 151.3)", listed);
         Assert.Contains("remove the custom status probe of $Second", listed);
         Assert.Contains(listed, gesture => gesture.StartsWith("set back the status you want", StringComparison.Ordinal));
         Assert.Contains("revoke the invite link to $G1 if it should not stay", listed);

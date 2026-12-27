@@ -356,7 +356,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("roles", Json.RoleWithout(g2, Administrator))
-                    .Or("Administrator is still on @everyone of $G2: remove it now", Expect.Status(200))
+                    .Or("Administrator is still on @everyone of $G2, or could not be read: check it and remove it now", Expect.Status(200))
                     .Or("the bot is not in $G2 (was step 7 done?)", Expect.Status(404).Code(10004))
             )
             // The only proof that Administrator is off: a confirmation by Enter is none.

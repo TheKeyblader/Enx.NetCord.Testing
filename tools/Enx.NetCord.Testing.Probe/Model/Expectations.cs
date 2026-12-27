@@ -32,6 +32,15 @@ internal abstract record JsonExpectation
     /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
     internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
 
+    /// <summary>The reference the expectation reads, or <see langword="null"/>: the plan checks that something defines it.</summary>
+    public Ref? Referenced =>
+        this switch
+        {
+            IsReference reference => reference.Reference,
+            RoleWithout role => role.Role,
+            _ => null,
+        };
+
     /// <summary>A short text for the plan.</summary>
     public string Describe() =>
         this switch
