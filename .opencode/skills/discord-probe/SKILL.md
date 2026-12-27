@@ -65,9 +65,9 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    **Jamais non plus** une route qui fait plus que son nom (`Rest/SideEffectRoutes.cs` : webhooks
    `slack`/`github`, intégrations, `prune`, événements, automodération, abonnement à une annonce…) ;
    crosspost seulement dans un salon créé par la run ; sanction ou déplacement vocal d'un membre
-   seulement sur le bot ou un compte de test. Un scénario qui écrit une route nouvelle vérifie dans la spec et les docs ce
-   qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou dire dans `probe.md` pourquoi
-   elle est acceptable.
+   seulement sur le bot ou un compte de test. Un scénario qui écrit une route nouvelle vérifie
+   dans la spec et les docs ce qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou
+   dire dans `probe.md` pourquoi elle est acceptable.
    `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
    `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
    « Exceptions nommées et garde des mentions ».
@@ -181,11 +181,16 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
       `Frame.Op(0)`, listée par son nom dans `skipped`, jamais capturée ni citée dans un
       `reason`). Gardes de second rang : `FrameEvaluator.Check` ne lit pas un payload `Dropped`,
       `CaptureFromLast` ne lit jamais une frame écartée.
-    - **Une seule décision par frame** : `DropReason` **apprend**, elle n'est donc pas
-      idempotente. L'appelant la pose une fois à la réception (`HandleCapture.OnFrame`,
-      `RawGatewayConnection.Handle`) et la fait voyager (`GatewayJournal.Frame`,
-      `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`) ; un nouveau chemin qui lit une frame
-      reçue prend la décision de l'entrée, jamais `DropReason`.
+    - **Une seule entrée par frame** : `GatewayFramePrivacy.Screen` (`DropReason`, puis le filtre
+      des membres), posée une fois à la réception (`HandleCapture.OnFrame`,
+      `RawGatewayConnection.Handle`). `DropReason` **apprend**, elle n'est donc pas idempotente.
+      La frame **rendue** voyage seule (`GatewayJournal.Frame`, `CapturedFrame`,
+      `RawEvent.Frame`) ; un nouveau chemin qui lit une frame reçue ne garde pas l'original.
+    - **Membres, présences, états vocaux** (MP-01P) : dans **toutes** les guildes, ce qui porte
+      sur un compte autre que le bot ou un `Users:*` est écarté (`dropped: "third-party"`, ou un
+      élément retiré d'une liste et compté dans `filtered`). Un nouveau dispatch ou une nouvelle
+      liste qui porte un membre ou une présence s'ajoute à `MemberDispatches` ou `MemberLists`
+      et à `GatewayThirdPartyTests`.
     - Un event ajouté à la règle ajoute une ligne à `Families()` dans `GatewayPrivacyTests` (trois
       voies : la règle seule, la voie NetCord avec le journal, la voie brute avec attente et
       capture) ; les charges de ces tests donnent au tiers un nom d'utilisateur secret et
@@ -340,6 +345,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
   est supprimée à la fin et l'étape est un `mismatch` qui nomme l'alternative « created ». Le plan
   affiche `capture id -> {created} (only if created)`. Pour une étape qui doit réussir, garder `Capture`.
+- **`CaptureIfMatched("user.id", out var muted)`** : la référence vaut preuve d'un état (le mute posé) ;
+  rien n'est gardé si la réponse n'est pas l'attendu principal. Ne pas faire dépendre d'une capture
+  l'inscription d'un `Cleanup` qui doit partir sur tout 2xx : la mettre dans une étape `GET` à part
+  (UR-145 2.b / 2.c).
 - **Séries** : `Times(251).CaptureEach("id", out var lot)` envoie la même requête 251 fois et garde chaque ID
   **créé** ; `.CleanupEach(HttpMethod.Delete, item => ProbeRoute.From("/channels/", item))` inscrit une
   suppression par élément ; `ForEach(HttpMethod.Put, lot, item => ProbeRoute.From(…, item))` envoie une
@@ -390,6 +399,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
   garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
   besoin.
+- **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
+  (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
+  étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
+  remise en état. Tester chaque geste passé (`GestureDependencyTests`).
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
@@ -406,6 +419,13 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   elle est fausse, c'est `0.b` qui est en `mismatch`.
 - Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015
   qui ne nomme aucun message) et le dit dans un `Deviation`.
+- **Présences et états vocaux** : les autres membres sont écartés par le socle (règle 14), un scénario
+  n'exige donc ni guilde unique ni nombre de membres. Ses index et ses comptes sur `members`,
+  `presences` et `voice_states` ne portent que sur le bot et les `Users:*` : s'il lui faut distinguer
+  « tous les membres » d'une partie, il exige qu'un compte connu soit membre
+  (`UrKnownMembers.Require`). Un compteur de Discord (`approximate_presence_count`) n'est pas
+  filtré : le dire par un `Deviation`. Il ne relève jamais `activities` ni `presences` (`Observe`,
+  `Observing`) : celles d'un `Users:*` seraient recopiées dans le résumé.
 
 ### Convention des attendus
 

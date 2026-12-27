@@ -75,7 +75,11 @@ internal sealed record ProbeRequestSpec(
 /// When <see langword="true"/>, a response that is not a 2xx is not a failed capture: the step expects a refusal, and the
 /// capture only exists to remove what Discord would create if it did not refuse.
 /// </param>
-internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false);
+/// <param name="OnlyIfMatched">
+/// When <see langword="true"/>, nothing is kept (and nothing failed) unless the response is what the step expects: the reference
+/// stands for a state the response proves.
+/// </param>
+internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false, bool OnlyIfMatched = false);
 
 /// <summary>A value recorded without any expectation.</summary>
 /// <param name="Name">Name shown in the journal.</param>
@@ -107,7 +111,8 @@ internal sealed record ProbeStep(
     bool Precondition = false,
     HumanSpec? Human = null,
     SecretRef? WaitSince = null,
-    NetCordCall? NetCord = null
+    NetCordCall? NetCord = null,
+    IReadOnlyList<Ref>? Needs = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>

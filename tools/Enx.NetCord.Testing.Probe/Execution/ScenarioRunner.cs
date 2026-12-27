@@ -363,6 +363,12 @@ internal sealed class ScenarioRunner(
                 reason = blocked;
                 ran = false;
                 break;
+            case StepTrigger.Rest when step.Needs?.FirstOrDefault(n => state.TryResolve(n) is null) is { } missing:
+                reason = $"not sent: {missing.Label} has no value: the step that captures it failed or was not selected";
+                WriteInconclusive(step, reason);
+                verdict = Verdict.Inconclusive;
+                ran = false;
+                break;
             case StepTrigger.Connect or StepTrigger.Disconnect or StepTrigger.Raw when gateway is null:
                 verdict = Verdict.Inconclusive;
                 reason = "this run has no Gateway transport";
@@ -613,6 +619,15 @@ internal sealed class ScenarioRunner(
             TrustDirectMessage(request, received);
             foreach (var capture in step.Captures)
             {
+                if (
+                    capture.OnlyIfMatched
+                    && ExpectationEvaluator.Evaluate(step.Expectation!, received, reference => state.TryResolve(reference)).Verdict
+                        != Verdict.Match
+                )
+                {
+                    continue;
+                }
+
                 if (Capture(capture, received, state, pending) is { } failure)
                 {
                     captureFailures.Add(failure);

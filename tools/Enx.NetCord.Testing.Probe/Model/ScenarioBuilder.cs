@@ -561,6 +561,7 @@ internal sealed partial class StepBuilder
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
+    private readonly List<Ref> _needs = new();
     private GuardExemption? _exemption;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
@@ -1036,6 +1037,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the string at <paramref name="path"/> of the response as an identifier, <b>only when the response is what the step
+    /// expects</b> (<c>match</c>): the reference stands for a state the response proves, and the steps that need it are
+    /// inconclusive otherwise. The step needs an expectation.
+    /// </summary>
+    public StepBuilder CaptureIfMatched(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    {
+        value = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec(path, value, null, OnlyIfMatched: true));
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(
         string path,
@@ -1063,6 +1076,19 @@ internal sealed partial class StepBuilder
     public StepBuilder Precondition()
     {
         _precondition = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Sends the request only when each of these captured references has a value: the request would mean something else
+    /// after a gesture that was skipped or timed out. A step with a window of dispatches puts the reference in its scope
+    /// instead. Unlike <see cref="Precondition"/>, only this step is held back, so that the gestures that restore a state
+    /// are still asked for.
+    /// </summary>
+    public StepBuilder Needs(params Ref[] references)
+    {
+        CheckDefined(references);
+        _needs.AddRange(references);
         return this;
     }
 
@@ -1132,6 +1158,11 @@ internal sealed partial class StepBuilder
             CheckExemption();
         }
 
+        if (_needs.Count > 0 && (_trigger != StepTrigger.Rest || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request.");
+        }
+
         ProbeRequestSpec? request = null;
         SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
@@ -1191,6 +1222,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a precondition is a Rest step with an expectation.");
         }
 
+        if (_captures.Any(c => c.OnlyIfMatched) && _expectation is null)
+        {
+            throw new ScenarioException($"Step {Number}: a capture kept only as expected needs a Rest expectation.");
+        }
+
         return new ProbeStep(
             Number,
             Title,
@@ -1209,7 +1245,8 @@ internal sealed partial class StepBuilder
             _precondition,
             _human,
             _waitSince,
-            _netCord
+            _netCord,
+            [.. _needs]
         );
     }
 

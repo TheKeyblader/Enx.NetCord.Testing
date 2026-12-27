@@ -90,6 +90,8 @@ internal static partial class SummaryWriter
         AppendTable(builder, entries);
         AppendGaps(builder, entries);
         AppendObservations(builder, entries);
+        AppendThirdParties(builder, entries);
+        AppendUnreadable(builder, entries);
         AppendCleanup(builder, entries, end);
         return builder.ToString();
     }
@@ -179,6 +181,66 @@ internal static partial class SummaryWriter
             builder.AppendLine(
                 $"- **{Str(observation, "step")}** {Str(observation, "name")}: `{observation["value"]?.ToJsonString() ?? "null"}`"
             );
+        }
+
+        builder.AppendLine();
+    }
+
+    // What the screening of the frames left out, as counts per step and event: "absent" and "left out" must not be confused.
+    private static void AppendThirdParties(StringBuilder builder, List<JsonObject> entries)
+    {
+        var counts = new List<(string Step, string What, int Count)>();
+        foreach (var entry in entries.Where(e => Kind(e) == "gateway.frame"))
+        {
+            var step = Str(entry, "step") ?? "?";
+            var type = Str(entry, "t") ?? "?";
+            if (Str(entry, "dropped") == "third-party")
+            {
+                counts.Add((step, type, 1));
+            }
+
+            if (entry["filtered"] is JsonObject filtered)
+            {
+                foreach (var (list, count) in filtered)
+                {
+                    counts.Add((step, $"{type}.{list}", int.TryParse(count?.ToString(), out var number) ? number : 0));
+                }
+            }
+        }
+
+        if (counts.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine("## Left out (third parties)");
+        builder.AppendLine();
+        foreach (var step in counts.GroupBy(c => c.Step))
+        {
+            var parts = step.GroupBy(c => c.What).Select(what => $"{what.Key} ×{what.Sum(c => c.Count)}");
+            builder.AppendLine($"- **{step.Key}**: {string.Join(", ", parts)}");
+        }
+
+        builder.AppendLine();
+    }
+
+    // A frame that cannot be read says neither what it is nor whom it names: an absence in its step proves nothing.
+    private static void AppendUnreadable(StringBuilder builder, List<JsonObject> entries)
+    {
+        var steps = entries
+            .Where(e => Kind(e) == "gateway.frame" && Str(e, "dropped") == "unreadable")
+            .GroupBy(e => Str(e, "step") ?? "?")
+            .ToList();
+        if (steps.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine("## Unreadable frames");
+        builder.AppendLine();
+        foreach (var step in steps)
+        {
+            builder.AppendLine($"- **{step.Key}**: ×{step.Count()}");
         }
 
         builder.AppendLine();

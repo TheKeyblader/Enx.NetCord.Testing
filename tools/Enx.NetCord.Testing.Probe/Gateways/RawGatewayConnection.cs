@@ -12,9 +12,10 @@ internal abstract record RawEvent(long JournalSeq)
     /// <param name="Value">The frame.</param>
     /// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry.</param>
     /// <param name="Dropped">
-    /// True when the journal does not carry its payload (a guild outside the whitelist, a private dispatch of a third party, a frame that cannot be
-    /// read), the decision taken once when the frame was received (<see cref="GatewayFramePrivacy.DropReason"/> learns, never ask it again): an exchange
-    /// never compares it and never captures a value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
+    /// True when the journal does not carry its payload (a guild outside the whitelist, a private dispatch of a third party, a <c>third-party</c>
+    /// presence, voice state or member, a frame that cannot be read), the decision taken once when the frame was received
+    /// (<see cref="GatewayFramePrivacy.Screen"/>; it learns from the frame, never ask it again): an exchange never compares it and never captures a
+    /// value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
     /// </param>
     internal sealed record Frame(GatewayFrame Value, long JournalSeq, bool Dropped) : RawEvent(JournalSeq);
 
@@ -337,7 +338,10 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         }
 
         // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the event and the capture must agree.
-        var dropReason = _runtime.Privacy.DropReason(frame);
+        // From here on, only the screened frame is read: what it left out reaches nothing.
+        var screened = _runtime.Privacy.Screen(frame);
+        frame = screened.Frame;
+        var dropReason = screened.DropReason;
         var automatic = _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges && !_inExchange;
         if (frame.Op == 11 && automatic && Interlocked.CompareExchange(ref _pendingAutoAcks, 0, 0) > 0)
         {
@@ -352,7 +356,8 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
                 "raw",
                 "in",
                 frame,
-                auto: true
+                auto: true,
+                filtered: screened.Filtered
             );
             return;
         }
@@ -366,7 +371,8 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             0,
             "raw",
             "in",
-            frame
+            frame,
+            filtered: screened.Filtered
         );
         if (frame.Op == 1 && automatic)
         {

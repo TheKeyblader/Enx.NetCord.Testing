@@ -37,7 +37,7 @@ Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080 (lectures seules),
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-135 (qui porte aussi le point (7)
-d'UR-125), UR-163.
+d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-163.
 
 ## Commandes
 
@@ -382,6 +382,20 @@ l'attendu ne compare pas de dates, la garde arrête donc aussi sur elle ; l'obse
 montre, et `--steps` sans la garde relance. UR-028 capture les noms en 0.b, à part de la garde, pour
 que ce relancement les garde.
 
+**Dépendre d'un geste.** Un geste passé (`skip`) ou expiré ne bloque rien de lui-même : sans lien
+explicite, l'étape suivante se juge et peut nommer une alternative que la run n'a jamais provoquée.
+Le geste capture une valeur du dispatch qui le termine (`Capture("guild_id", …)`), et l'étape qui
+en dépend la cite :
+
+- à fenêtre de dispatchs : dans son `Scope(...)` (un `Scope` non résolu donne `inconclusive`, même
+  pour un `Connect` ; une référence non résolue dans un `Where` donnerait un `mismatch`) ;
+- `Rest` : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : la requête ne part pas et l'étape
+  est `inconclusive` tant qu'une référence n'a pas de valeur. Contrairement à `Precondition()`,
+  seule cette étape est retenue : les gestes de remise en état restent demandés.
+
+La capture d'un `guild_id` ou d'un `user.id` configuré devient un `resource` du journal ; le résumé
+garde l'alias configuré (`$G1`, `$Second`, « Résumé »).
+
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
 peut citer une capture de la même étape), c'est la **restauration d'une valeur** : le réglage de guilde
@@ -409,6 +423,37 @@ Limites d'UR-092 :
   description est rendue, et une ancienne description conservée y vaut `match`. L'analyse compare
   les relevés « description after the PATCH » et « description before the run ». « no
   GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé.
+
+**Présences et états vocaux (UR-145, UR-150).** Les autres membres de `$G1` sont écartés par le
+socle (« Payloads de tiers ») : les scénarios n'exigent ni guilde unique ni nombre de membres, et
+aucune sélection d'étapes n'expose un tiers. Les index de `presences` et de `members` (UR-150 2.a,
+2.c, 4.b) ne portent que sur le bot et les `Users:*`. Restent les préconditions dont un attendu ou
+le nettoyage a besoin (`UrKnownMembers.Require`) : UR-145 `0.g` (`$Second` membre, ni muet ni
+sourd) et `0.a` (hors vocal) ; UR-150 `0.g1` (`$Second` membre), `0.g2` (`$Operator` membre : sans
+un membre connu hors vocal, 4.b ne distinguerait pas « le bot et les membres en vocal » de « tous »)
+et `0.a`. UR-150 151.3b et 151.2b lisent un compteur de Discord, que le filtre ne touche pas : ils
+attendent 0 (`$Second` parti) puis 1 (revenu) si aucun autre membre n'est en ligne, sinon l'analyse
+retranche les présences écartées du `GUILD_CREATE` de `0.connect` (`filtered.presences`). L'écart
+entre les deux dit si un 1 compte `$Second` ou le bot.
+
+**Gestes et dépendances.** UR-145 : 2.b, 2.c, 3, 4.a, 4.b, 5.a et 5.b demandent le geste 2.a ;
+152.2b demande le mute de 2.b, relu par 2.c, et le départ 152.2a (sans départ, rejoindre `$V1` est un
+déplacement, qui garde le mute). 2.c (`GET` du membre) ne garde `{muted}` que si la réponse porte
+`mute = true` (`CaptureIfMatched`) ; 2.b ne capture rien, pour que tout 2xx inscrive son nettoyage. UR-150 : 2.a demande 1.c (`--steps 0,2` le laisse donc `inconclusive` : lancer
+`0,1,2`), 2.c demande 2.b, 4.b demande 4.a ; 151.3, 151.3b, 151.1 et 151.2b demandent le contrôle
+151.w, 151.3b en plus le départ 151.3 et 151.2b le retour 151.1. 5.c et 151.1, qui remettent en
+état, sont demandés dans tous ces cas (`GestureDependencyTests`).
+
+**Activités (UR-150).** Les activités de `$Second` restent au JSONL (compte `Users:*`) ; aucune
+étape ne les relève, ni par `Observe` ni par `Observing` sur `activities` ou `presences`, pour
+qu'aucun nom de jeu ou de morceau n'entre dans le résumé (`Ur150ScenarioTests` le vérifie).
+
+**Voix (UR-145).** Un membre hors vocal ne peut pas être modifié (`40032`) : le nettoyage
+`mute: false` inscrit par 2.b ne passe que si `$Second` est en vocal à la fin. L'étape humaine 5.c l'y
+ramène après la déconnexion de 5.b ; la précondition `0.g` refuse de démarrer si `$Second` est déjà
+muet ou sourd côté serveur, pour ne pas lever un réglage antérieur à la run. Si `$Second` est
+ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Second is out of voice »
+(`40032`).
 
 ### Attendus
 
@@ -481,7 +526,8 @@ pour une référence sans valeur, et l'étape qui en dépend est `inconclusive`.
 
 Étape `Rest` : captures définies et nettoyage de l'étape inscrit dès la réponse (`OnSuccess` sur
 une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même pour chaque itération
-d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus.
+d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus ; `CaptureIfMatched` ne garde rien (sans échec) si la
+réponse n'est pas l'attendu principal de l'étape (`match`), qui doit exister.
 
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
@@ -620,6 +666,10 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
   reconnue reste un `mismatch`.
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
+- `match` d'un attendu principal qui porte un `Never`, avec une frame illisible (ni `op` ni `t`)
+  dans la fenêtre ⇒ `inconclusive`, la frame parmi les preuves (`EvaluateDispatchesAsync`). Une
+  alternative ou un `mismatch` ne sont pas rétrogradés ; le résumé compte les frames illisibles par
+  étape (`## Unreadable frames`, `SummaryWriter.AppendUnreadable`).
 - Entrée `expectation` de sujet `gateway`, avec `window_ms` ; `Observing` écrit une
   `observation` `NOM.chemin`.
 
@@ -737,12 +787,16 @@ vraie socket).
 
 ### Payloads de tiers
 
-`GatewayFramePrivacy.DropReason(frame, inbound)` rend la raison pour laquelle le payload n'est
-pas écrit, ou `null`. L'entrée garde `op`, `t`, `s` et porte `dropped`.
+`GatewayFramePrivacy.Screen(frame, inbound)` est l'unique entrée d'une frame reçue : il rend un
+`ScreenedFrame` (la frame à lire, `DropReason`, `Filtered`), et le journal, les attendus, les
+captures, les relevés, les gestes, le résumé et la console ne lisent que lui. Il applique d'abord
+`DropReason`, qui rend la raison pour laquelle le payload entier n'est pas écrit, ou `null`, puis,
+sur une frame reçue et gardée, le filtre des membres (ci-dessous). L'entrée garde `op`, `t`, `s` et
+porte `dropped`.
 
 | Ordre | Cas | `dropped` |
 | --- | --- | --- |
-| 1 | frame reçue illisible (pas un objet JSON, ou plus de 64 niveaux) | `unreadable` |
+| 1 | frame reçue illisible (pas un objet JSON, plus de 64 niveaux, ou un nom de propriété répété dans un objet) | `unreadable` |
 | 2 | autre qu'un dispatch avec un objet `d` | gardée |
 | 3 | dispatch de guilde (`guild_id`, ou `id` de `GUILD_CREATE`/`UPDATE`/`DELETE`) | gardé si la guilde est dans la liste blanche, sinon `foreign-guild` |
 | 4 | `READY`, `RESUMED` | gardés |
@@ -763,13 +817,43 @@ pas écrit, ou `null`. L'entrée garde `op`, `t`, `s` et porte `dropped`.
 - **Jetons des dispatchs** (`GatewayRuntime.RegisterSecrets`) : `d.token` d'un dispatch
   (`interaction-token` pour `INTERACTION_CREATE`, `gateway-token` sinon) est inscrit au registre à
   la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture.
-- **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : elle est
-  appelée une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
+- **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : `Screen` est
+  appelé une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
   la réponse voyage (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`).
-  Un nouveau chemin qui lit une frame reçue prend la décision de l'entrée.
+  Un nouveau chemin qui lit une frame reçue passe par `Screen` et ne garde pas l'original.
 - Une frame écartée n'est jamais comparée ni capturée, sur aucune des deux voies. Un `Never`
   ne dit donc rien d'un dispatch écarté : l'analyse lit les entrées qui portent `dropped`.
 - Une frame **envoyée** illisible reste journalisée en texte.
+
+**Présences, états vocaux et membres de tiers** (MP-01P). La liste blanche laisse passer tout
+dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'écarte, dans
+**toutes** les guildes, quand le compte n'est ni le bot ni un `Users:*` :
+
+| Dispatch | Compte lu à | Écarté |
+| --- | --- | --- |
+| `PRESENCE_UPDATE`, `GUILD_MEMBER_ADD`, `_UPDATE`, `_REMOVE` | `user.id` | le payload entier : `dropped: "third-party"` |
+| `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` | `user_id` | idem |
+| `GUILD_CREATE` | `members[].user.id`, `presences[].user.id`, `voice_states[].user_id` | l'élément |
+| `GUILD_MEMBERS_CHUNK` | `members[].user.id`, `presences[].user.id` | l'élément |
+| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`) | l'élément |
+
+- Un élément n'est gardé que si l'ID est une **chaîne** connue à ce chemin **et** que tout autre
+  compte qu'il nomme est connu. Forme inattendue (liste qui n'en est pas une, élément sans ID,
+  `d` qui n'est pas un objet) : écartée. Avant que `BotId` soit connu, le bot l'est aussi.
+- **Trace neutre** : un payload écarté entier porte `dropped: "third-party"` et la frame rendue
+  n'a plus de `d` ; des éléments retirés donnent `filtered` (un nombre par liste, ni ID ni nom).
+  Une liste vidée reste une liste vide : « absent » et « écarté » se distinguent. Le résumé les
+  totalise par étape (`## Left out (third parties)`).
+- **Ce que l'analyse ne voit plus** : les index (`members[1]`, `presences[0]`) et les comptes de
+  dispatchs ne portent que sur le bot et les `Users:*`. `member_count` et les champs qui ne sont
+  pas ces listes restent tels que reçus.
+- **Limite connue (tâche MP-01T)** : des données de tiers peuvent encore entrer au journal. Un
+  dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un tiers
+  (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de la
+  liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit de
+  vrais membres de `$G1`). Les dispatchs filtrés eux-mêmes en gardent hors des listes du tableau :
+  `guild_scheduled_events[].creator` de `GUILD_CREATE`, `removed_member_ids` de
+  `THREAD_MEMBERS_UPDATE`, `not_found` de `GUILD_MEMBERS_CHUNK`.
 
 ## Journal
 
@@ -788,7 +872,7 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `human` | `handle`, `actor`, `instruction`, `completion`, `outcome` (`done`, `ignored`, `skipped`, `timeout`, `input-ended`, `interrupted`), `reason`, `waited_ms`, `evidence` |
 | `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` |
 | `gateway.open` / `gateway.close` | `conn`, `handle`, `shard`, `transport`, `uri` ; `code`, `description`, `by` |
-| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `auto`, `refused` |
+| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `filtered`, `auto`, `refused` |
 | `gateway.wait` | `handle`, `cause`, `wait_ms` |
 | `expectation` | `subject` (`rest`, `gateway`, `gateway.raw`, `gateway.compression`), `expected`, `observed`, `expected_text`, `observed_text`, `verdict`, `alternative`, `reason`, `evidence` ; `handle`, `window_ms`, `skipped` |
 | `observation` | `name`, `path`, `value` |
@@ -832,7 +916,7 @@ en *data URI* remplacée par son type et sa taille ; corps de plus de 256 Kio tr
 `head` coupé avant le premier objet imbriqué laissé ouvert. Le balayage précède la troncature.
 
 **Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, tableau *étape / attendu /
-observé / verdict*, écarts, relevés, nettoyage. Les IDs connus deviennent leur alias, tout
+observé / verdict*, écarts, relevés, éléments de tiers écartés, nettoyage. Les IDs connus deviennent leur alias, tout
 autre long nombre `<id>` ; une capture qui vaut un ID configuré garde l'alias configuré
 (`$G2`, pas `{invited}`). `UserScrubber` y remplace un objet utilisateur par son alias seul
 (`$Operator`, `$BOT`, ou `{user#n}` pour un compte non configuré), un membre sans `user` par
@@ -879,10 +963,10 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
-| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
+| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests`, `GatewayThirdPartyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -961,6 +1045,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 | UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes, puis `0.undo`) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore` et `0.undo`) ; exige la préparation d'UR-135 et MP-01S | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
+| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
+| UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
+| UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -1417,7 +1504,15 @@ pour les lignes « (observé) ». À la livraison d'une de ces tâches, passer s
 
 ## Écarts avec l'ADR 0015
 
-Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas encore.
+Aucun ne change une décision.
+
+**Complément (MP-01P), renforcement de l'amendement 15E.** 15E écarte par défaut les payloads de
+tiers hors liste blanche et en privé ; le code écarte en plus, dans les guildes de la liste
+blanche, la présence, l'état vocal et l'objet membre de tout compte autre que le bot et les
+`Users:*`, avant le journal et tout lecteur (« Payloads de tiers »). Rien de ce que 15E écarte
+n'est gardé ; l'ADR est inchangée.
+
+Le reste est ce que l'ADR décide et que le code n'a pas encore.
 
 | ADR 0015 | Code | Tâche |
 | --- | --- | --- |
