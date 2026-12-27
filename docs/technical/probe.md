@@ -1035,6 +1035,244 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 5 : entrée `human`, `since_interaction_ms`, jeton d'`INTERACTION_CREATE` inscrit au registre | absents | MP-04 |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
 
+## Exceptions nommées et garde des mentions — à implémenter (MP-01J)
+
+Consigne de l'[amendement 15F](../adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
+de l'ADR 0015. Rien de cette section n'est livré. Elle remplace, dans « À implémenter », la phrase
+de la puce MP-04B qui renvoie UR-003 2.b, UR-019 19.b et 19.c à un amendement, et la puce MP-05 :
+MP-01J les réécrit. Elle est écrite contre `main` après MP-UR019B et MP-02B (UR-027 livré).
+
+**Liste fermée.** Un fichier, `Rest/GuardExceptions.cs` (nom indicatif) : une énumération
+`GuardExceptionKind` (`RealMentions`, `SelfDirectMessage`) et une table constante
+`(scénario, étape, nature)`. MP-01J y met `("UR-003", "2.b", SelfDirectMessage)`. MP-UR163 y ajoute,
+dans le même diff que son scénario, `("UR-163", "1" | "2" | "3.a" | "3.b", RealMentions)` : ces
+numéros d'étape sont imposés au scénario. Aucune autre entrée sans nouvel amendement.
+
+**Déclaration dans une étape** (`StepBuilder`, sur une étape `Rest`) :
+
+| Méthode | Effet dans le plan |
+| --- | --- |
+| `RealMentions(params Ref[] accounts)` | `accounts` ne contient que `User("Operator")` et `User("Second")`, sinon erreur de plan ; ligne `exception: real-mentions ($Operator, $Second)` dans `plan` |
+| `SelfDirectMessage()` | le `recipient_id` du corps doit être `scenario.Bot`, sinon erreur de plan ; ligne `exception: self-dm` |
+
+- `ScenarioPlans.Build` lève `ScenarioException` si le couple (scénario, étape) n'est pas dans la
+  table pour cette nature. La ligne `exception:` entre dans `plan_hash`.
+- Une étape à exception n'est pas une série : `Times` ou `ForEach` avec `RealMentions` ou
+  `SelfDirectMessage` est une erreur de plan. `RealMentions` ne se déclare que sur
+  `POST /channels/{c}/messages` et `PATCH /channels/{c}/messages/{m}`.
+- La mention dans une chaîne de MP-01I (`<@$Operator>`) n'est acceptée que dans une étape qui
+  déclare `RealMentions`, et pour un compte de sa liste. Le plan applique au corps rendu les
+  lignes 1, 3, 4, 5, 7 et 10 du tableau de la garde (ci-dessous), qui ne dépendent pas de la run :
+  un refus certain est une erreur de plan, visible dès `plan`.
+- `CostAnalyzer` déduit le coût « real mentions: N messages, $Operator, $Second », affiché avant la
+  confirmation ; il n'impose pas la confirmation typée.
+- `KeepAllowedMentions` garde son sens (ne pas ajouter le défaut) et n'est plus une échappatoire :
+  la garde juge le corps tel qu'il part.
+
+**Garde à l'envoi.** `RequestFactory.Build` pose l'exception de l'étape sur `ProbeRestRequest` ;
+`ProbeHttpHandler` la passe à `TargetPolicy.Check` (étape « Cibles »). Seul point de sortie, donc
+valable aussi pour une étape `NetCord`. Un refus est un `ProbeGuardException` : la requête ne part
+pas, l'étape est `inconclusive`.
+
+`TargetPolicy.Check` reçoit le **chemin réel**, pas le template : tout ce qui suit se décide sur
+les segments du chemin. Un seul classeur de routes (nom indicatif : `MessageRoutes.Classify`) sert
+à la garde, sur le chemin, et à `RequestDefaults`, sur le template, où un trou vaut un segment
+d'ID ; un test les compare route par route.
+
+**Lecture d'un corps**, commune aux quatre contrôles ci-dessous :
+
+- `JsonDocument`, jamais `JsonNode` : avec une clé dupliquée, `JsonNode` peut réussir l'analyse puis
+  lever à la lecture.
+- **Toutes les occurrences** d'une clé sont lues, et la plus stricte décide : une seule occurrence
+  qui ferait refuser fait refuser (`allowed_mentions` n'est inerte que si chacune l'est, `flags`
+  n'a le bit 4096 que si chacune l'a, chaque `user_ids` et chaque `recipient_id` sont jugés).
+- Noms et chaînes sont **décodés** avant d'être comparés ou cherchés : `\u0040everyone` est
+  `@everyone`.
+- *Corps illisible* : pas du JSON ; racine, ou objet à lire, qui n'est pas un objet (absent n'est
+  pas illisible : il n'y a rien à juger) ; un nom ou une chaîne indécodable, où que ce soit dans le
+  corps (surrogate isolé) ; un envoi multipart sans partie `payload_json`, ou avec une partie de
+  formulaire autre que `payload_json` et `files[n]`.
+- Un corps illisible est **refusé** si son texte brut contient `\u`, ou le texte que le contrôle
+  cherche : `@everyone`, `@here` ou `<@` (mentions), `recipient_id` (DM), `user_ids` (`bulk-ban`) ;
+  toujours, pour une instance de stage. Sinon il part, et Discord le refuse.
+
+1. **Mentions** (`CheckMentions`, nouveau). Routes qui créent ou modifient un message :
+
+   | Route | Objet lu | Défaut `{"parse": []}` ajouté |
+   | --- | --- | --- |
+   | `POST /channels/{c}/messages` | racine | oui (déjà) |
+   | `PATCH /channels/{c}/messages/{m}` | racine | **non** : les modifications d'UR-011 partent comme elles sont écrites |
+   | `POST /channels/{c}/threads` (fil de forum ou media) | `message` ; absent, il n'y a pas de message à juger | **oui, nouveau**, dans `message` |
+   | `POST /webhooks/…` | racine | oui (déjà) |
+   | `PATCH /webhooks/{id}/{token}/messages/{m}` | racine | oui (déjà) |
+   | `POST /interactions/{id}/{token}/callback` | `data` | oui (déjà) |
+
+   Envoi multipart : l'objet est lu dans la partie `payload_json`. Aucun scénario livré ne crée de
+   fil de forum avec un `message` : le nouveau défaut ne change aucun `plan_hash` (à vérifier).
+
+   - *Mentions du texte* : dans toute valeur de chaîne de l'objet lu, parcours récursif, après
+     décodage : `@everyone`, `@here`, `<@&chiffres>`, `<@chiffres>`, `<@!chiffres>`.
+   - *Inerte* : `allowed_mentions` est un objet dont `parse` est un tableau vide, sans `users` ni
+     `roles` non vides, sans `replied_user: true`. Absent n'est pas inerte.
+   - *Message à mention* : message dont le texte **envoyé** portait une mention. Retenu à la
+     réponse 2xx d'une création ou d'une modification dont le texte en porte une, inerte ou non,
+     par l'`id` rendu (`message.id` pour un fil de forum, `resource.message.id` pour un callback).
+   - *Jeton retenu* : sur une route à jeton, où `@original` n'a pas d'ID, la même réponse retient
+     aussi le segment `{token}`. Dès lors, toute modification sous ce jeton vise un message à
+     mention, et l'`id` de **toute** réponse 2xx sous ce jeton (`GET …/@original`, followup,
+     modification) est retenu comme message à mention : un `PATCH` par ID sur la route de salon
+     n'y échappe pas. `TargetPolicy` ne garde jamais le jeton en clair : l'alias que le `Redactor`
+     donne au segment, à défaut une empreinte SHA-256.
+   - *Message exempté* : message créé par une requête `RealMentions` du scénario (même relevé).
+
+   Décision, dans l'ordre ; le premier refus l'emporte :
+
+   | # | Étape | Cas | Décision |
+   | --- | --- | --- | --- |
+   | 1 | toutes | corps illisible dont le texte brut contient `\u`, `@everyone`, `@here` ou `<@` | refusée |
+   | 2 | toutes | corps illisible sans ces textes | envoyée, Discord la refuse |
+   | 3 | toutes | `message_reference` présent, `allowed_mentions` non inerte | refusée : une réponse peut mentionner l'auteur du message cité |
+   | 4 | `RealMentions` | le texte porte `@everyone`, `@here`, un rôle ou un ID hors de sa liste | refusée, même inerte |
+   | 5 | `RealMentions` | `allowed_mentions` ni absent ni inerte | refusée |
+   | 6 | `RealMentions` | le salon de la route n'est pas un salon temporaire créé par la run | refusée |
+   | 7 | `RealMentions` | création dont `flags` n'a pas le bit 4096 | refusée |
+   | 8 | `RealMentions` | modification d'un message qui n'est pas exempté | refusée |
+   | 9 | `RealMentions` | tout le reste, **que le corps porte une mention ou non** (UR-163 3.b envoie `{"content": null}`) | envoyée |
+   | 10 | sans exception | le texte porte une mention, `allowed_mentions` non inerte | refusée (« … needs allowed_mentions {"parse": []} or a named exception (ADR 0015, amendment 15F) ») |
+   | 11 | sans exception | modification non inerte d'un message à mention, **même sans mention dans le corps** : Discord pourrait relire le texte stocké | refusée |
+   | 12 | sans exception | tout le reste : aucune mention, ou inerte ; un `PATCH` sans `allowed_mentions` d'un message sans mention (UR-011) | envoyée |
+
+   Pour la ligne 6, `TargetPolicy` tient les salons temporaires dans un ensemble distinct de celui
+   des ID capturés.
+
+   **Durée de ces relevés.** `TargetPolicy` vit le temps du lancement, qui peut dérouler plusieurs
+   scénarios. Ce qui **permet** ne vaut que pour un scénario : messages exemptés, salons
+   temporaires et groupes admis (« Group DM » ci-dessous) sont remis à zéro au début de chacun.
+   Ce qui **refuse** vaut pour tout le lancement : messages à mention, jetons retenus, salon du DM
+   vers le bot.
+2. **Notification d'un stage** (`CheckStageNotification`, nouveau). `POST /stage-instances` notifie
+   `@everyone` sans aucun texte quand `send_start_notification` est vrai. Refusée si une occurrence
+   de `send_start_notification` vaut autre chose que `false`, ou si le corps est illisible. Aucune
+   exception ne l'ouvre.
+3. **DM** (`CheckDirectMessage`). `TargetPolicy` reçoit l'ID du bot de `Preflight`
+   (`GET /users/@me`), jamais de la configuration. `recipient_id` égal à cet ID : envoyée avec
+   `SelfDirectMessage`, refusée sans. Avec `SelfDirectMessage` et un autre destinataire : refusée.
+   L'`id` du salon rendu par une requête `SelfDirectMessage` est retenu : toute requête dont le
+   chemin le nomme est refusée, sauf `DELETE /channels/{id}`.
+4. **Modération** (`CheckModeration`). Cibles : le segment d'utilisateur de `PUT`/`DELETE
+   …/bans/{u}` et de `DELETE …/members/{u}`, et chaque entrée de chaque `user_ids` de
+   `POST /guilds/{g}/bulk-ban`, qui n'était pas lu. Pour chaque cible, dans l'ordre :
+
+   | # | Cible | Décision |
+   | --- | --- | --- |
+   | 1 | la sentinelle `1` | passe |
+   | 2 | l'ID du bot, **même inscrit sous `Users:*`** ; ou ID du bot pas encore connu | refusée |
+   | 3 | l'opérateur | refusée |
+   | 4 | hors de `Users:*` | refusée |
+   | 5 | un autre `Users:*` | passe |
+
+   Corps d'un `bulk-ban` : illisible, voir « Lecture d'un corps » ; `user_ids` absent (`{}`) ou
+   tableau vide (`[]`), il passe ; une occurrence de `user_ids` qui n'est pas un tableau, refusé ;
+   une entrée est une chaîne ou un nombre, comparés par leur texte décimal ; toute autre entrée
+   (`null`, booléen, objet, tableau, chaîne indécodable), refusée.
+
+   **Limite : le propriétaire.** La garde ne connaît pas le propriétaire d'une guilde. Le § 4 de
+   l'amendement 15F suppose qu'il n'est pas un `Users:*`, ou qu'il est l'opérateur : c'est une
+   hypothèse de configuration. Si `Users:Second` possède `$G1`, un ban de `$Second` (UR-027 1.a)
+   vise le propriétaire. `doctor` lit donc `GET /guilds/{g}` pour chaque guilde de la liste blanche
+   dont le bot est membre et avertit (`warn`) quand `owner_id` est un `Users:*` autre que
+   l'opérateur, en nommant l'alias du compte et de la guilde.
+
+**Scénarios à reprendre par MP-01J.**
+
+| Étape | Devient | Attendu |
+| --- | --- | --- |
+| UR-003 2.b | `Rest` + `SelfDirectMessage`, `CaptureIfCreated("id")`, `Cleanup(DELETE /channels/{dm})` | celui du point ; alternatives nommées : la forme observée en 2.c, `50033`, salon créé |
+| UR-019 19.b | `Rest` `DELETE /guilds/$G2/members/1` | refus d'accès, comme 19.a ; alternative « the user is looked up first » |
+| UR-019 19.c | `Rest` `PUT /guilds/$G2/bans/1` `{}`, `Cleanup(DELETE …/bans/1)` | idem |
+| UR-019 4, UR-027 4 | restent `NotAutomated` ; la raison cite l'amendement 15F, § 4 (refusé), au lieu de la garde seule | inchangé |
+| UR-027 5.a, 5.b | inchangées : `bulk-ban` de `[]`, puis de `[$OtherBot, 1]`, que la garde lit désormais et laisse passer | inchangé |
+
+Le cas 9 d'UR-132 est porté par UR-019 19.a à 19.c. La `Deviation` d'UR-027 sur l'étape 4 dit que
+le corps d'un `bulk-ban` n'est pas contrôlé : la réécrire. Mettre à jour « Résultat attendu d'un
+run complet » (UR-003, UR-019, UR-027), « Transport REST » (`TargetPolicy.Check`), « Contrôles
+avant exécution » (`doctor` et le propriétaire) et la skill `discord-probe`. Si un scénario livré tombe sous un refus nouveau, le signaler dans le rapport
+plutôt que d'élargir la garde.
+
+**Tests qui verrouillent** (`GuardExceptionTests`, `ProbeHttpHandlerTests`, hors ligne). Pour tout
+refus, le transport scripté ne voit **aucune** requête.
+
+- *Liste* : la table égale **exactement** un littéral écrit dans le test, relu ligne à ligne avec
+  le fichier de la table ; bijection sur `ScenarioCatalog.Default` (les étapes qui déclarent une
+  exception sont celles de la table, ni plus ni moins) ; un scénario d'essai ne se construit pas
+  s'il déclare une exception sur une autre étape, `RealMentions` avec `User("OtherBot")`, ou une
+  exception sur une étape `Times` ou `ForEach`.
+- *Routes* : le classeur rend la même réponse pour le chemin réel et pour le template de chaque
+  route du tableau ; `POST /channels/{c}/threads` avec `@everyone` dans `message.content` et sans
+  `allowed_mentions` inerte est refusé ; le défaut est ajouté dans `message`, pas à la racine.
+- *Tableau des mentions* : un test par ligne, 1 à 12. En particulier, ligne 9 : `PATCH`
+  `{"content": null}` exempté sur un message exempté, envoyé ; ligne 8 : le même sur un message
+  non exempté, refusé ; ligne 11 : sans exception, `PATCH` `{"content": null}` d'un message créé
+  inerte avec `<@…>`, refusé ; ligne 12 : le même `PATCH` sur un message sans mention, envoyé, et
+  avec `allowed_mentions` inerte sur un message à mention, envoyé.
+- *Lecture d'un corps* : `\u0040everyone` dans une chaîne d'un corps lisible, trouvé et refusé ;
+  `allowed_mentions` dupliqué, une occurrence inerte et l'autre non, dans les deux ordres, non
+  inerte ; un surrogate isolé rend le corps illisible ; un corps illisible avec `\u` refusé, sans
+  `\u` ni texte cherché envoyé ; `user_ids` dupliqué, la seconde occurrence nommant un compte non
+  configuré, refusé ; multipart sans `payload_json`, ou avec une partie `content`, illisible.
+- *Jeton retenu* : après un callback dont le texte porte une mention, `GET …/@original` puis
+  `PATCH /channels/{c}/messages/{id}` sans `allowed_mentions`, refusé ; aucun champ de
+  `TargetPolicy` ne contient le jeton (le test cherche sa valeur dans l'état de la garde).
+- *Durée des relevés* : dans un lancement de deux scénarios, un message exempté, un salon
+  temporaire et un groupe admis par le premier ne valent plus pour le second ; un message à
+  mention du premier fait encore refuser dans le second.
+- *Réponse* (ligne 3) : `message_reference` avec `KeepAllowedMentions`, refusée ; avec le défaut,
+  envoyée, comme l'étape d'UR-011 qui cite un message inexistant.
+- *Stage* : `send_start_notification` à `true`, `1`, `"false"` ou `null`, refusé ; dupliqué
+  `false` puis `true`, refusé ; absent ou `false`, envoyé ; corps illisible, refusé.
+- *DM* : vers le bot sans exception, refusé ; avec, envoyé ; puis `POST /channels/{dm}/messages`
+  refusé et `DELETE /channels/{dm}` envoyé.
+- *Modération* : un test par ligne du tableau, sur le chemin et dans `user_ids`, dont le bot
+  inscrit sous `Users:*` ; `user_ids` en chaînes, en nombres, mêlés ; `{}` et `[]` envoyés ;
+  `"user_ids": "1"` et une entrée `null` refusés ; les deux `bulk-ban` d'UR-027 envoyés.
+- *`doctor`* : `owner_id` égal à `Users:Second`, un avertissement ; égal à l'opérateur ou à un
+  compte non configuré, aucun.
+- `PlanReplica` : UR-003, UR-019 et UR-027 complets ; 2.b, 19.b et 19.c ne sont plus
+  `inconclusive`.
+
+**Group DM désigné par la configuration (MP-UR022A, amendement 15F, § 6).** Clés `Channels:GDM`,
+`Channels:GDM2`… (alias qui commence par `GDM`) : des groupes *en attente*.
+
+- `TargetPolicy` : seul `GET /channels/{id}` atteint un groupe en attente. `ProbeHttpHandler` juge
+  la réponse dès qu'elle est lue, **avant `OnSuccess`**, avant l'entrée `rest` et avant de la
+  rendre à l'appelant.
+- **2xx admise** : `type` 3, et chaque `recipients[].id` est un `Users:*` ou le bot (Discord ne
+  liste pas l'appelant, UR-022 ; s'il le fait, ce n'est pas un tiers). Alors `TrustGroup(id)`, et
+  le corps est journalisé et rendu comme toute réponse.
+- **2xx non admise** (autre type, destinataire inconnu, corps illisible) : le groupe est refusé
+  jusqu'à la fin du scénario, et le corps est remplacé par `{"dropped": "foreign-group"}` **partout** :
+  dans l'entrée `rest` et dans la `ProbeRestResponse` rendue au runner, dont `Expect`, `Observe` et
+  `Capture` écriraient sinon des morceaux dans `expectation` et `observation`. L'attendu de
+  l'étape (`type` 3) ne s'apparie donc pas ; c'est une `Precondition()`, la suite ne part pas.
+- **Autre statut** (404, 403, 429, 5xx) : le corps est une erreur, sans profil ; il est journalisé
+  et rendu tel quel, et le groupe reste en attente : une lecture suivante peut l'admettre.
+- **Par scénario.** `TargetPolicy` vit le temps du lancement, `GatewayFramePrivacy` celui d'un
+  scénario : au début de chaque scénario (`ScenarioRunner.RunAsync`, avant `SetupAsync`), tous les
+  groupes, admis ou refusés, redeviennent en attente dans `TargetPolicy`. Sans cela, un groupe
+  admis par un scénario serait une cible du suivant, dont la Gateway ne le connaît pas.
+- Test : un run entier contre un groupe dont un destinataire n'est pas configuré ; ni son ID ni
+  son nom n'apparaissent dans **aucune** ligne du JSONL, ni dans le résumé, ni à la console, et
+  aucune requête autre que la lecture n'est partie. Un second test : 404 puis 200 admise.
+- `GatewayFramePrivacy` tient tout `Channels:*` pour connu : en exclure les groupes en attente.
+  `TrustGroup` appelle `TrustChannel`. D'ici là, et pour un groupe refusé, tout dispatch sans
+  guilde dont le salon est ce groupe est écarté (`unknown-private-channel`), **avant** le jugement
+  sur les comptes : un dispatch de comptes configurés dans ce salon n'y échappe pas, et n'apprend
+  pas le salon.
+- Le scénario UR-022 automatise alors 2 à 6 et, sans groupe, la fin de 2 et de 3 (`$CH1`
+  substitué, DM avec `$Operator`) ; 1, la création du second groupe de 5 et 7 restent des gestes
+  humains (`curl` avec un `access_token` que l'outil ne voit jamais). Supprimer le groupe est un
+  `Cost.Destructive`.
+
 ## À implémenter
 
 - **MP-04 — scénarios interactifs.**
