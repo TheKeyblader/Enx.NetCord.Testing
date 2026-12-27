@@ -438,6 +438,7 @@ internal sealed partial class StepBuilder
     private HumanSpec? _human;
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
+    private readonly List<ProbeFile> _files = new();
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -740,6 +741,21 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sends files with the request, as <c>multipart/form-data</c>: <c>files[n]</c>, and the <see cref="Json"/> body as
+    /// <c>payload_json</c>.
+    /// </summary>
+    public StepBuilder Files(params ProbeFile[] files)
+    {
+        if (files.Length is < 1 or > 10 || _files.Count > 0)
+        {
+            throw new ScenarioException($"Step {Number}: a request takes 1 to 10 files, declared once.");
+        }
+
+        _files.AddRange(files);
+        return this;
+    }
+
     /// <summary>A query parameter.</summary>
     public StepBuilder Query(string name, string value)
     {
@@ -909,6 +925,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: NetCord writes this request: no body, header or series.");
         }
 
+        if (_files.Count > 0 && (_trigger != StepTrigger.Rest || _netCord is not null || _rawBody is not null || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: files go with a single Rest request and its JSON body.");
+        }
+
         ProbeRequestSpec? request = null;
         SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
@@ -923,7 +944,10 @@ internal sealed partial class StepBuilder
                 _keepAllowedMentions,
                 _rawBody,
                 [.. _refQuery]
-            );
+            )
+            {
+                Files = [.. _files],
+            };
             if (_times > 0)
             {
                 if (_captures.Count > 0 || _cleanup is not null)

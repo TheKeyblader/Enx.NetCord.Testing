@@ -330,6 +330,11 @@ internal static partial class PlanRenderer
             text += "  raw " + Abbreviate(JsonSerializer.Serialize(raw, CompactOptions));
         }
 
+        for (var i = 0; i < request.Files.Count; i++)
+        {
+            text += $"  [files[{i.ToString(CultureInfo.InvariantCulture)}]: {request.Files[i].Describe()}]";
+        }
+
         if (request.Auth != ProbeAuth.Bot)
         {
             text += $"  [auth {request.Auth.ToString().ToLowerInvariant()}]";

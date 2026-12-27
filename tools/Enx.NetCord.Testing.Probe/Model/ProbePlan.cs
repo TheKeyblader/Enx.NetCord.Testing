@@ -58,7 +58,11 @@ internal sealed record ProbeRequestSpec(
     bool KeepAllowedMentions,
     string? RawBody = null,
     IReadOnlyList<KeyValuePair<string, Ref>>? RefQuery = null
-);
+)
+{
+    /// <summary>Files sent with the request: it is then <c>multipart/form-data</c>, <see cref="Body"/> being <c>payload_json</c>.</summary>
+    public IReadOnlyList<ProbeFile> Files { get; init; } = [];
+}
 
 /// <summary>A value kept from a response.</summary>
 /// <param name="Path">Dotted path in the response body.</param>

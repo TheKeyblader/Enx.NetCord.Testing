@@ -195,6 +195,7 @@ internal static class RequestFactory
         )
         {
             InteractionReceivedAt = interaction,
+            Files = spec.Files,
         };
     }
 }

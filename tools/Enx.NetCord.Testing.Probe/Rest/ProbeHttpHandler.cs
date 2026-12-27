@@ -72,7 +72,11 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         var bodyBytes = request.Content is null
             ? null
             : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        var bodyText = bodyBytes is null ? null : Encoding.UTF8.GetString(bodyBytes);
+        // Of a multipart body, only payload_json is text: the guards and the journal never decode the files.
+        var bodyText =
+            info.Files.Count > 0 ? info.Body
+            : bodyBytes is null ? null
+            : Encoding.UTF8.GetString(bodyBytes);
         runtime.Policy.Check(request.Method, path, bodyText);
         var authorization = runtime.Credentials.HeaderFor(info.Auth);
         if (runtime.Budget.Exhausted && !info.IsCleanup)
@@ -130,7 +134,9 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             var started = time.GetTimestamp();
             HttpResponseMessage? received = null;
             byte[] bytes;
-            using (var timeout = new CancellationTokenSource(runtime.AttemptTimeout, time))
+            // An upload gets one more second per MiB.
+            var limit = runtime.AttemptTimeout + TimeSpan.FromSeconds((bodyBytes?.Length ?? 0) / (1024 * 1024));
+            using (var timeout = new CancellationTokenSource(limit, time))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
             {
                 try
@@ -143,7 +149,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
                 {
                     // The headers may have arrived before the body timed out: do not leak the response.
                     received?.Dispose();
-                    throw new TimeoutException($"the attempt took longer than {runtime.AttemptTimeout.TotalSeconds:0.###} s");
+                    throw new TimeoutException($"the attempt took longer than {limit.TotalSeconds:0.###} s");
                 }
                 catch
                 {
@@ -442,7 +448,9 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["path"] = info.Path,
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
-            ["request_body"] = BodySanitizer.Body(bodyText, runtime.Redactor),
+            ["request_body"] = info.Files.Count > 0
+                ? MultipartBody(info.Files, bodyText)
+                : BodySanitizer.Body(bodyText, runtime.Redactor),
             ["status"] = status,
             ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
             ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),
@@ -454,6 +462,27 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         }
 
         return runtime.Journal.Write("rest", info.Step, entry);
+    }
+
+    // The content of a file is replaced by its name, type and size (ADR 0015 section 5).
+    private JsonObject MultipartBody(IReadOnlyList<ProbeFile> files, string? payload)
+    {
+        var parts = new JsonArray();
+        for (var i = 0; i < files.Count; i++)
+        {
+            parts.Add(
+                (JsonNode)
+                    new JsonObject
+                    {
+                        ["name"] = $"files[{i}]",
+                        ["filename"] = files[i].Name,
+                        ["content_type"] = files[i].ContentType,
+                        ["size"] = files[i].Size,
+                    }
+            );
+        }
+
+        return new JsonObject { ["payload_json"] = BodySanitizer.Body(payload, runtime.Redactor), ["files"] = parts };
     }
 
     /// <summary>Registers webhook tokens found in a response (<c>token</c>, <c>url</c>) before the entry is written.</summary>
