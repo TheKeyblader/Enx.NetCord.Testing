@@ -28,8 +28,9 @@ le `plan_hash` est celui du plan entier (celui du journal). Détail des commande
 
 ## Règles de sûreté (à vérifier à chaque diff)
 
-Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015 et de son
-[amendement 15F](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions),
+Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015 et de ses amendements
+[15F](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
+et [15G](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15g--réponse-du-bot-à-son-propre-message),
 qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un scénario.
 
 1. **Jeton** : saisi sans écho par `run`/`sweep`/`doctor`, jamais stocké ; une clé `Token` dans
@@ -75,7 +76,8 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    `TrustTemporaryChannel`, `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au
    constructeur de `SendExemption` sont relus ligne à ligne, avec leurs tests : signale-les dans ton
    rapport (liste complète : `.opencode/agents/reviewer.md`, point 12).
-   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
+   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `MessageGuard.SelfReply.cs`,
+   `ReplyReferences.cs`, `SideEffectRoutes.cs`,
    `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
    « Exceptions nommées et garde des mentions ».
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
@@ -336,7 +338,12 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Mentions et exceptions** : ne jamais écrire `@everyone`, `@here` ni `<@…>` à la main. La mention
   d'un compte s'écrit `{{a.Mention}}` dans une chaîne et demande `.RealMentions(a)` sur l'étape
   (`Users:Operator` et `Users:Second` seuls, salon temporaire de préparation, `flags` 4096 à la
-  création) ; le DM du bot avec lui-même demande `.SelfDirectMessage()`. Une étape hors de
+  création) ; le DM du bot avec lui-même demande `.SelfDirectMessage()` ; une réponse du bot à son
+  propre message qui le notifie demande `.SelfReply()` (amendement 15G : le message cité est créé
+  par la run, `TempMessage` ou `POST` d'une étape, dans un salon temporaire de préparation ; sans
+  mention dans le texte ; `allowed_mentions` absent avec `KeepAllowedMentions()`, ou
+  `{"parse": [], "replied_user": true}` ; pas de `flags` 4096). La modification d'un message qui
+  répond à autrui (lu dans n'importe quelle réponse de Discord) n'est envoyée qu'inerte. Une étape hors de
   `GuardExceptions.Table` est une erreur de plan : ne pas ajouter d'entrée sans amendement. Un
   attendu vide (« personne n'est mentionné ») a besoin d'un **témoin** `.Precondition()` qui prouve
   qu'une mention est lue (UR-163 `2.0`), et le corps « sans `allowed_mentions` » d'un point demande

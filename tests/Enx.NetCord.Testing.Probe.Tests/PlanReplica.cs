@@ -29,7 +29,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             var resource = plan.Setup[_setupCalls++];
             var id = NewId();
             _ids[resource.Reference.Label] = id;
-            return Replies.Json(201, new JsonObject { ["id"] = id }.ToJsonString());
+            var created = new JsonObject { ["id"] = id };
+            NameTheAuthor(request, created);
+            return Replies.Json(201, created.ToJsonString());
         }
 
         if (request.IsCleanup)
@@ -50,7 +52,20 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
         }
 
         Define(step);
-        return Build(step.Expectation!, step);
+        return Build(step.Expectation!, step, request);
+    }
+
+    // Discord names the author of a message it creates, and the guard reads it (ADR 0015, amendment 15G).
+    private static void NameTheAuthor(ProbeRestRequest request, JsonNode created)
+    {
+        if (
+            created is JsonObject message
+            && !message.ContainsKey("author")
+            && MessageRoutes.Classify(request.Method, request.Path)?.Kind == MessageRouteKind.ChannelCreate
+        )
+        {
+            message["author"] = new JsonObject { ["id"] = Ids.Bot };
+        }
     }
 
     /// <summary>Gives each reference the step captures an ID, remembered for the steps that compare with it.</summary>
@@ -65,7 +80,7 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
         }
     }
 
-    private ProbeRestResponse Build(RestExpectation expectation, ProbeStep step)
+    private ProbeRestResponse Build(RestExpectation expectation, ProbeStep step, ProbeRestRequest request)
     {
         if (expectation.Status == 204)
         {
@@ -142,6 +157,11 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             {
                 Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
             }
+        }
+
+        if (expectation.Status < 400)
+        {
+            NameTheAuthor(request, root!);
         }
 
         return Replies.Json(expectation.Status, root!.ToJsonString());

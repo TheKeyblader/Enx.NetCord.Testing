@@ -3,12 +3,16 @@ using System.Text.RegularExpressions;
 
 namespace Enx.NetCord.Testing.Probe.Rest;
 
-/// <summary>What only the run knows about the target of a message request (rows 6, 8 and 11 of the table).</summary>
-internal sealed record MessageFacts(bool ChannelIsTemporary, bool MessageIsExempted, bool MessageHasMention);
+/// <summary>What only the run knows about the target of a message request (rows 3.a, 3.d, 6, 8 and 11 of the table).</summary>
+/// <param name="ChannelIsTemporary">The channel of the route was created before the first step of the scenario.</param>
+/// <param name="MessageIsExempted">The edited message was created under <c>real-mentions</c>.</param>
+/// <param name="MessageHasMention">The edited message had a mention in its sent text, or replies to someone else.</param>
+/// <param name="RepliesToItself">The body replies to a message the run created as the bot (amendment 15G).</param>
+internal sealed record MessageFacts(bool ChannelIsTemporary, bool MessageIsExempted, bool MessageHasMention, bool RepliesToItself = false);
 
 /// <summary>
-/// The decision table of the mentions (ADR 0015, amendment 15F; docs/technical/probe.md). Pure: the plan applies it without the facts
-/// of a run, <see cref="TargetPolicy"/> with them. The rows are numbered as in the table; the first refusal wins.
+/// The decision table of the mentions (ADR 0015, amendments 15F and 15G; docs/technical/probe.md). Pure: the plan applies it without
+/// the facts of a run, <see cref="TargetPolicy"/> with them. The rows are numbered as in the table; the first refusal wins.
 /// </summary>
 internal static partial class MessageGuard
 {
@@ -46,8 +50,17 @@ internal static partial class MessageGuard
     /// <param name="mentionable">
     /// The IDs a <see cref="GuardExceptionKind.RealMentions"/> exception allows, or <see langword="null"/> when the request has none.
     /// </param>
-    /// <param name="facts">What the run knows, or <see langword="null"/> when judged from a plan (rows 6, 8 and 11 are then skipped).</param>
-    public static string? Refusal(MessageRoute route, GuardPayload payload, IReadOnlySet<string>? mentionable, MessageFacts? facts)
+    /// <param name="facts">
+    /// What the run knows, or <see langword="null"/> when judged from a plan (rows 3.a, 3.d, 6, 8 and 11 are then skipped).
+    /// </param>
+    /// <param name="selfReply">Whether the request has a <see cref="GuardExceptionKind.SelfReply"/> exception (rows 3.a to 3.e).</param>
+    public static string? Refusal(
+        MessageRoute route,
+        GuardPayload payload,
+        IReadOnlySet<string>? mentionable,
+        MessageFacts? facts,
+        bool selfReply = false
+    )
     {
         var messages = Read(route, payload, out var unreadable);
 
@@ -55,6 +68,11 @@ internal static partial class MessageGuard
         if (unreadable && payload.MayHide(Everyone, Here, "<@"))
         {
             return "the body cannot be read and may hold a mention";
+        }
+
+        if (selfReply)
+        {
+            return SelfReplyRefusal(messages, unreadable, facts);
         }
 
         // Row 3: a reply mentions the author of the message it cites.
@@ -110,7 +128,8 @@ internal static partial class MessageGuard
         var inert = !unreadable && !(route.ObjectKey is null && payload.IsAbsent) && messages.All(m => m.Allowed == AllowedMentions.Inert);
         if (edit && facts is { MessageHasMention: true } && !inert)
         {
-            return "the edit of a message whose sent text had a mention needs allowed_mentions {\"parse\": []}, even without a mention";
+            return "the edit of a message whose sent text had a mention, or of a reply to someone else, "
+                + "needs allowed_mentions {\"parse\": []}, even without a mention";
         }
 
         // Row 12.

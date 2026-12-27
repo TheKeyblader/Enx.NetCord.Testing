@@ -270,9 +270,12 @@ internal static partial class PlanRenderer
     }
 
     private static string ExemptionText(GuardExemption exemption) =>
-        exemption.Kind == GuardExceptionKind.SelfDirectMessage
-            ? "self-dm"
-            : $"real-mentions ({string.Join(", ", exemption.Accounts.Select(account => account.Label))})";
+        exemption.Kind switch
+        {
+            GuardExceptionKind.SelfDirectMessage => "self-dm",
+            GuardExceptionKind.SelfReply => "self-reply",
+            _ => $"real-mentions ({string.Join(", ", exemption.Accounts.Select(account => account.Label))})",
+        };
 
     private static string HumanText(HumanSpec human) =>
         "ends on "

@@ -459,7 +459,8 @@ internal sealed partial class ScenarioBuilder
             spec.Exemption?.Kind == GuardExceptionKind.RealMentions
                 ? spec.Exemption.Accounts.Select(PlanSnowflake).ToHashSet(StringComparer.Ordinal)
                 : null;
-        if (MessageGuard.Refusal(route, GuardPayload.Of(text), mentionable, null) is { } refusal)
+        var selfReply = spec.Exemption?.Kind == GuardExceptionKind.SelfReply;
+        if (MessageGuard.Refusal(route, GuardPayload.Of(text), mentionable, null, selfReply) is { } refusal)
         {
             throw new ScenarioException($"{where}: the guard would refuse this request: {refusal}.");
         }
@@ -1006,6 +1007,13 @@ internal sealed partial class StepBuilder
     /// </summary>
     public StepBuilder SelfDirectMessage() => Exempt(new GuardExemption(GuardExceptionKind.SelfDirectMessage, []));
 
+    /// <summary>
+    /// Declares the named exception that lets the reply of this step notify the author it cites, the bot itself (ADR 0015,
+    /// amendment 15G), on a step of the closed list. The guard sends it only if a <c>POST</c> of this scenario showed the cited
+    /// message as written by the bot.
+    /// </summary>
+    public StepBuilder SelfReply() => Exempt(new GuardExemption(GuardExceptionKind.SelfReply, []));
+
     private StepBuilder Exempt(GuardExemption exemption)
     {
         if (_exemption is not null)
@@ -1019,24 +1027,32 @@ internal sealed partial class StepBuilder
 
     private void CheckExemption()
     {
-        if (_trigger != StepTrigger.Rest || _netCord is not null || _times != 0 || _rawBody is not null)
+        if (_trigger != StepTrigger.Rest || _netCord is not null || _times != 0 || _rawBody is not null || _files.Count != 0)
         {
             throw new ScenarioException(
                 $"Step {Number}: a named exception belongs to a single Rest request with a JSON body, not a series."
             );
         }
 
-        var fits =
-            _exemption!.Kind == GuardExceptionKind.RealMentions
-                ? MessageRoutes.Classify(_method!, _route!.Template)?.Kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit
-                : _method == HttpMethod.Post && _route!.Template == "/users/@me/channels" && NamesTheBot();
+        var kind = MessageRoutes.Classify(_method!, _route!.Template)?.Kind;
+        var (fits, rule) = _exemption!.Kind switch
+        {
+            GuardExceptionKind.RealMentions => (
+                kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit,
+                "real mentions go on POST /channels/{c}/messages or PATCH /channels/{c}/messages/{m} only."
+            ),
+            GuardExceptionKind.SelfReply => (
+                kind == MessageRouteKind.ChannelCreate,
+                "self-reply goes on POST /channels/{c}/messages only."
+            ),
+            _ => (
+                _method == HttpMethod.Post && _route!.Template == "/users/@me/channels" && NamesTheBot(),
+                "self-dm goes on POST /users/@me/channels with the bot as its recipient_id."
+            ),
+        };
         if (!fits)
         {
-            throw new ScenarioException(
-                _exemption.Kind == GuardExceptionKind.RealMentions
-                    ? $"Step {Number}: real mentions go on POST /channels/{{c}}/messages or PATCH /channels/{{c}}/messages/{{m}} only."
-                    : $"Step {Number}: self-dm goes on POST /users/@me/channels with the bot as its recipient_id."
-            );
+            throw new ScenarioException($"Step {Number}: {rule}");
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
@@ -34,12 +35,12 @@ public sealed class Ur153ScenarioTests
     }
 
     [Fact]
-    public void Plan_EveryReplyCarriesAnInertAllowedMentions()
+    public void Plan_EveryReplyWithoutTheExceptionCarriesAnInertAllowedMentions()
     {
         var replies = Scenario.Steps.Where(s => s.Request?.Body?.RenderForPlan().Contains("message_reference") == true).ToList();
 
-        Assert.Equal(["1.a", "2.c", "2.d", "3.b"], replies.Select(s => s.Number));
-        Assert.All(replies, s =>
+        Assert.Equal(["1.a", "1.b", "1.c", "2.c", "2.d", "3.b"], replies.Select(s => s.Number));
+        Assert.All(replies.Where(s => s.Request!.Exemption is null), s =>
         {
             var body = s.Request!.Body!.RenderForPlan().Replace(" ", string.Empty, StringComparison.Ordinal);
             Assert.Contains("\"allowed_mentions\":{\"parse\":[]}", body);
@@ -47,12 +48,21 @@ public sealed class Ur153ScenarioTests
         });
     }
 
+    // 1.b is the reply of the point: nothing is added to it. 1.c asks for the ping.
     [Fact]
-    public void Plan_TheReplyToTheSystemMessageHasAPrecondition()
+    public void Plan_TheSelfRepliesGoOutAsThePointWritesThem()
     {
-        Assert.True(Step("2.b").Precondition);
-        Assert.Equal(StepTrigger.NotAutomated, Step("1.b").Trigger);
+        Assert.Equal(
+            ["1.b", "1.c"],
+            Scenario.Steps.Where(s => s.Request?.Exemption?.Kind == GuardExceptionKind.SelfReply).Select(s => s.Number)
+        );
+        Assert.DoesNotContain("allowed_mentions", Step("1.b").Request!.Body!.RenderForPlan());
+        Assert.True(Step("1.b").Request!.KeepAllowedMentions);
+        Assert.Contains("\"replied_user\": true", Step("1.c").Request!.Body!.RenderForPlan());
     }
+
+    [Fact]
+    public void Plan_TheReplyToTheSystemMessageHasAPrecondition() => Assert.True(Step("2.b").Precondition);
 
     [Fact(Timeout = 30_000)]
     public async Task RunAsync_Ur153AgainstAReplicaOfTheFake_EveryRestStepMatches()
@@ -63,7 +73,7 @@ public sealed class Ur153ScenarioTests
 
         Assert.True(outcome.Completed, outcome.AbortReason);
         var verdicts = harness.Verdicts();
-        Assert.All(new[] { "1.a", "2.a", "2.b", "2.c", "2.d" }, step => Assert.Equal("match", verdicts[step]));
+        Assert.All(new[] { "1.a", "1.b", "1.c", "2.a", "2.b", "2.c", "2.d" }, step => Assert.Equal("match", verdicts[step]));
         Assert.All(new[] { "3.0", "3.a", "3.b" }, step => Assert.Equal("inconclusive", verdicts[step]));
     }
 
@@ -108,6 +118,13 @@ public sealed class Ur153ScenarioTests
         """{"type":19,"message_reference":{"message_id":"{reply}"},"mentions":[{"id":"400000000000000002"}]}""",
         "the author is listed in mentions without a ping"
     )]
+    [InlineData(
+        "1.b",
+        200,
+        """{"type":19,"message_reference":{"message_id":"{reply}"},"mentions":[]}""",
+        "the author who cites itself is not listed"
+    )]
+    [InlineData("1.c", 400, """{"code":50035}""", "the reply is refused")]
     [InlineData(
         "2.c",
         400,
