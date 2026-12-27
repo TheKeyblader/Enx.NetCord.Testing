@@ -10,8 +10,8 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Rest;
 
 /// <summary>
-/// Step 2 bis of the pipeline (ADR 0005, amendment 05C, § 2 and § 4), through the real NetCord <see cref="RestClient"/>. No real binding declares
-/// a scope yet (PAR-ERR-03B to 03D): stand-in bindings do, and their handler resolves the scope again under the lock of the state, as a real
+/// Step 2 bis of the pipeline (ADR 0005, amendment 05C, § 2 and § 4, and amendment 05I, § 1), through the real NetCord <see cref="RestClient"/>.
+/// Stand-in bindings isolate the mechanism from the real routes; their handler resolves the scope again under the lock of the state, as a real
 /// operation must.
 /// </summary>
 public sealed class RouteScopePipelineTests
@@ -306,6 +306,82 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public async Task RouteForm_BadIdsAndQuery_AreAnsweredTogetherBeforeTheScopeAndTheValidator()
+    {
+        var probe = new ScopeProbe();
+        bool? scopeSeenByTheRefusalHook = null;
+        var binding = RouteBinding.Of(
+            "GET /channels/{channel_id}/messages/{message_id}",
+            _ =>
+            {
+                probe.Handled++;
+                return RestResult.NoContent();
+            },
+            probe.Validate,
+            (request, _, _, _) => scopeSeenByTheRefusalHook = request.TryGetScope(out ResolvedRouteScope _),
+            RouteScope.Channel(),
+            queryReader: (_, errors) =>
+            {
+                // A conversion code, as the IDs of the path give: a constraint would be cut by theirs (UR-074).
+                errors.Add("limit", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.");
+                return null;
+            });
+        await using var discord = FakeDiscord.Create(options: null, RouteTable.Create(RouteInventory.All, [binding]));
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept(binding.Key, RestEffect.Error(HttpStatusCode.InternalServerError));
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/abc/messages/def"), cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        Assert.Single(UsersTestSupport.FieldErrors(exception, "channel_id"));
+        Assert.Single(UsersTestSupport.FieldErrors(exception, "message_id"));
+        Assert.Single(UsersTestSupport.FieldErrors(exception, "limit"));
+        Assert.Equal((0, 0), (probe.Validations, probe.Handled));
+        Assert.False(scopeSeenByTheRefusalHook);
+    }
+
+    [Fact]
+    public async Task RouteForm_AValidRequest_HandsTheParsedIdsAndQueryToTheValidator()
+    {
+        (ulong Channel, ulong Message, string Query)? seen = null;
+        await using var discord = FakeDiscord.Create(
+            options: null,
+            RouteTable.Create(
+                RouteInventory.All,
+                [
+                    RouteBinding.Of(
+                        "GET /channels/{channel_id}/messages/{message_id}",
+                        _ => RestResult.NoContent(),
+                        request =>
+                        {
+                            seen = (request.GetRouteId("channel_id"), request.GetRouteId("message_id"), request.GetQueryPayload<string>());
+                            Assert.Throws<InvalidOperationException>(() => request.GetRouteId("user_id"));
+                            Assert.Throws<InvalidOperationException>(() => request.GetQueryPayload<Uri>());
+                            return RestValidation.Valid(null);
+                        },
+                        scope: RouteScope.Channel(),
+                        queryReader: (request, _) => request.GetQuery("after")),
+                ]));
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        await using var stream = await rest.SendRequestAsync(HttpMethod.Get, Route($"/channels/{general.Id}/messages/7"), "?after=here", cancellationToken: Ct);
+
+        Assert.Equal((general.Id, 7UL, "here"), seen);
+    }
+
+    [Fact]
+    public void Create_ABindingWithAQueryReaderAndNoScope_IsRejected()
+    {
+        var binding = RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent(), queryReader: (_, _) => null);
+
+        var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
+
+        Assert.Contains("query reader", Assert.Single(exception.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Create_ABindingWhoseScopeParameterIsNotInItsTemplate_IsRejected()
     {
         var binding = RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent(), scope: RouteScope.Channel());
@@ -313,6 +389,19 @@ public sealed class RouteScopePipelineTests
         var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
 
         Assert.Contains("channel_id", Assert.Single(exception.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Create_ABindingWhoseScopeParameterIsNotASnowflake_IsRejected()
+    {
+        var binding = RouteBinding.Of(
+            "GET /webhooks/{webhook_id}/{webhook_token}",
+            _ => RestResult.NoContent(),
+            scope: RouteScope.Channel("webhook_token"));
+
+        var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
+
+        Assert.Contains("not a Snowflake", Assert.Single(exception.Problems), StringComparison.Ordinal);
     }
 
     [Fact]

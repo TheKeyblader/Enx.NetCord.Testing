@@ -518,6 +518,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   ordre des routes de destinataires : `channel_id` mal formé, puis accès (`10003`, ou `50001` pour
   un salon de guilde sans le bot), puis forme (`50109`, `50035` réuni), puis `50024`, `10013`,
   `50025` ; un DM ou un group DM ignore les champs de guilde sans les valider (E8).
+- **Mise à jour PAR-ERR-03C** : livré ; tout ID mal formé du chemin (`user_id` compris) rend son `50035` seul,
+  avant l'accès ; le corps du `PUT` est jugé après l'accès (extrapolé).
 - **Résultat attendu** : 1 ⇒ `type: 3`, `owner_id` = `$APP`, `managed: true`, `CHANNEL_CREATE` ;
   2 ⇒ nom posé, effacé, inchangé, icône retirée, 400 `50035` `IMAGE_INVALID`, `topic` ignoré, un
   `CHANNEL_UPDATE` par changement, puis 200 sur `$CH1` sans changement ; 3 ⇒ 403 `50025`, 400
@@ -1134,19 +1136,19 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-088 — Invitations : bornes, réutilisation, codes et events (`test-manuel`)
 
 - **Statut** : Ouvert
-- **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`)
-- **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE` (`gateway.md`, à venir) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
-- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ invitations retirées sans `INVITE_DELETE` (probablement faux) ; `approximate_presence_count` = présences posées par le seed, sans le bot (M3-07C, UR-151).
-- **Procédure** : bot de test dans `$G1` avec un salon texte `$CH1`, un salon vocal et une catégorie, connecté à la Gateway avec l'intent `GUILD_INVITES`.
+- **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`), M3-03F (`feat/M3-03F`, `dabef4d`)
+- **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE`/`CHANNEL_DELETE` (`gateway.md`) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `Gateway/InviteDispatchTests`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
+- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ un `INVITE_DELETE` par invitation vivante, en ordre de création, avant `CHANNEL_DELETE` ; invitation réutilisée ⇒ aucun `INVITE_CREATE` (M3-03F) ; `approximate_presence_count` = présences posées par le seed, sans le bot (M3-07C, UR-151).
+- **Procédure** : bot de test dans `$G1` avec un salon texte `$CH1`, un salon vocal et une catégorie, connecté à la Gateway avec les intents `GUILDS` et `GUILD_INVITES`.
   1. `POST /channels/$CH1/invites` avec `max_age` 604801, puis 5184000, puis 5184001.
   2. `POST /channels/$CH1/invites` sans corps ; noter le statut et `max_age`.
-  3. Deux `POST {}` successifs : même `code` ? Idem avec `{"max_uses":3}` deux fois, puis avec `{"unique":true}`.
+  3. Deux `POST {}` successifs : même `code` ? Idem avec `{"max_uses":3}` deux fois, puis avec `{"unique":true}`. Noter les `INVITE_CREATE` reçus à chaque `POST`, et si leur payload contient `type`.
   4. `GET /invites/<code>` et `GET /invites/<code>?with_counts=true` : champs de métadonnées présents ? `approximate_presence_count` ? Corps de `DELETE /invites/<code>`.
   5. `POST` sur la catégorie ; `POST` et `GET` sur un DM ; `{"target_type":1}` sans `target_user_id` ; `{"target_type":1,"target_user_id":"1"}` ; `target_type` sur `$CH1`.
   6. `DELETE /invites/<code d'une invitation de $G2>` (guilde quittée par le bot).
-  7. Invitation `max_age` 60 : `GET` après 61 s, events reçus ; supprimer un salon qui porte deux invitations : `INVITE_DELETE` reçus ?
+  7. Invitation `max_age` 60 : `GET` après 61 s, puis attendre quelques minutes et lire la liste des invitations avant de conclure qu'aucun event n'arrive ; supprimer un salon qui porte deux invitations : `INVITE_DELETE` reçus ? Ordre entre eux et par rapport à `CHANNEL_DELETE` ?
 - **Résultat attendu** : comme l'hypothèse (1 : 200, 200, 400 `50035`).
-- **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs`, la purge de `RemoveChannelUnderLock`, les tests et les notes de parité (citer UR-088).
+- **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs` (dont `DeleteInvitesOfChannelUnderLock`), `InviteDispatches`, les tests et les notes de parité (citer UR-088).
 - **Réponse** : _(à remplir)_
 
 ### UR-089 — Le bot reçoit-il ses propres `TYPING_START` et réactions ? (`test-manuel`)
@@ -1962,10 +1964,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : générer une liste des events documentés et refuser un nom inconnu, au prix d'une synchro à chaque nouvel event Discord.
 - **Réponse** : _(à remplir)_
 
-### UR-159 — Ping d'une réponse après édition du message (`test-manuel`)
+### UR-159 — Envoi trop gros vers un salon inconnu : `10003` avant 413 (`test-manuel`, complète UR-106)
 
 - **Statut** : Ouvert
-- **Origine** : M3-04D (`c58c0e8`, `43c83de`)
+- **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`, `1fb37b5`)
+- **Concerne** : `40005`, `10003` (`errors.md`), `POST /channels/{channel_id}/messages` (`rest.md`) ; `tests/Enx.NetCord.Testing.Tests/Rest/Messages/UploadLimitTests`
+- **Hypothèse / décision** : le salon est résolu avant le contrôle de taille, comme pour les autres erreurs de corps. Un rejet en amont par Discord (413) reste plausible.
+- **Procédure** : `POST /channels/1/messages` en multipart avec un fichier de plus de 25 Mio.
+- **Résultat attendu** : 404 `10003`.
+- **Si différent** : contrôler la taille avant la portée dans `RestPipeline`, aligner le test (citer UR-159).
+- **Réponse** : _(à remplir)_
+
+### UR-160 — Plusieurs erreurs de chemin et de query dans une requête (`test-manuel`, complète UR-011 et UR-014)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`)
+- **Concerne** : `50035` (`errors.md`) ; `ChannelRouteRefusalOrderTests.GetReactions_MalformedMessageIdAndInvalidQuery_ReturnsBothInOneError`
+- **Hypothèse / décision** : les erreurs de chemin et de query sont réunies dans un seul `50035`, sans celles du corps ; une erreur de conversion masque les erreurs de bornes (UR-074).
+- **Procédure** : `GET /channels/$CH1/messages/abc/reactions/%F0%9F%91%8D?limit=abc`, puis la même avec `limit=0`.
+- **Résultat attendu** : 400 `50035` avec `errors.message_id` et `errors.limit`, puis `errors.message_id` seul.
+- **Si différent** : ajuster `ReadRouteForm`, les tests et `rest-pipeline.md` (citer UR-160).
+- **Réponse** : _(à remplir)_
+
+### UR-161 — Ping d'une réponse après édition du message (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-04D (`c58c0e8`, `43c83de`) ; numéroté UR-159 avant la fusion d'`origin/main` du 2026-12-27 (les messages de commit antérieurs gardent l'ancien numéro)
 - **Concerne** : `rest.md` `PATCH /channels/{channel_id}/messages/{message_id}`, `PATCH …/messages/@original` ; `interactions.md` `callback:7` ; `gateway.md` `MESSAGE_UPDATE` ; tests `ReplyMessageTests.ModifyMessageAsync_ContentOfAReply*`, `ModifyMessageAsync_AfterAnEditThatChangedThePing_*`, `ReplyEditStateTests`, `SeedReplyTests.EditOfASeededReply_*`, `SeedReplyGatewayTests.EditMessage_ReplyWhoseTargetWasDeleted_*`, `ReplyUpdateMentionsTests`
 - **Hypothèse / décision** : une réponse garde l'auteur cité et le ping demandé à sa création. Une édition du `content` sans `allowed_mentions` laisse l'auteur dans `mentions` si la création le notifiait, cible présente ou supprimée (« selon la création »). Avec `allowed_mentions`, son `replied_user` décide seul. Sans `content`, les mentions ne bougent pas. Lecture contraire de `message.mdx` : une édition sans `allowed_mentions` applique les défauts, et `replied_user` « defaults to false », donc elle ne mentionnerait **jamais** l'auteur cité. Non retenue, avec une confiance faible : la phrase d'« Edit Message » porte sur l'analyse du contenu, et l'auteur cité vient de `message_reference`.
 - **Procédure** : G1, `$CH1`, un humain `$U` ; le bot journalise les `MESSAGE_UPDATE`. Envoyer les corps REST exactement comme écrits (pas `ReplyAsync` de NetCord, qui ajoute `allowed_mentions` ; sonde : `KeepAllowedMentions`). Noter `mentions` après chaque appel.

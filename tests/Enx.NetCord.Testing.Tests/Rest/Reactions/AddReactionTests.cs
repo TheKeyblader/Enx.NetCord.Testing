@@ -218,6 +218,32 @@ public sealed class AddReactionTests
         Assert.Empty(Drain(subscription));
     }
 
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("10014")]
+    public async Task Intercept_PutWithASegmentThatIsNoEmoji_ConsumesTheRuleBeforeTheEmojiIsJudged()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept(
+            "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
+            RestEffect.Error(HttpStatusCode.InternalServerError));
+
+        async Task<RestException> FailAsync() => await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{"abc"}/@me", cancellationToken: Ct);
+        });
+
+        var injected = await FailAsync();
+        var refused = await FailAsync();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, injected.StatusCode);
+        AssertError(refused, HttpStatusCode.BadRequest, 10014);
+    }
+
     [Theory]
     [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     [InlineData("1️⃣")]

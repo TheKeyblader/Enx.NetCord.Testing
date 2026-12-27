@@ -94,7 +94,7 @@ public sealed class ReplyMessageTests
         }
     }
 
-    // Hypothesis (UR-159): without allowed_mentions, an edit keeps the ping the reply was sent with, whatever became of the target.
+    // Hypothesis (UR-161): without allowed_mentions, an edit keeps the ping the reply was sent with, whatever became of the target.
     [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -155,7 +155,7 @@ public sealed class ReplyMessageTests
         Assert.Equal(expected, edited.MentionedUsers.Select(user => user.Id));
     }
 
-    // Hypothesis (UR-159): the choice of the creation is the one kept, an edit with its own allowed_mentions does not replace it.
+    // Hypothesis (UR-161): the choice of the creation is the one kept, an edit with its own allowed_mentions does not replace it.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

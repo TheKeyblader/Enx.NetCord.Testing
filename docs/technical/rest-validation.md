@@ -23,28 +23,34 @@
 | --- | --- | --- |
 | 1 | résolution | 404 code `0` (ou `NotSupportedException` en mode `Strict`), 405 code `0` |
 | 2 | authentification | 401 code `0` |
-| 3 | portée (étape 2 bis), routes qui en déclarent une | `50035` sur l'ID de portée mal formé ; 404 `10003` ; 404 `10004` ; 403 `50001` |
-| 4 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` ; `10014` |
-| 5 | interception | erreur ou 429 injectés |
-| 6 | opération d'état (phase 2) | **un** refus, le premier dans l'ordre de l'opération |
+| 3 | forme du chemin et de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés et les erreurs de query |
+| 4 | portée (pas 2 bis c), les mêmes routes | 404 `10003` ; 404 `10004` ; 403 `50001` |
+| 5 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` |
+| 6 | interception | erreur ou 429 injectés |
+| 7 | opération d'état (phase 2) | **un** refus, le premier dans l'ordre de l'opération |
 
-- Routes à portée livrées : `GET`, `PATCH`, `DELETE /channels/{channel_id}`, `GET` et `POST
-  /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites` (M4-REST-03, premières routes de
-  guilde à portée, profil `Denied`). Pour les autres
-  routes des préfixes `/channels/{channel_id}` et `/guilds/{guild_id}`, le rang 3 n'existe pas
-  encore : le validateur lit l'ID, et `10003`, `10004` ou `50001` viennent de l'opération d'état,
-  **après** un `50035`. À implémenter : PAR-ERR-03C (salons), PAR-ERR-03D (guildes ; le rang 3 y
-  passe **après** le rang 4 pour les sous-ressources : « Ordre de la portée sous `/guilds/{guild_id}` »).
+- Routes à portée livrées : toutes celles sous `/channels/{channel_id}` et `GET
+  /guilds/{guild_id}/invites` (profil `Denied`). Pour les autres routes sous `/guilds/{guild_id}`, les rangs
+  3 et 4 n'existent pas encore : le validateur lit l'ID, et `10004` ou `50001` viennent de l'opération d'état,
+  **après** un `50035`. À implémenter : PAR-ERR-03D (le rang 4 y passe **après** le rang 5 pour les
+  sous-ressources : « Ordre de la portée sous `/guilds/{guild_id}` »).
+- Sous `/channels/{channel_id}`, les sondes n'ont **observé** que ceci de l'ordre ; le reste est **extrapolé**
+  (E1, E4, E7) :
+  - `POST …/messages`, corps `{}` seulement : `10003` et `50001` avant `50006` (UR-011, 5 et 10.a) ;
+  - `GET …/messages` : la query avant le salon (UR-011, 10.b) ;
+  - `PUT …/reactions/{emoji_name}/@me` : l'ID de message mal formé avant le salon, `10003` et `10008` avant
+    l'emoji (UR-014, 7 et 8) ;
+  - `PATCH /channels/{channel_id}` : `10003` avant `50109` ; `10003` et `50001` avant le `50035` du corps
+    (UR-004).
 - Commandes de guilde (`/applications/{application_id}/guilds/{guild_id}/commands…`) et routes à
   jeton (callback, `/webhooks/{webhook_id}/{webhook_token}…`) : pas de portée ; la validation passe
   avant l'accès (E5, E6).
 - Une ressource secondaire du chemin (message, rôle, membre, utilisateur banni) est cherchée par
-  l'opération d'état, donc au rang 6 : un `PATCH` mal formé d'un message inconnu, dans un salon
-  visible, répond `50035` (E3, démentie pour les réactions).
+  l'opération d'état, donc au rang 7 : un `PATCH` mal formé d'un message inconnu, dans un salon
+  visible, répond `50035` (E3). La forme du segment `emoji_name` est jugée là aussi, **après** le message.
 - Sur une route sans portée, le validateur juge aussi la forme des ID du chemin et de la query
-  avant tout accès à l'état ; Discord fait de même (E4, E7), et PAR-ERR-03C doit le garder en
-  déclarant la portée : sur une route à portée, cette forme devient un pas du pipeline, avant le
-  rang 3 ([`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée »).
+  avant tout accès à l'état (E4, E7) ; sur une route à portée, c'est le pas 2 bis a du pipeline
+  ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
 
 ## Les deux phases
 
@@ -52,8 +58,8 @@
 | --- | --- | --- |
 | Où | validateur de la route, hors verrou, avant l'interception | opération d'état, sous le verrou |
 | Lit | la requête et les faits immuables de la portée (`request.Scope`) | l'état |
-| Rend | un `50035` qui réunit toutes ses erreurs de champ ; ou `50109`, `50006`, `10014` | un seul refus (`StateFailure`), traduit par `DiscordError.FromStateFailure` |
-| Exemples | types, longueurs, bornes et énumérations du schéma ; champ requis ; nom vide d'un salon de guilde ; `icon` d'un group DM | ressource secondaire (`10008`, `10007`, `10011`) ; `type` contre ce que le salon peut devenir ; `parent_id` ; bornes par type ; limites ; permissions |
+| Rend | un `50035` qui réunit toutes ses erreurs de champ ; ou `50109`, `50006` | un seul refus (`StateFailure`), traduit par `DiscordError.FromStateFailure` |
+| Exemples | types, longueurs, bornes et énumérations du schéma ; champ requis ; nom vide d'un salon de guilde ; `icon` d'un group DM | ressource secondaire (`10008`, `10007`, `10011`) ; forme du segment `emoji_name` (`10014`, après le message) ; `type` contre ce que le salon peut devenir ; `parent_id` ; bornes par type ; limites ; permissions |
 
 **Critère de classement.** Une règle va en phase 1 si elle se décide avec la requête et le schéma
 de la portée, **et** si le schéma de la spec l'exprime ou qu'une observation l'y place. Tout ce qui
@@ -580,28 +586,26 @@ qui diffère, pour un salon privé **dont le bot fait partie** (la première lig
 | suppression d'un message d'autrui, `bulk-delete`, `crosspost` | `50003`, comme dans un DM |
 
 Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators`,
-`FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`). La route ne déclare pas de portée : le validateur
-juge toute la forme avant tout accès à l'état.
+`FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`). La route déclare sa portée, comme les autres
+routes de salon.
 
-1. forme (`ValidateAddRecipient`) : `channel_id` et `user_id` mal formés (`NUMBER_TYPE_COERCE`) et champs du corps
-   (`access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de plus de 152 133 caractères ⇒
-   `BASE_TYPE_MAX_LENGTH` ; `{}` est bien formé), réunis dans **un** `50035`. Un corps illisible n'est rapporté que si
-   les deux ID sont bien formés : absent ou non JSON ⇒ `50109`, pas un objet ⇒ `50035` `MODEL_TYPE_CONVERT` à la
-   racine ; sinon le `50035` ne porte que les ID ;
-2. accès au salon, par l'opération d'état : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ou un
-   salon privé sans le bot (un group DM sans le bot ne dépasse donc jamais ce pas : ni `50024`, ni `10013`, ni
+1. `channel_id` et `user_id` mal formés (`NUMBER_TYPE_COERCE`), réunis dans **un** `50035` rendu seul, sans les
+   erreurs du corps (pas 2 bis a) ;
+2. accès au salon (portée) : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ou un salon privé
+   sans le bot (un group DM sans le bot ne dépasse donc jamais ce pas : ni corps jugé, ni `50024`, ni `10013`, ni
    `50025`) ;
-3. salon qui n'est pas un group DM ⇒ 400 `50024` ;
-4. utilisateur inconnu ⇒ 404 `10013` ;
-5. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
+3. forme du corps (`ValidateAddRecipient`) : absent ou non JSON ⇒ `50109` ; pas un objet ⇒ `50035`
+   `MODEL_TYPE_CONVERT` à la racine ; `access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de
+   plus de 152 133 caractères ⇒ `BASE_TYPE_MAX_LENGTH` (`{}` est bien formé), réunis dans **un** `50035` ;
+4. salon qui n'est pas un group DM ⇒ 400 `50024` ;
+5. utilisateur inconnu ⇒ 404 `10013` ;
+6. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
 
 `DELETE …/recipients/{user_id}` (`ValidateRoute`, `RemoveGroupDmRecipient`, aucun corps) : les deux ID réunis dans un
 `50035`, puis `10003`/`50001`, puis `50024` ; pas de `10013`.
 
-Le corps du `PUT` passe donc avant l'accès : un corps invalide vers un salon inconnu rend `50035`, et un `PUT` sans
-corps vers un salon privé sans le bot `50109`. PAR-ERR-03C déclare la portée de ces routes : les ID du chemin restent
-jugés avant l'accès (pas 2 bis a), le corps passe après, et cette liste est à récrire.
-La ligne de parité du `PUT` reste 🟡 : le succès n'est pas simulable (UR-021).
+La place du corps après l'accès est **extrapolée** de `POST …/messages` (E1). La ligne de parité du `PUT` reste 🟡 :
+le succès n'est pas simulable (UR-021).
 
 ### Hypothèses des salons privés
 
@@ -739,15 +743,15 @@ Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opération
 
 Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; opérations :
 `FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
-guilde déclarent une portée : le rang 3 les résout, accès compris, **avant** la forme du corps (`10003`, `10004`,
-`50001` précèdent tout `50035`) ; leur validateur lit `request.Scope.Id`. Les deux routes `/invites/{code}` n'ont
+guilde déclarent une portée : le rang 4 les résout, accès compris, **avant** la forme du corps (`10003`, `10004`,
+`50001` précèdent tout `50035` du corps) ; leur validateur lit `request.Scope.Id`. Les deux routes `/invites/{code}` n'ont
 pas de portée (la guilde se déduit du code).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/channels/{channel_id}/invites` | l'ID de portée | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
+| `GET …/channels/{channel_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
 | `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) |
-| `GET …/guilds/{guild_id}/invites` | l'ID de portée | accès (profil `Denied`) |
+| `GET …/guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
 | `GET /invites/{code}` | query : `with_counts` (`BOOLEAN_TYPE_CONVERT`), `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` (snowflakes, `NUMBER_TYPE_COERCE`) ; `with_expiration` (NetCord) **ignoré** | `UnknownInvite` (404 `10006`) |
 | `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) |
 
@@ -939,8 +943,8 @@ boost ne sont pas modélisés) ⇒ 413 `40005` « Request entity too large. Try 
 Le code et son texte sont ceux de la table `opcodes-and-status-codes.mdx` ; le statut 413 et un message réel plus
 court sont des **hypothèses** (UR-106). Le lecteur est
 partagé : le callback d'interaction et les routes à jeton appliquent les mêmes bornes. Sur `POST …/messages`, la
-portée n'est pas encore résolue avant la validation (PAR-ERR-03C) : un salon inconnu avec un corps trop gros rend
-`413`, pas `10003`.
+portée est résolue avant le validateur : un salon inconnu avec un corps trop gros rend `10003`, pas `413`
+(extrapolé, non observé).
 
 `Content-Type: application/x-www-form-urlencoded` (accepté par la spec pour ces routes) n'est **pas** lu : NetCord
 n'envoie jamais ce type (`IMessageProperties.Serialize` écrit du JSON ou du `multipart/form-data`) ; un tel corps est
@@ -995,7 +999,7 @@ La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des co
 | --- | --- | --- |
 | `messages` de `bulk-delete` qui répète un ID | `MessageValidators.ValidateBulkDelete` (`ReadSnowflakeArray` avec `unique: false`) | à `messages.N` (`N` = indice de chaque répétition) : `SET_TYPE_ALREADY_CONTAINS_VALUE` « The set already contains this value » ; les autres tableaux uniques gardent `BASE_TYPE_ARRAY_UNIQUE` |
 | édition qui conserve un `attachments[].id` que le message n'a pas | état (phase 2), `DiscordError.AttachmentNotFound` | à `attachments.N` (`data.attachments.N` au callback 7) : `ATTACHMENT_NOT_FOUND` « Attachment data not found » ([`state.md`](state.md), « Pièces conservées par une édition ») |
-| `GET …/messages` avec plusieurs curseurs | `MessageValidators.ValidateList` | pas d'erreur : `around`, sinon `after`, sinon `before` |
+| `GET …/messages` avec plusieurs curseurs | `MessageValidators.ReadWindow` | pas d'erreur : `around`, sinon `after`, sinon `before` |
 | `nonce` | `MessageValidators.ReadNonce` | rendu dans le type JSON reçu (nombre ou chaîne), en REST et dans `MESSAGE_CREATE` ; NetCord lit les deux comme une chaîne |
 | envoi dans une catégorie, un forum ou un media | état | 400 `50008` « Cannot send messages in a non-text channel » (`40058` n'est plus produit) |
 | `GET …/messages` d'une catégorie, d'un forum ou d'un media | état | 200 `[]` |
@@ -1028,17 +1032,27 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 ## Réactions : `10014` (emoji), `30010`, `type`
 
 Validateurs : `ReactionValidators` (`Routes/Reactions/`). Opérations : `FakeDiscordState.Reactions.cs`
-([`state.md`](state.md), « Messages, pins et réactions »). Les routes de réactions n'ont pas encore de portée.
+([`state.md`](state.md), « Messages, pins et réactions »). Les routes de réactions déclarent la portée du
+salon.
 
-### Phase 1
+### Ordre
 
-Les ID du chemin d'abord, et ceux de la query avec `type` et `limit` : un seul `50035`. La forme du segment
-`emoji_name` ensuite, seulement si tout le reste est valide.
+1. Les ID du chemin et la query (`type`, `after`, `limit` : `ReactionValidators.ReadWindow`) : **un** `50035`
+   (pas 2 bis a).
+2. Le salon et l'accès : `10003`, `50001` (portée).
+3. Le message : `10008`, par l'opération d'état.
+4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état
+   (`ReactionEmoji?`, `null` quand le segment n'est pas un emoji), qui rend `StateFailureKind.UnknownEmoji`
+   avant tout contrôle de l'utilisateur ou de la limite des 20.
 
-| Validateur | Routes | `emoji_name` qui n'est pas un emoji |
-| --- | --- | --- |
-| `ValidateAddRoute` | `PUT …/reactions/{emoji_name}/@me` | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`) |
-| `ValidateEmojiRoute`, `ValidateUserRoute`, `ValidateList` | les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`) |
+L'ordre message puis emoji est observé au `PUT` (UR-014) et extrapolé au `GET` et aux `DELETE` (MP-UR014B). La
+phase 1 ne jugeant plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une
+requête dont l'emoji n'en est pas un.
+
+| Routes | `emoji_name` qui n'est pas un emoji |
+| --- | --- |
+| `PUT …/reactions/{emoji_name}/@me` | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`, choisi par le handler) |
+| les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`, par `FromStateFailure`) |
 
 **Ce qui est un emoji** (`ReactionEmoji.TryParse`, `State/Reactions.cs`, partagé avec le seed) :
 
@@ -1068,9 +1082,8 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | `PUT` d'un emoji déjà présent sur un message qui en a 20, ou déjà posé par le bot | 204 |
 | `DELETE …/@me`, `…/{user_id}` ou `…/{emoji_name}` d'une réaction absente | 204, aucun fait |
 
-`StateFailureKind.UnknownEmoji` se traduit en 404 par `FromStateFailure` ; aucune opération ne le rend
-aujourd'hui. M4-REST-04A le rendra à l'ajout d'un emoji inconnu, où le handler du `PUT` doit répondre par
-`UnknownEmojiOnAddReaction()` (400).
+`StateFailureKind.UnknownEmoji` : voir « Ordre ». M4-REST-04A le rendra aussi pour un emoji personnalisé
+inconnu.
 
 ### Observé, extrapolé, à confirmer
 
@@ -1088,7 +1101,7 @@ aujourd'hui. M4-REST-04A le rendra à l'ajout d'un emoji inconnu, où le handler
 | `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
 | deux erreurs pour `type=2` | observé | UR-014 |
 | deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
-| ordre `10014` avant salon et message | démenti (observé) pour le `PUT` ; extrapolé au `GET` et aux `DELETE` ; fake non aligné : PAR-ERR-03C | UR-014 ; MP-UR014B |
+| salon et message avant la forme de l'emoji | `10003` et `10008` observés au `PUT` ; extrapolé pour `50001`, au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
 
 ## Observé, extrapolé, à confirmer
 
@@ -1101,13 +1114,13 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O2 | forme et nom vide réunis ; `type` et `parent_id` ensuite, seuls | observé | UR-004 |
 | O3 | `type` refusé : `BASE_TYPE_CHOICES`, liste en tuple | observé | UR-004 |
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
-| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` et `PUT …/reactions/{emoji_name}/@me` ; autres routes : extrapolation ; fake non aligné (il valide d'abord) : PAR-ERR-03C | UR-011, UR-014 ; UR-062 |
+| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` (`10003` et `50001` avant `50006`, corps `{}`) et `PUT …/reactions/{emoji_name}/@me` (`10003` avant l'emoji) ; autres routes et autres refus : extrapolation | UR-011, UR-014 ; UR-062 |
 | E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I) et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; fake non aligné : PAR-ERR-03D | UR-001, UR-019 ; UR-062 |
-| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji ; fake non aligné : PAR-ERR-03C. Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
-| E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant sur les routes sans portée : à garder par PAR-ERR-03C | UR-004 ; UR-011 |
+| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
+| E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant (pas 2 bis a sur les routes à portée) | UR-004 ; UR-011 |
 | E5 | commandes de guilde : validation avant l'accès | hypothèse | UR-048 |
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
-| E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` | démentie le 2026-12-06 (UR-014) : la forme des ID du chemin passe avant la portée ; le fake rend ce `50035` sur les routes sans portée : à garder par PAR-ERR-03C | UR-014 |
+| E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` | démentie le 2026-12-06 (UR-014) : la forme des ID du chemin passe avant la portée ; le fake rend ce `50035` avant la portée (pas 2 bis a sur les routes à portée) | UR-014 |
 | E8 | DM et group DM : clés hors schéma ignorées sans validation | observé pour le DM 1:1 ; group DM : extrapolation | UR-004, UR-064 ; UR-022 |
 | E9 | `parent_id` et bornes par type en phase 2 | observé pour `parent_id` ; bornes par type : extrapolation | UR-004 ; UR-010 |
 | E10 | liste à deux valeurs croissante ; `(2,)` pour un salon non convertible ; liste des types créables à la création | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) pour le salon non convertible et pour la création : tableau de `type`, E15, E16 ; liste à deux valeurs : extrapolation (guilde avec `NEWS`) | UR-004 ; UR-010 |
@@ -1121,7 +1134,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
 | E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
 
-E3 étant démentie pour les réactions, la correction est locale (PAR-ERR-03C) : la forme de l'emoji
+E3 étant démentie pour les réactions, la correction est locale : la forme de l'emoji
 est jugée dans l'opération d'état, après le message. E2 l'est pour les sous-ressources de guilde :
 leurs liaisons **gardent** leur portée et la déclarent `AfterValidation` (amendement 05I ; retirer la
 portée changerait l'éligibilité d'`Intercept`). Une autre route démentie se corrige de même, par sa
@@ -1146,8 +1159,7 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) ; routes de destinataires : les ID du chemin restent jugés avant l'accès, le corps du `PUT` passe après (« Salons privés », ordre du `PUT` à récrire) |
-| PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 3 d'« Ordre des refus d'une tentative » et E2 |
+| PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 4 d'« Ordre des refus d'une tentative » et E2 |
 | PAR-REST-07B, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | MP-UR004E | scénario de sonde réaligné ; limites des observations de PAR-ERR-03H : deux conversions réunies, `BOOLEAN_TYPE_CONVERT` qui coupe, `"false"`/`"True"`/`"1"`/`"yes"`, liste de dix valeurs réunie avec la forme, bornes de l'énumération, `type` non numérique, chaînes `"-0"`/`" 0 "`/`"0_0"`/`"0.0"`, créations de 3, 6, 11, 21, autres champs `$ref` (`ReadChoice` à passer à `ReadEnumeration` seulement après observation), coupure à la création |
 | PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
@@ -1156,9 +1168,9 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 
-## Sondes du 2026-12-06 : fake à aligner (UR-011, UR-014, UR-008)
+## Sondes du 2026-12-06 : fake à aligner (UR-008)
 
 Les statuts de ce fichier tiennent compte des sondes du 2026-12-06. Les observations d'UR-004
-(troisième exécution) et la règle d'UR-074 sont déjà reflétées dans le fake. Deux tâches de code
-alignent encore le reste et réécrivent ici, dans la même tâche, les règles, les messages et les
-statuts qu'elles changent : PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A (UR-008).
+(troisième exécution), d'UR-011, d'UR-014 et la règle d'UR-074 sont reflétées dans le fake. Une tâche de
+code aligne encore le reste et réécrit ici, dans la même tâche, les règles, les messages et les statuts
+qu'elle change : PAR-REST-02A (UR-008).

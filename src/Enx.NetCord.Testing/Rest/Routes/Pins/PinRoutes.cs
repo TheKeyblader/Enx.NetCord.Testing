@@ -18,9 +18,14 @@ internal static class PinRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /channels/{channel_id}/messages/pins", List, PinValidators.ValidateList),
-        RouteBinding.Of("PUT /channels/{channel_id}/messages/pins/{message_id}", Pin, PinValidators.ValidatePinRoute),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/pins/{message_id}", Unpin, PinValidators.ValidatePinRoute),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/messages/pins",
+            List,
+            PinValidators.ValidateList,
+            scope: RouteScope.Channel(),
+            queryReader: PinValidators.ReadWindow),
+        RouteBinding.Of("PUT /channels/{channel_id}/messages/pins/{message_id}", Pin, PinValidators.ValidatePinRoute, scope: RouteScope.Channel()),
+        RouteBinding.Of("DELETE /channels/{channel_id}/messages/pins/{message_id}", Unpin, PinValidators.ValidatePinRoute, scope: RouteScope.Channel()),
     ];
 
     private static RestResult List(FakeRestRequest request)

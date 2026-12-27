@@ -749,7 +749,7 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Rebuilds the mentions of an edited message from the content it now has. A reply also concerns the author it cited when it was created,
     /// even once the replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned;
-    /// without it, they are mentioned if the reply asked to ping them when it was created (hypothesis, UR-159). Every edit that rebuilds
+    /// without it, they are mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that rebuilds
     /// mentions goes through here.
     /// </summary>
     private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed)

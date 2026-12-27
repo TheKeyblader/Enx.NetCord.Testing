@@ -298,7 +298,7 @@ public sealed class SeedReplyTests
         Assert.Equal((question, VirtualTimeProvider.DefaultNow - TimeSpan.FromDays(1)), (read.ReferencedMessage!.Id, read.CreatedAt));
     }
 
-    // Hypothesis (UR-159): an edit without allowed mentions, of the seed or of the bot, keeps the choice of the reply.
+    // Hypothesis (UR-161): an edit without allowed mentions, of the seed or of the bot, keeps the choice of the reply.
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]

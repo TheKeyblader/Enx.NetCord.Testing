@@ -48,6 +48,11 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   interaction pose `GatewayDispatch.InteractionId`, que la frame porte jusqu'au handler ; n'attribue jamais rien d'après le
   JSON, le nom de l'event ou `connection.Session` (nulle dès qu'un close est en file). `FakeWebSocketConnection.ReceiveAsync`
   reste **non `async`** et pose la marque en premier : une méthode `async` la perdrait en sortant.
+- **Ressource qui disparaît avec son parent** (invitations d'un salon) : elle publie son propre fait de suppression avant celui
+  du parent, dans le même commit, depuis l'opération qui supprime (`DeleteInvitesOfChannelUnderLock` dans `DeleteChannel`),
+  jamais depuis `RemoveChannelUnderLock`, qui ne publie rien. Exceptions fixées : pas de fait par message, départ d'un salon
+  vocal après `ChannelDeleted`. Une **expiration** ne publie rien : un fait publié par une purge paresseuse partirait à un
+  instant arbitraire.
 - **Nouveau fait lié à un salon** : ajoute-le à `IsBotAbsentChannelFactUnderLock`
   (`State/FakeDiscordState.GatewayContext.cs`), sinon un salon privé sans le bot (`ChannelEntity.BotAbsent`) le dispatche
   au bot : sans guilde, il échappe au filtre d'adhésion. Exceptions : l'interaction et un message éphémère

@@ -63,7 +63,7 @@ public sealed class SeedReplyGatewayTests
         Assert.Empty(discord.Recorded.Requests);
     }
 
-    // Hypothesis (UR-159): the MESSAGE_UPDATE of an edit still names the replied-to author once their message is gone, so that a bot without
+    // Hypothesis (UR-161): the MESSAGE_UPDATE of an edit still names the replied-to author once their message is gone, so that a bot without
     // MESSAGE_CONTENT, pinged by the reply, still reads it.
     [Theory]
     [InlineData(true)]

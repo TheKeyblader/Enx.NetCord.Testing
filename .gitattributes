@@ -1,0 +1,2 @@
+# Same line endings as .editorconfig (end_of_line = lf), whatever core.autocrlf says.
+* text=auto eol=lf

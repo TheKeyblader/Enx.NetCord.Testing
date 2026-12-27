@@ -11,8 +11,8 @@ internal static class RecipientRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("PUT /channels/{channel_id}/recipients/{user_id}", AddRecipient, RecipientValidators.ValidateAddRecipient),
-        RouteBinding.Of("DELETE /channels/{channel_id}/recipients/{user_id}", RemoveRecipient, RecipientValidators.ValidateRoute),
+        RouteBinding.Of("PUT /channels/{channel_id}/recipients/{user_id}", AddRecipient, RecipientValidators.ValidateAddRecipient, scope: RouteScope.Channel()),
+        RouteBinding.Of("DELETE /channels/{channel_id}/recipients/{user_id}", RemoveRecipient, RecipientValidators.ValidateRoute, scope: RouteScope.Channel()),
     ];
 
     private static RestResult AddRecipient(FakeRestRequest request)

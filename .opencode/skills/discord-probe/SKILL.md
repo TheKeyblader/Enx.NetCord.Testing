@@ -415,24 +415,28 @@ jq 'select(.kind=="run.end") | .identify'
   (le test d'architecture échoue, commentaires et chaînes exceptés). Le transport REST se simule par
   `HttpMessageInvoker` + `StubHandler` ; `ProbeConfiguration.FromPairs` remplace toute source de configuration ;
   les IDs de `Ids` et les jetons de `FakeTokens` sont synthétiques.
-- **Temps** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente REST (429, pacing, `Wait`). Un test
-  qui attend une frame d'un socket scripté passe par `GatewayFixture.RunAsync` ou `VirtualTimeTask.CompleteRealAsync`.
-  Un test qui joue le serveur passe par `ScriptedWebSocketConnection` / `ScriptedRawSocket` (`Push`, `PushClose`,
-  `OnSent`) ; le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**. Un nom de lambda `_`
-  seul est un paramètre : pas de `_ =` dedans.
-- **Jamais de course avec le pool** (détail : `probe.md`, « Tests ») : une réaction du serveur s'écrit avec
-  `socket.OnSent(n, …)`, **jamais** `Task.Run` puis `await WaitForSentAsync` ; une milliseconde réelle ne prouve pas
-  qu'un fil a tourné. Ce qui doit s'être produit avant que le temps passe est une condition (`mayAdvance:` de
-  `RunAsync`, l'horodatage est alors exact) ; une avance à la main attend que le minuteur existe
-  (`ObservedTimeProvider.Started`), pas seulement l'entrée du journal. Une course se démontre en forçant le retard
-  (pause temporaire au point suspect), puis se vérifie corrigée avec le même retard.
-- **Debug ET Release** : les suites se lancent dans les deux (les durées diffèrent).
+- **Temps** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente REST (429, pacing, `Wait`). Avec un
+  socket scripté, `VirtualTimeTask.CompleteRealAsync(tâche, transports.World)` (ce que fait `GatewayFixture.RunAsync`) :
+  l'horloge n'avance que quand l'outil a traité tout ce que le serveur a dit. Le serveur scripté répond **dans l'envoi**
+  du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
+  le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.
+  Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
+- **Avancer à la main** : avant l'avance, **tout** ce qui doit avoir eu lieu à l'instant courant est fait. Le minuteur
+  que l'avance doit déclencher est armé (`await fixture.Time.ArmedAsync(délai)` ; une entrée `gateway.wait` ne le prouve
+  pas, elle s'écrit avant le `Task.Delay`) **et** aucun autre fil n'a de travail horodaté en cours. Le minuteur armé ne
+  suffit que si aucun autre fil ne travaille : avec deux shards, attends aussi l'`op 2` du premier au journal
+  (`TestWait.UntilAsync`), sinon l'avance le date avec le second, ou le second réclame le créneau avant lui
+  (MP-TEST-07). Les horodatages sont alors exacts : pas de tolérance d'un pas.
+- **Jamais d'attente sans borne** : `TestWait.ReceivedAsync`, `WaitForSentAsync`, `ArmedAsync`, `.WaitAsync(TestWait.Guard)`.
+  Un journal ou une liste lus pendant qu'un autre fil écrit rendent une copie sous verrou (MP-TEST-05).
+- **Debug ET Release** : les suites se lancent dans les deux, et sous charge (`-e DOTNET_PROCESSOR_COUNT=1`), qui fait
+  sortir les courses.
 - **`IDENTIFY` multiples** : tout test qui en envoie plusieurs par la voie NetCord **sans faire avancer l'horloge
   virtuelle** crée sa fixture avec `spacing: TimeSpan.Zero` (`GatewayCaptureTests.Open` le fait par défaut) ; sinon
   l'attente ne finit jamais et l'hôte de test se bloque. Les tests de l'espacement (`IdentifySpacingTests`) avancent
   `fixture.Time` à la main et lisent `gateway.wait` (`wait_ms`) ; ils filtrent sur la cause `identify-spacing` (le complément
-  `identify-spacing-late` s'écrit à part) et attendent la tâche ou le minuteur avant chaque avance, jamais un
-  `SettleAsync` seul (il ne sert qu'à une assertion négative).
+  `identify-spacing-late` s'écrit à part) et attendent la tâche ou le minuteur armé avant chaque avance, jamais un
+  `SettleAsync` seul.
 - `new GatewayRuntime(…)` sans `IdentifyPacer` en crée un propre : c'est ce que font les tests.
 - **Un scénario REST se teste par `PlanReplica`** (`PlanReplica.cs`), le double d'un Discord qui répond à chaque
   étape par son attendu principal : un run complet doit tout apparier (`Mp02AScenarioTests`, une `Theory` sur
@@ -447,8 +451,6 @@ jq 'select(.kind=="run.end") | .identify'
 Un réveil perdu (tester la condition puis lire la version pour s'endormir) bloque `dotnet test` (l'horloge virtuelle ne
 bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 
-- **Un délai recalculé dans une boucle s'arrondit à la milliseconde supérieure** : `Task.Delay` et `WaitAsync` tronquent,
-  et la boucle ne rendrait plus la main.
 - **Une attente sur une capture passe par `HandleCapture.WaitUntilAsync(condition, délai, jeton)`**, qui lit la version **avant** d'évaluer
   la condition. Jamais `while (!condition) await WaitForChangeAsync(capture.Version, …)`. `WaitForChangeAsync(version, …)` ne s'appelle
   qu'avec une version lue avant la lecture de l'état (`CollectWindowAsync`) ; le test d'architecture (`LiveSessionIsolationTests`) la limite à

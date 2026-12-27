@@ -84,16 +84,20 @@ internal sealed record InviteDetails(
     InviteSnapshot Invite, GuildSnapshot Guild, ChannelSnapshot Channel, UserSnapshot? Inviter, UserSnapshot? TargetUser, int MemberCount, int PresenceCount);
 
 /// <summary>
-/// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>, M3-03). Not committed when the request reused an existing invite.
+/// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>). Not committed when the request reused an existing invite.
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Invite">The invite.</param>
 /// <param name="Inviter">The inviter, or <see langword="null"/>.</param>
-internal sealed record InviteCreated(long Number, InviteSnapshot Invite, UserSnapshot? Inviter) : StateChange(Number);
+internal sealed record InviteCreated(long Number, InviteSnapshot Invite, UserSnapshot? Inviter) : StateChange(Number)
+{
+    /// <summary>Gets the user whose stream the invite shows, set only on the fact queued for the Gateway (<c>target_user</c>).</summary>
+    public UserSnapshot? TargetUser { get; init; }
+}
 
 /// <summary>
-/// An invite was deleted by <c>DELETE /invites/{code}</c> (the Gateway turns it into <c>INVITE_DELETE</c>, M3-03). An invite that expires or
-/// that leaves with its channel is not announced (hypothesis, to confirm: <c>docs/parity/rest.md</c>, <c>DELETE /invites/{code}</c>).
+/// An invite was deleted (the Gateway turns it into <c>INVITE_DELETE</c>): by <c>DELETE /invites/{code}</c>, or with its channel, just before the
+/// <see cref="ChannelDeleted"/> (hypothesis, UR-088). An invite that expires is forgotten without a fact (hypothesis, UR-088).
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Invite">The invite as it was.</param>

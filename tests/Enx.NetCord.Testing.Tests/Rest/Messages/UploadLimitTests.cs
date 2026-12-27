@@ -68,6 +68,21 @@ public sealed class UploadLimitTests
     }
 
     [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("10003")]
+    public async Task SendMessageAsync_FileOverTheLimitToAnUnknownChannel_Returns404UnknownChannel()
+    {
+        // The channel is resolved before the body is measured: extrapolated, not observed on Discord.
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendMessageAsync(1UL, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
+
+        AssertError(exception, HttpStatusCode.NotFound, 10003);
+    }
+
+    [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     [Parity("40005")]
     public async Task ModifyMessageAsync_FileOverTheLimit_Returns413AndKeepsTheMessage()

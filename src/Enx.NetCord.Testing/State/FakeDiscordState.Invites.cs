@@ -229,7 +229,8 @@ internal sealed partial class FakeDiscordState
             && invite.TargetApplicationId == input.TargetApplicationId
             && (invite.MaxUses == 0 || invite.Uses < invite.MaxUses);
 
-    // Forgets the invites whose lifetime is over, without a fact: the expiry is not an event of the Gateway (hypothesis). Call only under the lock.
+    // Forgets the invites whose lifetime is over, without a fact: the docs announce a deleted invite, not an expired one, and the fake has no
+    // timer to tell it on time (hypothesis, UR-088). Call only under the lock.
     private void PurgeExpiredInvitesUnderLock(DateTimeOffset now)
     {
         List<string>? expired = null;
@@ -250,12 +251,25 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // Removes the invites of a channel that leaves the state. Called by RemoveChannelUnderLock only; publishes nothing.
-    private void RemoveInvitesOfChannelUnderLock(ulong channelId)
+    /// <summary>
+    /// Deletes the invites of a guild channel that is about to leave the state, in creation order, with one <see cref="InviteDeleted"/> each; those
+    /// already expired are forgotten without a fact, like everywhere else. The clock is read only when the channel has an invite. Call only under
+    /// the lock, before <see cref="RemoveChannelUnderLock"/> and the <see cref="ChannelDeleted"/>: an invite never outlives its channel, and the docs
+    /// send the event to the bots with a permission on the channel, which therefore still exists (hypothesis, UR-088).
+    /// </summary>
+    /// <param name="channelId">The channel.</param>
+    private void DeleteInvitesOfChannelUnderLock(ulong channelId)
     {
-        foreach (var code in _invites.Values.Where(invite => invite.ChannelId == channelId).Select(invite => invite.Code).ToArray())
+        if (!_invites.Values.Any(invite => invite.ChannelId == channelId))
         {
-            _invites.Remove(code);
+            return;
+        }
+
+        PurgeExpiredInvitesUnderLock(ReadClock());
+        foreach (var invite in _invites.Values.Where(invite => invite.ChannelId == channelId).OrderBy(invite => invite.Ordinal).ToArray())
+        {
+            _invites.Remove(invite.Code);
+            Publish(new InviteDeleted(NextChangeNumber(), invite.ToSnapshot()));
         }
     }
 

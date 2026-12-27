@@ -495,7 +495,7 @@ internal sealed class GatewaySession
         await DisposeQuietlyAsync(connected).ConfigureAwait(false);
     }
 
-    private async Task<List<CapturedFrame>> CollectWindowAsync(HandleCapture capture, CaptureMark mark, DispatchExpectation expectation, HashSet<string> scope, CancellationToken cancellationToken)
+    internal async Task<List<CapturedFrame>> CollectWindowAsync(HandleCapture capture, CaptureMark mark, DispatchExpectation expectation, HashSet<string> scope, CancellationToken cancellationToken)
     {
         var started = _runtime.Time.GetTimestamp();
         var lastActivity = started;
@@ -503,10 +503,10 @@ internal sealed class GatewaySession
         while (true)
         {
             _runtime.ThrowIfFailed();
-            // The closings and the clock are read before the frames: a window that ends on one of them holds every frame received before it.
-            var version = capture.Version;
-            var ended = capture.ClosesSince(mark).Count > 0;
+
+            // The clock is read before the frames: a window never closes on a list older than the instant that closes it.
             var now = _runtime.Time.GetTimestamp();
+            var version = capture.Version;
             var frames = capture.FramesSince(mark);
             var scoped = frames.Count(f => DispatchEvaluator.InScope(f, scope));
             if (scoped != scopedSeen)
@@ -517,7 +517,7 @@ internal sealed class GatewaySession
 
             var quiet = _runtime.Time.GetElapsedTime(lastActivity, now);
             var total = _runtime.Time.GetElapsedTime(started, now);
-            if (quiet >= expectation.Quiet || total >= expectation.Max || ended)
+            if (quiet >= expectation.Quiet || total >= expectation.Max || capture.ClosesSince(mark).Count > 0)
             {
                 return [.. frames];
             }
@@ -544,10 +544,10 @@ internal sealed class GatewaySession
         // skipped: they say which session the connection has.
         var skipped = new List<string>();
         RawEvent? received;
-        var window = new RawWindow(connection, wait, _runtime.Time);
+        var started = _runtime.Time.GetTimestamp();
         while (true)
         {
-            received = await window.NextAsync(cancellationToken).ConfigureAwait(false);
+            received = await connection.NextAsync(started, wait, cancellationToken).ConfigureAwait(false);
             if (received is RawEvent.Frame { Value: { Op: 0 } dispatch } raw && IsSkippable(expectation, raw))
             {
                 skipped.Add(dispatch.Type ?? "?");
@@ -631,11 +631,11 @@ internal sealed class GatewaySession
 
     private async Task CollectAsync(RawAction.Collect collect, RawGatewayConnection connection, ProbeStep step, List<Verdict> verdicts, CancellationToken cancellationToken)
     {
-        var window = new RawWindow(connection, collect.Duration, _runtime.Time);
+        var started = _runtime.Time.GetTimestamp();
         var seen = new JsonArray();
         while (true)
         {
-            var received = await window.NextAsync(cancellationToken).ConfigureAwait(false);
+            var received = await connection.NextAsync(started, collect.Duration, cancellationToken).ConfigureAwait(false);
             if (received is null)
             {
                 break;

@@ -13,7 +13,8 @@ internal sealed partial class FakeDiscordState
     /// message, and their memberships in the message's guild);</item>
     /// <item><see cref="ChannelCreated"/>, <see cref="ChannelUpdated"/>, <see cref="ChannelDeleted"/> of a group DM: its recipients;</item>
     /// <item><see cref="ReactionAdded"/>, <see cref="TypingStarted"/> with a membership: the user, for the <c>member.user</c> of the dispatch;</item>
-    /// <item><see cref="GuildUpdated"/>: the guild's roles, for the guild object of <c>GUILD_UPDATE</c>.</item>
+    /// <item><see cref="GuildUpdated"/>: the guild's roles, for the guild object of <c>GUILD_UPDATE</c>;</item>
+    /// <item><see cref="InviteCreated"/> with a target user: that user, for the <c>target_user</c> of <c>INVITE_CREATE</c>.</item>
     /// </list>
     /// Every other fact is returned as it is. Call only under the lock.
     /// </summary>
@@ -29,13 +30,15 @@ internal sealed partial class FakeDiscordState
         ReactionAdded { Member: not null } added => added with { User = UserOrNullUnderLock(added.UserId) },
         TypingStarted { Member: not null } typing => typing with { User = UserOrNullUnderLock(typing.UserId) },
         GuildUpdated updated => updated with { Roles = GuildRolesUnderLock(updated.Guild.Id) },
+        InviteCreated { Invite.TargetUserId: { } targetId } created => created with { TargetUser = UserOrNullUnderLock(targetId) },
         _ => change,
     };
 
     /// <summary>
     /// Whether a fact happened in a private channel the bot is not part of and is not one the bot is told about anyway (ADR 0014,
     /// amendment 14B, § 2): such a fact is committed and numbered, but not queued for the Gateway. The bot is told about its interactions
-    /// (<see cref="InteractionCreated"/>) and about ephemeral messages. A new fact tied to a channel belongs here. Call only under the lock.
+    /// (<see cref="InteractionCreated"/>) and about ephemeral messages. A new fact tied to a channel belongs here, unless a private channel can
+    /// never have it (an invite: <see cref="ResolveInvitableChannel"/> refuses the channel). Call only under the lock.
     /// </summary>
     private bool IsBotAbsentChannelFactUnderLock(StateChange change) => change switch
     {

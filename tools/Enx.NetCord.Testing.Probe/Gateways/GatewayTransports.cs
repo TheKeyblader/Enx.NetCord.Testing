@@ -56,10 +56,10 @@ internal interface IRawSocket : IAsyncDisposable
     void Abort();
 
     /// <summary>
-    /// The reader of the connection is over: it reads nothing more, and everything it read is journaled and queued. A real socket has
-    /// nothing to do; the offline tests learn from it that the closing of their scripted server has been taken in (MP-TEST-04).
+    /// The connection is done reading this socket (closing, abort, failure): every event it got is queued for the exchanges. The real socket
+    /// has nothing to do; a scripted one knows from it that its last message was handled.
     /// </summary>
-    void ReadingEnded()
+    void OnReadingEnded()
     {
     }
 }

@@ -399,8 +399,8 @@ internal sealed class GatewayRuntime
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        // Rounded up: Task.Delay cuts to whole milliseconds, so a complement under one would not wait at all, and the caller would spin until
-        // the clock moved (for ever on a clock that stands still).
+        // Rounded up to a whole millisecond: a delay truncates to milliseconds, so a shorter wait would end at once and the caller, which
+        // claims again after it, would spin until the clock moved (for ever on a virtual clock that only the caller's thread advances).
         var delay = Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds)), Time, stop.Token);
         try
         {

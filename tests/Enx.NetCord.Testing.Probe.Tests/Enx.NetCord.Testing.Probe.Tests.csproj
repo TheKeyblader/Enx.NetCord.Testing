@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../TestProject.props" />
+  <PropertyGroup>
+    <!-- Ends a hung test host and names the tests that were running (MP-TEST-03). -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)hang.runsettings</RunSettingsFilePath>
+  </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

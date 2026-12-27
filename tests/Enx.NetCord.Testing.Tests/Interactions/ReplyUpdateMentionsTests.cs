@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 
 /// <summary>
 /// M3-04D: a component on a reply of the bot makes that reply the message of the interaction, so the callback 7 and the edit of <c>@original</c>
-/// rebuild its mentions like the channel route: from the author the reply cites and the ping it asked for (hypothesis, UR-159).
+/// rebuild its mentions like the channel route: from the author the reply cites and the ping it asked for (hypothesis, UR-161).
 /// </summary>
 public sealed class ReplyUpdateMentionsTests
 {

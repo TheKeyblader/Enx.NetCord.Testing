@@ -5,7 +5,7 @@ namespace Enx.NetCord.Testing.Tests.State;
 
 /// <summary>
 /// M3-04D: a reply keeps the author it cites and whether it asked to ping them, and the edits that rebuild its mentions read both, not the
-/// replied-to message (hypothesis, UR-159).
+/// replied-to message (hypothesis, UR-161).
 /// </summary>
 public sealed class ReplyEditStateTests
 {

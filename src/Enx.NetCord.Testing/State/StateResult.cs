@@ -105,8 +105,9 @@ internal enum StateFailureKind
     CannotExecuteOnChannelType,
 
     /// <summary>
-    /// No emoji matches: <c>10014</c>, 404 by default. No operation yields it yet; the custom emojis (M4-REST-04A) will, and adding a
-    /// reaction with an unknown one answers 400 (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed, UR-014).
+    /// No emoji matches: <c>10014</c>, 404 by default. The reaction operations yield it, after the message, for a name that is no emoji; adding
+    /// a reaction answers 400 instead (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed, UR-014). The custom emojis (M4-REST-04A) will
+    /// also yield it for one that does not exist.
     /// </summary>
     UnknownEmoji,
 

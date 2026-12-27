@@ -18,8 +18,9 @@ public sealed class FakeDiscordRest
     /// </summary>
     /// <remarks>
     /// A request is eligible when the fake would otherwise have handled it. A request the fake refuses before that leaves the
-    /// effect armed: an unauthenticated request, a request whose path, query or body is invalid, and a request to a guild or a
-    /// channel that does not exist or that the bot cannot access.
+    /// effect armed: an unauthenticated request, a request whose path IDs, query or body are invalid, and a request to a guild or
+    /// a channel that does not exist or that the bot cannot access. An <c>emoji_name</c> segment that is not an emoji is only judged
+    /// when the request is handled, so such a request consumes the effect.
     /// </remarks>
     /// <param name="route">The exact operation key, <c>METHOD /template</c>, such as <c>GET /users/@me</c>.</param>
     /// <param name="effect">The effect to apply once.</param>

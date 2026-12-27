@@ -229,10 +229,10 @@ public sealed class GatewayHandleTests
     public async Task Connect_TheClosingBeforeReady_IsInconclusiveWithTheCodeAndTheStepsThatNeedTheHandleAreToo()
     {
         var fixture = new GatewayFixture();
-        fixture.Transports.Client = (spec, capture) => new ScriptedGatewayClient(capture, spec, (server, _) =>
+        fixture.Transports.Client = fixture.Client((server, _) =>
         {
-            server.OnSent(1, () => server.PushClose(4014, "Disallowed intent(s)"));
             server.Push(Wire.Hello());
+            server.WhenSent(1, () => server.PushClose(4014, "Disallowed intent(s)"));
         });
         var plan = GatewayFixture.Plan(s =>
         {
@@ -255,7 +255,8 @@ public sealed class GatewayHandleTests
     public async Task Connect_WhenNothingComesInWithTheUncompressedUrl_TheClientIsBuiltAgainWithTheZlibStream()
     {
         var fixture = new GatewayFixture();
-        fixture.Transports.Client = (spec, capture) => new ScriptedGatewayClient(capture, spec, (server, _) =>
+        // The first client built is the uncompressed one, refused; the second one is the zlib one.
+        fixture.Transports.Client = (spec, capture) => fixture.Client((server, _) =>
         {
             if (spec.Compression == GatewayCompressionMode.Uncompressed)
             {
@@ -263,9 +264,9 @@ public sealed class GatewayHandleTests
                 return;
             }
 
-            server.OnSent(1, () => server.Push(Wire.Ready()));
             server.Push(Wire.Hello());
-        });
+            server.WhenSent(1, () => server.Push(Wire.Ready()));
+        })(spec, capture);
         var plan = GatewayFixture.Plan(s =>
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);

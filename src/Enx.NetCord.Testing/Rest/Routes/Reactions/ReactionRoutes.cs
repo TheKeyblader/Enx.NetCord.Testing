@@ -18,18 +18,47 @@ internal static class ReactionRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}/reactions", ClearAll, ReactionValidators.ValidateMessageRoute),
-        RouteBinding.Of("GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}", ListUsers, ReactionValidators.ValidateList),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}", ClearEmoji, ReactionValidators.ValidateEmojiRoute),
-        RouteBinding.Of("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me", AddOwn, ReactionValidators.ValidateAddRoute),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me", RemoveOwn, ReactionValidators.ValidateEmojiRoute),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}", RemoveUser, ReactionValidators.ValidateUserRoute),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/{message_id}/reactions",
+            ClearAll,
+            ReactionValidators.ValidateMessageRoute,
+            scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
+            ListUsers,
+            ReactionValidators.ValidateList,
+            scope: RouteScope.Channel(),
+            queryReader: ReactionValidators.ReadWindow),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
+            ClearEmoji,
+            ReactionValidators.ValidateEmojiRoute,
+            scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
+            AddOwn,
+            ReactionValidators.ValidateEmojiRoute,
+            scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
+            RemoveOwn,
+            ReactionValidators.ValidateEmojiRoute,
+            scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}",
+            RemoveUser,
+            ReactionValidators.ValidateUserRoute,
+            scope: RouteScope.Channel()),
     ];
 
+    // The status of an unknown emoji differs: 400 to add a reaction (observed, UR-014), 404 to list or remove (not observed, UR-072).
     private static RestResult AddOwn(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionEmojiRoute>();
-        return NoContent(request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId));
+        var result = request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId);
+        return !result.IsSuccess && result.Failure.Kind == StateFailureKind.UnknownEmoji
+            ? DiscordError.UnknownEmojiOnAddReaction()
+            : NoContent(result);
     }
 
     private static RestResult RemoveOwn(FakeRestRequest request)

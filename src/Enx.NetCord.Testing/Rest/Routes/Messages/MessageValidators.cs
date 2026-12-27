@@ -10,6 +10,13 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 internal sealed record MessageRoute(ulong ChannelId, ulong MessageId);
 
 /// <summary>The validated query of <c>GET /channels/{channel_id}/messages</c>; at most one cursor is set (around, else after, else before).</summary>
+/// <param name="Limit">The number of messages, 1 to 100 (default 50).</param>
+/// <param name="Before">The exclusive upper bound, or <see langword="null"/>.</param>
+/// <param name="After">The exclusive lower bound, or <see langword="null"/>.</param>
+/// <param name="Around">The center, or <see langword="null"/>.</param>
+internal sealed record MessageWindow(int Limit, ulong? Before, ulong? After, ulong? Around);
+
+/// <summary>The validated route and query of <c>GET /channels/{channel_id}/messages</c> (see <see cref="MessageWindow"/>).</summary>
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="Limit">The number of messages, 1 to 100 (default 50).</param>
 /// <param name="Before">The exclusive upper bound, or <see langword="null"/>.</param>
@@ -24,7 +31,9 @@ internal sealed record BulkDeleteRequest(ulong ChannelId, IReadOnlyList<ulong> M
 
 /// <summary>
 /// Structural validators of the message routes (ADR 0005, step 3): no state is read. The generic parts live in
-/// <see cref="FormValidation"/> and <see cref="EmbedValidation"/>; only what is specific to messages stays here.
+/// <see cref="FormValidation"/> and <see cref="EmbedValidation"/>; only what is specific to messages stays here. The routes declare a scope,
+/// so the pipeline has parsed their IDs and query and resolved their channel before these run (amendments 05C and 05I): a body sent to an
+/// unknown or unreachable channel is never read.
 /// </summary>
 internal static class MessageValidators
 {
@@ -38,61 +47,46 @@ internal static class MessageValidators
     // SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS, IS_VOICE_MESSAGE, IS_COMPONENTS_V2: the bits Discord lets a client set on a new message.
     private const int CreatableFlags = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
 
-    /// <summary>Validates the route of <c>GET /channels/{channel_id}/messages</c> and its query.</summary>
+    /// <summary>Assembles the request of <c>GET /channels/{channel_id}/messages</c> from its channel and the query <see cref="ReadWindow"/> parsed.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="MessageListQuery"/> payload, or <c>50035</c>.</returns>
+    /// <returns>A <see cref="MessageListQuery"/> payload.</returns>
     public static RestValidation ValidateList(FakeRestRequest request)
     {
-        var channel = FormValidation.ValidateRouteSnowflake(request, "channel_id");
-        if (channel.IsInvalid)
-        {
-            return channel;
-        }
+        var window = request.GetQueryPayload<MessageWindow>();
+        return RestValidation.Valid(new MessageListQuery(request.Scope.Id, window.Limit, window.Before, window.After, window.Around));
+    }
 
-        var errors = new FormErrors();
+    /// <summary>Reads the query of <c>GET /channels/{channel_id}/messages</c>, judged before the channel (observed, UR-011).</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>A <see cref="MessageWindow"/>.</returns>
+    public static object ReadWindow(FakeRestRequest request, FormErrors errors)
+    {
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxLimit, errors);
         var around = FormValidation.ReadQuerySnowflake(request, "around", errors);
         var before = FormValidation.ReadQuerySnowflake(request, "before", errors);
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
-        if (!errors.IsEmpty)
-        {
-            return DiscordError.InvalidFormBody(errors);
-        }
 
         // The cursors are documented as mutually exclusive; Discord accepts several. Observed (UR-011, step 7.i, a probe that does not tell
         // "after alone" from every reading): after wins over before. That around wins over both is a hypothesis.
-        return RestValidation.Valid(new MessageListQuery(
-            (ulong)channel.Payload!,
+        return new MessageWindow(
             limit ?? DefaultLimit,
             around is null && after is null ? before : null,
             around is null ? after : null,
-            around));
+            around);
     }
 
-    /// <summary>Validates the <c>channel_id</c> and <c>message_id</c> of a route.</summary>
+    /// <summary>Assembles the route of a request on one message.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="MessageRoute"/> payload, or <c>50035</c>.</returns>
+    /// <returns>A <see cref="MessageRoute"/> payload.</returns>
     public static RestValidation ValidateMessageRoute(FakeRestRequest request)
-    {
-        var errors = new FormErrors();
-        var channelId = FormValidation.ReadRouteSnowflake(request, "channel_id", errors);
-        var messageId = FormValidation.ReadRouteSnowflake(request, "message_id", errors);
-        return errors.IsEmpty
-            ? RestValidation.Valid(new MessageRoute(channelId, messageId))
-            : DiscordError.InvalidFormBody(errors);
-    }
+        => RestValidation.Valid(ReadMessageRoute(request));
 
     /// <summary>Validates <c>POST /channels/{channel_id}/messages</c>: a JSON body, or a multipart one with <c>payload_json</c> and <c>files[n]</c>.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="CreateMessageInput"/> payload with a zero author (the handler sets the caller), <c>50035</c>, <c>50109</c> or <c>50006</c>.</returns>
     public static RestValidation ValidateCreate(FakeRestRequest request)
     {
-        var channel = FormValidation.ValidateRouteSnowflake(request, "channel_id");
-        if (channel.IsInvalid)
-        {
-            return channel;
-        }
-
         if (!MessageFormReaders.TryReadBody(request.Body, out var document, out var files, out var error))
         {
             return error;
@@ -144,7 +138,7 @@ internal static class MessageValidators
             }
 
             return RestValidation.Valid(new CreateMessageInput(
-                (ulong)channel.Payload!,
+                request.Scope.Id,
                 0,
                 content ?? string.Empty,
                 Tts: tts,
@@ -170,12 +164,6 @@ internal static class MessageValidators
     /// <returns>An <see cref="EditMessageInput"/> payload, <c>50035</c> or <c>50109</c>.</returns>
     public static RestValidation ValidateEdit(FakeRestRequest request)
     {
-        var route = ValidateMessageRoute(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
         if (!MessageFormReaders.TryReadBody(request.Body, out var document, out var files, out var error))
         {
             return error;
@@ -215,7 +203,7 @@ internal static class MessageValidators
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            var target = (MessageRoute)route.Payload!;
+            var target = ReadMessageRoute(request);
             return RestValidation.Valid(new EditMessageInput(
                 target.ChannelId,
                 target.MessageId,
@@ -238,12 +226,6 @@ internal static class MessageValidators
     /// <returns>A <see cref="BulkDeleteRequest"/> payload, <c>50035</c> or <c>50109</c>.</returns>
     public static RestValidation ValidateBulkDelete(FakeRestRequest request)
     {
-        var channel = FormValidation.ValidateRouteSnowflake(request, "channel_id");
-        if (channel.IsInvalid)
-        {
-            return channel;
-        }
-
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
             return error;
@@ -271,10 +253,13 @@ internal static class MessageValidators
             }
 
             return errors.IsEmpty && ids is not null
-                ? RestValidation.Valid(new BulkDeleteRequest((ulong)channel.Payload!, ids))
+                ? RestValidation.Valid(new BulkDeleteRequest(request.Scope.Id, ids))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
+
+    private static MessageRoute ReadMessageRoute(FakeRestRequest request)
+        => new(request.Scope.Id, request.GetRouteId("message_id"));
 
     // The nonce keeps the JSON type it was sent with: Discord gives a number back as a number (UR-011, step 8).
     private static (string? Nonce, bool Numeric, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)

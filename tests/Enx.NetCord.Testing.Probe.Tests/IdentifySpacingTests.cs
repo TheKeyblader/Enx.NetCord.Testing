@@ -108,7 +108,7 @@ public sealed class IdentifySpacingTests
     public async Task Send_AnIdentifyAfterTheLastOneOfAnotherScenarioOfTheSameLaunch_WaitsForTheSpacing()
     {
         // `run` creates a Gateway runtime per scenario and gives them one pacer: the last IDENTIFY of the first one still counts.
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        var time = new ObservedTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
         var pacer = new IdentifyPacer(time);
         var firstScenario = new GatewayFixture(pacer: pacer, time: time);
         var secondScenario = new GatewayFixture(pacer: pacer, time: time);
@@ -214,8 +214,7 @@ public sealed class IdentifySpacingTests
     [Fact(Timeout = 30_000)]
     public async Task Wait_WhenThePreviousIdentifyLeftLate_WaitsWhatIsStillMissing()
     {
-        var time = new ObservedTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
-        var fixture = new GatewayFixture(time: time);
+        var fixture = new GatewayFixture();
         var token = TestContext.Current.CancellationToken;
 
         // t = 0: "x" is claimed at once. "a" reserves the slot at 5.5 s and "b" the one at 11 s.
@@ -230,10 +229,10 @@ public sealed class IdentifySpacingTests
         await a.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.True(fixture.Runtime.CountIdentify());
 
-        // t = 11 s: the slot of "b" opens, but "a" left 3 s before: 2.5 s are missing. The test waits for the delay of "b" to have started:
-        // its journal entry comes before it, and an advance made in between would not count for that delay.
+        // t = 11 s: the slot of "b" opens, but "a" left 3 s before: 2.5 s are missing. The test waits for "b" to wait for them: the entry of
+        // the journal is written before the delay is armed, and an advance between the two would be lost.
         fixture.Time.Advance(TimeSpan.FromSeconds(3));
-        await TestWait.UntilAsync(() => time.Started(TimeSpan.FromSeconds(2.5)) > 0);
+        await fixture.Time.ArmedAsync(TimeSpan.FromSeconds(2.5));
         Assert.False(b.IsCompleted, "the gap to the IDENTIFY of a, which left late, is only 3 s");
 
         fixture.Time.Advance(TimeSpan.FromSeconds(2.4));
@@ -275,8 +274,7 @@ public sealed class IdentifySpacingTests
     [Fact(Timeout = 30_000)]
     public async Task Wait_ASmallComplement_IsWaitedButNotJournaled()
     {
-        var time = new ObservedTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
-        var fixture = new GatewayFixture(time: time);
+        var fixture = new GatewayFixture();
         var token = TestContext.Current.CancellationToken;
         await fixture.Runtime.WaitIdentifySpacingAsync("x", token);
         Assert.True(fixture.Runtime.CountIdentify());
@@ -288,10 +286,19 @@ public sealed class IdentifySpacingTests
         await a.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.True(fixture.Runtime.CountIdentify());
         fixture.Time.Advance(TimeSpan.FromSeconds(5.5) - TimeSpan.FromMilliseconds(0.5));
-        // The delay is a whole millisecond (a timer counts no less), started by the time the test sees it.
-        await TestWait.UntilAsync(() => time.Started(TimeSpan.FromMilliseconds(1)) > 0);
-        Assert.False(b.IsCompleted, "the 0.5 ms that are missing are still waited");
-        fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        // The 0.5 ms are waited on a timer of 1 ms. A delay of 0.5 ms ends at once: "b" then claimed again in a loop until the clock moved,
+        // on a thread of the pool, or on the very thread that was to move it (MP-TEST-03).
+        try
+        {
+            await fixture.Time.ArmedAsync(TimeSpan.FromMilliseconds(1));
+            Assert.False(b.IsCompleted, "the 0.5 ms that are missing are still waited");
+        }
+        finally
+        {
+            fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+        }
+
         await b.WaitAsync(TimeSpan.FromSeconds(10), token);
 
         Assert.DoesNotContain(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing-late");
@@ -308,23 +315,24 @@ public sealed class IdentifySpacingTests
             s.Step("A.connect", "two shards").Connect(bot);
         });
 
-        // The clock stands still until one shard has sent its IDENTIFY and the other has announced its wait: the first one is counted and
-        // stamped at the same instant, so the journal can be compared exactly (MP-TEST-07).
-        bool BothShardsReachedTheirIdentify() => Waits(fixture).Count > 0 && Identifies().Count > 0;
-        IReadOnlyList<DateTimeOffset> Identifies() =>
-        [
-            .. fixture.Journal.Of("gateway.frame")
-                .Where(f => f["op"]!.GetValue<int>() == 2)
-                .Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), CultureInfo.InvariantCulture)),
-        ];
-
-        var outcome = await fixture.RunAsync(plan, mayAdvance: BothShardsReachedTheirIdentify).WaitAsync(TimeSpan.FromSeconds(25), TestContext.Current.CancellationToken);
+        // The clock moves once, so the stamps of the journal are exact (a free-running clock moved between the claim of an IDENTIFY and its
+        // stamp, MP-TEST-07). Each shard sends from its own thread, so two things must have happened first: the wait of the second is armed, and
+        // the IDENTIFY of the first is in the journal. The armed timer alone does not say the first one, which reserved its slot before, is
+        // done: an advance would then stamp it with the second (a gap of 0), or let the second claim before it (a wait nobody advances).
+        var run = fixture.Runner().RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        await fixture.Time.ArmedAsync(Spacing);
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Any(f => f["op"]?.GetValue<int>() == 2));
+        fixture.Time.Advance(Spacing);
+        var outcome = await run.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Completed);
         var wait = Assert.Single(Waits(fixture));
         Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
-        var identifies = Identifies();
+        var identifies = fixture.Journal.Of("gateway.frame")
+            .Where(f => f["op"]!.GetValue<int>() == 2)
+            .Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), CultureInfo.InvariantCulture))
+            .ToList();
         Assert.Equal(2, identifies.Count);
-        Assert.True(identifies[1] - identifies[0] >= Spacing, "the shards are at least 5.5 s apart");
+        Assert.Equal(Spacing, identifies[1] - identifies[0]);
     }
 }
