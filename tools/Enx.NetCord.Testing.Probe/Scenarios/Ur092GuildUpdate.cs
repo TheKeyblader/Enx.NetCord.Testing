@@ -9,8 +9,6 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur092GuildUpdate : IProbeScenario
 {
-    private const string Description = "probe ur092";
-
     /// <inheritdoc />
     public string Id => "UR-092";
 
@@ -25,14 +23,23 @@ internal sealed class Ur092GuildUpdate : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "sets the description of $G1 to \"probe ur092\", then puts back what 0.a read (no description, or its text); a partial rerun (--steps) must include 0, or step 1 sends nothing"
+                "sets the description of $G1 to \"probe ur092 <run>\", then puts back what 0.a read (no description, or its text); after a hard stop, a timeout or a refused cleanup, the description may stay at the value of the run, and `sweep` does not find it; a partial rerun (--steps) must include 0, or step 1 sends nothing"
             )
         );
         scenario.Deviation(
             "0.a reads $G1 before the run changes it: its description is restored from there. Without a description, the capture fails and 0.a is inconclusive, as expected: the cleanup of step 1 alone empties it again"
         );
         scenario.Deviation(
-            "1: the request is sent to the guild ID that 0.a read, so that it is not sent when 0.a was not selected or failed; the value is \"probe ur092\" rather than the point's \"x\""
+            "1: the request is sent to the guild ID that 0.a read, so that it is not sent when 0.a was not selected or failed; the value is \"probe ur092 <run>\" rather than the point's \"x\", so that it differs from the one of an earlier run"
+        );
+        scenario.Deviation(
+            "1: the expectation only says that the answer has a description, it cannot compare with the value of the run: read \"description after the PATCH\" against \"description before the run\". \"no GUILD_UPDATE\" proves nothing if the PATCH changed nothing"
+        );
+        scenario.Deviation(
+            "1: after a timeout or a 5xx, the tool asks to undo step 1 with {\"description\":null}: when 0.a read a text, ignore that gesture (it would erase the text the cleanup of 0.a gives back) and check the description"
+        );
+        scenario.Deviation(
+            "0.a: the captured text is replaced by its alias everywhere in the .md summary; when it is short or common, the summary is garbled and the analysis reads the JSONL"
         );
 
         scenario.Step("0.connect", "connect the bot (GUILDS)").Connect(bot);
@@ -50,14 +57,15 @@ internal sealed class Ur092GuildUpdate : IProbeScenario
         scenario
             .Step("1", "change the description of the guild and read the raw GUILD_UPDATE")
             .Rest(HttpMethod.Patch, $"/guilds/{guildAsRead}")
-            .Json($$"""{"description": "probe ur092"}""")
+            .Json($$"""{"description": "probe ur092 <run>"}""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{guildAsRead}", $$"""{"description": null}""")
             .Expect(
                 Expect
                     .Status(200)
-                    .WithBody("description", Json.Is(Description))
+                    .WithBody("description", Json.Present)
                     .Or("description ignored by the guild", Expect.Status(200).WithBody("description", Json.Null))
             )
+            .Observe("description after the PATCH", "description")
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(g1)

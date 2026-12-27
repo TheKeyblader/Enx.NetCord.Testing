@@ -265,7 +265,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
   ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
   valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
-  court ni un texte courant (un nom de guilde, par exemple) sans nécessité. **Une liste d'ID se rend par
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité (quand la restauration l'impose, le
+  résumé `.md` peut en être brouillé : l'analyse lit alors le JSONL). **Une liste d'ID se rend par
   indices** : une étape par position (`roles[0]`, `roles[1]`…), chacune avec son `Cleanup` qui redonne
   l'élément ; la position absente est `inconclusive`, et ce qui dépasse le nombre d'étapes se déclare en
   `Cost.Destructive` (UR-019).

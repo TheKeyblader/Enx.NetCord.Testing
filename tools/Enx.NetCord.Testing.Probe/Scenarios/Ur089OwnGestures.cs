@@ -35,6 +35,9 @@ internal sealed class Ur089OwnGestures : IProbeScenario
         scenario.Deviation(
             "1: the typing is not replayed, UR-017 step 4.0 does it (run UR-017 --steps 0,4); it does not check member, which the analysis reads in the TYPING_START frame of that step"
         );
+        scenario.Deviation(
+            "1: UR-017 step 4.0 judges a silence after 2 s, not the 10 s of the point: before concluding that TYPING_START is absent, read the frames that follow in the JSONL"
+        );
         scenario.Deviation("2 and 3: a silence is judged after 10 s, the time the point gives");
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES, reactions and typing)").Connect(bot);

@@ -40,14 +40,13 @@ public sealed class Ur092ScenarioTests
     [Fact(Timeout = 30_000)]
     public async Task RunAsync_GuildWithADescription_EmptiesItThenGivesTheTextBack()
     {
-        var harness = await RunAsync(TestContext.Current.CancellationToken);
+        var harness = await RunAsync(TestContext.Current.CancellationToken, arrange: replica =>
+            replica.Overrides["0.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","description":"the former text"}""")
+        );
 
         Assert.Equal("match", harness.Verdicts()["0.a"]);
-        Assert.Equal("""{"description":"probe ur092"}""", harness.Request("1").Body);
-        var restored = RestoredDescriptions(harness);
-        Assert.Equal(2, restored.Length);
-        Assert.Null(restored[0]);
-        Assert.NotNull(restored[1]);
+        Assert.Equal("""{"description":"probe ur092 101500"}""", harness.Request("1").Body);
+        Assert.Equal([null, "the former text"], RestoredDescriptions(harness));
     }
 
     [Fact(Timeout = 30_000)]

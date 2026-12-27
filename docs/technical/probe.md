@@ -292,6 +292,21 @@ du texte lu, l'étape 1 inscrit la remise à `null` ; le déroulement à l'enver
 texte, et sans texte seule la remise à `null` existe. L'étape 1 vise l'ID de guilde **capturé** par
 0.a (`{guildAsRead}`) : si la lecture n'a pas eu lieu (échec, `--steps` sans 0), rien n'est envoyé.
 
+Limites d'UR-092 :
+
+- Après un timeout ou un 5xx de l'étape 1, la console demande de la défaire par
+  `{"description":null}` (« Restes signalés »). Si 0.a a lu un texte, **ignorer ce geste** (il
+  effacerait le texte que le nettoyage de 0.a rend) et vérifier la description.
+- Après un arrêt brutal, un timeout ou un nettoyage refusé, la description peut rester à la valeur
+  du run ; `sweep` ne la retrouve pas.
+- Le texte capturé devient un alias substitué partout dans le résumé `.md` : court ou courant, il le
+  brouille, et l'analyse lit alors le JSONL.
+- La valeur envoyée porte `<run>`, pour différer de celle d'un run précédent. L'attendu REST ne peut
+  donc pas la comparer (seul le corps d'une requête remplace `<run>`) : il dit seulement qu'une
+  description est rendue, et une ancienne description conservée y vaut `match`. L'analyse compare
+  les relevés « description after the PATCH » et « description before the run ». « no
+  GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé.
+
 ### Attendus
 
 - `Expect.Status(n)` puis `Code`, `FieldError(path, code, message?)`, `FieldErrorPresent`,
@@ -760,7 +775,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
-| UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu |
+| UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
 avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
