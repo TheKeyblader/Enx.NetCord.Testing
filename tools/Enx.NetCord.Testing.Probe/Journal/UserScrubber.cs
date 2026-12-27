@@ -193,7 +193,7 @@ internal sealed partial class UserScrubber
             scalar.GetValueKind() is not (JsonValueKind.String or JsonValueKind.Number)
             || text is "absent" or ""
             || (leaf.Groups["leaf"].Value == "discriminator" && text == "0");
-        return harmless ? null : "<profile " + leaf.Groups["leaf"].Value + ">";
+        return harmless ? null : Placeholder(leaf.Groups["leaf"].Value);
     }
 
     /// <summary>
@@ -204,11 +204,22 @@ internal sealed partial class UserScrubber
         QuotedProfileValue()
             .Replace(text, match =>
             {
-                var value = JsonNode.Parse(match.Groups["value"].Value);
-                return ProfileMask(match.Groups["path"].Value, value) is { } mask
-                    ? match.Groups["before"].Value + match.Groups["path"].Value + match.Groups["separator"].Value + mask
-                    : match.Value;
+                var path = match.Groups["path"].Value;
+                string? mask;
+                try
+                {
+                    mask = ProfileMask(path, JsonNode.Parse(match.Groups["value"].Value));
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+                {
+                    // Quoted like a value but not JSON ("C:\d", a raw line break, 007): it cannot be judged, so it is masked.
+                    mask = Placeholder(ProfilePath().Match(path).Groups["leaf"].Value);
+                }
+
+                return mask is null ? match.Value : match.Groups["before"].Value + path + match.Groups["separator"].Value + mask;
             });
+
+    private static string Placeholder(string field) => "<profile " + field + ">";
 
     private const string ProfileFields = "username|global_name|discriminator|avatar|banner|accent_color|email|nick|display_name";
 

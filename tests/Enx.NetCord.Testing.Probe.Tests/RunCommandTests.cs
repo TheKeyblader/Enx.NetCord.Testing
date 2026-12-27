@@ -165,6 +165,15 @@ public sealed class RunCommandTests
         Assert.Equal(line, new Journal.UserScrubber().ScrubText(line));
     }
 
+    [Theory]
+    [InlineData("body avatar: \"C:\\d\" instead of absent", "body avatar: <profile avatar> instead of absent")]
+    [InlineData("200, username = \"two\nlines\"", "200, username = <profile username>")]
+    [InlineData("200, accent_color = 007", "200, accent_color = <profile accent_color>")]
+    public void ScrubText_ProfileValueThatIsNotJson_IsMasked(string line, string expected)
+    {
+        Assert.Equal(expected, new Journal.UserScrubber().ScrubText(line));
+    }
+
     [Fact]
     public async Task RunAsync_Declined_IsRefusedBeforeAnyScenarioRequest()
     {
