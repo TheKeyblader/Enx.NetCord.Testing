@@ -337,7 +337,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             .Step("7.b", "the bot leaves $G2")
             .Rest(HttpMethod.Delete, $"/users/@me/guilds/{invited}")
             .Expect(Expect.Status(204))
-            .ExpectDispatches(handle, window => window.Scope(g2).InOrder(left).Window(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(15)));
+            .ExpectDispatches(handle, window => window.Scope(g2).InOrder(left).Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
 
         scenario
             .Step("7.c", "read the commands of $G2 after the departure")
@@ -450,6 +450,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
                     .WithBody("permissions[0].id", Json.Is(g2))
                     .WithBody("permissions[0].permission", Json.Is(false))
                     .Or("no override is recorded (11.g2 not done or not saved): its silence proves nothing", Expect.Status(404).Code(10066))
+                    .Or("the application is not authorized (was step 9 done?)", Expect.Status(403).Code(50001))
                     .Or("another override than @everyone switched off (read the body)", Expect.Status(200))
             )
             .Observe("command permissions", "permissions");

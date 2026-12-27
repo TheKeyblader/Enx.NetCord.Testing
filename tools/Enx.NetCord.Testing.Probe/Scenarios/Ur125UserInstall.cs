@@ -59,6 +59,9 @@ internal sealed class Ur125UserInstall : IProbeScenario
         scenario.Deviation(
             "data.resolved and the group DM fields of the resolved channel are keyed by ID: they are observed, the analysis reads them"
         );
+        scenario.Deviation(
+            "6.run: the silence about $Second has no witness (a click without the message and the reaction also matches): confirm by hand that both were made"
+        );
 
         scenario.Costs(
             Cost.Destructive(
@@ -419,7 +422,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
         scenario
             .Step("6.run", "UR-139 3, 7: $Second writes, reacts and clicks in that DM")
             .Human(
-                $"As $Second, in the DM with $Operator: write any message, add a reaction to the message of the bot, check whether typing / offers /probe-ur125 to you (note it: UR-139 7), then click 'Probe: click me'.",
+                $"As $Second, in the DM with $Operator: write any message, add a reaction to the message of the bot, check whether typing / offers /probe-ur125 to you (note it: UR-139 7), then click 'Probe: click me'. Note that you did write and react: nothing tells the tool.",
                 HumanCompletion.Component(PairButton).By(HumanActor.Second).In(pair)
             )
             .Capture("id", out var sixth)

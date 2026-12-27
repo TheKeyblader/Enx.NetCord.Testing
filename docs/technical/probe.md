@@ -1167,7 +1167,10 @@ témoin à clé `"0"` de la limite de followups est le groupe `3`.
 
 **DM entre les deux comptes** : son ID est pris sur `5.run`. `5.a` juge le silence du message
 public, `6.run` que ni le message, ni la réaction, ni la saisie de `$Second` n'arrivent au bot,
-`6.a` l'éphémère (`EphemeralToTheBot`, comme `2.a`). `7.run` juge les deux `channel.recipients` du
+`6.a` l'éphémère (`EphemeralToTheBot`, comme `2.a`). Le silence de `6.run` **n'a pas de témoin** : un
+clic de `$Second` sans message ni réaction rend aussi `match`. L'utilisateur note que les deux gestes
+ont été faits (la consigne le demande, la `Deviation` le rappelle au résumé) ; sans cette note, le
+verdict ne prouve que le clic. `7.run` juge les deux `channel.recipients` du
 group DM.
 
 **Permissions du bot** (`3.run`, et `10.run` d'UR-135) : la fenêtre n'exclut que les quatre droits

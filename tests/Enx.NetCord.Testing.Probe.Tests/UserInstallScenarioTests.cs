@@ -458,6 +458,19 @@ public sealed class UserInstallScenarioTests
         Assert.Equal("inconclusive", run.Fixture.Verdicts()["8.click"]);
     }
 
+    [Fact]
+    public async Task Ur135_WhenOnlyAGuildDeleteArrivesDuring8_IsAMismatchThatNamesIt()
+    {
+        var payloads = Ur135Payloads();
+        payloads[4] = GuildDelete(152);
+
+        var run = await PlayAsync("UR-135", payloads, Ur135Rest);
+
+        Assert.Equal("mismatch", run.Fixture.Verdicts()["8.run"]);
+        var alternative = run.Fixture.Expectations("8.run").Single()["alternative"]!.GetValue<string>();
+        Assert.StartsWith("a GUILD_DELETE without the return of the bot", alternative, StringComparison.Ordinal);
+    }
+
     // The steps that read what a gesture changed are not sent without it.
     private static void AssertNotSent(Run run, params string[] steps)
     {
