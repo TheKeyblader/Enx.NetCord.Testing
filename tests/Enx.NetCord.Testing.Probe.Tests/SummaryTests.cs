@@ -50,7 +50,13 @@ public sealed class SummaryTests
         Assert.Contains("| match |", summary);
         Assert.Contains("- {channel}: deleted", summary);
         Assert.DoesNotMatch(@"\d{17,}", summary);
-        Assert.DoesNotContain("## Differences", summary);
+        // A conforming run cannot conclude two steps: 24.h (the bot cannot create the media channel) and 12.c (not automated),
+        // which the section lists once it exists.
+        Assert.DoesNotContain("— mismatch:", summary);
+        var differences = summary[summary.IndexOf("## Differences", StringComparison.Ordinal)..].Split("\n## ")[0];
+        Assert.Contains("- **24.h** — inconclusive:", differences);
+        Assert.Contains("- **12.c** — inconclusive: not automated", differences);
+        Assert.Equal(3, differences.Split("- **").Length);
     }
 
     [Fact]

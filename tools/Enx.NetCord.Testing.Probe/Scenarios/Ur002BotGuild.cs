@@ -22,7 +22,7 @@ internal sealed class Ur002BotGuild : IProbeScenario
     public void Describe(ScenarioBuilder scenario)
     {
         var g1 = scenario.Guild("G1");
-        var g2 = scenario.Guild("G2");
+        var g2 = scenario.GuildWithoutBot("G2");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
 
         scenario.Deviation("the guild the bot joins and leaves is $G2 (the guild it is not a member of), which is in the whitelist");

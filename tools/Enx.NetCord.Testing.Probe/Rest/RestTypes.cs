@@ -27,7 +27,58 @@ internal sealed record ProbeRestRequest(
     bool Expect429 = false,
     IReadOnlySet<int>? ExpectedStatuses = null,
     bool IsCleanup = false
-);
+)
+{
+    /// <summary>
+    /// Called with a 2xx response <b>before</b> its <c>rest</c> entry is journaled, so that the caller records what the request
+    /// created (and how to remove it) even when the entry cannot be written (the redaction fuse, a full disk). A transport that
+    /// does not journal may ignore it: the caller applies the response again when it gets it, and records it once.
+    /// </summary>
+    public Action<ProbeRestResponse>? OnSuccess { get; init; }
+
+    /// <summary>Told by the transport how far the request went, for a caller whose send throws.</summary>
+    public SendTrace? Trace { get; init; }
+}
+
+/// <summary>
+/// How far one request went: held by the transport, left, or answered. A transport that tells nothing leaves the doubt, and so
+/// does a request that left and got no answer.
+/// </summary>
+internal sealed class SendTrace
+{
+    private enum State
+    {
+        Untold,
+        Held,
+        Left,
+        Answered,
+    }
+
+    private State _state;
+    private int _status;
+
+    /// <summary>The transport has the request (or its next attempt) and has not sent it.</summary>
+    public void Held() => _state = State.Held;
+
+    /// <summary>An attempt is leaving.</summary>
+    public void Left() => _state = State.Left;
+
+    /// <summary>The attempt got this status.</summary>
+    public void Answered(int status) => (_state, _status) = (State.Answered, status);
+
+    /// <summary>
+    /// False only when the request surely changed nothing: the run stopped on it (<see cref="ProbeAbortException"/>: a 401, a
+    /// spent budget), it never left, or Discord refused it (a 3xx or a 4xx).
+    /// </summary>
+    public bool MayHaveTakenEffect(Exception exception) =>
+        exception is not ProbeAbortException
+        && _state switch
+        {
+            State.Held => false,
+            State.Answered => _status is < 300 or >= 500,
+            _ => true,
+        };
+}
 
 /// <summary>Why a request did not produce a response.</summary>
 internal enum RestFailure
@@ -67,6 +118,19 @@ internal sealed record ProbeRestResponse(
     long JournalSeq = 0
 )
 {
+    /// <summary>The body as a document, or <see langword="null"/> when it is empty or not JSON.</summary>
+    public static JsonNode? ParseBody(string text)
+    {
+        try
+        {
+            return text.Length == 0 ? null : JsonNode.Parse(text);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null; // Not JSON: the raw text stays available.
+        }
+    }
+
     /// <summary>A response that is a failure.</summary>
     public static ProbeRestResponse Failed(RestFailure failure, string reason, int attempts = 0, int status = 0) =>
         new(status, new Dictionary<string, string>(), string.Empty, null, 0, attempts, failure, reason);

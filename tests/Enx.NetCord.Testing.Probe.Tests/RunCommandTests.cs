@@ -52,7 +52,7 @@ public sealed class RunCommandTests
     public async Task RunAsync_Confirmed_WritesTheJournalAndTheSummaryAndCleansUp()
     {
         using var directory = new TempDirectory();
-        var (services, console, transport, session) = Create(directory.Path, answers: "y");
+        var (services, console, transport, session) = Create(directory.Path, answers: "UR-004");
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
 
@@ -60,7 +60,7 @@ public sealed class RunCommandTests
         Assert.True(session.Disposed);
         Assert.Contains("bot: probe-bot", console.Text);
         Assert.Contains("guild $G1: Probe Guild", console.Text);
-        Assert.Equal("Run UR-004? [y/N] ", Assert.Single(console.Prompts));
+        Assert.Equal("Type \"UR-004\" to confirm: ", Assert.Single(console.Prompts));
         var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
         Assert.StartsWith("UR-004-20261203T101500Z", Path.GetFileName(journalPath));
         var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
@@ -110,6 +110,71 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_ProfileScalarsReadByPath_AreMaskedInTheSummaryAndTheConsoleButNotInTheJournal()
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-903", s =>
+            s.Step("1", "read the current user")
+                .Rest(HttpMethod.Get, $"/users/@me/profile-probe")
+                .Expect(
+                    Expect
+                        .Status(200)
+                        .WithBody("avatar", Json.AbsentOrNull)
+                        .WithBody("discriminator", Json.Is("0"))
+                        .WithBody("global_name", Json.Null)
+                        .Or("renamed", Expect.Status(200).WithBody("user.username", Json.Is("someone")))
+                )
+                .Observe("email", "email")
+                .Observe("display name", "global_name")
+                .Observe("verified", "verified")
+        );
+        const string body =
+            """{"avatar":"a_0123456789abcdef","discriminator":"4821","global_name":"Zz Display","email":"zz@example.org","verified":true,"user":{"username":"zz_login"}}""";
+        var (services, console, _, _) = Create(
+            directory.Path,
+            request => request.Path == "/users/@me/profile-probe" ? Replies.Json(200, body) : Preflight(request),
+            scenarios: [scenario],
+            answers: "y"
+        );
+
+        var code = await ProbeApp.RunAsync(["run", "UR-903"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
+        var journal = File.ReadAllText(journalPath);
+        var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
+        foreach (var value in new[] { "a_0123456789abcdef", "4821", "Zz Display", "zz@example.org", "zz_login" })
+        {
+            Assert.Contains(value, journal);
+            Assert.DoesNotContain(value, summary);
+            Assert.DoesNotContain(value, console.Text);
+        }
+
+        Assert.Contains("body avatar: <profile avatar> instead of", console.Text);
+        Assert.Contains("discriminator = <profile discriminator>", summary);
+        Assert.Contains("email: `\"<profile email>\"`", summary.Replace("\\u003C", "<").Replace("\\u003E", ">"));
+        Assert.Contains("verified: `true`", summary);
+    }
+
+    [Theory]
+    [InlineData("discriminator = \"0\", global_name = null, avatar = absent")]
+    [InlineData("400, code 50035, errors.nick: BASE_TYPE_BAD_TYPE \"Could not interpret \\\"123\\\" as string.\"")]
+    [InlineData("name = \"probe-channel\", type = 0")]
+    public void ScrubText_ValuesThatIdentifyNobody_AreKept(string line)
+    {
+        Assert.Equal(line, new Journal.UserScrubber().ScrubText(line));
+    }
+
+    [Theory]
+    [InlineData("body avatar: \"C:\\d\" instead of absent", "body avatar: <profile avatar> instead of absent")]
+    [InlineData("200, username = \"two\nlines\"", "200, username = <profile username>")]
+    [InlineData("200, accent_color = 007", "200, accent_color = <profile accent_color>")]
+    public void ScrubText_ProfileValueThatIsNotJson_IsMasked(string line, string expected)
+    {
+        Assert.Equal(expected, new Journal.UserScrubber().ScrubText(line));
+    }
+
+    [Fact]
     public async Task RunAsync_Declined_IsRefusedBeforeAnyScenarioRequest()
     {
         using var directory = new TempDirectory();
@@ -121,6 +186,22 @@ public sealed class RunCommandTests
         Assert.Contains("was not confirmed", console.Text);
         Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
         Assert.False(Directory.Exists(directory.Path) && Directory.GetFiles(directory.Path).Length > 0);
+    }
+
+    [Theory]
+    [InlineData("y", ExitCodes.Completed)]
+    [InlineData("n", ExitCodes.Refused)]
+    public async Task RunAsync_ScenarioWithoutCosts_AsksYesOrNo(string answer, int expected)
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-904", s => s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}"));
+        var (services, console, transport, _) = Create(directory.Path, scenarios: [scenario], answers: answer);
+
+        var code = await ProbeApp.RunAsync(["run", "UR-904"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, code);
+        Assert.Equal("Run UR-904? [y/N] ", Assert.Single(console.Prompts));
+        Assert.Equal(expected == ExitCodes.Completed, transport.Requests.Any(r => r.Path == $"/channels/{Ids.CH1}"));
     }
 
     [Fact]
@@ -283,7 +364,7 @@ public sealed class RunCommandTests
                 request.Method == HttpMethod.Patch && request.Path == $"/channels/{Ids.TempChannel}"
                     ? throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.")
                     : Preflight(request),
-            answers: "y"
+            answers: "UR-004"
         );
 
         var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
@@ -299,7 +380,7 @@ public sealed class RunCommandTests
     public async Task RunAsync_StepsSelection_RunsOnlyThoseSteps()
     {
         using var directory = new TempDirectory();
-        var (services, _, transport, _) = Create(directory.Path, answers: "y");
+        var (services, _, transport, _) = Create(directory.Path, answers: "UR-004");
 
         var code = await ProbeApp.RunAsync(
             ["run", "UR-004", "--steps", "5", "--out", directory.Path],

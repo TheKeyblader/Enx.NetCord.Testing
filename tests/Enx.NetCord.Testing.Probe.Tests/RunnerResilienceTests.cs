@@ -119,7 +119,7 @@ public sealed class RunnerResilienceTests
     [Fact]
     public async Task RunAsync_CreationCutShortAfterTheRequestLeft_ReportsTheLostResourceAndTheSweepGesture()
     {
-        // The handler wrote the response to the journal, the fuse stopped the run: the caller never got the ID.
+        // A transport that throws without having told the response: the caller never got the ID.
         var (runner, memory, transport) = Create(request =>
             request.Method == HttpMethod.Post && request.Path == $"/guilds/{Ids.G1}/channels"
                 ? throw new RedactionFailureException("a token shape was still present")

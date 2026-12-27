@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -68,6 +69,44 @@ internal static class Preflight
 
         var flags = application["flags"] is JsonValue flagValue && flagValue.TryGetValue<long>(out var f) ? f : 0;
         return new PreflightResult(user["id"]?.ToString() ?? string.Empty, user["username"]?.ToString() ?? "?", applicationId, flags, ids);
+    }
+
+    /// <summary>
+    /// Refuses the launch when the bot is not where a chosen plan needs it: a guild the plan requires that
+    /// <c>GET /users/@me/guilds</c> does not list would turn every step into a wasted request, and a guild the plan needs
+    /// without the bot (<c>$G2</c>) that lists it would let the steps written to be refused act on it.
+    /// </summary>
+    public static void RequireGuilds(ProbeConfiguration configuration, IReadOnlyList<ProbePlan> plans, PreflightResult bot)
+    {
+        foreach (var plan in plans)
+        {
+            if (GuildProblem(configuration, plan, bot) is { } problem)
+            {
+                throw new ProbeRefusalException(problem);
+            }
+        }
+    }
+
+    /// <summary>Why the guilds of the bot do not fit the plan, or <see langword="null"/>; <c>doctor</c> reports it, <c>run</c> refuses it.</summary>
+    public static string? GuildProblem(ProbeConfiguration configuration, ProbePlan plan, PreflightResult bot)
+    {
+        foreach (var key in plan.GuildsWithBot)
+        {
+            if (configuration.Get(key) is { } id && !bot.GuildIds.Contains(id))
+            {
+                return $"the bot is not a member of ${key["Guilds:".Length..]}, which {plan.Id} needs: invite it, then run again.";
+            }
+        }
+
+        foreach (var key in plan.GuildsWithoutBot)
+        {
+            if (configuration.Get(key) is { } id && bot.GuildIds.Contains(id))
+            {
+                return $"the bot is a member of ${key["Guilds:".Length..]}, which {plan.Id} needs without the bot: remove it from that guild, then run again.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Sends a GET as the bot and returns the JSON body; throws a refusal on any failure.</summary>
