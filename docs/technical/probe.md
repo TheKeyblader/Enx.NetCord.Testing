@@ -817,10 +817,11 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
 - **Ce que l'analyse ne voit plus** : les index (`members[1]`, `presences[0]`) et les comptes de
   dispatchs ne portent que sur le bot et les `Users:*`. `member_count` et les champs qui ne sont
   pas ces listes restent tels que reçus.
-- **Non couvert** : un dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un
-  tiers (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de
-  la liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit
-  de vrais membres de `$G1`).
+- **Limite connue (tâche MP-01T)** : des données de tiers peuvent encore entrer au journal. Un
+  dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un tiers
+  (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de la
+  liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit de
+  vrais membres de `$G1`).
 
 ## Journal
 
