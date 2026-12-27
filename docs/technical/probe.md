@@ -853,7 +853,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
 | UR-010 | 4 (le bot ne crée pas de salon media, refus de 0.e, même dans la `$G1` actuelle). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | 0.e (alternative « a bot cannot create a media channel (observed, UR-010) ») ; 1.b si la guilde a NEWS. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») |
-| UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
+| UR-011 | 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 4.c, 7.j, 7.k, 10.c à 10.e, 11, 12.a et 12.b n'ont jamais été observés |
 | UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
@@ -935,21 +935,27 @@ UR-014 : le `10014` du fake vaut 400 au `PUT` (observé) et 404 au `GET` et aux 
 (hypothèse, UR-072) : les étapes 9.a à 9.d attendent 404 et nomment 400 ; 9.e à 9.h attendent que
 le message inconnu passe avant la forme de l'emoji (`10008`).
 
-UR-011, étapes ajoutées : 7.j et 7.k départagent les fenêtres de `after` (curseur éloigné,
-`limit=3`) ; 11 déroule UR-129 ; 12.a déroule UR-159 avec un corps **JSON** de 26 214 446 octets
-(25 Mio de `content` et l'enveloppe), faute de multipart. `plan` l'affiche `<'a' x 26214400>`
-(`PlanRenderer.Abbreviate`), le journal le tronque (`BodySanitizer` : `truncated`, `length`, les
-1 024 premiers caractères). UR-160 est aux étapes 11.a et 11.b d'UR-014.
+UR-011, étapes ajoutées : 0.e envoie deux pièces jointes pour 4.c ; 7.j et 7.k départagent les
+fenêtres de `after` (curseur éloigné, `limit=3`) ; 11 déroule UR-129 ; 12.a envoie un corps **JSON**
+de 26 214 446 octets (25 Mio de `content` et l'enveloppe) à côté de 12.b. UR-160 est aux étapes
+11.a et 11.b d'UR-014.
 
-**Lire 12.a.** Un 404 sur un corps JSON ne prouve pas l'ordre pour un envoi multipart : UR-159
-reste ouvert jusqu'à 12.b (MP-04C). Un refus en amont peut couper la connexion pendant l'envoi :
-l'étape est alors `inconclusive` avec la raison `network error: …` (`HandlerRestTransport`),
-indice de ce refus. Un envoi de plus de 30 s (`AttemptTimeout`) la rend `inconclusive` avec
-`timeout: …`.
+**Lire 4.c.** L'édition ne liste que la première des deux pièces jointes de 0.e : l'attendu (le
+fake) est la première gardée et la seconde retirée. L'alternative « the attachment the list omits
+is kept too » dit que la liste ne retire rien.
 
-Relances ciblées : `--steps 0,7,10` (UR-011, ce que la première exécution laissait ouvert),
-`--steps 11` (UR-129), `--steps 12` (UR-159) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140),
-`--steps 11` (UR-160).
+**Lire 12.** 12.b est la procédure d'UR-159 (`ProbeFile.Generated`, 26 214 401 octets) ; 12.a ne
+prouve rien d'un envoi multipart. Le corps n'est pas dans le journal : `ProbeHttpHandler` écrit
+`payload_json` et, par fichier, le nom, le type et la taille (12.b) ; `BodySanitizer` tronque celui
+de 12.a (`truncated`, `length`, les 1 024 premiers caractères), que `plan` affiche
+`<'a' x 26214400>` (`PlanRenderer.Abbreviate`). Un refus en amont peut couper la connexion pendant
+l'envoi : l'étape est alors `inconclusive` avec la raison `network error: …`
+(`HandlerRestTransport`), indice de ce refus. Un envoi plus long qu'`AttemptTimeout` (30 s) plus
+1 s par Mio de corps (55 s ici) la rend `inconclusive` avec `timeout: …`.
+
+Relances ciblées : `--steps 0,4.c,7,10` (UR-011, ce que la première exécution laissait ouvert ;
+4.c seule : `--steps 0.e,4.c`), `--steps 11` (UR-129), `--steps 12` (UR-159 ; 12.b seule :
+`--steps 12.b`) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140), `--steps 11` (UR-160).
 
 **UR-005 et UR-041** demandent à l'opérateur de lancer la commande temporaire `/probe-…` dans le
 salon temporaire : l'application n'a pas d'*Interactions Endpoint URL* (sinon rien n'arrive sur la
@@ -1079,10 +1085,9 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 
 ## À implémenter
 
-- **MP-04B, MP-04C** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
+- **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
   UR-017 3.d, UR-001 7, UR-023 2), qui remplacent leur `NotAutomated` **sans toucher à leur
-  attendu** ; pièce jointe d'UR-011 4.c et envoi multipart d'UR-011 12.b, avec
-  `StepBuilder.Files`. Un `INTERACTION_CREATE` arrive quels que soient les intents. Deux étapes que la **garde** (ADR 0015, § 7) interdit
+  attendu**. Un `INTERACTION_CREATE` arrive quels que soient les intents. Deux étapes que la **garde** (ADR 0015, § 7) interdit
   à l'outil et qu'un geste humain seul peut faire : UR-003 2.b (`POST /users/@me/channels` vers le bot
   lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire), 19.b et
   19.c (expulser et bannir l'utilisateur `1`, cas 9 d'UR-132). Les

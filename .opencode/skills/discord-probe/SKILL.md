@@ -258,7 +258,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   libellé est ce que lit l'analyse dans « {…} has no value » quand la précondition manque (UR-011 0.b). Ajouter à
   l'étape de précondition une alternative qui dit le geste (`empty DM: write to the bot from the operator account`).
 - **Corps énorme** (limite de taille) : `ProbeJson.FromLiteral` avec une suite d'un même caractère : `plan`
-  l'abrège, le journal le tronque à 1 024 caractères ; au-delà de 30 s d'envoi, l'étape est `inconclusive`.
+  l'abrège, le journal le tronque à 1 024 caractères ; au-delà de 30 s d'envoi plus 1 s par Mio, l'étape est
+  `inconclusive`.
 - **Références** : `Guild("G1")`, `Channel("CH2")`, `User("Operator")`, `Application`, `Bot`,
   `Unknown` (l'ID `1`) donnent des `Ref`. `TempTextChannel(guild, "ur004", replaces: "CH1")` crée le
   salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (le plan affiche `replaces

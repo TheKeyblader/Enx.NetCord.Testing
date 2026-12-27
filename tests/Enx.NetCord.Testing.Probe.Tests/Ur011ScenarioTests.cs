@@ -21,7 +21,11 @@ public sealed class Ur011ScenarioTests
     private static readonly string Announcement = Sf(25);
     private static readonly string Enforced = Sf(31);
 
-    private static readonly string[] NotAutomated = ["4.c", "9.g", "12.b"];
+    private static readonly string Attached = Sf(4);
+    private static readonly string Kept = Sf(5);
+    private static readonly string Removed = Sf(6);
+
+    private static readonly string[] NotAutomated = ["9.g"];
 
     private const string Scheme = "Scheme \"x\" is not supported. Scheme must be one of ('http', 'https').";
 
@@ -84,6 +88,8 @@ public sealed class Ur011ScenarioTests
             "0.b" => Replies.Json(200, $$"""[{"id":"{{Theirs}}","author":{"id":"{{Ids.Operator}}"} }]"""),
             "0.c" => Replies.Json(200, $$"""{"id":"{{Message}}"}"""),
             "0.d" => Replies.Json(200, $$"""{"id":"{{Throwaway}}"}"""),
+            "0.e" => Replies.Json(200, $$"""{"id":"{{Attached}}","attachments":[{"id":"{{Kept}}"},{"id":"{{Removed}}"}]}"""),
+            "4.c" => Replies.Json(200, $$"""{"id":"{{Attached}}","attachments":[{"id":"{{Kept}}","filename":"probe-kept.txt"}]}"""),
             "1.a" => Form(("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message")),
             "1.b" => Form(("embeds", "MAX_EMBED_SIZE_EXCEEDED", "Embed size exceeds maximum size of 6000")),
             "1.c" => Form(
@@ -105,7 +111,7 @@ public sealed class Ur011ScenarioTests
             "4.a" => Error(403, 50005, "Cannot edit a message authored by another user"),
             "4.b" => Error(400, 50006, "Cannot send an empty message"),
             "4.d" => Form(("attachments.0", "ATTACHMENT_NOT_FOUND", "Attachment data not found")),
-            "5" or "12.a" => Error(404, 10003, "Unknown Channel"),
+            "5" or "12.a" or "12.b" => Error(404, 10003, "Unknown Channel"),
             "7.a" or "7.b" or "7.c" or "7.d" or "7.e" or "7.f" or "7.g" => Replies.Json(
                 200,
                 $$"""{"id":"{{Pagination[request.Step[2] - 'a']}}"}"""
@@ -254,15 +260,87 @@ public sealed class Ur011ScenarioTests
         Assert.True(rendered.Length < 40_000, $"{rendered.Length} characters");
     }
 
-    [Fact]
-    public async Task RunAsync_Ur011_WhenDiscordJudgesTheSizeFirst_12aIsAMismatchThatNamesIt()
+    [Theory]
+    [InlineData("12.a")]
+    [InlineData("12.b")]
+    public async Task RunAsync_Ur011_WhenDiscordJudgesTheSizeFirst_Step12IsAMismatchThatNamesIt(string step)
     {
         var harness = await RunAsync(
-            request => request.Step == "12.a" ? Error(413, 40005, "Request entity too large") : Conforming(request),
+            request => request.Step == step ? Error(413, 40005, "Request entity too large") : Conforming(request),
             "12"
         );
 
-        Assert.Equal("size judged before the channel", harness.AlternativeOf("12.a"));
+        Assert.Equal("size judged before the channel", harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task RunAsync_Ur011Step4c_ListsTheFirstAttachmentOnly()
+    {
+        var harness = await RunAsync(Conforming, "0", "4.c");
+
+        Assert.Equal(["probe-kept.txt", "probe-removed.txt"], harness.Request("0.e").Files.Select(f => f.Name));
+        Assert.Equal($$"""{"attachments":[{"id":"{{Kept}}"}]}""", harness.Request("4.c").Body);
+        Assert.EndsWith($"/messages/{Attached}", harness.Request("4.c").Path, StringComparison.Ordinal);
+        Assert.Equal("match", harness.Verdicts()["4.c"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_Ur011Step4c_WhenTheOmittedAttachmentStays_IsAMismatchThatNamesIt()
+    {
+        var harness = await RunAsync(
+            request =>
+                request.Step == "4.c"
+                    ? Replies.Json(200, $$"""{"attachments":[{"id":"{{Kept}}"},{"id":"{{Removed}}"}]}""")
+                    : Conforming(request),
+            "0",
+            "4.c"
+        );
+
+        Assert.Equal("the attachment the list omits is kept too", harness.AlternativeOf("4.c"));
+    }
+
+    [Fact]
+    public async Task Ur011Step12b_ThroughTheRealHandler_SendsTheWholeFileAndJournalsOnlyItsNameAndSize()
+    {
+        var plan = ScenarioPlans.Build(new Ur011Messages());
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var journal = new MemoryJournal(time: time);
+        var configuration = Ids.Configuration();
+        var runtime = new RestRuntime(
+            journal.Redactor,
+            new ProbeCredentials(journal.Redactor, FakeTokens.Bot()),
+            TargetPolicy.From(configuration),
+            "DiscordBot (https://example.com, 1.0.0)"
+        )
+        {
+            Journal = journal.Writer,
+        };
+        long sent = 0;
+        var stub = new StubHandler(message =>
+        {
+            sent = message.Content!.ReadAsByteArrayAsync().GetAwaiter().GetResult().LongLength;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("""{"code":10003,"message":"Unknown Channel"}"""),
+            };
+        });
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
+        var step = plan.Steps.Single(s => s.Number == "12.b");
+        var request = Execution.RequestFactory.Build(
+            step.Request!,
+            step.Number,
+            new Execution.RunState(configuration, "101500"),
+            journal.Redactor,
+            step.Expectation
+        );
+
+        var response = await transport.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(404, response.Status);
+        Assert.True(sent > 25 * 1024 * 1024 + 1, $"{sent} bytes sent");
+        Assert.True(journal.Text.Length < 10_000, $"{journal.Text.Length} characters journaled");
+        var file = journal.Of("rest").Single()["request_body"]!["files"]![0]!;
+        Assert.Equal(25 * 1024 * 1024 + 1, file["size"]!.GetValue<int>());
     }
 
     [Fact]
