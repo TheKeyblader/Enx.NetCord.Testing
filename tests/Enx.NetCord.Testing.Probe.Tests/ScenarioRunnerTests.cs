@@ -33,21 +33,42 @@ public sealed class ScenarioRunnerTests
     private static ProbeRestResponse Nsfw(bool value) =>
         Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0,"nsfw":{{(value ? "true" : "false")}}}""");
 
+    private const string GuildTypeList = "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21).";
+
+    private static ProbeRestResponse ListOfTen() => Replies.FormError("type", "BASE_TYPE_CHOICES", GuildTypeList);
+
+    /// <summary>The steps MP-UR004E and MP-UR004D added (14 and later), which a partial rerun selects alone.</summary>
+    internal static readonly string[] LaterSteps = ["14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"];
+
+    private static bool IsLater(string step) => LaterSteps.Contains(step.Split('.')[0]);
+
     /// <summary>
-    /// The answers the scenario expects of UR-004: the fake's, which follows what was observed (2026-12-03) and guesses the
-    /// rest (MP-UR004B, MP-UR004C: PAR-ERR-03F and PAR-ERR-03G). The step number says which question is asked.
+    /// The answers the scenario expects of UR-004: the fake's (after PAR-ERR-03H). Steps 1 to 13 are written by hand, the step
+    /// number saying which question is asked; the later steps are answered by their main expectation (<see cref="PlanReplica"/>).
     /// </summary>
     internal static ProbeRestResponse Conforming(ProbeRestRequest request)
     {
         var body = request.Body ?? string.Empty;
         var path = request.Path;
+        // The replica keeps one error per field, and these steps expect two on the name.
+        if (request.Step is "16.a" or "16.b")
+        {
+            return Replies.FormErrors(("name", EmptyName), ("type", [("BASE_TYPE_CHOICES", GuildTypeList)]));
+        }
+
+        if (!request.IsCleanup && IsLater(request.Step))
+        {
+            return new PlanReplica(ScenarioPlans.Build(new Ur004PatchChannel()), Ids.Configuration()).Answer(request);
+        }
+
         if (request.Method == HttpMethod.Post && path == $"/guilds/{Ids.G1}/channels")
         {
             return request.Step switch
             {
                 "11.a" => Replies.Json(201, $$"""{"id":"{{Ids.VoiceChannel}}","type":2}"""),
                 "12.a" or "12.f" => Replies.FormErrors(("name", EmptyName)),
-                "12.b" or "12.g" => CannotExecute(),
+                "12.b" => CannotExecute(),
+                "12.g" => ListOfTen(),
                 "12.d" or "12.e" => EnumCoerce("99"),
                 _ => Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""),
             };
@@ -80,29 +101,26 @@ public sealed class ScenarioRunnerTests
 
         return request.Step switch
         {
-            "1.d" or "6.e" or "6.f" or "6.g" or "6.h" or "6.i" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
-            "2.a" or "7.d" or "7.e" or "13.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."),
+            "1.d" or "6.e" or "6.f" or "6.g" or "6.h" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
+            "2.a" or "7.f" or "7.g" or "13.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."),
+            "7.d" or "7.e" => ListOfTen(),
             "2.b" => Replies.FormError("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist"),
             "5" => Replies.FormErrors(
                 ("name", EmptyName),
                 ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")])
             ),
-            "6.a" => Nsfw(true),
+            "6.a" or "6.i" => Nsfw(true),
             "6.b" or "6.c" or "11.c" => Replies.FormErrors(("name", EmptyName)),
             "6.d" => Nsfw(false),
-            "6.j" => Replies.FormErrors(("name", EmptyName), ("rate_limit_per_user", [("NUMBER_TYPE_COERCE", "Value \"x\" is not int.")])),
+            "6.j" => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int."),
             "7.a" or "7.b" => EnumCoerce("99"),
-            "7.c" => EnumCoerce("x"),
-            "7.f" => EnumCoerce("21"),
-            "7.g" => EnumCoerce("6"),
-            "7.h" or "7.i" => ChannelOfType(Ids.TempChannel, 0),
-            "7.j" => EnumCoerce("+0"),
-            "7.k" => EnumCoerce(" 0"),
+            "7.c" => Replies.FormError("type", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32."),
+            "7.h" or "7.i" or "7.j" or "7.k" => ChannelOfType(Ids.TempChannel, 0),
             "10" or "10.b" => Replies.FormError("with_counts", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
             "10.c" => Replies.FormError("with_localizations", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
             "11.b" or "11.e" => NotChangeable(),
             "11.d" => ChannelOfType(Ids.VoiceChannel, 2),
-            "11.f" => Replies.FormError("video_quality_mode", "BASE_TYPE_CHOICES", "Value must be one of (1, 2)."),
+            "11.f" => Replies.FormError("video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."),
             "13.b" => ChannelOfType(Ids.TempChannel, 0),
             _ when body.Contains("-1") => Replies.FormError(
                 "rate_limit_per_user",
@@ -154,7 +172,7 @@ public sealed class ScenarioRunnerTests
             "101500",
             steps,
             "1.0.0+test",
-            "none (61 requests, about 31 s, 0 IDENTIFY)",
+            "none (122 requests, about 61 s, 0 IDENTIFY)",
             new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" },
             Ids.Bot
         );
@@ -173,19 +191,31 @@ public sealed class ScenarioRunnerTests
         Assert.True(outcome.Completed);
 
         // Every step matches, but 12.c, which the tool cannot perform (a bot has no group DM).
-        Assert.Equal(plan.Steps.Count - 1, outcome.Counts["match"]);
-        Assert.Equal(1, outcome.Counts["inconclusive"]);
         var verdicts = harness
             .Journal.Of("step.end")
             .ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
         Assert.Equal("inconclusive", verdicts["12.c"]);
         Assert.All(verdicts.Where(v => v.Key != "12.c"), v => Assert.True(v.Value is "match", $"step {v.Key}: {v.Value}"));
+        Assert.Equal(plan.Steps.Count - 1, outcome.Counts["match"]);
+        Assert.Equal(1, outcome.Counts["inconclusive"]);
         Assert.Empty(outcome.CleanupFailures);
 
-        // Reverse order of creation: the voice channel, the DM, the temporary channel. The two creations that Discord
-        // refused left nothing to delete.
+        // Reverse order of creation: the channels of steps 24 and 16, the voice channel, the DM, the temporary channel. The
+        // creations that Discord refused left nothing to delete.
         var cleanups = harness.Journal.Of("cleanup");
-        Assert.Equal(["/channels/{voice}", "/channels/{dm}", "{channel}"], cleanups.Select(c => c["resource"]!.GetValue<string>()));
+        Assert.Equal(
+            [
+                "/channels/{media}",
+                "/channels/{forum}",
+                "/channels/{stage}",
+                "/channels/{category}",
+                "/channels/{voiceOfTen}",
+                "/channels/{voice}",
+                "/channels/{dm}",
+                "{channel}",
+            ],
+            cleanups.Select(c => c["resource"]!.GetValue<string>())
+        );
         Assert.All(cleanups, c => Assert.Equal("deleted", c["outcome"]!.GetValue<string>()));
         Assert.Equal($"/channels/{Ids.VoiceChannel}", harness.Transport.Requests[^3].Path);
         Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^2].Path);
@@ -193,6 +223,27 @@ public sealed class ScenarioRunnerTests
         Assert.Equal($"/channels/{Ids.TempChannel}", harness.Transport.Requests[^1].Path);
         Assert.True(harness.Transport.Requests[^1].IsCleanup);
         Assert.Equal("run.end", harness.Journal.Entries[^1]["kind"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task RunAsync_Ur004_TheLaterStepsRunAlone_AndCreateWhatTheyNeed()
+    {
+        var harness = Create(Conforming);
+
+        var outcome = await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings(LaterSteps),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(harness.Journal.Of("step.start").Count(), outcome.Counts["match"]);
+        Assert.Empty(outcome.CleanupFailures);
+
+        // Neither the DM of step 4 nor the voice channel of step 11 is needed, and the invalid PATCH of the guild restores nothing.
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path == "/users/@me/channels");
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "cleanup" && r.Method != HttpMethod.Delete);
+        Assert.Equal("""{"name":"x","verification_level":99}""", Assert.Single(harness.Transport.Requests, r => r.Step == "22.b").Body);
     }
 
     [Fact]

@@ -338,7 +338,6 @@ public sealed class RawBodyAndOptionalCaptureTests
     [InlineData("6.f", "any non-zero number is true")]
     [InlineData("6.g", "1.0 is the number 1")]
     [InlineData("6.h", "any non-zero number is true")]
-    [InlineData("6.i", "the text is a boolean")]
     public async Task Ur004_NsfwValuesThatAreRefused_AcceptanceIsANamedAlternative(string step, string label)
     {
         await AssertMatchAsync(step, Form("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."));
@@ -355,6 +354,36 @@ public sealed class RawBodyAndOptionalCaptureTests
     [InlineData("7.k", """{"type":" 0"}""")]
     [InlineData("11.c", """{"name":"","type":0}""")]
     [InlineData("11.f", """{"video_quality_mode":99}""")]
+    [InlineData("14.a", """{"nsfw":"x","rate_limit_per_user":"x"}""")]
+    [InlineData("14.b", """{"name":"","nsfw":"x"}""")]
+    [InlineData("15.b", """{"nsfw":"false"}""")]
+    [InlineData("15.c", """{"nsfw":"True"}""")]
+    [InlineData("15.d", """{"nsfw":"1"}""")]
+    [InlineData("15.e", """{"nsfw":"yes"}""")]
+    [InlineData("16.a", """{"name":"","type":1}""")]
+    [InlineData("16.b", """{"name":"","type":1}""")]
+    [InlineData("16.d", """{"type":1}""")]
+    [InlineData("16.e", """{"video_quality_mode":"x"}""")]
+    [InlineData("17.a", """{"type":3}""")]
+    [InlineData("17.i", """{"type":-1}""")]
+    [InlineData("18.a", """{"type":true}""")]
+    [InlineData("18.b", """{"type":[]}""")]
+    [InlineData("18.c", """{"type":{}}""")]
+    [InlineData("18.d", """{"type":99.0}""")]
+    [InlineData("18.e", """{"type":1e3}""")]
+    [InlineData("18.f", """{"type":4294967296}""")]
+    [InlineData("18.g", """{"type":""}""")]
+    [InlineData("19.a", """{"type":"-0"}""")]
+    [InlineData("19.b", """{"type":" 0 "}""")]
+    [InlineData("19.c", """{"type":"0_0"}""")]
+    [InlineData("19.d", """{"type":"0.0"}""")]
+    [InlineData("20.a", """{"name":"probe-ur004-type-3-101500","type":3}""")]
+    [InlineData("20.d", """{"name":"probe-ur004-type-21-101500","type":21}""")]
+    [InlineData("21.a", """{"default_auto_archive_duration":99}""")]
+    [InlineData("21.b", """{"default_sort_order":99}""")]
+    [InlineData("21.c", """{"default_forum_layout":99}""")]
+    [InlineData("23", """{"name":"","rate_limit_per_user":"x"}""")]
+    [InlineData("24.b", """{"type":0}""")]
     public async Task Ur004_TheNewSteps_SendTheBodyExactlyAsWritten(string step, string body)
     {
         var (runner, _, transport) = Create(ScenarioRunnerTests.Conforming);
@@ -369,28 +398,141 @@ public sealed class RawBodyAndOptionalCaptureTests
     }
 
     [Fact]
-    public async Task Ur004_Step6j_AConversionErrorThatCutsTheValidation_IsANamedAlternative()
+    public async Task Ur004_Step6j_TheConversionAloneIsExpected_TheGatheredAnswerIsANamedAlternative()
     {
         const string coerce = "Value \"x\" is not int.";
 
+        await AssertMatchAsync("6.j", Replies.FormErrors(("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])));
         await AssertNamedAlternativeAsync(
             "6.j",
-            Replies.FormErrors(("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])),
-            "the conversion error cuts the validation"
-        );
-        await AssertNamedAlternativeAsync(
-            "6.j",
-            Replies.FormErrors(("name", [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")])),
-            "only the constraints are judged"
+            Replies.FormErrors(
+                ("name", [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")]),
+                ("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])
+            ),
+            "name and conversion gathered (the fake before PAR-ERR-03H)"
         );
     }
 
     [Theory]
-    [InlineData("7.c", "NUMBER_TYPE_COERCE", "Value \"x\" is not int.", "a number is expected")]
-    [InlineData("7.d", "ENUM_TYPE_COERCE", "Value \"1\" is not a valid enum value.", "type 1 is outside the enumeration")]
-    [InlineData("7.e", "ENUM_TYPE_COERCE", "Value \"11\" is not a valid enum value.", "type 11 is outside the enumeration")]
-    [InlineData("7.f", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 21 is in the enumeration")]
-    [InlineData("7.g", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 6 is in the enumeration")]
+    [InlineData(
+        "6.i",
+        "nsfw",
+        "BOOLEAN_TYPE_CONVERT",
+        "Must be either true or false.",
+        "the text is refused (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData(
+        "7.c",
+        "type",
+        "ENUM_TYPE_COERCE",
+        "Value \"x\" is not a valid enum value.",
+        "not an enum value (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData(
+        "7.d",
+        "type",
+        "BASE_TYPE_CHOICES",
+        "Value must be one of (0,).",
+        "the list of what this channel may be (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData("7.e", "type", "ENUM_TYPE_COERCE", "Value \"11\" is not a valid enum value.", "outside the enumeration")]
+    [InlineData(
+        "7.f",
+        "type",
+        "ENUM_TYPE_COERCE",
+        "Value \"21\" is not a valid enum value.",
+        "outside the enumeration (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData("7.g", "type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5).", "guild with NEWS")]
+    [InlineData(
+        "7.j",
+        "type",
+        "ENUM_TYPE_COERCE",
+        "Value \"+0\" is not a valid enum value.",
+        "a sign is refused (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData(
+        "7.k",
+        "type",
+        "ENUM_TYPE_COERCE",
+        "Value \" 0\" is not a valid enum value.",
+        "a space is refused (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData(
+        "11.f",
+        "video_quality_mode",
+        "BASE_TYPE_CHOICES",
+        "Value must be one of (1, 2).",
+        "the restricted list (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData(
+        "16.d",
+        "type",
+        "CHANNEL_TYPE_CHANGE_INVALID",
+        "This channel's type cannot be changed",
+        "the type cannot be changed (the fake before PAR-ERR-03H)"
+    )]
+    [InlineData("18.d", "type", "NUMBER_TYPE_COERCE", "Value \"99\" is not int32.", "the value is quoted differently")]
+    [InlineData(
+        "21.a",
+        "default_auto_archive_duration",
+        "ENUM_TYPE_COERCE",
+        "Value \"99\" is not a valid enum value.",
+        "an enumeration like type"
+    )]
+    [InlineData("24.b", "type", "BASE_TYPE_CHOICES", "Value must be one of (4,).", "the list of what this channel may be")]
+    public async Task Ur004_AFormerOrOtherAnswerOfAField_IsANamedAlternative(
+        string step,
+        string field,
+        string code,
+        string message,
+        string label
+    )
+    {
+        await AssertNamedAlternativeAsync(step, Form(field, code, message), label);
+    }
+
+    [Fact]
+    public async Task Ur004_Step22b_TheCutAndTheGatheredAnswersOfAnEnumCoerceAreNamedAlternatives()
+    {
+        var level = ("verification_level", new[] { ("ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.") });
+        var name = ("name", new[] { ("BASE_TYPE_BAD_LENGTH", "Must be between 2 and 100 in length.") });
+
+        await AssertNamedAlternativeAsync(
+            "22.b",
+            Replies.FormErrors(level),
+            "an enumeration like type: the conversion error cuts the validation"
+        );
+        await AssertNamedAlternativeAsync("22.b", Replies.FormErrors(level, name), "an enumeration like type, gathered with the name");
+    }
+
+    [Theory]
+    [InlineData("20.b")]
+    [InlineData("23")]
+    [InlineData("24.c")]
+    public async Task Ur004_ACreationOfTheLaterSteps_ThatDiscordAccepts_IsDeletedAtTheEnd(string step)
+    {
+        var (runner, _, transport) = Create(request =>
+            request.Step == step ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":13}""") : ScenarioRunnerTests.Conforming(request)
+        );
+
+        await runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings([Number(step)]),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Contains(transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.Dm}");
+    }
+
+    [Theory]
+    [InlineData("7.c", "NUMBER_TYPE_COERCE", "Value \"x\" is not int.", "another error on type")]
+    [InlineData(
+        "7.f",
+        "ENUM_TYPE_COERCE",
+        "Value \"21\" is not a valid enum value.",
+        "outside the enumeration (the fake before PAR-ERR-03H)"
+    )]
     public async Task Ur004_TheTypesOfTheErratum_TheOtherReadingOfTheEnumerationIsANamedAlternative(
         string step,
         string code,
@@ -411,11 +553,13 @@ public sealed class RawBodyAndOptionalCaptureTests
     }
 
     [Theory]
-    [InlineData("7.j", "a sign is tolerated")]
-    [InlineData("7.k", "a space is tolerated")]
-    public async Task Ur004_TheSignedOrSpacedStringsOfTheType_AcceptanceIsANamedAlternative(string step, string label)
+    [InlineData("7.j")]
+    [InlineData("7.k")]
+    [InlineData("19.a")]
+    [InlineData("19.b")]
+    public async Task Ur004_TheSignedOrSpacedStringsOfTheType_AreExpectedToBeRead(string step)
     {
-        await AssertNamedAlternativeAsync(step, Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""), label);
+        await AssertMatchAsync(step, Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""));
     }
 
     [Fact]
@@ -443,11 +587,6 @@ public sealed class RawBodyAndOptionalCaptureTests
             "11.e",
             Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."),
             "the list of what this channel may be"
-        );
-        await AssertNamedAlternativeAsync(
-            "11.f",
-            Form("video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."),
-            "an enumeration like type"
         );
     }
 

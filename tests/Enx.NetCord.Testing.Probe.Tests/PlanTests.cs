@@ -115,6 +115,56 @@ public sealed class PlanTests
                 "12.g",
                 "13.a",
                 "13.b",
+                "14.a",
+                "14.b",
+                "15.a",
+                "15.b",
+                "15.c",
+                "15.d",
+                "15.e",
+                "16.a",
+                "16.b",
+                "16.c",
+                "16.d",
+                "16.e",
+                "17.a",
+                "17.b",
+                "17.c",
+                "17.d",
+                "17.e",
+                "17.f",
+                "17.g",
+                "17.h",
+                "17.i",
+                "18.a",
+                "18.b",
+                "18.c",
+                "18.d",
+                "18.e",
+                "18.f",
+                "18.g",
+                "19.a",
+                "19.b",
+                "19.c",
+                "19.d",
+                "20.a",
+                "20.b",
+                "20.c",
+                "20.d",
+                "21.a",
+                "21.b",
+                "21.c",
+                "22.a",
+                "22.b",
+                "23",
+                "24.a",
+                "24.b",
+                "24.c",
+                "24.d",
+                "24.e",
+                "24.f",
+                "24.g",
+                "24.h",
             ],
             plan.Steps.Select(s => s.Number)
         );
@@ -170,10 +220,10 @@ public sealed class PlanTests
 
         // 2 for the temporary channel, 51 requests of steps (12.c sends none), 8 cleanups of steps: the DM, the voice channel and
         // the six creations of step 12, which only run if Discord created the channel after all (an upper bound).
-        Assert.Equal(61, summary.Requests);
+        Assert.Equal(122, summary.Requests);
         Assert.Equal(0, summary.Identify);
         Assert.False(summary.RequiresTypedConfirmation);
-        Assert.StartsWith("none (61 requests, about 31 s, 0 IDENTIFY)", summary.Describe());
+        Assert.StartsWith("none (122 requests, about 61 s, 0 IDENTIFY)", summary.Describe());
     }
 
     [Fact]
@@ -405,7 +455,7 @@ public sealed class PlanTests
         Assert.Equal(0, code);
         Assert.Contains("UR-004", console.Text);
         Assert.Contains("requires  Channels:CH2  Guilds:G1  Users:Operator", console.Text);
-        Assert.Contains("none (61 requests", console.Text);
+        Assert.Contains("none (122 requests", console.Text);
     }
 
     [Fact]
