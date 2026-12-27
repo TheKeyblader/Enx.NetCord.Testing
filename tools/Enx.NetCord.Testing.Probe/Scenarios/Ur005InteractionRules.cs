@@ -43,7 +43,10 @@ internal sealed class Ur005InteractionRules : IProbeScenario
         // Gesture A: everything that needs one live interaction.
         scenario
             .Step("1.run", "gesture A: the operator runs the command")
-            .Human($"In Discord, open {room} and run {command}. A reply only you can see will appear.", HumanCompletion.Command(command).In(room))
+            .Human(
+                $"In Discord, open {room} and run {command}. A reply only you can see will appear.",
+                HumanCompletion.Command(command).In(room)
+            )
             .Capture("id", out var a)
             .CaptureSecret("token", "interaction-token", out var tokenA);
 

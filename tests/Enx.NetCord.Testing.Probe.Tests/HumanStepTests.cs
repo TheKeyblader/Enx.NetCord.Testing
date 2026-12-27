@@ -97,6 +97,37 @@ public sealed class HumanStepTests
         Assert.Contains("Users:Second", Plan(HumanActor.Second).Requires);
     }
 
+    private static ProbePlan ChannelPlan() =>
+        GatewayFixture.Plan(s =>
+        {
+            var channel = s.Channel("CH1");
+            var bot = s.Gateway("bot", GatewayIntents.Guilds);
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("1", "a message")
+                .Human($"Write in {channel}", HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE")).In(channel));
+        });
+
+    [Fact]
+    public async Task Human_GestureInAnotherChannel_IsIgnoredToldAndStillWaitedFor()
+    {
+        var elsewhere = Message(10, Ids.Operator).Replace(Ids.CH1, Ids.CH2, StringComparison.Ordinal);
+        var (fixture, said) = Fixture(elsewhere, Message(11, Ids.Operator));
+
+        await fixture.RunAsync(ChannelPlan());
+
+        Assert.Equal(["ignored", "done"], Human(fixture).Select(Outcome));
+        Assert.Contains("  that was in another channel: do it in $CH1", said);
+    }
+
+    [Fact]
+    public void Human_InAChannel_ShowsItInThePlanAndRequiresIt()
+    {
+        var plan = ChannelPlan();
+
+        Assert.Contains("ends on MESSAGE_CREATE in $CH1 by Operator on bot", PlanRenderer.Render(plan), StringComparison.Ordinal);
+        Assert.Contains("Channels:CH1", plan.Requires);
+    }
+
     [Fact]
     public async Task Human_Skipped_IsInconclusiveAndTheStepsThatNeedItAreNotSent()
     {

@@ -171,7 +171,10 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
         // Gesture E: the channel disappears while the interaction waits.
         scenario
             .Step("5.run", "gesture E: the operator runs the command, whose channel is then deleted")
-            .Human($"In {room}, run {command} one last time, option empty. The channel will disappear.", HumanCompletion.Command(command).In(room))
+            .Human(
+                $"In {room}, run {command} one last time, option empty. The channel will disappear.",
+                HumanCompletion.Command(command).In(room)
+            )
             .Capture("id", out var e)
             .CaptureSecret("token", "interaction-token", out var tokenE);
 
@@ -185,11 +188,7 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
             .Rest(HttpMethod.Post, $"/interactions/{e}/{tokenE}/callback", ProbeAuth.None)
             .Json($$$"""{"type": 4, "data": {"content": "x"}}""")
             .Expect(
-                Expect
-                    .Status(404)
-                    .Code(10003)
-                    .Or("unknown interaction", Expect.Status(404).Code(10062))
-                    .Or("accepted", Expect.Status(204))
+                Expect.Status(404).Code(10003).Or("unknown interaction", Expect.Status(404).Code(10062)).Or("accepted", Expect.Status(204))
             )
             .Observe("error message", "message");
     }
