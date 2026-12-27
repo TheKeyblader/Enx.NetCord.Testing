@@ -302,10 +302,7 @@ public sealed partial class Mp02AScenarioTests
             .Where(r => r.Recipient is not null)
             .ToList();
         Assert.Equal([("2.a", "1"), ("2.b", Ids.Bot), ("2.c", Ids.OtherBot)], recipients);
-        Assert.Equal(
-            ["2.b"],
-            harness.Transport.Requests.Where(r => r.Exemption is not null).Select(r => r.Step)
-        );
+        Assert.Equal(["2.b"], harness.Transport.Requests.Where(r => r.Exemption is not null).Select(r => r.Step));
     }
 
     [Theory]

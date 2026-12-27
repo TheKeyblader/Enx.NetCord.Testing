@@ -172,10 +172,7 @@ public sealed class Ur019ScenarioTests
             replica.Overrides["14.a"] = Replies.Json(200, $$"""{"user":{"id":"{{Ids.OtherBot}}"} }""")
         );
 
-        Assert.DoesNotContain(
-            harness.Transport.Requests,
-            r => r.Path.StartsWith($"/guilds/{Ids.G1}/bans/", StringComparison.Ordinal)
-        );
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.StartsWith($"/guilds/{Ids.G1}/bans/", StringComparison.Ordinal));
         Assert.Equal("inconclusive", harness.Verdicts()["14.c"]);
     }
 
