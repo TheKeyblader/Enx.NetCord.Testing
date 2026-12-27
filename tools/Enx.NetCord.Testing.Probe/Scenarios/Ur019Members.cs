@@ -16,7 +16,7 @@ internal sealed class Ur019Members : IProbeScenario
     private const int RestoredRoles = 5;
 
     /// <summary>The alternative of an answer the fake still gives, until the preliminary lookup of the user is delivered.</summary>
-    private const string BodyFirst = "the form of the body is judged first (current fake, before PAR-REST-07B)";
+    private static readonly string BodyFirst = ScenarioLabels.CurrentFakeUntil("the form of the body is judged first", "PAR-REST-07B");
 
     /// <inheritdoc />
     public string Id => "UR-019";
@@ -152,7 +152,7 @@ internal sealed class Ur019Members : IProbeScenario
                     .Status(200)
                     .WithBody("roles[0]", Json.Absent)
                     .Or("the roles are kept", Expect.Status(200).WithBody("roles[0]", Json.Present))
-                    .Or("the role is refused (the fake before PAR-REST-07A)", Expect.Status(404).Code(10011))
+                    .Or(ScenarioLabels.FormerFake("the role is refused", "PAR-REST-07A"), Expect.Status(404).Code(10011))
                     .Or("a form error on the roles", Expect.Status(400).Code(50035))
             )
             .Observe("error message", "message")
@@ -165,7 +165,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10011)
-                    .Or("the member is looked up first (the fake before PAR-REST-07A)", Expect.Status(404).Code(10007))
+                    .Or(ScenarioLabels.FormerFake("the member is looked up first", "PAR-REST-07A"), Expect.Status(404).Code(10007))
                     .Or("unknown user", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
@@ -196,7 +196,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10011)
-                    .Or("@everyone is refused with 50028 (the fake before PAR-REST-07A)", Expect.Status(400).Code(50028))
+                    .Or(ScenarioLabels.FormerFake("@everyone is refused with 50028", "PAR-REST-07A"), Expect.Status(400).Code(50028))
                     .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
                     .Or("accepted", Expect.Status(204))
             )
@@ -250,7 +250,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50025)
-                    .Or("already a member is answered first (the fake before PAR-REST-07A)", Expect.Status(204))
+                    .Or(ScenarioLabels.FormerFake("already a member is answered first", "PAR-REST-07A"), Expect.Status(204))
                     .Or("a form error", Expect.Status(400).Code(50035))
                     .Or("the token is unauthorized", Expect.Status(401))
             )
@@ -299,7 +299,7 @@ internal sealed class Ur019Members : IProbeScenario
                             .FieldError("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP")
                     )
                     .Or(
-                        "GUILD_MEMBER_TIMEOUT_TOO_LONG (the fake before PAR-REST-07A)",
+                        ScenarioLabels.FormerFake("GUILD_MEMBER_TIMEOUT_TOO_LONG", "PAR-REST-07A"),
                         Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "GUILD_MEMBER_TIMEOUT_TOO_LONG")
                     )
                     .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
@@ -331,7 +331,7 @@ internal sealed class Ur019Members : IProbeScenario
                             Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "DATE_TIME_TYPE_PARSE")
                         )
                         .Or(
-                            "DATE_TYPE_PARSE (the fake before PAR-REST-06A)",
+                            ScenarioLabels.FormerFake("DATE_TYPE_PARSE", "PAR-REST-06A"),
                             Expect.Status(400).Code(50035).FieldError("communication_disabled_until", "DATE_TYPE_PARSE")
                         )
                         .Or("another code on the timeout", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
@@ -350,7 +350,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(40032)
-                    .Or("accepted (the fake before PAR-REST-07A)", Expect.Status(200))
+                    .Or(ScenarioLabels.FormerFake("accepted", "PAR-REST-07A"), Expect.Status(200))
                     .Or("refused with another code", Expect.Status(400))
             )
             .Observe("error message", "message");
@@ -460,7 +460,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10004)
-                    .Or("missing access (current fake, before PAR-ERR-02A)", Expect.Status(403).Code(50001))
+                    .Or(ScenarioLabels.CurrentFakeUntil("missing access", "PAR-ERR-02A"), Expect.Status(403).Code(50001))
                     .Or("the user is looked up first", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
