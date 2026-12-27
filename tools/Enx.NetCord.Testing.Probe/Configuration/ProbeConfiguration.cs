@@ -76,6 +76,14 @@ internal sealed partial class ProbeConfiguration
             );
         }
 
+        // $G5 stands for "a guild other than $G1": the same one under both keys would make its steps prove nothing.
+        if (values.TryGetValue("Guilds:G5", out var other5) && values.GetValueOrDefault("Guilds:G1") == other5)
+        {
+            throw new ProbeConfigurationException(
+                "The configuration keys 'Guilds:G5' and 'Guilds:G1' name the same guild: $G5 is a second guild of the bot, with a custom emoji."
+            );
+        }
+
         return new ProbeConfiguration(values);
     }
 
@@ -146,6 +154,7 @@ internal sealed partial class ProbeConfiguration
         ("Channels:CH2", "a channel of $G2 ($CH2)", false),
         ("Guilds:G3", "guild where the bot is a member and that UR-025 makes it leave ($G3)", false),
         ("Guilds:G4", "another guild of the bot: UR-025 pages through three guilds at least ($G4)", false),
+        ("Guilds:G5", "a second guild of the bot with a custom emoji of its own, for UR-014 and UR-078 ($G5)", false),
         ("Users:Operator", "your own account, which does the human gestures", false),
         ("Users:Second", "your second account, target of bans and kicks", false),
         ("Users:OtherBot", "ID of another bot", false),
