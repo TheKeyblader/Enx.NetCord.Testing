@@ -387,6 +387,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   UR-027, UR-028, UR-030, UR-048, UR-051). Le `Cost.Destructive` dit alors que `--steps` sans cette étape contourne la
   garde (la confirmation n'affiche que les coûts) ; la garde lit à part de toute capture dont la suite a
   besoin.
+- **Étape qui suppose un geste** : un geste passé ou expiré ne bloque rien. Capturer une valeur sur le geste
+  (`Capture("guild_id", …)`) et la citer dans le `Scope(...)` des étapes à fenêtre, ou par `.Needs(…)` sur une
+  étape `Rest` ; une référence dans un simple `Where` donnerait un `mismatch`. Ne pas retenir ainsi un geste de
+  remise en état. Tester chaque geste passé (`GestureDependencyTests`).
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : par défaut, pas de clé de configuration (une clé de `requires` absente fait refuser tout le
   run). Quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :

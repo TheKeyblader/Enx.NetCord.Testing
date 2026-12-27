@@ -58,8 +58,8 @@ internal sealed class Ur150Presences : IProbeScenario
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS, GUILD_PRESENCES, GUILD_VOICE_STATES)").Connect(bot);
 
-        Updates(scenario, bot, guild, second);
-        GuildCreatePresences(scenario, bot, offline, online, guild, second);
+        var offlineIn = Updates(scenario, bot, guild, second);
+        GuildCreatePresences(scenario, bot, offline, online, guild, second, offlineIn);
 
         scenario
             .Step("3", "op 8 with presences: true: read presences in GUILD_MEMBERS_CHUNK")
@@ -83,13 +83,15 @@ internal sealed class Ur150Presences : IProbeScenario
                 "before the run: $Operator AND $Second are Invisible, $Operator is in no voice channel; $Second has no custom status, runs no game and no music (activities go to the journal), is in no voice channel, does not own $G1 and has an invite link to it; Server Members and Presence intents enabled; bot has MANAGE_CHANNELS"
             ),
             Cost.Note("after the run, $Second sets the wanted status and removes the custom status probe; the invite link can be revoked"),
-            Cost.Note("select 0 with 1, 2, 4 or 151 (--steps 0,151): it holds the preconditions and the connection of the bot")
+            Cost.Note(
+                "select 0 with 1, 4 or 151 (--steps 0,151): it holds the preconditions and the connection of the bot; step 2 also needs step 1 (--steps 0,1,2), as 2.a reads the state 1.c leaves"
+            )
         );
         scenario.Deviation(
             "the presences, voice states and members of the other accounts of $G1 are left out of the frames (MP-01P): the indexes and counts of 2.a, 2.c and 4.b are those of the bot, $Operator and $Second; the field filtered of a frame counts what was left out"
         );
         scenario.Deviation(
-            "151.2b expects 1 with no other member of $G1 online; else the analysis subtracts the presences left out of the GUILD_CREATE of 2.c"
+            "151.2b and 151.3b expect 1 and 0 with no other member of $G1 online; else the analysis subtracts the presences left out of the GUILD_CREATE of 0.connect"
         );
         scenario.Deviation("1.b: the activity the point asks to start is a custom status with the text probe");
         scenario.Deviation(
@@ -102,10 +104,11 @@ internal sealed class Ur150Presences : IProbeScenario
             "151: $Second starts in $G1, so the departure (151.3) comes before the arrival (151.1); 151.w is added: it shows that the connection receives a PRESENCE_UPDATE of $Second before the silences"
         );
         scenario.Deviation("151.2: the count is read after 30 s, as approximate counts may be cached; $Operator is Invisible");
+        scenario.Deviation("151.3b is added: the same count while $Second is out of $G1 tells whether 1 in 151.2b is $Second or the bot");
     }
 
     /// <summary>Step 1: online, an activity, offline.</summary>
-    private static void Updates(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second)
+    private static Ref Updates(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second)
     {
         scenario
             .Step("1.a", "UR-150 (1): $Second goes online")
@@ -152,6 +155,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, set the status to Invisible",
                 HumanCompletion.Event(Presence(second, "offline")).By(HumanActor.Second).On(bot)
             )
+            .Capture("guild_id", out var offlineIn)
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(guild)
@@ -176,6 +180,8 @@ internal sealed class Ur150Presences : IProbeScenario
                         other.InOrder(Presence(second, "offline").Where("activities[0]", Json.Present))
                     )
             );
+
+        return offlineIn;
     }
 
     /// <summary>Step 2: the presences of <c>GUILD_CREATE</c>, the member offline then online.</summary>
@@ -185,7 +191,8 @@ internal sealed class Ur150Presences : IProbeScenario
         GatewayHandle offline,
         GatewayHandle online,
         Ref guild,
-        Ref second
+        Ref second,
+        Ref offlineIn
     )
     {
         scenario
@@ -193,7 +200,7 @@ internal sealed class Ur150Presences : IProbeScenario
             .Connect(offline)
             .ExpectDispatches(offline, window =>
                 window
-                    .Scope(guild)
+                    .Scope(guild, offlineIn)
                     .InOrder(Created(guild).Where("presences", Json.Present).Where("presences[0]", Json.Absent))
                     .Or("an offline member is listed", other =>
                         other.InOrder(Created(guild).Where("presences[0].user.id", Json.Is(second)))
@@ -208,6 +215,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, set the status to Online",
                 HumanCompletion.Event(Presence(second, "online")).By(HumanActor.Second).On(bot)
             )
+            .Capture("guild_id", out var onlineIn)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Presence(second, "online")));
 
         scenario
@@ -215,7 +223,7 @@ internal sealed class Ur150Presences : IProbeScenario
             .Connect(online)
             .ExpectDispatches(online, window =>
                 window
-                    .Scope(guild)
+                    .Scope(guild, onlineIn)
                     .InOrder(
                         Listed(guild, second)
                             .Where("presences[0].guild_id", Json.Absent)
@@ -256,6 +264,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, join the voice channel probe-ur150-voice-… of $G1",
                 HumanCompletion.Event(Voice(second)).By(HumanActor.Second).In(voice).On(bot)
             )
+            .Capture("guild_id", out var voiceIn)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Voice(second).Where("channel_id", Json.Is(voice))));
 
         scenario
@@ -263,7 +272,7 @@ internal sealed class Ur150Presences : IProbeScenario
             .Connect(plain)
             .ExpectDispatches(plain, window =>
                 window
-                    .Scope(guild)
+                    .Scope(guild, voiceIn)
                     .InOrder(
                         Created(guild)
                             .Where("members[1]", Json.Present)
@@ -296,6 +305,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, set the status to Do Not Disturb",
                 HumanCompletion.Event(Presence(second, "dnd")).By(HumanActor.Second).On(bot)
             )
+            .Capture("guild_id", out var dndIn)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Presence(second, "dnd")));
 
         scenario
@@ -304,7 +314,29 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, leave the server $G1 (server menu, Leave Server); keep the invite link to come back",
                 HumanCompletion.Event(Member("GUILD_MEMBER_REMOVE", second)).By(HumanActor.Second).On(bot)
             )
-            .ExpectDispatches(bot, window => Alone(window.Scope(guild), Member("GUILD_MEMBER_REMOVE", second), second));
+            .Capture("guild_id", out var leftIn)
+            .ExpectDispatches(bot, window => Alone(window.Scope(guild, dndIn), Member("GUILD_MEMBER_REMOVE", second), second));
+
+        scenario
+            .Step("151.3a", "wait before reading the approximate counts")
+            .Wait(TimeSpan.FromSeconds(30), "the approximate counts may be cached");
+
+        scenario
+            .Step("151.3b", "UR-151 (2), control: approximate_presence_count, $Second gone and $Operator invisible")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}")
+            .Needs(dndIn, leftIn)
+            .Query("with_counts", "true")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("approximate_presence_count", Json.Is(0))
+                    .Or(
+                        "one: the bot is counted, or $Operator is not invisible",
+                        Expect.Status(200).WithBody("approximate_presence_count", Json.Is(1))
+                    )
+            )
+            .Observe("approximate_presence_count", "approximate_presence_count")
+            .Observe("approximate_member_count", "approximate_member_count");
 
         scenario
             .Step("151.1", "UR-151 (1): $Second, online, joins $G1 again")
@@ -312,7 +344,8 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, still Do Not Disturb, join $G1 again with the invite link",
                 HumanCompletion.Event(Member("GUILD_MEMBER_ADD", second)).By(HumanActor.Second).On(bot)
             )
-            .ExpectDispatches(bot, window => Alone(window.Scope(guild), Member("GUILD_MEMBER_ADD", second), second));
+            .Capture("guild_id", out var rejoinedIn)
+            .ExpectDispatches(bot, window => Alone(window.Scope(guild, dndIn), Member("GUILD_MEMBER_ADD", second), second));
 
         scenario
             .Step("151.2a", "wait before reading the approximate counts")
@@ -321,6 +354,7 @@ internal sealed class Ur150Presences : IProbeScenario
         scenario
             .Step("151.2b", "UR-151 (2): approximate_presence_count, $Second online and $Operator invisible")
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
+            .Needs(dndIn, rejoinedIn)
             .Query("with_counts", "true")
             .Expect(
                 Expect

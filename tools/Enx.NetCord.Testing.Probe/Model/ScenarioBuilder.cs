@@ -561,6 +561,7 @@ internal sealed partial class StepBuilder
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
+    private readonly List<Ref> _needs = new();
     private GuardExemption? _exemption;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
@@ -1066,6 +1067,19 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sends the request only when each of these captured references has a value: the request would mean something else
+    /// after a gesture that was skipped or timed out. A step with a window of dispatches puts the reference in its scope
+    /// instead. Unlike <see cref="Precondition"/>, only this step is held back, so that the gestures that restore a state
+    /// are still asked for.
+    /// </summary>
+    public StepBuilder Needs(params Ref[] references)
+    {
+        CheckDefined(references);
+        _needs.AddRange(references);
+        return this;
+    }
+
     /// <summary>The expected result of the request.</summary>
     public StepBuilder Expect(RestExpectation expectation)
     {
@@ -1130,6 +1144,11 @@ internal sealed partial class StepBuilder
         if (_exemption is not null)
         {
             CheckExemption();
+        }
+
+        if (_needs.Count > 0 && (_trigger != StepTrigger.Rest || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request.");
         }
 
         ProbeRequestSpec? request = null;
@@ -1209,7 +1228,8 @@ internal sealed partial class StepBuilder
             _precondition,
             _human,
             _waitSince,
-            _netCord
+            _netCord,
+            [.. _needs]
         );
     }
 

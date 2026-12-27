@@ -776,7 +776,7 @@ internal sealed class GatewaySession
     /// <summary>
     /// True for a dispatch that is not what the expectation waits for and that does not define the session (READY, RESUMED): the
     /// <c>GUILD_CREATE</c> that follow a READY, the events a RESUME replays. An expectation of any dispatch (no name) skips none, <b>except</b>
-    /// a dispatch whose payload the journal does not carry (a guild outside the whitelist, a private message of a third party): that one is
+    /// a dispatch whose payload the journal does not carry (a guild outside the whitelist, data of a third party): that one is
     /// skipped whatever the expectation says, so that nothing of it is compared, quoted in a <c>reason</c> or captured (MP-03C, ADR 0015
     /// section 6). It is only listed in <c>skipped</c>, by its event name.
     /// </summary>

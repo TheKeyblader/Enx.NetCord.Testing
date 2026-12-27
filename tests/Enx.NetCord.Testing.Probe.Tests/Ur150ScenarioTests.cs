@@ -70,7 +70,10 @@ public sealed class Ur150ScenarioTests
 
         Assert.True(outcome.Completed, outcome.AbortReason);
         var verdicts = harness.Verdicts();
-        Assert.All(Scenario.Steps.Where(s => s.Trigger == StepTrigger.Rest), s => Assert.Equal("match", verdicts[s.Number]));
+        // The counts need the gestures: GestureDependencyTests plays them.
+        Assert.All(Scenario.Steps.Where(s => s.Trigger == StepTrigger.Rest && s.Needs is not { Count: > 0 }), s =>
+            Assert.Equal("match", verdicts[s.Number])
+        );
     }
 
     [Theory]

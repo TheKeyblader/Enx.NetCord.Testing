@@ -107,7 +107,8 @@ internal sealed record ProbeStep(
     bool Precondition = false,
     HumanSpec? Human = null,
     SecretRef? WaitSince = null,
-    NetCordCall? NetCord = null
+    NetCordCall? NetCord = null,
+    IReadOnlyList<Ref>? Needs = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>

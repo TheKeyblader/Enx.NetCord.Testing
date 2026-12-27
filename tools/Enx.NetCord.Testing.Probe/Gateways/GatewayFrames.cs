@@ -14,12 +14,18 @@ namespace Enx.NetCord.Testing.Probe.Gateways;
 /// <param name="Root">The whole frame, or <see langword="null"/> when the text is not JSON.</param>
 internal sealed record GatewayFrame(string Text, int? Op, string? Type, long? Sequence, JsonNode? Data, JsonObject? Root)
 {
-    /// <summary>Reads a frame; never throws: a text that is not a frame has no op.</summary>
+    // JsonNode reads an object when a property is first asked for: without this, a repeated name would throw there, far from Parse.
+    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
+    /// <summary>
+    /// Reads a frame; never throws: a text that is not a frame has no op, and neither has one that repeats a property name, of
+    /// which nothing says which value counts.
+    /// </summary>
     public static GatewayFrame Parse(string text)
     {
         try
         {
-            if (JsonNode.Parse(text) is JsonObject root)
+            if (JsonNode.Parse(text, documentOptions: Strict) is JsonObject root)
             {
                 var op = root["op"] is JsonValue o && o.TryGetValue<int>(out var number) ? number : (int?)null;
                 var type = root["t"] is JsonValue t && t.GetValueKind() == JsonValueKind.String ? t.GetValue<string>() : null;

@@ -116,6 +116,67 @@ public sealed class GatewayThirdPartyTests
         AssertNoStrangerIn(screened.Frame.Text);
     }
 
+    // A name written with \u escapes is the same name: the screening reads the decoded one.
+    [Theory]
+    [InlineData(
+        """{"op":0,"t":"PRESENCE_UPD\u0041TE","s":5,"d":{"guild_id":"100000000000000001","us\u0065r":{"i\u0064":"777777777777777777"},"status":"zzz-secret-of-a-third-party"}}"""
+    )]
+    [InlineData(
+        """{"op":0,"t":"GUILD_CREATE","s":5,"d":{"id":"100000000000000001","memb\u0065rs":[{"us\u0065r":{"id":"777777777777777777"},"nick":"zzz-secret-of-a-third-party"}]}}"""
+    )]
+    public void Screen_EscapedNames_AreReadAsTheNamesTheySpell(string text)
+    {
+        var screened = Privacy().Screen(GatewayFrame.Parse(text));
+
+        Assert.True(screened.DropReason == "third-party" || screened.Filtered!["members"]!.GetValue<int>() == 1);
+        AssertNoStrangerIn(screened.Frame.Text);
+    }
+
+    // Of two values under one name, nothing says which one counts: the frame cannot be read, and nothing of it is kept.
+    [Theory]
+    [InlineData(
+        """{"op":0,"t":"PRESENCE_UPDATE","s":5,"d":{"guild_id":"100000000000000001","user":{"id":"300000000000000002"},"user":{"id":"777777777777777777"}}}"""
+    )]
+    [InlineData(
+        """{"op":0,"t":"VOICE_STATE_UPDATE","s":5,"d":{"guild_id":"100000000000000001","user_id":"300000000000000002","us\u0065r_id":"777777777777777777"}}"""
+    )]
+    [InlineData(
+        """{"op":0,"t":"GUILD_CREATE","s":5,"d":{"id":"100000000000000001","members":[{"user":{"id":"300000000000000002","id":"777777777777777777"},"nick":"zzz-secret-of-a-third-party"}]}}"""
+    )]
+    [InlineData(
+        """{"op":0,"t":"GUILD_CREATE","s":5,"d":{"id":"100000000000000001","members":[]},"d":{"nick":"zzz-secret-of-a-third-party"}}"""
+    )]
+    public void Screen_DuplicatedNames_MakeTheFrameUnreadable(string text)
+    {
+        var screened = Privacy().Screen(GatewayFrame.Parse(text));
+
+        Assert.Equal("unreadable", screened.DropReason);
+        Assert.Null(screened.Frame.Data);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task NetCordRoute_DuplicatedNames_JournalsNothingOfTheFrame()
+    {
+        var fixture = new GatewayFixture(spacing: TimeSpan.Zero);
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var server = new ScriptedWebSocketConnection();
+        var connection = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => server),
+            capture,
+            0
+        ).CreateConnection();
+        await connection.OpenAsync(GatewayUri, TestContext.Current.CancellationToken);
+        server.Push(
+            """{"op":0,"t":"GUILD_CREATE","s":5,"d":{"id":"100000000000000001","members":[{"user":{"id":"777777777777777777","username":"zzz-secret-of-a-third-party","username":"x"}}]}}"""
+        );
+        var buffer = new byte[16384];
+        while (!(await connection.ReceiveAsync(buffer, TestContext.Current.CancellationToken)).EndOfMessage) { }
+
+        Assert.Equal("unreadable", Assert.Single(fixture.Journal.Of("gateway.frame"))["dropped"]!.GetValue<string>());
+        Assert.True(Assert.Single(capture.FramesSince(default)).Dropped);
+        AssertNoStrangerIn(fixture.Journal.Text);
+    }
+
     [Fact]
     public void Screen_BeforeTheBotIsKnown_LeavesTheBotOutToo()
     {

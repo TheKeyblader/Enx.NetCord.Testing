@@ -382,6 +382,20 @@ l'attendu ne compare pas de dates, la garde arrête donc aussi sur elle ; l'obse
 montre, et `--steps` sans la garde relance. UR-028 capture les noms en 0.b, à part de la garde, pour
 que ce relancement les garde.
 
+**Dépendre d'un geste.** Un geste passé (`skip`) ou expiré ne bloque rien de lui-même : sans lien
+explicite, l'étape suivante se juge et peut nommer une alternative que la run n'a jamais provoquée.
+Le geste capture une valeur du dispatch qui le termine (`Capture("guild_id", …)`), et l'étape qui
+en dépend la cite :
+
+- à fenêtre de dispatchs : dans son `Scope(...)` (un `Scope` non résolu donne `inconclusive`, même
+  pour un `Connect` ; une référence non résolue dans un `Where` donnerait un `mismatch`) ;
+- `Rest` : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : la requête ne part pas et l'étape
+  est `inconclusive` tant qu'une référence n'a pas de valeur. Contrairement à `Precondition()`,
+  seule cette étape est retenue : les gestes de remise en état restent demandés.
+
+La capture d'un `guild_id` ou d'un `user.id` configuré devient un `resource` du journal : jusqu'à
+MP-UR125, le résumé écrit le libellé de la capture à la place de `$G1` ou `$Second`.
+
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
 peut citer une capture de la même étape), c'est la **restauration d'une valeur** : le réglage de guilde
@@ -417,9 +431,17 @@ aucune sélection d'étapes n'expose un tiers. Les index de `presences` et de `m
 le nettoyage a besoin (`UrKnownMembers.Require`) : UR-145 `0.g` (`$Second` membre, ni muet ni
 sourd) et `0.a` (hors vocal) ; UR-150 `0.g1` (`$Second` membre), `0.g2` (`$Operator` membre : sans
 un membre connu hors vocal, 4.b ne distinguerait pas « le bot et les membres en vocal » de « tous »)
-et `0.a`. UR-150 151.2b lit un compteur de Discord, que le filtre ne touche pas : il attend 1 si
-aucun autre membre n'est en ligne, sinon l'analyse retranche les présences écartées du
-`GUILD_CREATE` de 2.c (`filtered.presences`).
+et `0.a`. UR-150 151.3b et 151.2b lisent un compteur de Discord, que le filtre ne touche pas : ils
+attendent 0 (`$Second` parti) puis 1 (revenu) si aucun autre membre n'est en ligne, sinon l'analyse
+retranche les présences écartées du `GUILD_CREATE` de `0.connect` (`filtered.presences`). L'écart
+entre les deux dit si un 1 compte `$Second` ou le bot.
+
+**Gestes et dépendances.** UR-145 : 2.b, 3, 4.a, 4.b, 5.a et 5.b demandent le geste 2.a ; 152.2b
+demande le mute de 2.b et le départ 152.2a (sans départ, rejoindre `$V1` est un déplacement, qui
+garde le mute). UR-150 : 2.a demande 1.c (`--steps 0,2` le laisse donc `inconclusive` : lancer
+`0,1,2`), 2.c demande 2.b, 4.b demande 4.a ; 151.3, 151.3b, 151.1 et 151.2b demandent le contrôle
+151.w, 151.3b en plus le départ 151.3 et 151.2b le retour 151.1. 5.c et 151.1, qui remettent en
+état, sont demandés dans tous ces cas (`GestureDependencyTests`).
 
 **Activités (UR-150).** Les activités de `$Second` restent au JSONL (compte `Users:*`) ; aucune
 étape ne les relève, ni par `Observe` ni par `Observing` sur `activities` ou `presences`, pour
@@ -428,7 +450,9 @@ qu'aucun nom de jeu ou de morceau n'entre dans le résumé (`Ur150ScenarioTests`
 **Voix (UR-145).** Un membre hors vocal ne peut pas être modifié (`40032`) : le nettoyage
 `mute: false` inscrit par 2.b ne passe que si `$Second` est en vocal à la fin. L'étape humaine 5.c l'y
 ramène après la déconnexion de 5.b ; la précondition `0.g` refuse de démarrer si `$Second` est déjà
-muet ou sourd côté serveur, pour ne pas lever un réglage antérieur à la run.
+muet ou sourd côté serveur, pour ne pas lever un réglage antérieur à la run. Si `$Second` est
+ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Second is out of voice »
+(`40032`).
 
 ### Attendus
 
@@ -766,7 +790,7 @@ porte `dropped`.
 
 | Ordre | Cas | `dropped` |
 | --- | --- | --- |
-| 1 | frame reçue illisible (pas un objet JSON, ou plus de 64 niveaux) | `unreadable` |
+| 1 | frame reçue illisible (pas un objet JSON, plus de 64 niveaux, ou un nom de propriété répété dans un objet) | `unreadable` |
 | 2 | autre qu'un dispatch avec un objet `d` | gardée |
 | 3 | dispatch de guilde (`guild_id`, ou `id` de `GUILD_CREATE`/`UPDATE`/`DELETE`) | gardé si la guilde est dans la liste blanche, sinon `foreign-guild` |
 | 4 | `READY`, `RESUMED` | gardés |
@@ -821,7 +845,9 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
   dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un tiers
   (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de la
   liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit de
-  vrais membres de `$G1`).
+  vrais membres de `$G1`). Les dispatchs filtrés eux-mêmes en gardent hors des listes du tableau :
+  `guild_scheduled_events[].creator` de `GUILD_CREATE`, `removed_member_ids` de
+  `THREAD_MEMBERS_UPDATE`, `not_found` de `GUILD_MEMBERS_CHUNK`.
 
 ## Journal
 
@@ -933,7 +959,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests`, `GatewayThirdPartyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur150ScenarioTests`, `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests` |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests` |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1010,8 +1036,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
-| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
-| UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.2b vaut plus de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de 2.c) |
+| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
+| UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 

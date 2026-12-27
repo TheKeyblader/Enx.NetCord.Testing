@@ -58,12 +58,15 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
                 $"with the account $Second, join the voice channel probe-ur145-v1-… of $G1",
                 HumanCompletion.Event(Voice(second)).By(HumanActor.Second).In(first).On(bot)
             )
+            .Capture("guild_id", out var joinedIn)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Voice(second).Where("channel_id", Json.Is(first))));
 
         scenario
             .Step("2.b", "PATCH mute true on $Second in voice (order of the events)")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"mute": true}""")
+            .CaptureIfCreated("user.id", out var muted)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}/members/{second}", $$"""{"mute": false}""")
             .Expect(Expect.Status(200).WithBody("mute", Json.Is(true)).Or("refused", Expect.Status(403)))
             .ExpectDispatches(bot, window => MuteEvents(window.Scope(guild), second, true));
@@ -71,13 +74,14 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
         scenario
             .Step("3", "PATCH channel_id $V2: move $Second")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"channel_id": {{other}} }""")
             .Expect(Expect.Status(200).Or("refused", Expect.Status(403)))
             .ExpectDispatches(bot, window => VoiceOnly(window.Scope(guild), second, Json.Is(other)));
 
-        ChannelErrors(scenario, guild, second, text);
-        MuteSurvivesDeparture(scenario, bot, guild, second, first);
-        Restore(scenario, bot, guild, second, first);
+        ChannelErrors(scenario, guild, second, text, joinedIn);
+        MuteSurvivesDeparture(scenario, bot, guild, second, first, muted);
+        Restore(scenario, bot, guild, second, first, joinedIn);
 
         scenario
             .Step("152.1", "UR-152, case 1: the bot joins $V1 (op 4), a moderator moves it to $V2 and then disconnects it")
@@ -167,11 +171,12 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
     }
 
     /// <summary>Step 4: a channel that does not exist, then a text channel.</summary>
-    private static void ChannelErrors(ScenarioBuilder scenario, Ref guild, Ref second, Ref text)
+    private static void ChannelErrors(ScenarioBuilder scenario, Ref guild, Ref second, Ref text, Ref joinedIn)
     {
         scenario
             .Step("4.a", "PATCH channel_id 1, a channel that does not exist, on $Second in voice")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"channel_id": {{scenario.Unknown}} }""")
             .Expect(
                 Expect
@@ -187,6 +192,7 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
         scenario
             .Step("4.b", "PATCH channel_id $T, a text channel, on $Second in voice")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"channel_id": {{text}} }""")
             .Expect(
                 Expect
@@ -201,7 +207,9 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
             .Observe("errors tree", "errors");
     }
 
-    private static void MuteSurvivesDeparture(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, Ref voice)
+    // 152.2b means something only after a mute that succeeded (2.b) and a departure (152.2a): without the departure, joining
+    // $V1 is a move, which keeps the mute anyway. Both references are in its scope, so that it is inconclusive without them.
+    private static void MuteSurvivesDeparture(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, Ref voice, Ref muted)
     {
         scenario
             .Step("152.2a", "UR-152, case 2: $Second, server muted by 2.b, leaves voice")
@@ -209,6 +217,7 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
                 $"with the account $Second, leave the voice channel (disconnect button)",
                 HumanCompletion.Event(Voice(second).Where("channel_id", Json.Null)).By(HumanActor.Second).On(bot)
             )
+            .Capture("guild_id", out var leftIn)
             .ExpectDispatches(bot, window =>
                 window.Scope(guild).InOrder(Voice(second).Where("channel_id", Json.Null).Observing("mute", "deaf"))
             );
@@ -221,7 +230,7 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
             )
             .ExpectDispatches(bot, window =>
                 window
-                    .Scope(guild)
+                    .Scope(guild, muted, leftIn)
                     .InOrder(Voice(second).Where("channel_id", Json.Is(voice)).Where("mute", Json.Is(true)))
                     .Or("comes back without the server mute", other =>
                         other.InOrder(Voice(second).Where("channel_id", Json.Is(voice)).Where("mute", Json.Is(false)))
@@ -230,20 +239,28 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
     }
 
     /// <summary>Step 5, then the return into voice that lets the cleanup work.</summary>
-    private static void Restore(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, Ref voice)
+    private static void Restore(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, Ref voice, Ref joinedIn)
     {
         scenario
             .Step("5.a", "PATCH mute false on $Second in voice (order of the events)")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"mute": false}""")
-            .Expect(Expect.Status(200).WithBody("mute", Json.Is(false)).Or("refused", Expect.Status(403)))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("mute", Json.Is(false))
+                    .Or("refused", Expect.Status(403))
+                    .Or("$Second is out of voice", Expect.Status(400).Code(40032))
+            )
             .ExpectDispatches(bot, window => MuteEvents(window.Scope(guild), second, false));
 
         scenario
             .Step("5.b", "PATCH channel_id null: disconnect $Second")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
             .Json($$"""{"channel_id": null}""")
-            .Expect(Expect.Status(200).Or("refused", Expect.Status(403)))
+            .Expect(Expect.Status(200).Or("refused", Expect.Status(403)).Or("$Second is out of voice", Expect.Status(400).Code(40032)))
             .ExpectDispatches(bot, window => VoiceOnly(window.Scope(guild), second, Json.Null));
 
         scenario

@@ -12,9 +12,10 @@ internal abstract record RawEvent(long JournalSeq)
     /// <param name="Value">The frame.</param>
     /// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry.</param>
     /// <param name="Dropped">
-    /// True when the journal does not carry its payload (a guild outside the whitelist, a private dispatch of a third party, a frame that cannot be
-    /// read), the decision taken once when the frame was received (<see cref="GatewayFramePrivacy.DropReason"/> learns, never ask it again): an exchange
-    /// never compares it and never captures a value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
+    /// True when the journal does not carry its payload (a guild outside the whitelist, a private dispatch of a third party, a <c>third-party</c>
+    /// presence, voice state or member, a frame that cannot be read), the decision taken once when the frame was received
+    /// (<see cref="GatewayFramePrivacy.Screen"/>; it learns from the frame, never ask it again): an exchange never compares it and never captures a
+    /// value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
     /// </param>
     internal sealed record Frame(GatewayFrame Value, long JournalSeq, bool Dropped) : RawEvent(JournalSeq);
 

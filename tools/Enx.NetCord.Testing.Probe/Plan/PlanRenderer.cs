@@ -163,6 +163,11 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}precondition: the steps after it are sent only if it matches");
         }
 
+        if (step.Needs is { Count: > 0 } needs)
+        {
+            lines.Add($"{Indent}sent only with a value for {string.Join(", ", needs.Select(n => n.Label))}");
+        }
+
         if (step.Dispatches is { } dispatches)
         {
             RenderDispatches(lines, step, dispatches);

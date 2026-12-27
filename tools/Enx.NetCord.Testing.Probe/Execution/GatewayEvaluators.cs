@@ -350,7 +350,7 @@ internal static class FrameEvaluator
                     // The journal does not carry this payload (ADR 0015 section 6): no value of it may reach a reason. An exchange skips such a
                     // frame before it gets here; this is the second guard.
                     failures.Add(
-                        $"{ObservedText(received)}: its payload is not compared (a guild outside the whitelist or the private message of a third party)"
+                        $"{ObservedText(received)}: its payload is not compared (a guild outside the whitelist, or data of a third party)"
                     );
                     break;
                 }
