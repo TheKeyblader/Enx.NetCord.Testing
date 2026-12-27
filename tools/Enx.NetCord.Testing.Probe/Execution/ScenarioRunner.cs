@@ -1045,9 +1045,11 @@ internal sealed class ScenarioRunner(
         }
         else if (step.Expectation is { } expected && failure is null && unresolved.Count == 0 && sent > 0)
         {
+            // A series that stopped at a refusal matched on it: what was expected of it, and which request got it.
             var expectedText =
                 ExpectationEvaluator.Text(expected)
-                + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
+                + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty)
+                + (refused ? $"; first refusal: {ExpectationEvaluator.Text(series.Refusal!)}" : string.Empty);
             journal.Write(
                 "expectation",
                 step.Number,
@@ -1055,7 +1057,9 @@ internal sealed class ScenarioRunner(
                 {
                     ["subject"] = "rest",
                     ["expected_text"] = expectedText,
-                    ["observed_text"] = $"all {sent} iterations as expected",
+                    ["observed_text"] = refused
+                        ? $"request {sent} of {series.Count} refused as expected, the {sent - 1} before it accepted"
+                        : $"all {sent} iterations as expected",
                     ["verdict"] = "match",
                     ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
                 }
