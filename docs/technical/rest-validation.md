@@ -970,7 +970,8 @@ fake, mot pour mot.
 
 ### `allowed_mentions` (`MessageFormReaders.ReadAllowedMentions`)
 
-Lecteur unique des routes de messages, du callback d'interaction et des routes à jeton.
+Lecteur unique des routes de messages, du callback d'interaction et des routes à jeton. Absent ou `null` ⇒ défaut du
+message écrit ([`state.md`](state.md), « Mentions par défaut ») ; `{}` ⇒ aucune mention.
 
 | Cas | Refus `50035` |
 | --- | --- |

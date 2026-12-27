@@ -390,7 +390,7 @@ internal static class InteractionKind
 /// <param name="Tts">Whether the message is text-to-speech.</param>
 /// <param name="Flags">The flags sent, or <see langword="null"/>.</param>
 /// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent.</param>
-/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
+/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> for the default of the message written (<see cref="AllowedMentionsValue"/>).</param>
 /// <param name="Attachments">The uploaded files, in index order.</param>
 /// <param name="RetainedAttachments">The existing attachments to keep (callback 7), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
 internal sealed record InteractionMessageData(
@@ -643,7 +643,7 @@ internal enum InteractionWebhookRefusal
 /// <param name="Tts">Whether a followup is text-to-speech (an edit ignores it).</param>
 /// <param name="Flags">The flags sent, or <see langword="null"/>.</param>
 /// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent (or was <c>null</c> for a followup).</param>
-/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
+/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> for the default of the message written (<see cref="AllowedMentionsValue"/>).</param>
 /// <param name="Attachments">The uploaded files, in index order.</param>
 /// <param name="RetainedAttachments">The existing attachments to keep (an edit), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
 /// <param name="HasOtherParts">Whether non-empty <c>components</c> or a <c>poll</c> were sent.</param>

@@ -153,8 +153,9 @@ internal readonly record struct RetainedAttachment(ulong Id, int Index);
 // content from a null one (which clears it). Embeds is the complete new list when set (empty clears). RetainedAttachments
 // lists the existing attachments to keep (null keeps all); NewAttachments are appended, as Discord appends uploaded files.
 // Flags is the requested bitfield: only the bits a user may change are applied. AllowedMentions drives the rebuild of the
-// mentions when the content changes. Components is the complete new component array, normalized (MessageComponents), when set
-// (an empty array clears them); null leaves them unchanged.
+// mentions when the content changes; null means the default of the edited message (AllowedMentionsValue). Components is the
+// complete new component array, normalized (MessageComponents), when set (an empty array clears them); null leaves them
+// unchanged.
 internal sealed record EditMessageInput(
     ulong ChannelId,
     ulong MessageId,
