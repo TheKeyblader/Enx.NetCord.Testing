@@ -36,7 +36,7 @@ public sealed class CreationCleanupTests
         Func<HttpRequestMessage, HttpResponseMessage> respond
     )
     {
-        var time = new FakeTimeProvider();
+        var time = new DelayClock();
         var journal = new MemoryJournal(time: time);
         var configuration = Ids.Configuration();
         var runtime = new RestRuntime(

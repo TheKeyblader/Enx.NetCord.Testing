@@ -62,7 +62,7 @@ public sealed class LeftoverTests
         Action<string, CancellationTokenSource>? onProgress = null
     )
     {
-        var time = new FakeTimeProvider();
+        var time = new DelayClock();
         var journal = new MemoryJournal(time: time);
         var configuration = Ids.Configuration();
         var runtime = new RestRuntime(
