@@ -727,7 +727,8 @@ courant, `null` sur un salon sans parent ou corps vide compris.
 
 Quand la mise à jour déplace le salon **dans une catégorie** (un parent différent du parent courant),
 le même commit publie, juste après le fait du salon, un second `ChannelUpdated` : celui de la nouvelle
-catégorie, inchangée (observé deux fois, UR-009). Non observés, donc sans fait de catégorie :
+catégorie, inchangée (observé deux fois, UR-009). Non observés, donc sans fait de catégorie
+(UR-178) :
 
 - la catégorie que le salon quitte, qu'il en rejoigne une autre ou aucune (`parent_id: null`) ;
 - un `parent_id` égal au parent courant ;
