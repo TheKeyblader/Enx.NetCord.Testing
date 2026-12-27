@@ -65,6 +65,12 @@ internal static partial class PlanRenderer
             lines.Add("deviation " + deviation);
         }
 
+        foreach (var undo in plan.Undos)
+        {
+            var marks = (undo.First ? "FIRST " : string.Empty) + (undo.Prepared ? "(preparation) " : string.Empty);
+            lines.Add($"undo      [{undo.Number.ToString(CultureInfo.InvariantCulture)}] {marks}{undo.Gesture}");
+        }
+
         if (selection is { Count: > 0 })
         {
             lines.Add("steps     " + string.Join(" ", plan.Select(selection).Select(s => s.Number)));
@@ -168,6 +174,14 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}sent only with a value for {string.Join(", ", needs.Select(n => n.Label))}");
         }
 
+        if (step.Undos is { } undos)
+        {
+            var once = step.Trigger == StepTrigger.Human ? "once the gesture is made" : "once it matches";
+            AddUndos(lines, "leaves to undo by hand", undos.Leaves, "once asked");
+            AddUndos(lines, "undoes", undos.Undoes, once);
+            AddUndos(lines, "its cleanup undoes", undos.CleanupUndoes, "once it succeeds");
+        }
+
         if (step.Dispatches is { } dispatches)
         {
             RenderDispatches(lines, step, dispatches);
@@ -206,6 +220,15 @@ internal static partial class PlanRenderer
         foreach (var observe in step.Observes)
         {
             lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
+        }
+    }
+
+    private static void AddUndos(List<string> lines, string lead, IReadOnlyList<ManualUndo> undos, string when)
+    {
+        if (undos.Count > 0)
+        {
+            var numbers = string.Join(", ", undos.Select(u => $"[{u.Number.ToString(CultureInfo.InvariantCulture)}]"));
+            lines.Add($"{Indent}{lead} {numbers} ({when})");
         }
     }
 

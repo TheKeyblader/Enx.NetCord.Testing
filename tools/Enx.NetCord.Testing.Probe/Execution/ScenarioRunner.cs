@@ -39,7 +39,14 @@ internal sealed record RunOutcome(
     string? AbortReason,
     IReadOnlyDictionary<string, int> Counts,
     IReadOnlyList<string> CleanupFailures
-);
+)
+{
+    /// <summary>What was listed to be undone by hand when the run stopped, before the cleanup.</summary>
+    public IReadOnlyList<UndoEntry> UndosAtStop { get; init; } = [];
+
+    /// <summary>What is left to undo by hand once the cleanup has run.</summary>
+    public IReadOnlyList<UndoEntry> Undos { get; init; } = [];
+}
 
 /// <summary>Runs the plan of a scenario: setup, steps, then the cleanup registry in a <c>finally</c>.</summary>
 internal sealed class ScenarioRunner(
@@ -53,7 +60,8 @@ internal sealed class ScenarioRunner(
     Action<string> progress,
     GatewaySession? gateway = null,
     IProbeConsole? input = null,
-    IProbeNetCordRest? netCord = null
+    IProbeNetCordRest? netCord = null,
+    Action<string>? notice = null
 )
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
@@ -65,14 +73,17 @@ internal sealed class ScenarioRunner(
         var verdicts = new List<Verdict>();
         string? abort = null;
         IReadOnlyList<string> failures = [];
+        var ledger = new UndoLedger(plan, journal);
+        IReadOnlyList<UndoEntry> atStop = [];
 
         // What a previous scenario of the launch was allowed to write is not allowed to this one.
         policy.BeginScenario();
-        journal.Write("run.start", null, StartFields(plan, settings));
-        settings.Preflight?.ReplayTo(journal);
 
         try
         {
+            journal.Write("run.start", null, StartFields(plan, settings));
+            settings.Preflight?.ReplayTo(journal);
+            ledger.Start();
             await SetupAsync(plan, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
             var selected = plan.Select(settings.Steps);
             var index = 0;
@@ -81,7 +92,7 @@ internal sealed class ScenarioRunner(
             {
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
-                var verdict = await RunStepAsync(step, blocked, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
+                var verdict = await RunStepAsync(step, blocked, state, cleanup, lost, ledger, cancellationToken).ConfigureAwait(false);
                 verdicts.Add(verdict);
                 gateway?.Runtime.ThrowIfFailed();
                 if (step.Precondition && verdict != Verdict.Match)
@@ -109,13 +120,25 @@ internal sealed class ScenarioRunner(
         }
         finally
         {
+            // Shown first, whatever stopped the run: nothing on the network comes between the stop and this list.
+            atStop = ledger.Pending;
+            ShowUndos(atStop);
+
             if (gateway is not null)
             {
                 gateway.Runtime.CurrentStep = "cleanup";
-                await gateway.ShutdownAsync().ConfigureAwait(false);
+                try
+                {
+                    await gateway.ShutdownAsync().ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    // A journal that cannot take the last frames must not keep the cleanup from running.
+                    abort ??= $"unexpected {exception.GetType().Name} while closing the Gateway: {exception.Message}";
+                }
             }
 
-            (failures, var leaked) = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+            (failures, var leaked) = await UnwindAsync(cleanup, state, ledger).ConfigureAwait(false);
             // The fuse during the cleanup lets it finish, then ends the run as any other trip does.
             abort ??= leaked;
         }
@@ -144,6 +167,9 @@ internal sealed class ScenarioRunner(
             ["identify_refused"] = gateway?.Runtime.IdentifyRefused ?? 0,
             ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
             ["leftovers"] = Strings(failures),
+            [UndoList.Kind] = new JsonArray([
+                .. ledger.Pending.Select(u => new JsonObject { ["gesture"] = u.Gesture, ["first"] = u.First }),
+            ]),
         };
         if (abort is not null)
         {
@@ -159,7 +185,23 @@ internal sealed class ScenarioRunner(
             abort ??= $"the journal could not be completed ({journalFailure.GetType().Name})";
         }
 
-        return new RunOutcome(abort is null, abort, counts, failures);
+        return new RunOutcome(abort is null, abort, counts, failures) { UndosAtStop = atStop, Undos = ledger.Pending };
+    }
+
+    // Through the console that does not stop the run: a line the fuse withholds, or a console that fails, costs that line only.
+    private void ShowUndos(IReadOnlyList<UndoEntry> entries)
+    {
+        foreach (var line in UndoList.Lines(entries))
+        {
+            try
+            {
+                (notice ?? progress)(line);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // The next lines are still shown; the journal and the summary hold the whole list.
+            }
+        }
     }
 
     private JsonObject StartFields(ProbePlan plan, RunSettings settings)
@@ -263,7 +305,8 @@ internal sealed class ScenarioRunner(
                     new CleanupItem(
                         resource.Reference.Label,
                         resource.Cleanup,
-                        $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"
+                        $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`",
+                        []
                     )
                 );
             }
@@ -334,6 +377,7 @@ internal sealed class ScenarioRunner(
         RunState state,
         List<CleanupItem> cleanup,
         List<LostEffect> lost,
+        UndoLedger ledger,
         CancellationToken cancellationToken
     )
     {
@@ -418,7 +462,7 @@ internal sealed class ScenarioRunner(
                 reason = "not automated: " + step.Reason;
                 break;
             case StepTrigger.Human:
-                (verdict, reason, ran) = await RunHumanStepAsync(step, gestureMark, state, cancellationToken).ConfigureAwait(false);
+                (verdict, reason, ran) = await RunHumanStepAsync(step, gestureMark, state, ledger, cancellationToken).ConfigureAwait(false);
                 break;
             case StepTrigger.Rest when step.Series is not null:
                 (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
@@ -449,6 +493,12 @@ internal sealed class ScenarioRunner(
             gateway.Runtime.CurrentStep = null;
         }
 
+        // A request shows its entries undone by what it got; a gesture did it when it came (RunHumanStepAsync).
+        if (step.Trigger == StepTrigger.Rest && verdict == Verdict.Match)
+        {
+            ledger.Undone(step);
+        }
+
         journal.Write("step.end", step.Number, new JsonObject { ["verdict"] = verdict.ToJournal(), ["reason"] = reason });
         progress($"  -> {verdict.ToJournal()}{(reason is null ? string.Empty : ": " + reason)}");
         return verdict;
@@ -458,16 +508,20 @@ internal sealed class ScenarioRunner(
         ProbeStep step,
         CaptureMark? mark,
         RunState state,
+        UndoLedger ledger,
         CancellationToken cancellationToken
     )
     {
         var runner = new HumanStepRunner(journal, gateway, configuration, time, progress, input);
-        var result = await runner.RunAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
+        var result = await runner.RunAsync(step, mark, state, () => ledger.Asked(step), cancellationToken).ConfigureAwait(false);
         if (!result.Done)
         {
             WriteInconclusive(step, result.Reason!);
             return (Verdict.Inconclusive, result.Reason, false);
         }
+
+        // Removed as soon as the gesture is made: a stop in what follows does not undo the undoing.
+        ledger.Undone(step);
 
         if (result.Frame is not { } frame)
         {
@@ -643,7 +697,8 @@ internal sealed class ScenarioRunner(
                         stepCleanup,
                         stepCleanup.Method == HttpMethod.Delete
                             ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
-                            : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"
+                            : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})",
+                        step.Undos?.CleanupUndoes ?? []
                     )
                 );
             }
@@ -803,7 +858,8 @@ internal sealed class ScenarioRunner(
                         new CleanupItem(
                             undo.Route.Render(),
                             undo,
-                            $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"
+                            $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)",
+                            []
                         )
                     );
                 }
@@ -1025,7 +1081,11 @@ internal sealed class ScenarioRunner(
         journal.Write("expectation", step.Number, entry);
     }
 
-    private async Task<(IReadOnlyList<string> Failures, string? Redaction)> UnwindAsync(List<CleanupItem> cleanup, RunState state)
+    private async Task<(IReadOnlyList<string> Failures, string? Redaction)> UnwindAsync(
+        List<CleanupItem> cleanup,
+        RunState state,
+        UndoLedger ledger
+    )
     {
         var failures = new List<string>();
         string? redaction = null;
@@ -1077,6 +1137,18 @@ internal sealed class ScenarioRunner(
             {
                 // A journal that cannot be written (redaction failure, disk): the cleanup of the other resources goes on.
                 redaction ??= (journalFailure as RedactionFailureException)?.Message;
+            }
+
+            if (outcome != "failed")
+            {
+                try
+                {
+                    ledger.Undone(item.Undos);
+                }
+                catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
+                {
+                    redaction ??= (journalFailure as RedactionFailureException)?.Message;
+                }
             }
         }
 
@@ -1159,5 +1231,5 @@ internal sealed class ScenarioRunner(
         return " with " + text;
     }
 
-    private sealed record CleanupItem(string Label, ProbeRequestSpec Request, string ManualGesture);
+    private sealed record CleanupItem(string Label, ProbeRequestSpec Request, string ManualGesture, IReadOnlyList<ManualUndo> Undos);
 }

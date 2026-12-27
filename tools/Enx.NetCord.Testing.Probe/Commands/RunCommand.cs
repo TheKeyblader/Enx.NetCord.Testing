@@ -186,7 +186,8 @@ internal static class RunCommand
                     Progress,
                     gateway,
                     services.Console,
-                    session.NetCordRest
+                    session.NetCordRest,
+                    say
                 );
                 var settings = new RunSettings(
                     now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),
@@ -226,6 +227,17 @@ internal static class RunCommand
         if (outcome.AbortReason is not null)
         {
             say($"stopped: {outcome.AbortReason}");
+        }
+
+        // Last on screen: what the runner showed when the run stopped, less what the cleanup undid since.
+        foreach (var line in UndoList.Lines(outcome.Undos))
+        {
+            say(line);
+        }
+
+        if (outcome.Undos.Count == 0 && outcome.UndosAtStop.Count > 0)
+        {
+            say("Nothing is left to undo by hand: the cleanup undid what was listed above.");
         }
 
         return outcome;

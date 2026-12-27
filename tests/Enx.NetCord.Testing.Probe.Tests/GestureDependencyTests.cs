@@ -153,6 +153,42 @@ public sealed class GestureDependencyTests
         Assert.Contains("151.1", run.Asked);
     }
 
+    // The departure of 151.3 is undone by the return of 151.1; the custom status and the preparation have no undoing step.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("151.1", true)]
+    [InlineData("151.3", false)]
+    public async Task Run_Ur150_ListsWhatIsLeftToUndo(string? skipped, bool departed)
+    {
+        var run = await RunAsync(Presences, skipped);
+
+        var listed = Listed(run);
+        Assert.Equal(departed, listed[0].StartsWith("$Second may be out of $G1", StringComparison.Ordinal));
+        Assert.Contains("remove the custom status probe of $Second", listed);
+        Assert.Contains(listed, gesture => gesture.StartsWith("set back the status you want", StringComparison.Ordinal));
+        Assert.Contains("revoke the invite link to $G1 if it should not stay", listed);
+        Assert.Equal(departed ? 4 : 3, listed.Count);
+    }
+
+    // The sticker is off the list only once Discord says it does not exist, which needs the ID the upload gave.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("7.a", true)]
+    [InlineData("7.d", false)]
+    public async Task Run_Ur081_ListsTheStickerUntilItsDeletionIsRead(string? skipped, bool listed)
+    {
+        var run = await RunAsync(ScenarioPlans.Build(new Ur081ExpressionEvents()), skipped);
+
+        Assert.Equal(listed, Listed(run).Any(gesture => gesture.Contains("sticker probe-ur081", StringComparison.Ordinal)));
+    }
+
+    private static List<string> Listed(Run run) =>
+        [
+            .. UndoList
+                .Read(SummaryWriter.Parse(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)))
+                .Select(u => u.Gesture),
+        ];
+
     // The captures the steps depend on take configured IDs: the summary keeps naming them by their configured alias.
     [Theory]
     [InlineData("UR-145", "{joinedIn},{muted},{leftIn}")]
@@ -272,13 +308,13 @@ public sealed class GestureDependencyTests
         };
 
         // The join of a voice channel is waited for in the channel the run created first.
-        var first = plan.Steps.First(s =>
+        var first = plan.Steps.FirstOrDefault(s =>
             s.Trigger == StepTrigger.Rest && s.Title.StartsWith("create the temporary voice channel", StringComparison.Ordinal)
         );
         var transport = new ScriptedTransport(request =>
         {
             var response = replica.Answer(request);
-            if (request.Step == first.Number && !request.IsCleanup)
+            if (request.Step == first?.Number && !request.IsCleanup)
             {
                 voiceChannel = response.Json!["id"]!.GetValue<string>();
             }
@@ -317,6 +353,7 @@ public sealed class GestureDependencyTests
                 }
             );
         (string, JsonObject) Member(string type) => (type, new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Second } });
+        (string, JsonObject) Stickers(JsonArray stickers) => ("GUILD_STICKERS_UPDATE", new JsonObject { ["stickers"] = stickers });
 
         return (scenario, step) switch
         {
@@ -331,6 +368,8 @@ public sealed class GestureDependencyTests
             ("UR-150", "151.w") => [Presence("dnd")],
             ("UR-150", "151.3") => [Member("GUILD_MEMBER_REMOVE")],
             ("UR-150", "151.1") => [Member("GUILD_MEMBER_ADD")],
+            ("UR-081", "7.a") => [Stickers(new JsonArray(new JsonObject { ["id"] = "1900000000000000001" }))],
+            ("UR-081", "7.d") => [Stickers([])],
             _ => throw new NotSupportedException($"No gesture is written for step {step} of {scenario}."),
         };
     }

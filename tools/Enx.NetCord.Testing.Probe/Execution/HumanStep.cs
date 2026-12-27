@@ -30,8 +30,17 @@ internal sealed class HumanStepRunner(
 {
     private const string Skip = "skip";
 
-    /// <summary>Runs one human step. <paramref name="mark"/> is the position of the capture before the instruction was shown.</summary>
-    public async Task<HumanResult> RunAsync(ProbeStep step, CaptureMark? mark, RunState state, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs one human step. <paramref name="mark"/> is the position of the capture before the instruction was shown;
+    /// <paramref name="asking"/> runs just before the instruction, when the step is really asked.
+    /// </summary>
+    public async Task<HumanResult> RunAsync(
+        ProbeStep step,
+        CaptureMark? mark,
+        RunState state,
+        Action asking,
+        CancellationToken cancellationToken
+    )
     {
         var human = step.Human!;
         var completion = human.Completion;
@@ -48,6 +57,8 @@ internal sealed class HumanStepRunner(
         // A line typed before the instruction shows answers nothing that was asked.
         input?.DiscardTypedLines();
         var started = time.GetTimestamp();
+        // From here the gesture may be made: what it leaves is listed even if the run stops at this very line.
+        asking();
         say($"ACTION ({completion.Actor} account): {instruction}");
         say(
             completion is EnterCompletion

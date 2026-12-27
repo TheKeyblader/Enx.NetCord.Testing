@@ -17,6 +17,7 @@ internal sealed partial class ScenarioBuilder
     private readonly Dictionary<string, int> _labelCounts = new(StringComparer.Ordinal);
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
+    private readonly List<ManualUndo> _undos = new();
     private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
     private readonly HashSet<string> _optional = new(StringComparer.Ordinal);
     private readonly HashSet<string> _mandatory = new(StringComparer.Ordinal);
@@ -273,6 +274,33 @@ internal sealed partial class ScenarioBuilder
 
     internal bool Declares(RawGatewayHandle handle) => _rawGateways.Contains(handle);
 
+    /// <summary>
+    /// Declares something a human gesture of the run leaves behind. It is listed once the run asks for a step that
+    /// <see cref="StepBuilder.Leaves"/> it, until a step shows it undone. <paramref name="first"/> puts it on top of the list.
+    /// </summary>
+    public ManualUndo UndoByHand(string gesture, bool first = false) => Declare(gesture, first, prepared: false);
+
+    /// <summary>
+    /// Declares the undoing of a preparation the user makes before the run: the tool cannot know whether it was made, so it is
+    /// listed from the start of the run.
+    /// </summary>
+    public ManualUndo UndoPreparationByHand(string gesture, bool first = false) => Declare(gesture, first, prepared: true);
+
+    private ManualUndo Declare(string gesture, bool first, bool prepared)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gesture);
+        if (LiteralId().IsMatch(gesture))
+        {
+            throw new ScenarioException("What is to be undone by hand names things by alias, without any literal ID.");
+        }
+
+        var undo = new ManualUndo(_undos.Count + 1, gesture, first, prepared);
+        _undos.Add(undo);
+        return undo;
+    }
+
+    internal bool Declares(ManualUndo undo) => _undos.Any(declared => ReferenceEquals(declared, undo));
+
     /// <summary>Declares what the tool cannot derive from the plan: quotas and destructive effects.</summary>
     public void Costs(params Cost[] costs) => _costs.AddRange(costs);
 
@@ -339,6 +367,7 @@ internal sealed partial class ScenarioBuilder
 
         requires.ExceptWith(_optional);
         CheckGuards(id, steps);
+        CheckUndos(steps);
         return new ProbePlan(
             id,
             title,
@@ -350,8 +379,19 @@ internal sealed partial class ScenarioBuilder
             steps,
             [.. _gateways],
             [.. _rawGateways],
-            [.. _guildsWithoutBot]
+            [.. _guildsWithoutBot],
+            [.. _undos]
         );
+    }
+
+    // An entry that no step leaves would never be listed: the scenario believes it is, and it is not.
+    private void CheckUndos(IReadOnlyList<ProbeStep> steps)
+    {
+        var forgotten = _undos.FirstOrDefault(undo => !undo.Prepared && !steps.Any(s => s.Undos?.Leaves.Contains(undo) == true));
+        if (forgotten is not null)
+        {
+            throw new ScenarioException($"No step leaves '{forgotten.Gesture}': declare it with Leaves, or as a preparation.");
+        }
     }
 
     // The guards that do not depend on a run (ADR 0015, amendment 15F): an exception outside the closed list, and a message the guard
@@ -562,6 +602,9 @@ internal sealed partial class StepBuilder
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
     private readonly List<Ref> _needs = new();
+    private readonly List<ManualUndo> _leaves = new();
+    private readonly List<ManualUndo> _undoes = new();
+    private readonly List<ManualUndo> _cleanupUndoes = new();
     private GuardExemption? _exemption;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
@@ -1092,6 +1135,49 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// The gesture of this <c>Human</c> step leaves something to undo by hand: it is listed as soon as the instruction shows.
+    /// </summary>
+    public StepBuilder Leaves(params ManualUndo[] undos) => Track(_leaves, undos);
+
+    /// <summary>
+    /// This step shows something undone: a <c>Human</c> step once its fact (or Enter) came, a <c>Rest</c> step once it
+    /// matches. A skipped, timed out or different step leaves the entry listed.
+    /// </summary>
+    public StepBuilder Undoes(params ManualUndo[] undos) => Track(_undoes, undos);
+
+    /// <summary>The cleanup registered by this step undoes it, once it succeeds (or finds the thing already gone).</summary>
+    public StepBuilder CleanupUndoes(params ManualUndo[] undos) => Track(_cleanupUndoes, undos);
+
+    private StepBuilder Track(List<ManualUndo> list, ManualUndo[] undos)
+    {
+        if (undos.Any(undo => !_scenario.Declares(undo)))
+        {
+            throw new ScenarioException($"Step {Number}: an entry to undo by hand was not declared by this scenario.");
+        }
+
+        list.AddRange(undos);
+        return this;
+    }
+
+    private void CheckTracking()
+    {
+        if (_leaves.Count > 0 && _trigger != StepTrigger.Human)
+        {
+            throw new ScenarioException($"Step {Number}: only a Human step leaves something to undo by hand.");
+        }
+
+        if (_undoes.Count > 0 && _trigger != StepTrigger.Human && (_trigger != StepTrigger.Rest || _expectation is null))
+        {
+            throw new ScenarioException($"Step {Number}: Undoes belongs to a Human step, or to a Rest step with an expectation.");
+        }
+
+        if (_cleanupUndoes.Count > 0 && _cleanup is null)
+        {
+            throw new ScenarioException($"Step {Number}: CleanupUndoes needs a Cleanup on the same step.");
+        }
+    }
+
     /// <summary>The expected result of the request.</summary>
     public StepBuilder Expect(RestExpectation expectation)
     {
@@ -1227,6 +1313,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a capture kept only as expected needs a Rest expectation.");
         }
 
+        CheckTracking();
+        var undos =
+            _leaves.Count + _undoes.Count + _cleanupUndoes.Count == 0
+                ? null
+                : new StepUndos([.. _leaves], [.. _undoes], [.. _cleanupUndoes]);
         return new ProbeStep(
             Number,
             Title,
@@ -1246,7 +1337,8 @@ internal sealed partial class StepBuilder
             _human,
             _waitSince,
             _netCord,
-            [.. _needs]
+            [.. _needs],
+            undos
         );
     }
 

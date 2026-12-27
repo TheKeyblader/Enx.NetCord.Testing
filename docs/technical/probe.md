@@ -483,7 +483,41 @@ chaque `Connect` plus frames `IDENTIFY` des échanges), effets d'application (é
 `/applications/…/commands`, `/users/@me`, `/applications/@me`). Le scénario déclare le reste :
 `Cost.Quota`, `Cost.Destructive` (perte ou changement possible) et `Cost.Note` (à lire avant
 d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Le compte porte sur le
-plan entier, même avec `--steps`.
+plan entier, même avec `--steps`. Les entrées « à défaire à la main » du scénario (ci-dessous) sont
+ajoutées à la ligne des coûts, donc à la confirmation et à « Costs accepted » du résumé.
+
+### À défaire à la main
+
+Un scénario déclare ce qu'un geste humain laisse derrière lui (`ManualUndo` : texte en alias, sans
+ID ; `first` pour ce qui passe en tête) :
+
+| Déclaration | Listé |
+| --- | --- |
+| `ScenarioBuilder.UndoByHand` puis `StepBuilder.Leaves` sur une étape `Human` | dès que la consigne de l'étape va s'afficher ; une étape passée, expirée ou interrompue le laisse, une étape non demandée (précondition, Gateway absente, `--steps`) ne le liste pas |
+| `ScenarioBuilder.UndoPreparationByHand` | dès le début de la run : la préparation est faite avant elle et l'outil ne peut pas la vérifier |
+
+Une ligne n'est retirée que sur une annulation prouvée : `Undoes` sur une étape `Human` (le fait
+attendu ou Entrée est arrivé, sans attendre la fenêtre de dispatchs), `Undoes` sur une étape `Rest`
+(verdict `match`), `CleanupUndoes` sur une étape à nettoyage (nettoyage `deleted`, `restored` ou
+`already-gone`). Un geste redemandé la remet. `plan` affiche les entrées (`undo [n] …`) et les
+étapes qui les laissent ou les retirent ; elles entrent donc dans `plan_hash`. Une entrée qu'aucune
+étape ne laisse, `Leaves` hors d'une étape `Human` et `CleanupUndoes` sans `Cleanup` sont des
+erreurs de plan.
+
+`UndoLedger` tient la liste : la mémoire d'abord, puis une entrée `by_hand` au journal à chaque
+changement, écrite avant la consigne. `ScenarioRunner` l'affiche (`UndoList.Lines`) :
+
+- en **première instruction** de son `finally`, avant la fermeture de la Gateway et le nettoyage :
+  aucune attente réseau entre l'arrêt et la liste, quel que soit l'arrêt (fin, Ctrl+C, Gateway,
+  fusible, budget, 401, journal, exception imprévue). La console utilisée n'arrête pas la run
+  (`RunCommand` passe `say`, sans `StopOnConsoleLeak`) ;
+- puis `RunCommand` la redonne en **dernier**, après le nettoyage et ses échecs, moins les lignes que
+  le nettoyage a retirées (« Nothing is left to undo by hand » s'il les a toutes retirées).
+
+`run.end` porte la liste finale (`by_hand`) ; le résumé la met dans sa section « TO UNDO BY HAND »,
+avant le tableau des étapes. `report` la refait, au résumé et à la console : depuis `run.end`, ou,
+après un processus tué, en rejouant les entrées `by_hand` (`UndoList.Read`). Un processus tué entre
+l'annulation faite et son entrée laisse la ligne.
 
 `PlanRenderer.Render` écrit le plan ; `PlanRenderer.Hash` est l'empreinte `plan_hash` : huit
 chiffres hexadécimaux du SHA-256 du plan **entier** rendu, quelle que soit la sélection
@@ -508,8 +542,9 @@ secrets) :
    `inconclusive` (« not sent: the precondition step 0.a did not hold »), sauf `NotAutomated`,
    qui garde sa raison. La run reste `completed`. `--steps` sans l'étape marquée ne la contrôle
    pas.
-4. `finally` : `GatewaySession.ShutdownAsync` (connexions brutes, puis clients NetCord), puis
-   `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
+4. `finally` : la liste « à défaire à la main » s'affiche, puis `GatewaySession.ShutdownAsync`
+   (connexions brutes, puis clients NetCord ; son échec est la raison d'arrêt, le nettoyage tourne
+   quand même), puis `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
    404 vaut `already-gone`, y compris pour une restauration (la ressource visée n'existe plus :
    rien à remettre), un 2xx `deleted` (`DELETE`) ou `restored` (toute autre méthode : la
    restauration d'une valeur) ; un échec est écrit avec le geste manuel. Pour une restauration, le
@@ -879,7 +914,8 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `cleanup` | `resource`, `outcome` (`deleted`, `restored`, `already-gone`, `failed`), `manual`, `evidence` |
 | `netcord.log` | `handle`, `level`, `message`, `exception` |
 | `redaction.failure` | `family`, `blocked_kind` |
-| `run.end` | `outcome`, `verdicts`, `invalid_responses`, `identify`, `identify_refused`, `quotas`, `leftovers`, `reason` |
+| `by_hand` | `item`, `gesture`, `first`, `state` (`pending`, `undone`) |
+| `run.end` | `outcome`, `verdicts`, `invalid_responses`, `identify`, `identify_refused`, `quotas`, `leftovers`, `by_hand`, `reason` |
 
 **Masquage** (`Redactor`, ADR 0015, § 5) :
 
@@ -915,7 +951,8 @@ de `configure`.
 en *data URI* remplacée par son type et sa taille ; corps de plus de 256 Kio tronqué, son
 `head` coupé avant le premier objet imbriqué laissé ouvert. Le balayage précède la troncature.
 
-**Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, tableau *étape / attendu /
+**Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, « TO UNDO BY HAND » s'il reste
+quelque chose (« À défaire à la main »), tableau *étape / attendu /
 observé / verdict*, écarts, relevés, éléments de tiers écartés, nettoyage. Les IDs connus deviennent leur alias, tout
 autre long nombre `<id>` ; une capture qui vaut un ID configuré garde l'alias configuré
 (`$G2`, pas `{invited}`). `UserScrubber` y remplace un objet utilisateur par son alias seul
@@ -1021,7 +1058,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu, jamais observé ; avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu, jamais observé |
 | UR-080 | 4.a à 4.d et 5 (formulaire multipart que l'outil n'envoie pas) ; 6 (sticker d'une guilde sans le bot) | aucun connu, jamais observé |
-| UR-081 | 7.b si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
+| UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
@@ -1043,8 +1080,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
-| UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes, puis `0.undo`) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
-| UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore` et `0.undo`) ; exige la préparation d'UR-135 et MP-01S | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
+| UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
+| UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
@@ -1274,10 +1311,6 @@ pendant `6.run`. UR-125 (7), le clic après l'expulsion du bot, se joue dans UR-
 DM avec le bot. La commande globale est créée par `POST` sous un nom propre à la run et supprimée au
 nettoyage ; `sweep` ne la liste pas, la supprimer à la main après un processus tué.
 
-**UR-135 ne se lance qu'après MP-01S** (liste « à défaire » affichée aussi quand le run s'arrête) :
-sans lui, un arrêt entre `6.run` et `6.restore` laisse `$G2` administré par tous ses membres sans
-que la console le redise.
-
 **UR-135, préparation en plus** (les lignes 1, 2 et 4 ci-dessus restent) :
 
 | À faire | Vérifié par | À remettre après |
@@ -1287,9 +1320,9 @@ que la console le redise.
 **`6.run` est le geste le plus risqué** : tant qu'il n'est pas retiré, **tous les membres de `$G2`
 sont administrateurs**. `$G2` ne doit contenir que des comptes de test ; sinon taper `skip`. Le
 retrait est demandé aussitôt après, par `6.restore` (après la réponse `6.a`, due en 3 s), même si
-`6.run` a été passé ou a expiré. `6.restore` **ne s'affiche ni après Ctrl+C ni après un autre arrêt**
-(Gateway en échec, fusible, budget, 401, journal) : retirer alors le droit à la main. Un rôle
-temporaire sur un seul compte ne répond pas au point : `app_permissions` y est tiré de `@everyone`,
+`6.run` a été passé ou a expiré. `6.restore` ne s'affiche ni après Ctrl+C ni après un autre arrêt
+(Gateway en échec, fusible, budget, 401, journal) : la liste « à défaire à la main » le redit alors,
+en tête. Un rôle temporaire sur un seul compte ne répond pas au point : `app_permissions` y est tiré de `@everyone`,
 pas des rôles de l'invocateur.
 
 **Vérification du retrait** : `7.a` relève les `roles` de `$G2`. Le rôle d'ID `$G2` est
@@ -1333,21 +1366,22 @@ commandes), `0,1,4`, `0,1,6`, `0,5`, `0,5,7,8` (le clic a besoin du bouton et de
 `$G2` et le nettoyage de la commande de `$G2` finit en `failed` (403) : réautoriser l'application
 (`applications.commands` seul), puis supprimer la commande à la main.
 
-**À défaire à la main**, aussi après un run arrêté en route :
+**À défaire à la main** (déclaré par les scénarios, affiché par le socle : « À défaire à la
+main ») :
 
-1. *Administrator* retiré de `@everyone` de `$G2` ;
-2. le bot expulsé de `$G2` s'il y est encore (le nettoyage ne le fait partir que si `7.a` a réussi) ;
-3. l'application retirée de `$G2` (*Server Settings* → *Integrations*), ses permissions de commande
-   avec elle ;
-4. « Mention @everyone, @here and All Roles » rendu à `@everyone` de `$G2` ;
-5. une fois UR-125 et UR-135 faits : group DM quitté, application retirée du compte `$Operator`
-   (*Authorized Apps*), *User Install* décoché s'il ne doit pas rester.
+| Entrée | Listée | Retirée par |
+| --- | --- | --- |
+| *Administrator* sur `@everyone` de `$G2` (en tête) | `6.run` demandé | `6.restore` (Entrée) |
+| bot à expulser de `$G2` | `7.run`, `8.run` demandés | `7.b` (`match`) ; le nettoyage posé par `7.a` |
+| surcharges de `/probe-ur135g` (`$G2`), `/probe-ur135c` (`$G1`) | `11.g2`, `11.g1` demandés | la suppression de la commande au nettoyage |
+| autorisation de l'application dans `$G2` | préparation | rien |
+| « Mention @everyone… » de `$G2` | préparation (UR-125 et UR-135) | rien |
+| application du compte `$Operator`, *User Install* | préparation (UR-125 et UR-135) | rien |
+| group DM à quitter | préparation (UR-125) | rien |
 
-Le socle n'affiche pas cette liste en fin de run (MP-UR125). Elle est dans les coûts, donc dans la
-confirmation et à la ligne « Costs accepted » du résumé `.md`, écrit aussi après une interruption
-(`report <journal>` le refait après un processus tué) ; et la dernière étape de chaque scénario,
-`0.undo`, la redemande. Numérotée `0`, elle est reprise par toute relance partielle ; une
-précondition non tenue ou un arrêt l'empêchent.
+Autres scénarios : **UR-150** liste le départ de `$Second` (en tête, `151.3`, retiré par `151.1`),
+le statut personnalisé (`1.b`), et en préparation les statuts à remettre et le lien d'invitation ;
+**UR-081** liste le sticker déposé (`7.a`), retiré par `7.e` seul (`GET` du sticker en 404 `10060`).
 
 **Effets qui restent** : les messages envoyés dans `$CH2`, et après un processus tué les commandes
 globales (`sweep` ne les liste pas).
@@ -1419,7 +1453,9 @@ Chaque emoji et chaque rôle créés par UR-077, UR-078, UR-079 et UR-081 sont s
 compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni sticker
 antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
 créations comptées dans le quota propre aux routes d'emojis, et le sticker déposé à la main pour
-UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`).
+UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
+listé « à défaire à la main » tant que `7.e` n'a pas lu son absence (7.a passé : `7.e` n'a pas d'ID
+et la ligne reste).
 
 **Lecture d'UR-081 2, 3 et 7.a** : seul l'élément `[0]` de `emojis` ou `stickers` est contrôlé, et
 `$G1` peut en porter d'autres. Chercher celui de la run (`probe_ur081_…`, `probe-ur081`) dans les

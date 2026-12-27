@@ -255,13 +255,11 @@ public sealed class UserInstallScenarioTests
         Assert.Null(run.Outcome.AbortReason);
         Assert.Equal(0, run.Outcome.CleanupFailures);
         Assert.Equal(gestures, run.Outcome.Gestures);
-        // Every gesture, and the last prompt that lists what to undo.
-        Assert.Equal(gestures + 1, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        Assert.Equal(gestures, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
         var verdicts = run.Fixture.Verdicts();
-        Assert.All(run.Plan.Steps.Where(s => s.Trigger is not StepTrigger.NotAutomated && s.Number != "0.undo"), step =>
+        Assert.All(run.Plan.Steps.Where(s => s.Trigger is not StepTrigger.NotAutomated), step =>
             Assert.Equal((step.Number, "match"), (step.Number, verdicts[step.Number]))
         );
-        Assert.Equal("0.undo", run.Fixture.Journal.Of("step.start")[^1]["step"]!.GetValue<string>());
 
         var summary = SummaryWriter.Build(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
         for (var gesture = 1; gesture <= gestures; gesture++)
@@ -385,8 +383,8 @@ public sealed class UserInstallScenarioTests
         Assert.Null(run.Outcome.AbortReason);
         Assert.Equal(0, run.Outcome.CleanupFailures);
         Assert.Equal(9, run.Outcome.Gestures);
-        // Eleven gestures, 6.restore and 0.undo.
-        Assert.Equal(13, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        // Eleven gestures and 6.restore.
+        Assert.Equal(12, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
         var verdicts = run.Fixture.Verdicts();
         Assert.All(run.Plan.Steps, step =>
             Assert.True(verdicts[step.Number] is "match" or "observed", $"{step.Number}: {verdicts[step.Number]}")
@@ -482,6 +480,52 @@ public sealed class UserInstallScenarioTests
             Assert.DoesNotContain(run.Transport.Requests, r => r.Step == step);
         });
     }
+
+    [Fact]
+    public async Task Ur135_EveryGestureMade_LeavesOnlyThePreparationToUndo()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest);
+
+        Assert.Equal(Preparations(run.Plan), ListedAtTheEnd(run));
+    }
+
+    [Fact]
+    public async Task Ur135_EveryGestureSkipped_ListsAdministratorFirstAndWhatTheCleanupCannotUndo()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest, skip: string.Empty);
+
+        var listed = ListedAtTheEnd(run);
+        Assert.StartsWith("Administrator OFF on @everyone of $G2", listed[0], StringComparison.Ordinal);
+        Assert.Equal(Preparations(run.Plan), listed.Skip(1));
+
+        // The bot and the two overrides were listed once asked; the cleanup of what they rest on took them off.
+        var asked = run
+            .Fixture.Journal.Of("by_hand")
+            .Where(e => e["state"]!.GetValue<string>() == "pending")
+            .Select(e => e["gesture"]!.GetValue<string>())
+            .ToList();
+        Assert.Contains("kick the bot from $G2 if it is still there", asked);
+        Assert.Contains(asked, gesture => gesture.Contains("/probe-ur135g", StringComparison.Ordinal));
+        Assert.Contains(asked, gesture => gesture.Contains("/probe-ur135c", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur125_ListsItsPreparation()
+    {
+        var run = await PlayAsync("UR-125", Ur125Payloads(), Ur125Rest);
+
+        Assert.Equal(Preparations(run.Plan), ListedAtTheEnd(run));
+        Assert.Contains(ListedAtTheEnd(run), gesture => gesture.StartsWith("leave the group DM", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<string> Preparations(ProbePlan plan) => plan.Undos.Where(u => u.Prepared).Select(u => u.Gesture);
+
+    private static List<string> ListedAtTheEnd(Run run) =>
+        [
+            .. UndoList
+                .Read(SummaryWriter.Parse(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)))
+                .Select(u => u.Gesture),
+        ];
 
     // The run command passes this text to the journal, and the summary repeats it as "Costs accepted", even of a run cut short.
     [Theory]

@@ -66,6 +66,11 @@ internal static class OfflineCommands
         var target = Path.ChangeExtension(args.JournalPath, ".md");
         File.WriteAllText(target, summary);
         services.Console.WriteLine($"summary written to {target}");
+        foreach (var line in UndoList.Lines(UndoList.Read(SummaryWriter.Parse(File.ReadLines(args.JournalPath)))))
+        {
+            services.Console.WriteLine(line);
+        }
+
         return ExitCodes.Completed;
     }
 }

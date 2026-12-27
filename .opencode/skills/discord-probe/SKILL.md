@@ -235,11 +235,19 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
    reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
    (confirmation typée).
-   **Ce qui reste à défaire à la main** (autorisation, droit donné, group DM) : mets-en la liste dans
-   un `Cost.Note` (elle paraît dans la confirmation et à « Costs accepted » du résumé) et redemande-la
-   par une dernière étape `Enter()` numérotée `0.undo`, qu'une relance partielle reprend. Elle ne
-   s'affiche pas quand le run s'arrête : convention provisoire, que MP-01S (liste affichée par le
-   socle en fin de run) remplacera.
+   **Ce qu'un geste humain laisse derrière lui** (droit donné, bot invité, départ d'un compte,
+   sticker déposé, autorisation) : déclare-le, le socle l'affiche à tout arrêt, avant le nettoyage,
+   dans le résumé et avec `report` (jamais de `Cost.Note` ni d'étape « à défaire » pour cela).
+   - `scenario.UndoByHand("…", first: true)` puis `.Human(…).Leaves(x)` : listé dès la consigne
+     affichée (passée ou expirée, le geste a pu être fait). `first` seulement pour ce qui nuit le
+     plus s'il est oublié.
+   - `scenario.UndoPreparationByHand("…")` : préparation faite avant la run, listée dès son début.
+   - Retrait, seulement s'il est prouvé : `.Undoes(x)` sur l'étape humaine dont le fait désigne
+     l'annulation sans ambiguïté (Entrée d'une consigne « retire … », `GUILD_MEMBER_ADD` du compte),
+     ou sur une requête qui ne matche que si la chose a disparu ; `.CleanupUndoes(x)` sur l'étape
+     dont le nettoyage la fait disparaître. Un fait ambigu (n'importe quel
+     `GUILD_STICKERS_UPDATE`) ne retire rien : ajoute une requête de confirmation.
+   - Le texte nomme les choses par alias, sans ID.
 8. Gestes humains : recette « Écrire une étape humaine » ci-dessous.
 9. `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` : relis la sortie
    (pas d'erreur de plan, coûts justes, nettoyage complet), joins-la au rapport.
