@@ -106,7 +106,8 @@ sûreté de la sonde (ADR 0015 § 7 et § 9, `discord-prober.md`, skill `discord
 ## Shell
 
 Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test/format`,
-`dotnet tool restore`, `dotnet tool run csharpier`, `pwd`, `rg`/`grep`, `head`/`tail`/`wc`, `ls`). Pour ne pas être refusé :
+`dotnet tool restore`, `dotnet tool run csharpier`, `pwd`, `rg`/`grep`, `head`/`tail`/`wc`, `ls`).
+Pour ne pas être refusé :
 
 - **une commande par appel**, sans `;`, `&&`, sous-shell ni redirection vers un fichier ;
   un pipe n'est accepté que si chaque maillon est dans la liste (`dotnet test | tail -20`) ;

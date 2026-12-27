@@ -468,11 +468,11 @@ bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 ### Commandes de test et de relecture
 
 ```bash
+dotnet tool restore                                        # une fois par worktree : installe CSharpier
+dotnet tool run csharpier format tools/Enx.NetCord.Testing.Probe tests/Enx.NetCord.Testing.Probe.Tests   # + .slnx et Directory.Packages.props s'ils ont changé
 dotnet build -c Release                                    # sans warning, toute la solution
 dotnet test tests/Enx.NetCord.Testing.Probe.Tests          # hors ligne, aucun transport réel
 dotnet test --filter "FullyQualifiedName~Architecture"     # le test de la fabrique unique
-dotnet tool restore                                        # une fois par worktree : installe CSharpier
-dotnet tool run csharpier format tools/Enx.NetCord.Testing.Probe tests/Enx.NetCord.Testing.Probe.Tests
 dotnet tool run csharpier check .
 dotnet format style --verify-no-changes
 dotnet format analyzers --verify-no-changes
