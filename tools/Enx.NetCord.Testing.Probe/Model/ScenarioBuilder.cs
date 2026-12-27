@@ -305,7 +305,14 @@ internal sealed partial class ScenarioBuilder
             // Only the gesture of a configured account counts, so the account of a human step is a requirement.
             if (step.Human is { Completion: not EnterCompletion } human)
             {
-                requires.Add("Users:" + human.Completion.Actor);
+                var actor = "Users:" + human.Completion.Actor;
+                // Else the removal of the optional keys below would drop it, and the run would start without the account.
+                if (_optional.Contains(actor))
+                {
+                    throw new ScenarioException($"'{actor}' is asked both by a gesture, which requires it, and as an optional key.");
+                }
+
+                requires.Add(actor);
             }
         }
 

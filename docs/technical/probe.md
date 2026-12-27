@@ -289,7 +289,8 @@ internal sealed class Ur900Example : IProbeScenario
   et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
   Utilisées par UR-001 11 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
   pas dans `requires`, le scénario les dit par un `Deviation`. Une clé demandée à la fois comme
-  obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`).
+  obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`), tout comme
+  la clé facultative d'un compte dont une étape humaine attend le geste (`ScenarioBuilder.Build`).
 
 ### Déclencheurs d'une étape
 
