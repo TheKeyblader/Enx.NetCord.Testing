@@ -352,13 +352,13 @@ public sealed class ProbeHttpHandlerTests
     {
         public int Calls { get; private set; }
 
-        /// <summary>Completes once the handler hangs.</summary>
-        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Completes once the handler hangs, with the token of the attempt it hangs on.</summary>
+        public TaskCompletionSource<CancellationToken> Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
-            Reached.TrySetResult();
+            Reached.TrySetResult(cancellationToken);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
@@ -384,10 +384,11 @@ public sealed class ProbeHttpHandlerTests
         var token = TestContext.Current.CancellationToken;
 
         var sending = transport.SendAsync(Get($"/channels/{Ids.CH1}"), token);
-        await hanging.Reached.Task.WaitAsync(TestWait.Guard, token);
+        var attempt = await hanging.Reached.Task.WaitAsync(TestWait.Guard, token);
         time.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromMilliseconds(1));
-        Assert.False(sending.IsCompleted, "the attempt must not time out before its 30 s");
+        Assert.False(attempt.IsCancellationRequested, "the attempt must not time out before its 30 s");
         time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(attempt.IsCancellationRequested, "the attempt must time out at its 30 s");
         var response = await sending.WaitAsync(TestWait.Guard, token);
 
         Assert.Equal(RestFailure.Network, response.Failure);

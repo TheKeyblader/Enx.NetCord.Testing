@@ -94,7 +94,8 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
 /// The virtual clock of the tests that let a task run to its end without a scripted Gateway. It moves only to end a delay the tool waits
 /// on, straight to its end: never while the tool works, however long that takes in real time, so that no virtual timeout overtakes real
 /// work. A <see cref="CancellationTokenSource"/> with a delay is a timeout, which guards work in progress: it never moves the clock, and a
-/// test that means it to expire advances the clock itself.
+/// test that means it to expire advances the clock itself. Every other timer counts as a delay, a
+/// <c>Task.WaitAsync(duration, clock)</c> too, although it may guard work in progress: the clock would end it at once.
 /// </summary>
 internal sealed class DelayClock : FakeTimeProvider
 {

@@ -439,7 +439,8 @@ internal static class TestWait
         var started = Stopwatch.GetTimestamp();
         while (!condition() && Stopwatch.GetElapsedTime(started) < Guard)
         {
-            await Task.Yield();
+            // A real millisecond, as in CompleteRealAsync: a busy loop would hold a core and read the journal again at every turn.
+            await Task.Delay(1, CancellationToken.None);
         }
 
         Assert.True(condition(), $"the condition did not become true within {Guard.TotalSeconds} s");
