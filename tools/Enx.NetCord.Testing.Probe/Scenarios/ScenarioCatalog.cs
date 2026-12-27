@@ -32,6 +32,7 @@ internal sealed class ScenarioCatalog
             new Ur030SelfTimeout(),
             new Ur048ApplicationCommands(),
             new Ur051CommandLimits(),
+            new Ur077CustomReactions(),
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
             new Ur089OwnGestures(),

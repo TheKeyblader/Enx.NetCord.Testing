@@ -164,10 +164,7 @@ public sealed class Ur014ScenarioTests
     public async Task RunAsync_Ur014WithASecondGuild_ReactsWithItsFirstEmoji()
     {
         var harness = ScenarioHarness.Create(
-            request =>
-                request.Step == "9.l0"
-                    ? Replies.Json(200, $$"""[{"id":"{{ForeignEmoji}}","name":"kept"}]""")
-                    : Conforming(request),
+            request => request.Step == "9.l0" ? Replies.Json(200, $$"""[{"id":"{{ForeignEmoji}}","name":"kept"}]""") : Conforming(request),
             WithOtherGuild()
         );
 
@@ -179,10 +176,7 @@ public sealed class Ur014ScenarioTests
 
         Assert.True(outcome.Completed, outcome.AbortReason);
         Assert.Equal($"/guilds/{OtherGuild}/emojis", harness.Request("9.l0").Path);
-        Assert.Equal(
-            $"/channels/{Ids.TempChannel}/messages/{Message}/reactions/x:{ForeignEmoji}/@me",
-            harness.Request("9.l").Path
-        );
+        Assert.Equal($"/channels/{Ids.TempChannel}/messages/{Message}/reactions/x:{ForeignEmoji}/@me", harness.Request("9.l").Path);
         Assert.Equal("match", harness.Verdicts()["9.l"]);
     }
 
@@ -191,9 +185,7 @@ public sealed class Ur014ScenarioTests
     {
         var pairs = Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value));
 
-        var refusal = Assert.Throws<ProbeConfigurationException>(() =>
-            ProbeConfiguration.FromPairs([.. pairs, new("Guilds:G5", Ids.G1)])
-        );
+        var refusal = Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([.. pairs, new("Guilds:G5", Ids.G1)]));
 
         Assert.Contains("Guilds:G5", refusal.Message, StringComparison.Ordinal);
     }
