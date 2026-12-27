@@ -943,14 +943,15 @@ public sealed class GuardExceptionTests
             new("Guilds:G5", "100000000000000005"),
             new("Channels:Media", "500000000000000009"),
             new("Channels:Join", "500000000000000010"),
+            new("Stickers:G2Sticker", "600000000000000020"),
         ]);
 
     // Every request a scenario declares (setup, steps, series, cleanups), whether or not a run without a user would reach it: a gesture
     // is played by giving its captures a value. What the runner allows is allowed here in the same order. A reference without a value
-    // fails the test, so no request is skipped.
+    // fails the test, so no request is skipped. The guard reads the content the transport would send, forms and raw bytes included.
     [Theory]
     [MemberData(nameof(Catalog))]
-    public void Catalog_EveryDeclaredRequest_PassesTheGuard(string id)
+    public async Task Catalog_EveryDeclaredRequest_PassesTheGuard(string id)
     {
         var configuration = CatalogConfiguration();
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
@@ -963,10 +964,11 @@ public sealed class GuardExceptionTests
         var next = 800000000000000000L;
         string NewId() => (next++).ToString(CultureInfo.InvariantCulture);
 
-        ProbeRestRequest Send(ProbeRequestSpec spec, string step, string responseId)
+        async Task<ProbeRestRequest> Send(ProbeRequestSpec spec, string step, string responseId)
         {
             var request = RequestFactory.Build(spec, step, state, redactor, expectation: null);
-            var payload = GuardPayload.Of(request.Body);
+            using var content = HandlerRestTransport.ContentOf(request);
+            var payload = await GuardPayload.ReadAsync(content, TestContext.Current.CancellationToken);
             try
             {
                 policy.Check(request.Method, request.Path, payload, request.Exemption);
@@ -996,7 +998,7 @@ public sealed class GuardExceptionTests
         foreach (var resource in plan.Setup)
         {
             var created = NewId();
-            Send(resource.Create, "setup", created);
+            await Send(resource.Create, "setup", created);
             state.Define(resource.Reference, created);
             policy.AllowCreated(created);
             if (resource.Kind == "channel")
@@ -1016,7 +1018,7 @@ public sealed class GuardExceptionTests
                 for (var i = 0; i < series.Count; i++)
                 {
                     var item = NewId();
-                    Send(series.PerItem is { } perItem ? perItem[i] : step.Request!, step.Number, item);
+                    await Send(series.PerItem is { } perItem ? perItem[i] : step.Request!, step.Number, item);
                     if (series.Captured is { } list)
                     {
                         state.Define(list.Items[i], item);
@@ -1028,7 +1030,7 @@ public sealed class GuardExceptionTests
             }
             else if (step.Request is { } spec)
             {
-                request = Send(spec, step.Number, response);
+                request = await Send(spec, step.Number, response);
             }
 
             foreach (var capture in step.Captures)
@@ -1053,7 +1055,7 @@ public sealed class GuardExceptionTests
 
         foreach (var cleanup in Enumerable.Reverse(cleanups))
         {
-            Send(cleanup, "cleanup", NewId());
+            await Send(cleanup, "cleanup", NewId());
         }
 
         Assert.Empty(refusals);

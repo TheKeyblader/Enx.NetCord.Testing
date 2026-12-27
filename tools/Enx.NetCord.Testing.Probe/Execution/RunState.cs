@@ -204,6 +204,18 @@ internal static class RequestFactory
         {
             InteractionReceivedAt = interaction,
             Files = spec.Files,
+            RawBytes = spec.RawBytes,
+            Form = spec.Form is { } form
+                ? form with
+                {
+                    Fields =
+                    [
+                        .. form.Fields.Select(field =>
+                            KeyValuePair.Create(field.Key, field.Value.Replace("<run>", state.RunId, StringComparison.Ordinal))
+                        ),
+                    ],
+                }
+                : null,
             Exemption = spec.Exemption is { } declared
                 ? new SendExemption(declared.Kind, declared.Accounts.Select(state.Resolve).ToHashSet(StringComparer.Ordinal))
                 : null,

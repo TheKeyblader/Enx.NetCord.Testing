@@ -1,4 +1,5 @@
 using System.Text;
+using Enx.NetCord.Testing.Probe.Model;
 
 namespace Enx.NetCord.Testing.Probe.Rest;
 
@@ -27,15 +28,7 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
                 message.Headers.TryAddWithoutValidation(name, value);
             }
 
-            if (request.Files.Count > 0)
-            {
-                message.Content = Multipart(request);
-            }
-            else if (request.Body is not null)
-            {
-                message.Content = new StringContent(request.Body, Encoding.UTF8, "application/json");
-            }
-
+            message.Content = ContentOf(request);
             using var response = await invoker.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (ProbeGuardException refusal)
@@ -68,6 +61,14 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
         );
     }
 
+    /// <summary>The body of the request as it leaves, or <see langword="null"/> without one.</summary>
+    internal static HttpContent? ContentOf(ProbeRestRequest request) =>
+        request.RawBytes is { } raw ? Raw(raw)
+        : request.Form is { } form ? Form(form)
+        : request.Files.Count > 0 ? Multipart(request)
+        : request.Body is not null ? new StringContent(request.Body, Encoding.UTF8, "application/json")
+        : null;
+
     // payload_json, then files[n]: the form Discord documents and NetCord sends.
     private static MultipartFormDataContent Multipart(ProbeRestRequest request)
     {
@@ -79,12 +80,37 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
 
         for (var i = 0; i < request.Files.Count; i++)
         {
-            var file = request.Files[i];
-            var part = new ByteArrayContent(file.Bytes());
-            part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
-            form.Add(part, $"files[{i}]", file.Name);
+            form.Add(FilePart(request.Files[i]), $"files[{i}]", request.Files[i].Name);
         }
 
         return form;
+    }
+
+    // The bytes as they are: a JSON body, or the only part of a multipart one.
+    private static HttpContent Raw(ProbeRawBytes raw)
+    {
+        var part = new ByteArrayContent([.. raw.Content]);
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return raw.AsPayloadJson ? new MultipartFormDataContent { { part, "payload_json" } } : part;
+    }
+
+    // The named fields, then the file part: the form of a sticker creation, as NetCord writes it.
+    private static MultipartFormDataContent Form(ProbeForm declared)
+    {
+        var form = new MultipartFormDataContent();
+        foreach (var (name, value) in declared.Fields)
+        {
+            form.Add(new StringContent(value), name);
+        }
+
+        form.Add(FilePart(declared.File), declared.FileField, declared.File.Name);
+        return form;
+    }
+
+    private static ByteArrayContent FilePart(ProbeFile file)
+    {
+        var part = new ByteArrayContent(file.Bytes());
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+        return part;
     }
 }

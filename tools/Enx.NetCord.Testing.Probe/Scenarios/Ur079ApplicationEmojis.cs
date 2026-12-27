@@ -4,8 +4,9 @@ using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-079: the application emojis. The fake implements none of their routes: every expectation is what the run of 2026-12-27
-/// observed, and what the point supposed before it (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative.
+/// UR-079: the application emojis. Every expectation is what the run of 2026-12-27 observed, and what the point supposed before it
+/// (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative. The fake follows them (M4-REST-04) except 3.b: it has a single
+/// application and answers "unknown application" for any other.
 /// </summary>
 internal sealed class Ur079ApplicationEmojis : IProbeScenario
 {

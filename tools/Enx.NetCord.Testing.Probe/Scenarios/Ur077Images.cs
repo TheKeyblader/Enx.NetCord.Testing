@@ -2,8 +2,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// The images of the emoji points (UR-077 to UR-081), as the <c>data:</c> URIs the routes take: 128 by 128, opaque and of flat colours,
-/// so that they are a few hundred bytes and a human sees the emoji. Written in the code, nothing is read from the disk; the journal
-/// keeps their type and length only, and the plan abbreviates the padded one.
+/// so that they are a few hundred bytes and a human sees the emoji (the one over the size limit is noise). Written or generated in the
+/// code, nothing is read from the disk; the journal keeps their type and length only, and the plan abbreviates the large one.
 /// </summary>
 internal static class EmojiImages
 {
@@ -35,22 +35,23 @@ internal static class EmojiImages
         + "414E4D46260000000000000000007F00007F0000F40100005650384C0D0000002F7FC01F00A859FF0BD0FF020000" // orange
         + "414E4D46260000000000000000007F00007F0000F40100005650384C0D0000002F7FC01F00A85901FADFFF020000"; // blue
 
+    // RIFF WEBP, one VP8L of one colour: neither VP8X nor animation.
+    private const string StillWebpHex = "524946461A00000057454250" + "5650384C0D0000002F7FC01F00A859FF0BD0FF020000";
+
+    /// <summary>A still WebP of 128 by 128 pixels.</summary>
+    public static string StillWebp { get; } = DataUri("image/webp", Convert.FromHexString(StillWebpHex));
+
     /// <summary>A GIF of 128 by 128 pixels with two frames.</summary>
     public static string AnimatedGif { get; } = DataUri("image/gif", Convert.FromHexString(GifHex));
 
     /// <summary>A WebP of 128 by 128 pixels with two frames.</summary>
     public static string AnimatedWebp { get; } = DataUri("image/webp", Convert.FromHexString(WebpHex));
 
-    /// <summary>The PNG followed by zeros up to 300 KiB: over the 256 KiB of an emoji, and still an image a decoder reads.</summary>
-    public static string OversizedPng { get; } = DataUri("image/png", Padded(Png, 300 * 1024));
-
-    private static byte[] Padded(string dataUri, int size)
-    {
-        var image = Convert.FromBase64String(dataUri[(dataUri.IndexOf(',') + 1)..]);
-        var bytes = new byte[size];
-        image.CopyTo(bytes, 0);
-        return bytes;
-    }
+    /// <summary>
+    /// A PNG of 320 by 320 pixels of pseudo-random colours, about 300 KiB that no encoder can shrink: over the 256 KiB of an emoji for
+    /// real.
+    /// </summary>
+    public static string IncompressiblePng { get; } = DataUri("image/png", GeneratedImages.NoisePng(320));
 
     private static string DataUri(string type, byte[] bytes) => $"data:{type};base64,{Convert.ToBase64String(bytes)}";
 }

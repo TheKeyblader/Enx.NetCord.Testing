@@ -56,6 +56,12 @@ internal sealed partial class ScenarioBuilder
     /// <summary>A configured user the run does <b>not</b> require, like <see cref="OptionalChannel"/>.</summary>
     public Ref OptionalUser(string alias) => Optional(Configured("Users", alias, "$" + alias));
 
+    /// <summary>
+    /// A configured sticker the run does <b>not</b> require, like <see cref="OptionalChannel"/>: one a human knows the ID of (a
+    /// sticker of a guild without the bot).
+    /// </summary>
+    public Ref OptionalSticker(string alias) => Optional(Configured("Stickers", alias, "$" + alias));
+
     private Ref Mandatory(Ref reference) => Declare(reference, _mandatory, other: _optional);
 
     private Ref Optional(Ref reference) => Declare(reference, _optional, other: _mandatory);
@@ -446,7 +452,7 @@ internal sealed partial class ScenarioBuilder
             return;
         }
 
-        var text = spec.RawBody;
+        var text = spec.RawBytes is { } bytes ? System.Text.Encoding.UTF8.GetString([.. bytes.Content]) : spec.RawBody;
         if (spec.Body is { } body)
         {
             var node = System.Text.Json.Nodes.JsonNode.Parse(body.Render(PlanSnowflake));
@@ -613,6 +619,8 @@ internal sealed partial class StepBuilder
     private SecretRef? _waitSince;
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
+    private ProbeForm? _form;
+    private ProbeRawBytes? _rawBytes;
     private readonly List<Ref> _needs = new();
     private readonly List<ManualUndo> _leaves = new();
     private readonly List<ManualUndo> _undoes = new();
@@ -931,6 +939,33 @@ internal sealed partial class StepBuilder
     }
 
     /// <summary>
+    /// A body given as bytes, which need not be UTF-8, sent as <c>application/json</c>, or with <paramref name="asPayloadJson"/> as the
+    /// only part of a multipart body. Only <c>POST /channels/{channel}/messages</c> takes one. The guard of the mentions reads each
+    /// invalid byte as a replacement character, and Discord could remove it instead, joining what is around it: so the bytes hold no
+    /// <c>@</c> and no backslash, whatever is removed from them, and no literal ID. The bytes <c>C0</c> and <c>C1</c> are refused too:
+    /// they only start an overlong form of an ASCII character (<c>C1 80</c> for <c>@</c>), which a lax decoder would read.
+    /// </summary>
+    public StepBuilder RawBytes(byte[] body, bool asPayloadJson = false)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var ascii = string.Concat(body.Where(value => value < 0x80).Select(value => (char)value));
+        if (
+            _rawBytes is not null
+            || body.Length == 0
+            || body.AsSpan().ContainsAny((byte)0xC0, (byte)0xC1)
+            || ascii.Contains('@')
+            || ascii.Contains('\\')
+            || LongDigits().IsMatch(ascii)
+        )
+        {
+            throw new ScenarioException($"Step {Number}: raw bytes are given once, without '@', backslash, byte C0 or C1, or literal ID.");
+        }
+
+        _rawBytes = new ProbeRawBytes([.. body], asPayloadJson);
+        return this;
+    }
+
+    /// <summary>
     /// Sends files with the request, as <c>multipart/form-data</c>: <c>files[n]</c>, and the <see cref="Json"/> body as
     /// <c>payload_json</c>.
     /// </summary>
@@ -942,6 +977,32 @@ internal sealed partial class StepBuilder
         }
 
         _files.AddRange(files);
+        return this;
+    }
+
+    /// <summary>
+    /// Sends a <c>multipart/form-data</c> body of named fields and one file, instead of a JSON body: the form of a sticker creation
+    /// (<c>name</c>, <c>description</c>, <c>tags</c>, <c>file</c>). Only <c>POST /guilds/{guild}/stickers</c> takes one: no route that
+    /// writes a message does, so the guard of the mentions always reads JSON. A value may hold <c>&lt;run&gt;</c>.
+    /// </summary>
+    public StepBuilder Form(string fileField, ProbeFile file, params (string Name, string Value)[] fields)
+    {
+        var names = fields.Select(field => field.Name).Append(fileField).ToList();
+        if (
+            _form is not null
+            || names.Distinct(StringComparer.Ordinal).Count() != names.Count
+            || names.Any(name => !FieldName().IsMatch(name) || name == "payload_json")
+        )
+        {
+            throw new ScenarioException($"Step {Number}: a form is declared once, with distinct field names, none of them payload_json.");
+        }
+
+        if (fields.Any(field => LongDigits().IsMatch(field.Value)))
+        {
+            throw new ScenarioException($"Step {Number}: a form field has a literal ID (15 digits or more).");
+        }
+
+        _form = new ProbeForm([.. fields.Select(field => KeyValuePair.Create(field.Name, field.Value))], fileField, file);
         return this;
     }
 
@@ -1298,6 +1359,47 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: files go with a single Rest request and its JSON body.");
         }
 
+        if (
+            _rawBytes is not null
+            && (
+                _trigger != StepTrigger.Rest
+                || _netCord is not null
+                || _body is not null
+                || _rawBody is not null
+                || _files.Count > 0
+                || _form is not null
+                || _times > 0
+                || _exemption is not null
+                || _method != HttpMethod.Post
+                || _route!.Template != "/channels/{}/messages"
+            )
+        )
+        {
+            throw new ScenarioException(
+                $"Step {Number}: raw bytes go alone on one POST /channels/{{channel}}/messages, without a body, files or an exception."
+            );
+        }
+
+        if (
+            _form is not null
+            && (
+                _trigger != StepTrigger.Rest
+                || _netCord is not null
+                || _body is not null
+                || _rawBody is not null
+                || _files.Count > 0
+                || _perItem is not null
+                || _exemption is not null
+                || _method != HttpMethod.Post
+                || _route!.Template != "/guilds/{}/stickers"
+            )
+        )
+        {
+            throw new ScenarioException(
+                $"Step {Number}: a form goes alone on POST /guilds/{{guild}}/stickers, without a body, files or an exception."
+            );
+        }
+
         if (_exemption is not null)
         {
             CheckExemption();
@@ -1325,6 +1427,8 @@ internal sealed partial class StepBuilder
             )
             {
                 Files = [.. _files],
+                Form = _form,
+                RawBytes = _rawBytes,
                 Exemption = _exemption,
             };
             if (_times > 0)
@@ -1444,6 +1548,9 @@ internal sealed partial class StepBuilder
 
     [GeneratedRegex(@"^\d{15,}$")]
     private static partial Regex LooksLikeSnowflake();
+
+    [GeneratedRegex(@"^[a-z_]+$")]
+    private static partial Regex FieldName();
 
     [GeneratedRegex(@"\d{15,}")]
     private static partial Regex LongDigits();
