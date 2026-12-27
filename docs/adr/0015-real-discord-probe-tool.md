@@ -1048,7 +1048,8 @@ d'irréversible, rien vers un compte hors de `Users:*`, une exception par étape
    ou modifie un message (un fil de forum compris). Sans exception, n'est pas envoyé : un message
    dont le texte porte une mention sans `allowed_mentions: {"parse": []}` ; une modification, sans
    cette même valeur, d'un message de la run dont le texte **déjà envoyé** en porte une ; une
-   réponse à un message sans cette valeur. L'étape d'UR-042 reste régie par le § 2 de l'ADR.
+   réponse à un message sans cette valeur ; une instance de stage qui demande la notification de
+   `@everyone`. L'étape d'UR-042 reste régie par le § 2 de l'ADR.
 3. **DM du bot vers lui-même (UR-003 2.b) : accepté.** Le destinataire est l'ID du bot, lu de
    `GET /users/@me` par les contrôles, jamais de la configuration. Aucun tiers n'est touché ; si
    Discord crée le salon, le nettoyage le ferme. Aucun message n'y est écrit : sur ce salon, la
