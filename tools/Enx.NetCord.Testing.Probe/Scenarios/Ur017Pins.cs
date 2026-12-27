@@ -90,7 +90,7 @@ internal sealed class Ur017Pins : IProbeScenario
             "7: UR-142, on a second handle connected after its channels exist; GUILD_CREATE (7.connect) is read by the analysis in the journal, the tool cannot pick a channel of its channels array"
         );
         scenario.Deviation(
-            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,2 and not --steps 2, or the windows of dispatches are inconclusive (7 connects its own handle); step 3 is rerun with --steps 0,1.a,1.d,2.a,3: 3.c needs the system message, and 2.a unpins $M, or the 250th pin of 3.b is refused"
+            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,1,2 and not --steps 1,2, or the windows of dispatches are inconclusive (7 connects its own handle); 2.a needs 1.a, which pins $M (without it, 2.a unpins a message that is not pinned and shows a false instability of the order); step 3 is rerun with --steps 0,1.a,1.d,2.a,3: 3.c needs the system message, and 2.a unpins $M, or the 250th pin of 3.b is refused"
         );
     }
 
