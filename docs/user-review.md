@@ -2162,6 +2162,33 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter un jeton collé ⇒ nouvel amendement. Refuser le groupe configuré ⇒ UR-022 entièrement manuel.
 - **Réponse** : _(à remplir)_
 
+### UR-169 — Sonde : réponse du bot à son propre message, avec notification (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15G, amendement 15G de l'[ADR 0015](adr/0015-real-discord-probe-tool.md) (« Proposé »), § 1 et § 2
+- **Concerne** : garde des mentions de l'outil de sonde ; UR-153 1.b ; MP-01V
+- **Hypothèse / décision** : règle assouplie pour des étapes nommées. L'outil envoie une réponse qui notifie l'auteur cité seulement s'il a lui-même créé le message cité dans le scénario et que Discord a rendu le bot comme auteur ; sinon la requête ne part pas. Aucune mention dans le texte, salon temporaire : personne d'autre que le bot ne peut être notifié. UR-153 envoie deux requêtes (sans `allowed_mentions`, puis avec `replied_user: true`).
+- **Si différent** : refuser ⇒ UR-153 1.b reste un `curl` à la main. Une seule requête ⇒ retirer 1.c de la liste.
+- **Réponse** : _(à remplir)_
+
+### UR-170 — Sonde : modification d'une réponse à autrui refusée sans `allowed_mentions` inerte (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15G, amendement 15G de l'ADR 0015, § 3
+- **Concerne** : garde des mentions (complément de 15F, § 2) ; MP-01V
+- **Hypothèse / décision** : règle durcie. 15F laissait passer la modification d'une réponse à un humain quand son texte ne porte pas de mention ; elle pourrait remettre l'auteur cité dans `mentions` (question d'UR-161). Elle sera refusée. Deux étapes livrées peuvent alors être `inconclusive` selon la réponse de Discord (UR-042 3.c, UR-011 4.a).
+- **Si différent** : amendement court qui retire le § 3.
+- **Réponse** : _(à remplir)_
+
+### UR-171 — Sonde : UR-161 joué avec le bot comme auteur cité, témoin humain à la main (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15G, amendement 15G de l'ADR 0015, § 4
+- **Concerne** : UR-161 ; MP-UR161 ; `PATCH /channels/{channel_id}/messages/{message_id}`, `callback:7`
+- **Hypothèse / décision** : pas d'exception pour répondre avec notification à `$Operator` ou `$Second`. La sonde joue les étapes 1 à 7 avec des messages du bot ; elle ne tranche rien si Discord n'inscrit pas l'auteur qui se cite (UR-153 1.b le dira). Restent à la main : un témoin avec un humain (étapes 1 à 3 du point) et l'étape 8 (`@everyone` dans un texte que Discord pourrait relire).
+- **Si différent** : accepter une vraie notification sur tes deux comptes ⇒ amendement court, exception aux limites d'UR-164, après les résultats d'UR-163.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
