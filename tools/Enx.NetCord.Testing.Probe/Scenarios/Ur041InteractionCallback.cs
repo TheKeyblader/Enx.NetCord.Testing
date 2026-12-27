@@ -34,7 +34,7 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
 
         scenario.Deviation("the point's /ping is a temporary command probe-… with one optional autocompleted option");
         scenario.Deviation(
-            "1: the second response is sent after the deferred one of step 3.a, so that one gesture proves both; 1.a and 1.b are an unknown ID and an altered token; 1.f is the foreign token, that of gesture A sent on the interaction of gesture B"
+            "1: the second response is sent after the deferred one of step 3.a, so that one gesture proves both; 1.a and 1.b are an unknown ID and an altered token; 1.f is the foreign token, that of gesture C (deferred, still valid) sent on the autocomplete of gesture D"
         );
         scenario.Deviation(
             "3 and 4 are one request, written by NetCord (DeferredMessage with SUPPRESS_NOTIFICATIONS, withResponse: true): a NetCord that cannot read the answer leaves a netcord.log entry"
@@ -43,7 +43,7 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
         scenario.Deviation("5 runs last, because it deletes the temporary channel the other gestures are made in");
         scenario.Costs(
             Cost.Note(
-                "5.a deletes the temporary channel of this run, never one of yours; a partial rerun (--steps) takes 0.connect and whole gesture groups (0.connect,1.run,1.a,1.b,1.c,1.d or 0.connect,1.run,1.f,2,6.a or 0.connect,3,1.e,4 or 0.connect,6.run,6.b or 0.connect,5): a step run without those before it is inconclusive or answers another question"
+                "5.a deletes the temporary channel of this run, never one of yours; a partial rerun (--steps) takes 0.connect and whole gesture groups (0.connect,1.run,1.a,1.b,1.c,1.d or 0.connect,2,6.a or 0.connect,3,1.e,4 or 0.connect,3,1.f,6.run,6.b or 0.connect,5): a step run without those before it is inconclusive or answers another question"
             )
         );
 
@@ -86,13 +86,6 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
             .Human($"Run {command} again, option empty. If a window opens, just close it.", HumanCompletion.Command(command).In(room))
             .Capture("id", out var b)
             .CaptureSecret("token", "interaction-token", out var tokenB);
-
-        // First after the gesture: refused, it leaves interaction B to 2.a, whose answer shows it was still live.
-        scenario
-            .Step("1.f", "respond to a live interaction with the token of another interaction")
-            .Rest(HttpMethod.Post, $"/interactions/{b}/{tokenA}/callback", ProbeAuth.None)
-            .Json($$$"""{"type": 4, "data": {"content": "x"}}""")
-            .Expect(Expect.Status(404).Code(10062).Or("invalid webhook token", Expect.Status(401).Code(50027)));
 
         scenario
             .Step("2.a", "callback type 7 on a slash command")
@@ -171,6 +164,14 @@ internal sealed class Ur041InteractionCallback : IProbeScenario
             )
             .Capture("id", out var d)
             .CaptureSecret("token", "interaction-token", out var tokenD);
+
+        // tokenC was deferred, so it is still valid: a refusal here is about a foreign token, not a dead one. Sent first, it leaves
+        // interaction D to 6.b, whose answer shows it was still live.
+        scenario
+            .Step("1.f", "respond to a live interaction with the valid token of another interaction")
+            .Rest(HttpMethod.Post, $"/interactions/{d}/{tokenC}/callback", ProbeAuth.None)
+            .Json(ProbeJson.FromLiteral(Choices(1)))
+            .Expect(Expect.Status(404).Code(10062).Or("invalid webhook token", Expect.Status(401).Code(50027)));
 
         scenario
             .Step("6.b", "an autocomplete choice whose value has 101 characters")

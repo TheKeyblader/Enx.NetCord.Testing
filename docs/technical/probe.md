@@ -504,8 +504,9 @@ Entrée passe l'étape ; la ligne est lue par `IProbeConsole.WaitLineAsync`, et 
 une ligne arrivée en même temps. Avant la consigne, `IProbeConsole.DiscardTypedLines` jette les
 lignes déjà complètes, pour qu'une Entrée tapée entre deux gestes ne réponde pas au suivant.
 `WriterConsole` lit tant qu'une ligne vient en moins de 100 ms (temps réel, sur la vraie entrée),
-garde la lecture qui attend et ne jette pas la fin de l'entrée. Passée, expirée ou sans handle connecté : `inconclusive`, et les
-étapes qui citent ses captures le sont aussi. Ctrl+C interrompt la run, nettoyage fait.
+garde la lecture qui attend et ne jette pas la fin de l'entrée. Passée, expirée ou sans handle
+connecté : `inconclusive`, et les étapes qui citent ses captures le sont aussi. Ctrl+C interrompt la
+run, nettoyage fait.
 
 Étape `NetCord` (`NetCordStep.SendAsync`) : la réponse jugée est celle du transport, pas celle que
 NetCord a lue. Ce que la méthode rend ou lève est un relevé `NetCord` (« returned null », « returned
@@ -1037,16 +1038,17 @@ une interaction neuve et restent justes, ceux du geste manqué restent `inconclu
 cette consigne, il est ignoré. Le nettoyage ne dépend d'aucun geste : la commande et le salon
 temporaires sont supprimés dans le `finally`, Ctrl+C compris (`ScenarioRunner.RunAsync`) ; après un
 processus tué, `sweep` les retrouve. Dans UR-041, 5.a supprime le salon temporaire même si le geste
-E a été manqué (seule 5.b est alors `inconclusive`), un geste A manqué rend aussi 1.f
+E a été manqué (seule 5.b est alors `inconclusive`), un geste C ou D manqué rend aussi 1.f
 `inconclusive`, et les groupes de relance sont `0.connect,1.run,1.a,1.b,1.c,1.d` (A),
-`0.connect,1.run,1.f,2,6.a` (B), `0.connect,3,1.e,4` (C), `0.connect,6.run,6.b` (D) et
-`0.connect,5` (E), à passer à `--steps`.
+`0.connect,2,6.a` (B), `0.connect,3,1.e,4` (C), `0.connect,3,1.f,6.run,6.b` (D) et `0.connect,5`
+(E), à passer à `--steps`.
 
 **Lire UR-041 1.f.** 1.a et 1.b envoient un jeton altéré ; le jeton d'une autre interaction est
-celui du geste A envoyé sur l'interaction du geste B (1.f), d'où `1.run` dans la relance du groupe B.
-Son `10062` ne prouve le refus du jeton que si B est vivante, ce que dit 2.a, envoyée ensuite : un
-`10062` en 2.a aussi l'écarte. Quatre requêtes suivent le geste B (1.f, 2.a, 2.b, 6.a) : lire le
-`since_interaction_ms` de 6.a.
+celui du geste C, différé donc encore valide, envoyé sur l'autocomplétion du geste D juste avant 6.b
+(callback 8, un choix court), d'où `3` dans la relance du groupe D. Son refus ne dit « jeton
+étranger » que si les deux sont vivants : le jeton de C (3.a ou 1.e acceptée) et l'interaction D (6.b
+répondue ensuite, 204 ou 400 ; un `10062` en 6.b l'écarte). Le jeton de A ne convient pas : resté sans
+réponse, il peut être invalidé après 3 s.
 
 **Lire UR-005 3.b.** Sans réponse, `@original` n'existe pas non plus : un `match` de 3.b ne prouve
 le cas « après un modal » que si 3.a est `match`.

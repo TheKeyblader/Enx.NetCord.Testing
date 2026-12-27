@@ -162,8 +162,9 @@ public sealed class NetCordStepTests
 
     // The real handler chain over a stub: a REST step gives the interaction, so that no gesture is needed.
     private static async Task<(RunOutcome Outcome, StubHandler Stub, MemoryJournal Journal)> RunThroughTheRealHandlerAsync(
-        string callbackBody,
-        Func<string, string?, bool>? journalFails = null
+        Func<HttpResponseMessage> callback,
+        Func<string, string?, bool>? journalFails = null,
+        CancellationToken? interrupt = null
     )
     {
         var time = new FakeTimeProvider();
@@ -182,7 +183,7 @@ public sealed class NetCordStepTests
         var stub = new StubHandler(message =>
             message.RequestUri!.AbsolutePath switch
             {
-                var path when path.EndsWith("/callback", StringComparison.Ordinal) => StubHandler.Reply(HttpStatusCode.OK, callbackBody),
+                var path when path.EndsWith("/callback", StringComparison.Ordinal) => callback(),
                 var path when path.EndsWith("/users/@me", StringComparison.Ordinal) => StubHandler.Reply(
                     HttpStatusCode.OK,
                     $$"""{"id":"{{InteractionId}}","token":"{{Token}}"}"""
@@ -215,14 +216,19 @@ public sealed class NetCordStepTests
             s.Step("3", "after").Rest(HttpMethod.Get, $"/users/@me");
         });
 
-        var outcome = await time.CompleteAsync(runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken));
+        var token = interrupt ?? TestContext.Current.CancellationToken;
+        var outcome = await time.CompleteAsync(runner.RunAsync(plan, ScenarioHarness.Settings(), token));
         return (outcome, stub, journal);
     }
+
+    private static Func<HttpResponseMessage> Answers(string body) => () => StubHandler.Reply(HttpStatusCode.OK, body);
+
+    private static string[] Sent(StubHandler stub) =>
+        [.. stub.Seen.Select(r => $"{r.Method} {r.RequestUri!.AbsolutePath["/api/v10".Length..]}")];
 
     private static void AssertStoppedAfterTheCallbackAndCleanedUp(RunOutcome outcome, StubHandler stub)
     {
         Assert.False(outcome.Completed);
-        var sent = stub.Seen.Select(r => $"{r.Method} {r.RequestUri!.AbsolutePath["/api/v10".Length..]}").ToArray();
         Assert.Equal(
             [
                 $"POST /guilds/{Ids.G1}/channels",
@@ -230,8 +236,46 @@ public sealed class NetCordStepTests
                 $"POST /interactions/{InteractionId}/{Token}/callback",
                 $"DELETE /channels/{Ids.TempChannel}",
             ],
-            sent
+            Sent(stub)
         );
+    }
+
+    [Fact]
+    public async Task NetCord_CtrlCDuringTheSend_InterruptsTheRunAndStillCleansUp()
+    {
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var (outcome, stub, _) = await RunThroughTheRealHandlerAsync(
+            () =>
+            {
+                interrupt.Cancel();
+                throw new OperationCanceledException(interrupt.Token);
+            },
+            interrupt: interrupt.Token
+        );
+
+        AssertStoppedAfterTheCallbackAndCleanedUp(outcome, stub);
+        Assert.Equal("interrupted by the user", outcome.AbortReason);
+    }
+
+    [Fact]
+    public async Task NetCord_NetworkError_IsInconclusiveAndTheRunGoesOn()
+    {
+        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync(() => throw new HttpRequestException("unreachable"));
+
+        Assert.Null(outcome.AbortReason);
+        Assert.Equal(
+            [
+                $"POST /guilds/{Ids.G1}/channels",
+                "GET /users/@me",
+                $"POST /interactions/{InteractionId}/{Token}/callback",
+                "GET /users/@me",
+                $"DELETE /channels/{Ids.TempChannel}",
+            ],
+            Sent(stub)
+        );
+        var verdicts = journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
+        Assert.Equal("inconclusive", verdicts["2"]);
     }
 
     [Fact]
@@ -239,7 +283,7 @@ public sealed class NetCordStepTests
     {
         var leak = FakeTokens.Interaction("AnotherSyntheticTokenNobodyRegistered012345");
 
-        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync($$"""{"note":"{{leak}}"}""");
+        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync(Answers($$"""{"note":"{{leak}}"}"""));
 
         AssertStoppedAfterTheCallbackAndCleanedUp(outcome, stub);
         Assert.Contains("token shape", outcome.AbortReason, StringComparison.Ordinal);
@@ -254,7 +298,9 @@ public sealed class NetCordStepTests
         // Once: a second write that succeeds must not hide the first one that did not.
         var failures = 0;
 
-        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync("{}", (k, step) => k == kind && step == "2" && failures++ == 0);
+        var (outcome, stub, journal) = await RunThroughTheRealHandlerAsync(Answers("{}"), (k, step) =>
+            k == kind && step == "2" && failures++ == 0
+        );
 
         AssertStoppedAfterTheCallbackAndCleanedUp(outcome, stub);
         Assert.Contains("unexpected IOException: disk full", outcome.AbortReason, StringComparison.Ordinal);

@@ -213,7 +213,7 @@ internal sealed class Ur017Pins : IProbeScenario
         scenario
             .Step("3.d", "pin the message of a slash command (type 20)")
             .NotAutomated(
-                "a message of type 20 only exists once a user ran a slash command: a human gesture (MP-04); the point asks to note whether it is accepted (the fake refuses, 50021)"
+                "a message of type 20 only exists once a user ran a slash command: a human gesture (MP-04B); the point asks to note whether it is accepted (the fake refuses, 50021)"
             );
     }
 

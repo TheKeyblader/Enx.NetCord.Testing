@@ -47,6 +47,33 @@ public sealed class InteractionScenarioTests
             _ => Replies.Empty(204),
         };
 
+    [Fact]
+    public async Task Ur041_RerunOfGestureD_SendsTheDeferredTokenOfGestureCOnTheAutocomplete()
+    {
+        var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
+        ScriptedWebSocketConnection? server = null;
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
+        var played = 0;
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                server!.Push(Interaction(++played, text.Contains("choose its option", StringComparison.Ordinal)));
+            }
+        };
+        var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-041")!.Describe);
+        var transport = new ScriptedTransport(Answer);
+
+        await fixture.RunAsync(plan, transport: transport, steps: ["0.connect", "3", "1.f", "6.run", "6.b"]);
+
+        // Gesture C is the first one played here, gesture D the second.
+        var foreign = Assert.Single(transport.Requests, r => r.Step == "1.f");
+        Assert.Equal($"/interactions/1500000000000000902/{Token(1)}/callback", foreign.Path);
+        Assert.Equal(8, JsonNode.Parse(foreign.Body!)!["type"]!.GetValue<int>());
+        Assert.Equal(["3.a", "1.f", "6.b"], transport.Requests.Select(r => r.Step).Where(s => s is "3.a" or "1.f" or "6.b"));
+        Assert.DoesNotContain("inconclusive", fixture.Verdicts().Values);
+    }
+
     [Theory]
     [InlineData("UR-005", 3)]
     [InlineData("UR-041", 5)]
