@@ -665,12 +665,13 @@ d'application) ou un sticker créés par un `POST` sous un nom que `sweep` retie
 ajout d'un membre, message, réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de
 l'étape, ou la route de la création temporaire) et la requête qui défait.
 
-**Images des emojis** (`Scenarios/Ur077Images.cs`, `EmojiImages`) : un PNG, un GIF animé et un
-WebP animé de 128×128, opaques et en aplats, écrits dans le code, et le PNG complété à 300 Kio
-d'UR-078 4. Le journal en garde le type et la longueur (`BodySanitizer`). `plan` abrège une image de
-2000 caractères base64 ou plus en `<N chars, sha256 …>` (`PlanRenderer.AbbreviateImages`).
-`BodySanitizer.Body` remplace les images `data:` d'un corps JSON **avant** de juger sa longueur : le
-corps d'UR-078 4 n'est donc pas tronqué et ne laisse aucun base64 au journal.
+**Images des emojis** (`Scenarios/Ur077Images.cs`, `EmojiImages`) : un PNG, un GIF animé, un WebP
+animé et un WebP fixe de 128×128, opaques et en aplats, écrits dans le code, et le PNG incompressible
+de 320×320 d'UR-078 4 (`IncompressiblePng`, environ 300 Kio, engendré par `NoisePng`). Le journal en
+garde le type et la longueur (`BodySanitizer`). `plan` abrège une image de 2000 caractères base64 ou
+plus en `<N chars, sha256 …>` (`PlanRenderer.AbbreviateImages`). `BodySanitizer.Body` remplace les
+images `data:` d'un corps JSON **avant** de juger sa longueur : le corps d'UR-078 4 (environ 410 000
+caractères) n'est donc pas tronqué et ne laisse aucun base64 au journal.
 
 **Fichiers engendrés** (`Scenarios/GeneratedImages.cs`) : octet par octet, sans compresseur (blocs
 deflate « stored »), pour que les octets, et l'empreinte d'un plan, soient les mêmes sur toute machine.
@@ -1192,7 +1193,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
-| UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 6.a et 6.b n'ont jamais été observées, et 4 ne prouve rien de la limite de taille (image complétée de zéros, MP-UR078B). Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
+| UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4 (image incompressible), 5.b (WebP fixe), 6.a, 6.b et 7.b (rôle inconnu au `PATCH`) n'ont jamais été observées. Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
 | UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus de deux stickers dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
@@ -1668,7 +1669,7 @@ fake », le fake répondant « non implémenté » :
 
 | Étapes | Route ou event | Tâche |
 | --- | --- | --- |
-| UR-077 0.a à 0.c, 5.b, 4.b ; UR-078 (sauf 0 et 1.c) ; UR-081 2, 3, 5, 8 | créer, lire, modifier, supprimer un emoji de guilde ou d'application | M4-REST-04 |
+| UR-077 0.a à 0.c, 5.b, 4.b ; UR-078 (sauf 0 et 1.c, 5.b et 7.b compris) ; UR-081 2, 3, 5, 8 | créer, lire, modifier, supprimer un emoji de guilde ou d'application | M4-REST-04 |
 | UR-077 2 (réaction avec l'emoji d'application `$AE`) | suppose la création d'un emoji d'application | M4-REST-04 |
 | UR-077 4.c à 4.f (emoji supprimé : réaction, lecture, retraits) et 5.c (ancien nom après renommage) | supposent la suppression et le renommage d'un emoji | M4-REST-04 |
 | UR-081 7.b et 7.c (lire un sticker, `stickers` de l'objet guilde) | routes et seed des stickers | M4-REST-04 |
