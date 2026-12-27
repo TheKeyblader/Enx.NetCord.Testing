@@ -11,7 +11,7 @@
 > (entité, éphémères, réponse initiale, signal de réveil : [ADR 0007](../adr/0007-interaction-model.md),
 > amendements 07B et 07C), puis, au fil des familles de routes, les réglages de guilde, les rôles, les
 > membres, les bans, les messages, le registre des commandes d'application et les emojis personnalisés
-> ([ADR 0017](../adr/0017-custom-emojis-and-stickers.md) ; les stickers sont à implémenter). Les règles des
+> ([ADR 0017](../adr/0017-custom-emojis-and-stickers.md)) et les stickers. Les règles des
 > interactions vues de l'extérieur (requêtes, payload, routes, `InteractionResult`) sont dans
 > [`interactions.md`](interactions.md) ; la traduction des faits
 > en dispatchs, dans [`gateway.md`](gateway.md). Les réponses REST des refus décrits ici (statut, code,
@@ -117,7 +117,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
-| `GuildEmojisUpdated`, `ApplicationEmojisUpdated` | emoji créé ; la liste complète du propriétaire (« Emojis et stickers ») |
+| `GuildEmojisUpdated`, `ApplicationEmojisUpdated`, `GuildStickersUpdated` | emoji ou sticker créé, modifié, supprimé ; la liste complète du propriétaire (« Emojis et stickers ») |
 | `InteractionCreated`, `ApplicationCommand*`, `CommandPermissionsUpdated` | [`interactions.md`](interactions.md) ; `InteractionCreated` : « Interactions dans l'état » |
 
 - **L'arrivée du bot** publie, après son `MemberAdded`, un `BotJoinedGuild` qui porte la guilde complète
@@ -127,8 +127,8 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   son adhésion par session, traduit l'arrivée en `GUILD_CREATE` et le départ en `GUILD_DELETE` puis
   `GUILD_MEMBER_REMOVE` du bot ([`gateway.md`](gateway.md)) ; les faits de salons, messages, réactions, pins,
   saisie et `UserUpdated` sont traduits depuis M3-03A, ceux de guilde, membres, rôles, bans et permissions de
-  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08, ceux d'invitations depuis M3-03F ;
-  emojis et stickers (M3-03E) restent sans dispatch.
+  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08, ceux d'invitations depuis M3-03F,
+  ceux d'emojis et de stickers d'une guilde depuis M3-03E.
 - **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
   `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
   voir « Abonnement Gateway ») : `MessageCreated.Users` et `MessageEdited.Users` (`MessageUsers` : utilisateurs
@@ -741,9 +741,10 @@ annonces de l'état reste couverte par les tests d'état en `Fixture`. C'est un 
 l'appelant, pas un invariant : le seed crée un salon d'annonces dans toute guilde, et la création
 d'un type 5 par REST reste permise.
 
-À implémenter (M4-REST-10, après l'ADR `M4-ADR-10`) : `HasNewsFeature` lit les `features` de la
-guilde ; la création des types 5 et 13 par le bot est contrôlée de la même façon. Ne pas ajouter
-de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette tâche.
+À implémenter (M4-REST-10, [ADR 0018](../adr/0018-guild-features.md)) : `HasNewsFeature` lit les
+fonctionnalités de la guilde, et la création des types 5, 13 et 16 par le bot est contrôlée au même
+endroit. Consignes : « Fonctionnalités de la guilde », plus bas. Avec `NEWS`, les deux sens de la
+conversion aboutissent par REST ; sans elle, rien de ce qui précède ne change.
 
 ### `DeleteChannel(caller, channelId)`
 
@@ -1151,6 +1152,61 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   membre et de commande l'utilisent ; les entrées de salon portent plutôt un indicateur `ChangeX` à côté de la
   valeur (« Champs et blocs »). Un champ où `null` veut dire « inchangé » reste un `int?` ou une chaîne
   nullable : NetCord n'envoie jamais `null`, et ce cas se teste par une requête brute.
+
+### Fonctionnalités de la guilde — à implémenter (M4-REST-10)
+
+Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Rien n'est livré : toute guilde rend
+`features: []`. Réponses REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Types selon les
+fonctionnalités de la guilde ».
+
+- **Modèle.** `GuildEntity.Features` et `GuildSnapshot.Features` : un `EquatableArray<string>` sans doublon, dans
+  l'ordre donné, vide par défaut. `CreateGuildInput.Features` le pose dans le commit de `CreateGuild` (le
+  `GuildCreated` le porte). Hors de `GuildSettings` : `PATCH /guilds/{guild_id}` ne le change pas, `features` y
+  reste validé puis ignoré (M4-REST-10D).
+- **`SetGuildFeatures(guildId, features)`**, sans `StateCaller`, comme `CreateGuild` : le seed seul l'appelle, et
+  `Architecture/RestIsolationTests` l'interdit à `Rest/`. Guilde inconnue : `UnknownGuild`. La comparaison se fait
+  **en ensemble** : égal à l'ensemble courant, rien n'est écrit (l'ordre stocké reste) ni publié ; sinon la liste
+  est remplacée et **un** `GuildUpdated` publié. Aucun salon n'est touché, aucun ID alloué.
+- **Une seule lecture**, `HasFeature(guild, name)` (comparaison ordinale), et deux règles qui la consultent, les
+  seuls endroits où un salon dépend de la guilde : `CanBecome` (inchangée, `HasNewsFeature` lit désormais
+  l'ensemble) et `CanCreate(caller, guild, kind)`, vraie pour `Fixture` ; pour `Bot`, fausse pour
+  `GuildAnnouncement` sans `NEWS`, `GuildStageVoice` sans `COMMUNITY`, et toujours pour `GuildMedia`.
+- **`CreateGuildChannel`** : `CanCreate` se juge au rang du type, après les refus des types 6, 21 et 14, avant le
+  parent. Type 5 : un `StateFailureKind` **propre** (nom indicatif : `AnnouncementChannelRequiresNews`), **sans
+  `Choices`** ; types 13 et 16 : `CannotExecuteOnChannelType`. C'est `DiscordError` qui compose la liste du type
+  5, depuis `ChannelValidators.GuildChannelTypes` moins 5, entre accolades : `State/` ne dépend pas de `Rest/` et
+  ne connaît pas cette liste, qui est un fait du fil.
+- **Projections** : `GuildWire` (guilde et preview, donc `GUILD_CREATE` et `GUILD_UPDATE` par
+  `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`), `InviteWire` et `InteractionWire` (guilde d'une
+  interaction) écrivent aujourd'hui `Features = []` : chacun rend la liste du snapshot. `GuildProjection` la
+  porte pour le cache de NetCord.
+- **Seed** (`SeedGuard`, avant l'état) : liste nulle pour `SetFeatures` ⇒ `ArgumentNullException` ; un nom nul,
+  vide ou qui n'est pas fait de `A-Z`, `0-9` et `_` ⇒ `ArgumentException`, « '{name}' is not a guild feature
+  name: Discord writes them in upper case, such as COMMUNITY. » ; un doublon compte une fois. `GuildFeatures`
+  (constantes `Community`, `News`) est le seul type public ajouté ; ses valeurs sont celles que `HasFeature` lit.
+- **Seed des salons** (`SeedChannels`) : le cas « salon d'annonces » sort du refus de `Slowmode`, qui ne vise plus
+  que la catégorie (« A category has no slowmode. ») ; l'article des messages suit le type (« an announcement
+  channel »). `MediaChannel` sur `SeededGuild` et `SeededCategory` : `ChannelKind.GuildMedia`, poignée
+  `SeededForumChannel`, options d'un forum (les traits les donnent déjà). Les remarques XML d'`AnnouncementChannel`
+  et de `StageChannel` sont à récrire : ni l'un ni l'autre ne demande ni n'ajoute de fonctionnalité.
+- **Tests à adapter** : créations par REST des types 5, 13 et 16 (`Rest/Guilds/GuildChannelsTests`,
+  `Conformance/Rest/GuildsConformanceTests`) ; conversion dans les deux sens avec `NEWS`
+  (`Rest/Channels/ModifyChannelTypeTests`, les cas « (0,) » ne changent pas) ;
+  `AnnouncementChannel_Slowmode_ThrowsArgumentException` (`Facade/SeedChannelTests`) à **inverser** : le slowmode
+  est accepté et relu ; les tests qui obtiennent un salon media par
+  `State.CreateGuildChannel(StateCaller.Fixture, …)` peuvent passer par `guild.MediaChannel`.
+- **Tests à écrire** : `features` rendues par **chaque** projection (`GET` et `PATCH /guilds/{guild_id}`, preview,
+  `GET /users/@me/guilds`, guilde d'une invitation, `GUILD_CREATE`, `GUILD_UPDATE`, champ `guild` d'une
+  interaction **et** `Interaction.Guild` relu du cache en transport `Gateway`) ; `SetFeatures` : **un seul**
+  `GUILD_UPDATE` par changement, aucun pour le même ensemble dans un autre ordre, aucun pour une guilde sans le
+  bot ; `MediaChannel` (guilde, catégorie, options) ; refus des noms mal formés.
+- **Textes à récrire dans la même tâche** (ils décrivent l'état d'avant) : ici, la ligne `GuildMedia` du tableau
+  de « Salons : types, familles, traits » (« créé par REST seulement, pas par le seed »), « Conversion de type »,
+  le pas 3 de « Seed des salons », la phrase sur `features` de « Réglages de la guilde », le tableau de « Seed »
+  et « Écarts entre le code et l'ADR 0013 » ; dans [`rest-validation.md`](rest-validation.md), la ligne
+  « création, type 5 » du tableau de `type`, E19, le lot C et le paragraphe qui suit « Hypothèses de l'ADR 0013 »
+  (« ne se voient par REST que pour 5 → 0 »), la ligne M4-REST-10 d'« À implémenter » ; dans la skill
+  `fake-rest-endpoint`, « un salon media n'est pas seedable » et la consigne de conversion 0 → 5 en `Fixture`.
 
 ### Adhésion et retrait d'un membre
 
@@ -1780,87 +1836,80 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 
 ## Emojis et stickers
 
-Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md). **Livré (M4-REST-04A)** : le modèle des
-emojis, leur création, la liste d'une guilde (`GET /guilds/{guild_id}/emojis`), leur seed, l'objet guilde et la
-règle des réactions. **À implémenter (M4-REST-04)** : tout ce qui est marqué ainsi ci-dessous, stickers
-compris. Les réponses REST des refus (statut, code, message exact) sont dans
-[`rest-validation.md`](rest-validation.md) ; la traduction des faits, dans [`gateway.md`](gateway.md).
+Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md). Les réponses REST des refus (statut, code,
+message exact) sont dans [`rest-validation.md`](rest-validation.md) ; la traduction des faits, dans
+[`gateway.md`](gateway.md). Les observations du 2026-12-27 (UR-078, UR-079, UR-080) l'emportent sur les
+hypothèses de l'ADR : rôle inconnu ignoré pour le bot, WebP animé reconnu, `user` absent des créations et
+des modifications d'emoji, `10002` pour une application inconnue.
 
 ### Modèle
 
-Fichiers : `State/Expressions.cs` (`EmojiEntity`, `EmojiSnapshot`, `EmojiRules`, entrées, faits),
-`State/FakeDiscordState.Emojis.cs`, `Seed/SeededEmojiOptions.cs`, `Rest/Routes/Emojis/` (`EmojiRoutes`,
-`EmojiWire`), `Serialization/EmojiResponses.cs`.
+Fichiers : `State/Expressions.cs` (emojis : entité, snapshot, `EmojiRules`, entrées, faits),
+`State/Stickers.cs` (stickers : `StickerRules`, `StickerEntity`, `StickerSnapshot`, entrées, fait),
+`State/FakeDiscordState.Emojis.cs`, `State/FakeDiscordState.Stickers.cs`, `Seed/SeededEmojiOptions.cs`,
+`Seed/SeededStickerOptions.cs`, `Rest/Routes/Emojis/`, `Rest/Routes/Stickers/`,
+`Serialization/EmojiResponses.cs`, `Serialization/StickerResponses.cs`.
 
 - **`EmojiEntity`** : `Id`, `Name`, `GuildId` **ou** `ApplicationId` (exactement un des deux, jamais aucun),
   `CreatorId`, `RoleIds` (liste sans doublon, dans l'ordre reçu ; toujours vide pour un emoji d'application),
   `Animated`, `Available`, `Ordinal`. Pas de `Managed` ni de `RequireColons` : `EmojiWire` écrit
   `managed: false` et `require_colons: true`.
-- **`_emojis`** (clé : l'ID, tous propriétaires confondus) ; `GuildEntity.EmojiIds` et
+- **`StickerEntity`** : `Id`, `GuildId`, `Name`, `Description` (chaîne nullable gardée telle que reçue : `""`
+  reste `""`), `Tags`, `Format` (1 PNG, 2 APNG, 3 Lottie, 4 GIF ; l'état ne dépend pas de NetCord), `Available`,
+  `CreatorId`, `Ordinal`. `type` vaut toujours 2 (`StickerWire`).
+- **`_emojis`** et **`_stickers`** (clé : l'ID) ; `GuildEntity.EmojiIds`, `GuildEntity.StickerIds` et
   `ApplicationEntity.EmojiIds`, par ordre de création : c'est l'ordre de toute liste.
-- **Aucune image** : ni octets ni hash dans l'état. Ce que l'image décide (`Animated`) est passé dans l'entrée.
-- **Snapshots** : `EmojiSnapshot` porte le créateur **détaché** (`UserSnapshot`), pas seulement son ID : un
-  fait doit suffire au dispatch. `GuildSnapshot.Emojis` porte les emojis de la guilde : `SnapshotOf` est la
-  seule projection d'une guilde, si bien que les lectures REST, `GuildProjection` (`GUILD_CREATE`,
+- **Aucune image** : ni octets ni hash dans l'état. Ce que l'image décide (`Animated`, `Format`) est passé dans
+  l'entrée.
+- **Snapshots** : `EmojiSnapshot` et `StickerSnapshot` portent le créateur **détaché** (`UserSnapshot`) : un
+  fait doit suffire au dispatch. `GuildSnapshot.Emojis` et `GuildSnapshot.Stickers` sont remplis par
+  `SnapshotOf`, seule projection d'une guilde : les lectures REST, `GuildProjection` (`GUILD_CREATE`,
   `Interaction.Guild`) et `GuildUpdated` (`GUILD_UPDATE`) les rendent sans étape de plus.
 - **`ReactionEmoji`** porte `Animated`, hors de l'égalité (« même ID » pour un emoji personnalisé).
 - Les IDs passent par `ResolveNewId` et `_assigned`, comme toute entité.
-- `EmojiRules` : longueur (2 à 32) et jeu de caractères (`A-Z a-z 0-9 _`) d'un nom, partagés par le seed et la
-  lecture de `name:id`.
-- **À implémenter (M4-REST-04)** : **`StickerEntity`** (`Id`, `GuildId`, `Name`, `Description`, chaîne nullable
-  gardée telle que reçue (`""` reste `""`), `Tags`, `Format` 1 à 4, `Available`, `CreatorId`, `Ordinal`),
-  `_stickers`, `GuildEntity.StickerIds`, `StickerSnapshot` avec son créateur détaché,
-  `FakeDiscordState.Stickers.cs`, `Seed/SeededStickerOptions.cs`.
+- `EmojiRules` : longueur (2 à 32), jeu de caractères (`A-Z a-z 0-9 _`) d'un nom, partagés par le seed, les
+  routes et la lecture de `name:id`, et taille maximale d'une image (256 Kio). `StickerRules` : bornes du nom,
+  de la description, des tags, 512 Kio et les quatre formats.
 
 ### Opérations
 
 Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire, puis, pour une mutation, publie
-**un** fait qui porte la liste complète après le commit.
-
-Livrées :
+**un** fait qui porte la liste complète après le commit. « accès » : la guilde, profil `Denied`.
 
 | Opération | Ordre des contrôles | Fait |
 | --- | --- | --- |
-| `CreateGuildEmoji(caller, input)` | accès (profil `Denied`) ; créateur inconnu (`UnknownUser`) ; premier ID de `RoleIds` qui n'est pas un rôle de la guilde (`UnknownRole`) ; ID ; entité. Créateur par défaut : le propriétaire de la guilde | `GuildEmojisUpdated` |
-| `ListGuildEmojis(caller, guildId)` | accès | — |
-| `CreateApplicationEmoji(caller, input)` | application = celle du bot, sinon `MissingAccess` (même règle que `CheckCommandScope`) ; créateur inconnu ; 2000 emojis (`MaxApplicationEmojis`, **tout appelant**) ; nom déjà pris (`DuplicateEmojiName`, comparaison ordinale) ; ID ; entité. Créateur par défaut : le bot | `ApplicationEmojisUpdated` |
-
-**À implémenter (M4-REST-04)** :
-
-| Opération | Ordre des contrôles | Fait |
-| --- | --- | --- |
-| limites de `CreateGuildEmoji` | **appelant `Bot` seulement** : 50 emojis statiques (`MaxGuildEmojis`) ou 50 animés (`MaxGuildAnimatedEmojis`), comptés à part, avec `StateFailure.Limit`, après les rôles et **avant** l'ID | — |
-| `GetGuildEmoji(caller, guildId, emojiId)` | accès ; emoji absent **ou d'un autre propriétaire** : `UnknownEmoji` | — |
-| `UpdateGuildEmoji(caller, input)` | accès ; `UnknownEmoji` ; rôles comme à la création. `Name` nul = inchangé ; `Roles` est un `Change<…>` : non envoyé = inchangé, `null` ou `[]` = aucun rôle | `GuildEmojisUpdated` si une valeur change |
-| `DeleteGuildEmoji(caller, guildId, emojiId)` | accès ; `UnknownEmoji`. Les réactions déjà posées restent | `GuildEmojisUpdated` |
-| `ListApplicationEmojis`, `GetApplicationEmoji`, `UpdateApplicationEmoji`, `DeleteApplicationEmoji` | application ; `UnknownEmoji` ; nom déjà pris à la modification | `ApplicationEmojisUpdated` si changement |
-| `CreateGuildSticker(caller, input)` | accès ; créateur inconnu ; **`Bot` seulement** : format Lottie (`StickerFormatNotAllowed`), puis 5 stickers (`MaxGuildStickers`), avant l'ID | `GuildStickersUpdated` |
+| `CreateGuildEmoji(caller, input)` | accès ; créateur inconnu (`UnknownUser`) ; rôles (`ResolveEmojiRolesUnderLock` : un ID qui n'est pas un rôle de la guilde est **ignoré** pour `Bot`, `UnknownRole` pour le seed) ; **`Bot` seulement** : 50 statiques (`MaxGuildEmojis`) ou 50 animés (`MaxGuildAnimatedEmojis`), comptés à part ; ID ; entité. Créateur par défaut : le propriétaire | `GuildEmojisUpdated` |
+| `ListGuildEmojis`, `GetGuildEmoji` | accès ; emoji absent **ou d'un autre propriétaire** : `UnknownEmoji` | — |
+| `UpdateGuildEmoji(caller, input)` | accès ; `UnknownEmoji` ; rôles comme à la création. `Name` nul = inchangé ; `RoleIds` est un `Change<…>` : non envoyé = inchangé, `null` ou `[]` = aucun rôle. Les mêmes rôles dans un autre ordre ne changent rien | `GuildEmojisUpdated` si une valeur change |
+| `DeleteGuildEmoji` | accès ; `UnknownEmoji`. Les réactions posées restent | `GuildEmojisUpdated` |
+| `CreateApplicationEmoji(caller, input)` | application (`UnknownApplication` pour tout ID qui n'est pas celui de l'application du fake) ; créateur inconnu ; 2000 emojis (`MaxApplicationEmojis`, **tout appelant**) ; nom déjà pris (`DuplicateEmojiName`, comparaison ordinale, avec `StateFailure.Name`) ; ID ; entité. Créateur par défaut : le bot | `ApplicationEmojisUpdated` |
+| `ListApplicationEmojis`, `GetApplicationEmoji`, `UpdateApplicationEmoji`, `DeleteApplicationEmoji` | application ; `UnknownEmoji` ; nom déjà pris par un autre emoji à la modification | `ApplicationEmojisUpdated` si changement |
+| `CreateGuildSticker(caller, input)` | accès ; créateur inconnu ; **`Bot` seulement** : format Lottie (`StickerFormatNotAllowed`), puis 5 stickers (`MaxGuildStickers`), avant l'ID. Créateur par défaut : le propriétaire | `GuildStickersUpdated` |
 | `ListGuildStickers`, `GetGuildSticker`, `UpdateGuildSticker`, `DeleteGuildSticker` | accès ; sticker absent ou d'une autre guilde : `UnknownSticker`. `Description` est un `Change<string>` (`null` efface) | `GuildStickersUpdated` si changement |
-| `FindStickerForBot(stickerId)` (`GET /stickers/{sticker_id}`) | aucun contrôle d'adhésion ; `UnknownSticker` | — |
+| `GetSticker(caller, stickerId)` (`GET /stickers/{sticker_id}`) | aucun contrôle d'adhésion ; `UnknownSticker` | — |
 
-- **Faits** : `GuildEmojisUpdated(Number, GuildId, Emojis)` et `ApplicationEmojisUpdated(Number, ApplicationId,
-  Emojis)` ; les listes sont des `EquatableArray` de snapshots pris au commit. Aucun des deux n'est encore
-  traduit (`GUILD_EMOJIS_UPDATE` : M3-03E) ; `ApplicationEmojisUpdated` n'aura aucun dispatch : il existe parce
-  qu'une mutation effective publie un fait, comme `ApplicationCommandCreated`. `GuildStickersUpdated(Number,
-  GuildId, Stickers)` est à implémenter (M4-REST-04).
-- **`StateFailureKind`** : `UnknownEmoji`, `MaxApplicationEmojis`, `DuplicateEmojiName` ; les deux derniers ne
-  sont atteignables que par le seed et n'ont pas de fabrique `DiscordError`. Constante :
-  `MaxEmojisPerApplication` = 2000. À implémenter (M4-REST-04) : `UnknownSticker`, `MaxGuildEmojis`,
-  `MaxGuildAnimatedEmojis`, `MaxGuildStickers`, `StickerFormatNotAllowed`, les fabriques d'erreur,
-  `MaxStaticEmojisPerGuild` = 50, `MaxAnimatedEmojisPerGuild` = 50, `MaxStickersPerGuild` = 5.
-- **Limites et appelant** (M4-REST-04). `Fixture` sautera les trois limites de guilde et le refus du Lottie ; il
-  ne saute ni les 2000 emojis d'application ni l'unicité de leur nom. Un `POST` du bot dans une guilde semée
-  au-delà de 50 sera refusé : le compte lit l'état, pas ce que le bot a créé.
-- **Rôle supprimé** (M4-REST-04) : `DeleteGuildRole` retire le rôle de `RoleIds` de chaque emoji de la guilde,
-  dans son commit, sans `GuildEmojisUpdated`.
-- **Objet guilde.** `GuildWire` écrit les emojis de `GuildSnapshot.Emojis` avec le DTO `EmojiResponse`, partagé
-  avec la route (`FakeDiscordJsonContext`, [ADR 0006](../adr/0006-wire-serialization.md)). `stickers` reste
-  vide (`GuildStickerPlaceholder`) jusqu'à M4-REST-04.
-- **`user`.** Les routes d'emojis et de stickers écrivent toujours `user`. Les listes **imbriquées** ne
-  l'écrivent pas : `emojis` et `stickers` de `GET /guilds/{guild_id}`, de sa preview, du `GUILD_CREATE` et des
-  deux events. Le DTO a donc un `user` facultatif, omis quand il est nul, et c'est l'appelant d'`EmojiWire` qui
-  le demande (`withUser`). `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05,
-  qui se servira de `CreatorId`.
+- **Faits** : `GuildEmojisUpdated(Number, GuildId, Emojis)`, `GuildStickersUpdated(Number, GuildId, Stickers)`
+  et `ApplicationEmojisUpdated(Number, ApplicationId, Emojis)` ; les listes sont des `EquatableArray` de
+  snapshots pris au commit. Les deux premiers donnent `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE`
+  ([`gateway.md`](gateway.md)) ; `ApplicationEmojisUpdated` n'a aucun dispatch : il existe parce qu'une mutation effective publie
+  un fait, comme `ApplicationCommandCreated`.
+- **`StateFailureKind`** : `UnknownEmoji`, `UnknownSticker`, `UnknownApplication`, `MaxGuildEmojis`,
+  `MaxGuildAnimatedEmojis`, `MaxApplicationEmojis`, `DuplicateEmojiName`, `MaxGuildStickers`,
+  `StickerFormatNotAllowed`. Constantes : `MaxStaticEmojisPerGuild` = 50, `MaxAnimatedEmojisPerGuild` = 50,
+  `MaxStickersPerGuild` = 5, `MaxEmojisPerApplication` = 2000.
+- **Limites et appelant.** `Fixture` saute les trois limites de guilde et le refus du Lottie ; il ne saute ni
+  les 2000 emojis d'application ni l'unicité de leur nom. Un `POST` du bot dans une guilde semée au-delà de la
+  limite est refusé : le compte lit l'état, pas ce que le bot a créé.
+- **Rôle supprimé** : `DeleteGuildRole` retire le rôle de `RoleIds` de chaque emoji de la guilde, dans son
+  commit, sans `GuildEmojisUpdated`.
+- **Objet guilde.** `GuildWire` écrit les emojis et stickers du `GuildSnapshot` avec les DTO des routes
+  (`EmojiResponse`, `GuildStickerResponse` ; [ADR 0006](../adr/0006-wire-serialization.md)).
+- **`user`.** Absent des listes **imbriquées** (`emojis` et `stickers` de `GET /guilds/{guild_id}`, de sa
+  preview, du `GUILD_CREATE` et des events) et des réponses de `POST` et `PATCH` d'un emoji ; présent au `GET`
+  unitaire et aux listes, et sur toutes les routes de stickers. Les DTO ont un `user` facultatif, omis quand il
+  est nul, et c'est l'appelant d'`EmojiWire` ou de `StickerWire` qui le demande (`withUser`).
+  `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05, qui se servira de
+  `CreatorId`.
 
 ### Réactions avec un emoji personnalisé
 
@@ -1884,6 +1933,10 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
   « Réactions »).
 - **Seed** : `SeedGuard.AddReaction` traduit `UnknownEmoji` en `InvalidOperationException` (table des messages de
   « Seed »). Un texte qui n'est pas un emoji reste une `ArgumentException`.
+- **Emoji supprimé.** La réaction garde son nom et `animated`, en REST comme dans l'état. `ReactionAdded`
+  (quand on rejoint une réaction existante) et `ReactionRemoved` portent `EmojiDeleted`, vrai si l'emoji
+  personnalisé n'existe plus au commit : la Gateway écrit alors `name: null` dans `MESSAGE_REACTION_ADD` et
+  `_REMOVE`, ce qu'admet `emoji.mdx` (hypothèse, UR-077). `ReactionEmojiCleared` ne le porte pas : son event garde le nom.
 - `ReactionEmoji.TryParse` ne juge que la forme.
 
 ### Seed des emojis et stickers
@@ -1892,27 +1945,14 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
 | --- | --- | --- | --- |
 | `SeededGuild.Emoji(name, id, options)` | `CreateGuildEmoji` | `GuildEmojisUpdated` | `ArgumentOutOfRangeException` : nom hors 2-32, `id` nul ; `ArgumentException` : caractère hors `A-Z a-z 0-9 _` (hypothèse, UR-078) ; `InvalidOperationException` : guilde disparue, rôle ou créateur inconnu, ID attribué |
 | `DiscordSeed.ApplicationEmoji(name, id, options)` | `CreateApplicationEmoji` | `ApplicationEmojisUpdated` | les mêmes sur le nom et l'ID ; `ArgumentException` : `Roles` non vide ou `Available` faux ; `InvalidOperationException` : nom déjà pris, 2000 emojis, créateur inconnu, ID attribué |
-| `SeededGuild.Sticker(name, id, options)` (**à implémenter**, M4-REST-04) | `CreateGuildSticker` | `GuildStickersUpdated` | `ArgumentOutOfRangeException` : nom hors 2-30, description ni vide ni 2-100, `Tags` hors 1-200, format hors de l'énumération ; `InvalidOperationException` : guilde disparue, créateur inconnu, ID attribué |
+| `SeededGuild.Sticker(name, id, options)` | `CreateGuildSticker` | `GuildStickersUpdated` | `ArgumentNullException` : `Description` nulle ; `ArgumentOutOfRangeException` : `id` nul, nom hors 2-30, description ni vide ni 2-100, `Tags` hors 1-200 (longueurs en points de code), format hors de l'énumération ; `InvalidOperationException` : guilde disparue, créateur inconnu, ID attribué |
 
 Créateur par défaut : le propriétaire pour une guilde, le bot pour l'application ; `Tags` nul = le nom du
 sticker. Les messages d'exception sont dans la table de `SeedGuard` (« Seed »).
 
-### Validation REST (M4-REST-04) : ce que l'état attend du validateur
-
-- **Emoji** : `name` (`EmojiRules` ; jeu de caractères : hypothèse, UR-078), `image` en data URI. `Rest/Routes/Users/ImageData` remonte dans `Rest/`,
-  accepte aussi `avif` pour un emoji, et rend le format déclaré : `Animated` = `gif`. Taille décodée au-delà de
-  256 Kio : refus de forme.
-- **Sticker** : corps `multipart/form-data` à champs `name`, `description`, `tags`, `file` (NetCord envoie le
-  nom du fichier de la pièce jointe comme `name` et un fichier nommé `f`). `Format` vient du type de la partie
-  `file` : `image/gif` ⇒ 4, `application/json` ⇒ 3, `image/png` ⇒ 2 si un bloc `acTL` précède le premier
-  `IDAT`, sinon 1 (lecture des blocs sur la tranche de `RestMultipart`, sans copie ; un PNG illisible vaut 1).
-  Tout autre type : refus. Taille au-delà de 512 Kio : refus de forme.
-- **Packs** : `GET /sticker-packs` ⇒ `{"sticker_packs": []}` ; `GET /sticker-packs/{pack_id}` ⇒ 404 `10061`.
-
 ### Hypothèses
 
-Les lignes de parité concernées restent 🟡 « à confirmer » tant que le point n'est pas tranché. Les règles des
-routes et des events à implémenter (M4-REST-04, M3-03E) y figurent déjà.
+Les lignes de parité concernées restent 🟡 « à confirmer » tant que le point n'est pas tranché.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -1923,15 +1963,15 @@ routes et des events à implémenter (M4-REST-04, M3-03E) y figurent déjà.
 | `animated` écrit seulement s'il est vrai dans les réactions d'un message et les events `MESSAGE_REACTION_*` | hypothèse ; présence pour un emoji animé documentée pour les events (`emoji.mdx`, « Custom Emoji Examples ») | UR-077 |
 | `GET …/reactions/{emoji_name}` d'un `name:id` inconnu ⇒ `[]` ; `DELETE` ⇒ 204 (comme une réaction absente) | hypothèse (observé pour un emoji Unicode inutilisé seulement, UR-014 § 1 et § 2) | UR-077 ; MP-UR014B |
 | à l'ajout, `10014` (emoji inconnu ou inutilisable) est rendu avant `30010` (21ᵉ emoji) | hypothèse | UR-077 |
-| nom d'emoji : 2 à 32 caractères (spec), parmi `A-Z a-z 0-9 _` ; un autre caractère ⇒ 400 `50035` `name` | longueur documentée ; jeu de caractères absent de la spec et des docs épinglées : hypothèse | UR-078 |
-| listes d'emojis et de stickers par ordre de création ; doublons de nom permis en guilde | hypothèse | UR-078 |
-| `30008`, `30018`, `30039` en 400, messages « Maximum number of emojis reached (50) », « Maximum number of animated emojis reached (50) », « Maximum number of stickers reached (5) » ; 50 et 50 sans boost | hypothèse (codes documentés, statut et nombres non) | UR-078, UR-080 |
-| rôle inconnu dans `roles` ⇒ 404 `10011` ; rôle supprimé retiré des emojis sans `GUILD_EMOJIS_UPDATE` | hypothèse | UR-078, UR-081 |
-| image de plus de 256 Kio ⇒ 400 `50035` `image` `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 256.0 kb. » ; emoji animé reconnu au seul type GIF | hypothèse (les docs annoncent un 400 sans code JSON) | UR-078 |
-| nom d'emoji d'application déjà pris (comparaison ordinale) ⇒ 400 `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` ; 2001ᵉ ⇒ 400 `30008` ; `user` = le bot ; autre application ⇒ 403 `50001` | hypothèse | UR-079 |
-| description de sticker `""` rendue `""` ; Lottie sans `VERIFIED` ni `PARTNERED` ⇒ 400 `50046` ; `GET /stickers/{sticker_id}` rend un sticker de guilde sans adhésion | hypothèse | UR-080 |
+| nom d'emoji : 2 à 32 caractères (spec), parmi `A-Z a-z 0-9 _` ; un autre caractère ⇒ 400 `50035` `name` `STRING_TYPE_REGEX` | refus de `-` et `é` observé ; jeu de caractères exact : hypothèse | UR-078 |
+| listes d'emojis et de stickers par ordre de création ; doublons de nom permis en guilde | observé pour les emojis ; hypothèse pour les stickers | UR-078, UR-080 |
+| `30008`, `30018`, `30039` en 400, messages « Maximum number of emojis reached (50) » (« (2000) » pour l'application), « Maximum number of animated emojis reached (50) », « Maximum number of stickers reached (5) » ; 50, 50 et 5 sans boost | hypothèse (codes documentés, statut et nombres non) | UR-078, UR-079, UR-080 |
+| rôle inconnu dans `roles` ignoré (observé au `POST`, extrapolé au `PATCH`) ; rôle supprimé retiré des emojis sans `GUILD_EMOJIS_UPDATE` | observé ; le retrait est une hypothèse | UR-078, UR-081 |
+| image de plus de 256 Kio ⇒ 400 `50035` `image` `BINARY_TYPE_MAX_SIZE` ; WebP animé et GIF animés, APNG et AVIF tenus pour statiques | limite : hypothèse ; WebP animé observé | UR-078 |
+| nom d'emoji d'application déjà pris (sensible à la casse) ⇒ `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` ; `user` = le bot, absent du `POST` ; application inconnue ⇒ 404 `10002`, d'un autre bot ⇒ 403 `20012` | observé ; `20012` n'est pas atteignable (une seule application), `10002` extrapolé hors de la liste | UR-079 |
+| description de sticker `""` rendue `""` ; format lu dans le fichier ; Lottie sans `VERIFIED` ni `PARTNERED` ⇒ 400 `50046` ; `GET /stickers/{sticker_id}` rend un sticker de guilde sans adhésion | hypothèse ; `10060` « Unknown sticker » observé | UR-080 |
 | les deux events portent la liste complète, sans `user` dans leurs emojis ; un event par création, modification, suppression | liste complète documentée ; le reste hypothèse | UR-081 |
-| `user` absent des `emojis` et `stickers` imbriqués (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`), présent sur les routes d'emojis et de stickers | hypothèse (les docs ne lient `user` qu'aux permissions, sur les routes dédiées) | UR-081 |
+| `user` absent des `emojis` et `stickers` imbriqués ; présent sur les routes de stickers, `POST` et `PATCH` compris ; absent du `PATCH` d'un emoji d'application | hypothèse (observé pour les routes d'emojis de guilde et le `POST` d'application) | UR-078, UR-080, UR-081 |
 | décisions d'API du seed : IDs plutôt que poignées, limites de palier non appliquées au seed, créateur par défaut | décision validée (2026-12-10) | UR-082 |
 
 ## Commandes d'application
@@ -2142,6 +2182,7 @@ et ses amendements, ADR 0013 et 0014.
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, emoji personnalisé d'une nouvelle réaction inconnu, 20 emojis |
 | `SeededGuild.Emoji`, `DiscordSeed.ApplicationEmoji` | `CreateGuildEmoji`, `CreateApplicationEmoji` | `GuildEmojisUpdated`, `ApplicationEmojisUpdated` | voir « Seed des emojis et stickers » |
+| `SeededGuild.Sticker` | `CreateGuildSticker` | `GuildStickersUpdated` | voir « Seed des emojis et stickers » |
 | `Pin(messageId, userId)` | `PinMessage` | `MessageEdited`, `ChannelPinsUpdated`, `MessageCreated` (type 6) | message ou utilisateur inconnu, type qui ne s'épingle pas, 250 pins, participant d'un salon privé |
 | `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
 | `EditMessage(messageId, content)` | `EditMessage` | `MessageEdited`, à chaque appel | message inconnu, message qui resterait vide, contenu donné à un message Components V2 |
@@ -2173,6 +2214,10 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | nom d'emoji avec un autre caractère (`ArgumentException`) | « '{name}' is not an emoji name: only A-Z, a-z, 0-9 and _ are allowed. » |
 | rôles ou `Available` faux sur un emoji d'application (`ArgumentException`) | « An application emoji has no roles. », « An application emoji is always available. » |
 | 2001ᵉ emoji d'application, nom déjà pris | « The application already has 2000 emojis. », « Another emoji of the application already has this name. » |
+| nom de sticker de longueur hors 2-30 (`ArgumentOutOfRangeException`) | « A sticker name is between 2 and 30 characters long. » |
+| description de sticker non vide hors 2-100 (`ArgumentOutOfRangeException`) | « A sticker description that is not empty is between 2 and 100 characters long. » |
+| tags de sticker hors 1-200 (`ArgumentOutOfRangeException`) | « The tag list of a sticker is between 1 and 200 characters long. » |
+| format de sticker hors de l'énumération (`ArgumentOutOfRangeException`) | « This is not a sticker format. » |
 | message système épinglé ou supprimé | « Message {id} is a system message: this action does not apply to it. » |
 | édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » |
 | contenu donné à un message Components V2 | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » |
@@ -2643,7 +2688,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde *discoverable*) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
+| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
 | sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
@@ -2731,8 +2776,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M4-REST-04 | modification et suppression d'un emoji, routes d'emojis d'application, limites de guilde, stickers : voir « Emojis et stickers » |
-| M3-03E | `GUILD_EMOJIS_UPDATE` |
 
 ## Tests
 

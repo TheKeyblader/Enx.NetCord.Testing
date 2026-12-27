@@ -160,6 +160,69 @@ internal static class SeedGuard
         return Unwrap(fake.State.CreateApplicationEmoji(StateCaller.Fixture, input)).Id;
     }
 
+    /// <summary>Validates the arguments of a seeded guild sticker and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild.</param>
+    /// <param name="name">The sticker name.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The sticker ID.</returns>
+    /// <exception cref="ArgumentNullException">The name or the description is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or a value is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the uploader does not exist, or the ID was already assigned.</exception>
+    public static ulong CreateGuildSticker(FakeDiscord fake, ulong guildId, string name, ulong? id, SeededStickerOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        options ??= new SeededStickerOptions();
+        var description = options.Description;
+        ArgumentNullException.ThrowIfNull(description, nameof(options));
+        var tags = options.Tags ?? name;
+
+        ValidateLength(name, StickerRules.MinNameLength, StickerRules.MaxNameLength, nameof(name), "A sticker name");
+        if (description.Length > 0)
+        {
+            ValidateLength(
+                description,
+                StickerRules.MinDescriptionLength,
+                StickerRules.MaxDescriptionLength,
+                nameof(options),
+                "A sticker description that is not empty"
+            );
+        }
+
+        ValidateLength(tags, StickerRules.MinTagsLength, StickerRules.MaxTagsLength, nameof(options), "The tag list of a sticker");
+        if (!Enum.IsDefined(options.Format))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Format, "This is not a sticker format.");
+        }
+
+        ValidateId(id);
+        fake.ThrowIfDisposed();
+
+        var input = new CreateGuildStickerInput(
+            guildId,
+            name,
+            description,
+            tags,
+            (int)options.Format,
+            id,
+            options.CreatorId,
+            options.Available
+        );
+        return Unwrap(fake.State.CreateGuildSticker(StateCaller.Fixture, input)).Id;
+    }
+
+    // Counted in code points, as the REST routes do.
+    private static void ValidateLength(string value, int minLength, int maxLength, string parameterName, string what)
+    {
+        var length = value.EnumerateRunes().Count();
+        if (length < minLength || length > maxLength)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, length, $"{what} is between {minLength} and {maxLength} characters long.");
+        }
+    }
+
     private static void ValidateEmojiName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);

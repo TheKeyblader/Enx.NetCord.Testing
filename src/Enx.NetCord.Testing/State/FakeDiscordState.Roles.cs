@@ -177,7 +177,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Deletes a role (<c>DELETE /guilds/{guild_id}/roles/{role_id}</c>). The guild's <c>@everyone</c> role cannot be deleted
     /// (<see cref="StateFailureKind.InvalidRole"/>). The members that had the role lose it in the same commit; one
-    /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024).
+    /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024). The emojis
+    /// restricted to the role lose it too, without a <see cref="GuildEmojisUpdated"/> (hypothesis, UR-081).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -202,6 +203,11 @@ internal sealed partial class FakeDiscordState
             var guild = _guilds[guildId];
             guild.RoleIds.Remove(role.Id);
             _roles.Remove(role.Id);
+            foreach (var emojiId in guild.EmojiIds)
+            {
+                _emojis[emojiId].RoleIds.Remove(role.Id);
+            }
+
             foreach (var userId in guild.MemberUserIds)
             {
                 var member = _members[(guildId, userId)];

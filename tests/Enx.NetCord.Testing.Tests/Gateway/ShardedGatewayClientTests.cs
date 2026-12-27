@@ -110,13 +110,15 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, role, member, ban, invite.
+        // One gesture per domain on each guild: channel, message, reaction, role, emoji, sticker, member, ban, invite.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
             var alice = guild.Member("alice");
             channel.Reaction(channel.Message("hello", alice), "👍", alice);
             guild.Role("Helper");
+            guild.Emoji("wave");
+            guild.Sticker("hello");
             guild.Ban(alice);
             var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
             await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
@@ -145,6 +147,8 @@ public sealed class ShardedGatewayClientTests
             "MESSAGE_CREATE",
             "MESSAGE_REACTION_ADD",
             "GUILD_ROLE_CREATE",
+            "GUILD_EMOJIS_UPDATE",
+            "GUILD_STICKERS_UPDATE",
             "GUILD_MEMBER_REMOVE",
             "GUILD_BAN_ADD",
             "INVITE_CREATE",

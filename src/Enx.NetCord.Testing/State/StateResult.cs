@@ -210,11 +210,29 @@ internal enum StateFailureKind
     /// </summary>
     CannotForwardUnreadableMessage,
 
-    /// <summary>The application already owns 2000 emojis: only reachable by the seed, so with no catalog error yet (<c>30008</c>, M4-REST-04).</summary>
+    /// <summary>The application already owns 2000 emojis: 400 <c>30008</c> (status is a hypothesis).</summary>
     MaxApplicationEmojis,
 
-    /// <summary>Another emoji of the application has this name: only reachable by the seed, so with no catalog error yet (M4-REST-04).</summary>
+    /// <summary>Another emoji of the application has this name: 400 <c>50035</c> on <c>name</c> (observed, UR-079).</summary>
     DuplicateEmojiName,
+
+    /// <summary>No application has this ID: 404 <c>10002</c> (observed on the emoji routes, UR-079).</summary>
+    UnknownApplication,
+
+    /// <summary>The bot creates a static emoji in a guild whose static slots are full: 400 <c>30008</c> (status is a hypothesis).</summary>
+    MaxGuildEmojis,
+
+    /// <summary>The bot creates an animated emoji in a guild whose animated slots are full: 400 <c>30018</c> (status is a hypothesis).</summary>
+    MaxGuildAnimatedEmojis,
+
+    /// <summary>No sticker with this ID, in this guild when the route names one: 404 <c>10060</c> (observed, UR-080).</summary>
+    UnknownSticker,
+
+    /// <summary>The bot creates a sticker in a guild whose slots are full: 400 <c>30039</c> (status is a hypothesis).</summary>
+    MaxGuildStickers,
+
+    /// <summary>The bot uploads a Lottie sticker in a guild that may not: 400 <c>50046</c> (hypothesis).</summary>
+    StickerFormatNotAllowed,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -231,6 +249,7 @@ internal enum StateFailureKind
 /// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
 /// </param>
 /// <param name="Components">The refused top level of a component array, for <see cref="StateFailureKind.InvalidMessageComponents"/> only; <see langword="null"/> otherwise.</param>
+/// <param name="Name">The name another resource already has, for <see cref="StateFailureKind.DuplicateEmojiName"/> only; <see langword="null"/> otherwise.</param>
 internal readonly record struct StateFailure(
     StateFailureKind Kind,
     ulong ResourceId,
@@ -238,7 +257,8 @@ internal readonly record struct StateFailure(
     string? Field = null,
     int? Index = null,
     EquatableArray<int> Choices = default,
-    ComponentsRefusal? Components = null
+    ComponentsRefusal? Components = null,
+    string? Name = null
 )
 {
     public override string ToString() =>

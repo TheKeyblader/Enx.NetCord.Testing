@@ -50,9 +50,12 @@ internal sealed class PartialEmojiPayload
     [JsonPropertyName("id")]
     public required string? Id { get; init; }
 
-    /// <summary>Gets the unicode emoji, or the custom emoji's name.</summary>
+    /// <summary>
+    /// Gets the unicode emoji, or the custom emoji's name; <see langword="null"/> (written as <c>null</c>) for a custom emoji that was deleted,
+    /// in <c>MESSAGE_REACTION_ADD</c> and <c>_REMOVE</c> only (<c>emoji.mdx</c>, « Custom Emoji Examples »).
+    /// </summary>
     [JsonPropertyName("name")]
-    public required string Name { get; init; }
+    public required string? Name { get; init; }
 
     /// <summary>
     /// Gets whether the custom emoji is animated: « returned for animated emoji » (<c>emoji.mdx</c>, « Custom Emoji Examples »), so omitted
@@ -246,6 +249,30 @@ internal sealed class GuildRoleDeletePayload
     /// <summary>Gets the ID of the deleted role.</summary>
     [JsonPropertyName("role_id")]
     public required string RoleId { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>GUILD_EMOJIS_UPDATE</c> (« Guild Emojis Update Event Fields »).</summary>
+internal sealed class GuildEmojisUpdatePayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets every emoji of the guild (the emoji object of the guild object, without its user).</summary>
+    [JsonPropertyName("emojis")]
+    public required List<EmojiResponse> Emojis { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>GUILD_STICKERS_UPDATE</c> (« Guild Stickers Update Event Fields »).</summary>
+internal sealed class GuildStickersUpdatePayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets every sticker of the guild (the sticker object of the guild object, without its user).</summary>
+    [JsonPropertyName("stickers")]
+    public required List<GuildStickerResponse> Stickers { get; init; }
 }
 
 /// <summary>

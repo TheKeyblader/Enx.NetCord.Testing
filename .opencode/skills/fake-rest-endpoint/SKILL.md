@@ -224,12 +224,21 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
 
-**Emojis** (`Rest/Routes/Emojis/`, `State/Expressions.cs`, `FakeDiscordState.Emojis.cs`)
+**Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,
+`FakeDiscordState.{Emojis,Stickers}.cs`)
 
-Modèle, opérations et règle des réactions : [`state.md`](../../../docs/technical/state.md), « Emojis et stickers ».
+Modèle, opérations et règle des réactions : [`state.md`](../../../docs/technical/state.md), « Emojis et stickers » ;
+champs et refus : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Emojis et stickers ».
 
-- **Ce que porte l'objet guilde** (emojis, plus tard stickers) va dans `GuildSnapshot`, rempli par `SnapshotOf` :
+- **Ce que porte l'objet guilde** (emojis, stickers) va dans `GuildSnapshot`, rempli par `SnapshotOf` :
   le REST, `GUILD_CREATE` et `GUILD_UPDATE` le rendent sans toucher à `Gateway/`.
+- **Image en data URI** : `ImageData.TryDecode(value, allowAvif, out DecodedImage)` (format déclaré, octets,
+  `IsAnimated`) ; `ImageData.TryGetHash` pour une image dont l'API rend un hash.
+- **Multipart à champs de formulaire** (sticker, sans `payload_json`) : chercher les parties de `RestMultipart`
+  par leur `Name` (`Text` pour un champ, `Content` et `ContentType` pour un fichier). NetCord envoie le nom de la
+  pièce jointe comme champ `name` d'un sticker : un test nomme l'attachement comme le sticker attendu.
+- **Route d'application** : un `application_id` inconnu est un refus de l'état (`UnknownApplication`, `10002`),
+  après la validation.
 - **DTO partagé entre une route et une liste imbriquée** : la propriété que la liste imbriquée omet (`user`) est
   nullable `WhenWritingNull`, et l'appelant du `*Wire` la demande (`EmojiWire.ToEmoji(emoji, withUser:)`).
 - Tests : un `name:id` avec lequel réagir se sème d'abord (`guild.Emoji("wave", id: …)` ou

@@ -504,8 +504,38 @@ reste du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name
   parent. Le fake ne modélise ni `sku_id` ni `application_id` : les fournir ne change pas le refus
   (extrapolation).
 - Les fonctionnalités de guilde ne sont pas modélisées : le fake se comporte comme une guilde sans
-  `NEWS` pour la conversion, mais crée un salon d'annonces ou un stage dans toute guilde. À
-  implémenter (M4-REST-10, après `M4-ADR-10`) : contrôles par `features`.
+  `NEWS` pour la conversion, mais crée un salon d'annonces, un stage ou un salon media dans toute
+  guilde. À implémenter (M4-REST-10) : section suivante.
+
+### Types selon les fonctionnalités de la guilde — à implémenter (M4-REST-10)
+
+Décision : [ADR 0018](../adr/0018-guild-features.md), § 3. Contrôles de l'appelant `Bot`, dans l'opération
+d'état (phase 2, un refus à la fois) ; le seed n'y est pas soumis. Modèle et consignes d'état :
+[`state.md`](state.md), « Fonctionnalités de la guilde ». Dans une guilde sans fonctionnalité, les lignes
+`PATCH` du tableau ci-dessus ne changent pas (« (0,) », E18).
+
+| Cas | Réponse | Statut |
+| --- | --- | --- |
+| création, type 5, guilde sans `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}. » : **accolades**, les dix valeurs sans 5 | message observé (UR-010) ; rang : F3 |
+| création, type 13, guilde sans `COMMUNITY` | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | observé (UR-010) ; F1 |
+| création, type 16, toute guilde | 400 `50024`, sans arbre `errors` | observé sans fonctionnalité, puis avec `COMMUNITY` et `NEWS` (UR-010) ; F2 |
+| création, type 5 avec `NEWS`, type 13 avec `COMMUNITY` | 201 | observé avec les deux fonctionnalités ensemble ; F1 |
+| création, type 15, toute guilde | 201 | observé dans les deux guildes (UR-010) |
+| `PATCH`, salon texte, `type` 5, guilde avec `NEWS` | 200, converti, slowmode gardé ; le retour en 0 puis en 5 aussi | observé (UR-010, 1, 9.d, 9.e) |
+| `PATCH`, salon texte, tout autre type des dix valeurs, guilde avec `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | observé pour 14 (UR-010, 7.k) ; autres valeurs : extrapolation |
+
+La liste entre accolades est une forme de plus que le tuple de `FormatChoices` : une aide de `FormValidation`
+l'écrit (valeurs croissantes, séparées par `, `), aucun handler ne compose le message. Le refus d'état ne porte
+pas de `Choices` : `DiscordError` compose la liste depuis `ChannelValidators.GuildChannelTypes` moins 5
+([`state.md`](state.md), « Fonctionnalités de la guilde »).
+
+| | Hypothèse | Statut | Point |
+| --- | --- | --- | --- |
+| F1 | `NEWS` seule ouvre le type 5 (création et conversion) ; `COMMUNITY` seule ouvre le type 13 | lecture de `guild.mdx` et `channel.mdx` ; observées seulement ensemble | UR-010 ; point à ouvrir (rapport M4-ADR-10) |
+| F2 | aucune fonctionnalité que le fake connaît n'ouvre le type 16 au bot | refus observé dans deux guildes ; ce qui l'ouvre : ni documenté ni observé | UR-010 ; point à ouvrir |
+| F3 | le refus du type 5 est de phase 2, seul, au rang des types 6, 14 et 21 : après la forme, l'accès et les 500 salons, avant le parent. `{"name":"","type":5}` rend donc `name` seul | extrapolation : une liste qui dépend de la guilde lit l'état | point à ouvrir |
+| F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | point à ouvrir |
+| F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
 ## `parent_id`
 
@@ -1179,13 +1209,54 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
 | salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
-## Emojis de guilde
+## Emojis et stickers
 
-`GET /guilds/{guild_id}/emojis` (`Routes/Emojis/EmojiRoutes.cs`) déclare la portée
-`RouteScope.Guild(GuildAccessProfile.Denied)` et n'a ni validateur ni query : ID mal formé ⇒ `50035`
-`guild_id`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`. Les permissions
-`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05). Les autres routes
-d'emojis sont à implémenter (M4-REST-04).
+Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Routes/Stickers/`
+(`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05).
+
+**Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied)` : ID mal formé ⇒
+`50035`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`, puis le corps, puis l'état (`10014` ou
+`10060`, puis les limites). Les routes d'application, `GET /stickers/{sticker_id}` et
+`GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
+`50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
+
+**Emoji** (`name`, `image`, `roles`).
+
+| Champ | Refus |
+| --- | --- |
+| `name` (requis à la création) | `BASE_TYPE_REQUIRED` ; non-chaîne (dont `null`) `BASE_TYPE_BAD_TYPE` ; hors 2-32 `BASE_TYPE_BAD_LENGTH` ; hors `A-Z a-z 0-9 _` `STRING_TYPE_REGEX` « String value did not match validation regex. » (les deux se cumulent) |
+| `image` (requis) | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_TYPE` ; `IMAGE_INVALID` « Invalid image data » hors data URI base64 png, jpeg, jpg, gif, webp, avif non vide ; plus de 256 Kio décodés : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 256.0 kb. » |
+| `roles` | tableau de 1521 IDs sans doublon (`FormValidation.ReadSnowflakeArray`) ; au `PATCH`, `null` ou `[]` retire la restriction. Un ID qui n'est pas un rôle de la guilde est **ignoré** pour le bot |
+| emoji d'application, nom déjà pris | `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this application. Applications can not have duplicate emoji names. » (état, à la création et au `PATCH`) |
+
+`animated` : type déclaré `gif`, ou WebP dont l'en-tête étendu porte le drapeau d'animation
+(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, pas aux `POST` ni aux `PATCH`.
+
+**Sticker.** `POST` lit un `multipart/form-data` (`RestMultipart`) : `name` et `tags` requis, `description`
+facultative, `file` requis. Un corps qui n'est pas multipart n'a aucun champ (`BASE_TYPE_REQUIRED` sur les
+trois) ; un multipart illisible ⇒ `50109`. `PATCH` lit du JSON.
+
+| Champ | Refus |
+| --- | --- |
+| `name` | 2-30, `BASE_TYPE_BAD_LENGTH` |
+| `description` | `""` admise, sinon 2-100 ; `null` admis au `PATCH` |
+| `tags` | 1-200 |
+| `file` | plus de 512 Kio : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 512.0 kb. » ; puis, sans autre erreur, un type de partie qui n'est ni `image/png`, ni `image/gif`, ni `application/json` ⇒ `50046` (`DiscordError.InvalidFileUploaded`) |
+
+L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`). Les routes de stickers
+écrivent toujours `user`. `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
+`10061`.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| `STRING_TYPE_REGEX` pour `-` et `é` ; rôle inconnu ignoré au `POST` ; WebP animé ⇒ `animated` ; `user` absent des `POST`/`PATCH` d'emoji de guilde ; `10014` d'un emoji absent ou supprimé | observé le 2026-12-27 | UR-078 |
+| message d'`APPLICATION_EMOJI_NAME_ALREADY_TAKEN`, casse distinguée ; `user` absent du `POST` ; `10002` d'une application inconnue (`GET` de la liste), `20012` de celle d'un autre bot | observé le 2026-12-27 (`20012` : injectable seulement) | UR-079 |
+| `10060` « Unknown sticker » aux deux `GET` ; liste vide `[]` | observé le 2026-12-27 | UR-080 |
+| jeu de caractères exact d'un nom ; rôle inconnu ignoré au `PATCH` ; 256 Kio et son code ; `30008`/`30018` | hypothèse | UR-078 |
+| `10002` sur les autres routes d'application ; `user` absent du `PATCH` d'application ; `30008` au 2001ᵉ | extrapolé ou hypothèse | UR-079 |
+| routes d'application : `50035` du corps avant `10002` (« Ordre ») | hypothèse | UR-079 |
+| format lu dans le fichier, `description` vide, 512 Kio, `50046`, `30039`, `user` rendu au `POST` et au `PATCH`, `GET /stickers/{id}` sans adhésion | hypothèse | UR-080 |
 
 ## Observé, extrapolé, à confirmer
 
