@@ -7,7 +7,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Records that a user started typing in a channel: nothing is stored, a <see cref="TypingStarted"/> is committed every time (the
     /// indicator lasts 10 seconds on Discord, and a client repeats it). Every channel type is accepted, a category and a forum included
-    /// (observed, UR-017; a media channel by extrapolation), and commits the same fact there (hypothesis: only the response was observed).
+    /// (observed, UR-017; a media channel by extrapolation). A category commits nothing (observed, UR-141); a forum commits the fact as a
+    /// text channel does (observed, UR-141; a media channel by extrapolation).
     /// In a private channel only a participant types (<see cref="StateFailureKind.NotChannelRecipient"/>, checked after the user).
     /// The <c>SEND_MESSAGES</c> permission is not computed yet (M4-REST-05).
     /// </summary>
@@ -35,9 +36,13 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
             }
 
-            Publish(
-                new TypingStarted(NextChangeNumber(), channel.GuildId, channel.Id, userId, ReadClock(), AuthorMemberOf(channel, userId))
-            );
+            if (ChannelTraits.Of(channel.Kind).AnnouncesTyping)
+            {
+                Publish(
+                    new TypingStarted(NextChangeNumber(), channel.GuildId, channel.Id, userId, ReadClock(), AuthorMemberOf(channel, userId))
+                );
+            }
+
             return true;
         }
     }

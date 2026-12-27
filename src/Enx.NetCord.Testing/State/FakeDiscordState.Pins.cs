@@ -100,10 +100,12 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Unpins a message; the system message of the pin stays. Both cases succeed and commit two facts, in the order Discord was observed to
-    /// dispatch them (UR-017). Unpinning a pinned message commits a <see cref="ChannelPinsUpdated"/> then a <see cref="MessageEdited"/> (seen
-    /// once: to be confirmed). Unpinning a message that is not pinned commits a <see cref="MessageEdited"/> then a
-    /// <see cref="ChannelPinsUpdated"/> that carries the pin time of the channel, unchanged. Neither touches <c>edited_timestamp</c>.
+    /// Unpins a message; the system message of the pin stays. Both cases succeed and commit two facts, in the order of one observation of
+    /// Discord (which does not keep a stable order, UR-017). Unpinning a pinned message commits a <see cref="ChannelPinsUpdated"/> then a
+    /// <see cref="MessageEdited"/>; unpinning a message that is not pinned commits a <see cref="MessageEdited"/> then a
+    /// <see cref="ChannelPinsUpdated"/>. Both compute the channel's <c>last_pin_timestamp</c> again from the pins that remain (observed as the
+    /// value of the dispatch, UR-143; that a message which was not pinned also changes the stored value is an extrapolation). Neither touches
+    /// <c>edited_timestamp</c>.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -121,6 +123,7 @@ internal sealed partial class FakeDiscordState
             if (message.PinnedAt is null)
             {
                 PublishMessageEdited(channel, message);
+                RefreshLastPinTimestamp(channel);
                 Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, channel.LastPinTimestamp));
                 return false;
             }
@@ -134,8 +137,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The most recent pin still in the channel, or null: call under the lock after a pin was removed or a message left the channel.
-    // Deleting a pinned message refreshes it too, without a ChannelPinsUpdated (what Discord then shows is not observed, UR-143).
+    // The most recent pin still in the channel, or null: call under the lock, from an unpin only. Deleting a pinned message leaves the stored
+    // date as it is (observed, UR-143), so it may be newer than every remaining pin until the next unpin.
     private void RefreshLastPinTimestamp(ChannelEntity channel) =>
         channel.LastPinTimestamp = channel.MessageIds.Select(id => _messages[id].PinnedAt).Max();
 
@@ -190,7 +193,7 @@ internal sealed partial class FakeDiscordState
         _channels.TryGetValue(channelId, out var channel) ? channel.MessageIds.Count(id => _messages[id].PinnedAt is not null) : 0;
 
     /// <summary>
-    /// The time of a new pin: the clock cut to the second, and at least one second after the most recent pin of the channel. Whole
+    /// The time of a new pin: the clock cut to the second, and at least one second after the channel's <c>last_pin_timestamp</c>. Whole
     /// seconds, strictly increasing, because NetCord pages <c>GET …/messages/pins</c> with <c>before</c> written to the second and
     /// Discord compares it exclusively: two pins in one second (always the case with a frozen virtual clock) would be skipped.
     /// </summary>

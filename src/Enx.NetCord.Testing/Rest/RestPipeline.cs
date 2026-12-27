@@ -232,9 +232,10 @@ internal sealed class RestPipeline(RestPipelineContext context)
         return WithOrdinaryHeaders(FakeRestResponse.From(result), entry);
     }
 
-    // Step 2 bis a (ADR 0005, amendment 05I, § 1): every Snowflake parameter of the template, in the order of the path, then the whole query,
-    // in one 50035 that is answered alone: neither the body nor the state is read. Observed on Discord for one ID and for the query
-    // (UR-011, UR-014); that several errors are united, and answered without those of the body, is a hypothesis.
+    // Step 2 bis a (ADR 0005, amendment 05I, § 1): every Snowflake parameter of the template, in the order of the path, in one 50035; only for
+    // a valid path, the whole query in one 50035. Either is answered alone: neither the body nor the state is read. Observed on Discord for one
+    // ID and for the query (UR-011, UR-014), and on one route that the errors of the path come without those of the query (UR-160), which is
+    // extrapolated to the others; that several errors of the path are united is a hypothesis.
     private static (FakeRestRequest Request, DiscordError? Error) ReadRouteForm(RouteEntry entry, FakeRestRequest request)
     {
         var errors = new FormErrors();
@@ -246,6 +247,11 @@ internal sealed class RestPipeline(RestPipelineContext context)
                 var name = segment[1..^1];
                 ids[name] = FormValidation.ReadRouteSnowflake(request, name, errors);
             }
+        }
+
+        if (!errors.IsEmpty)
+        {
+            return (request, DiscordError.InvalidFormBody(errors));
         }
 
         var queryPayload = entry.QueryReader?.Invoke(request, errors);

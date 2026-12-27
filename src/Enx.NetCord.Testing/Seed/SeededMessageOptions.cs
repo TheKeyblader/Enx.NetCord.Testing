@@ -27,8 +27,8 @@ public sealed class SeededMessageOptions
     /// <summary>Gets the ID of the message of the same channel this message replies to; <see langword="null"/> when it is not a reply.</summary>
     /// <remarks>
     /// The message gets the type <c>REPLY</c> (19) and references its target, which must exist in the channel and not be
-    /// ephemeral. Deleting the target afterwards leaves the reply and its reference; only <c>referenced_message</c> becomes
-    /// <see langword="null"/>.
+    /// ephemeral, and must not be a system message (such as the "pinned a message" one). Deleting the target afterwards
+    /// leaves the reply and its reference; only <c>referenced_message</c> becomes <see langword="null"/>.
     /// </remarks>
     public ulong? ReplyTo { get; init; }
 

@@ -239,9 +239,11 @@ les tests de l'outil de sonde).
   Discord ; compilé par la CI, jamais exécuté par elle ni par un agent (seuls `list`, `plan` et
   `report`, hors ligne). Le jeton n'est jamais stocké. Décisions :
   [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway), 15E (payloads
-  de tiers écartés par défaut) et 15F (proposé, à implémenter par MP-01J : exceptions nommées aux
-  gardes des comptes et des mentions, jamais de jeton d'utilisateur) ; détail :
-  [`probe.md`](technical/probe.md).
+  de tiers écartés par défaut), 15F (proposé, livré par MP-01J, sauf le group DM configuré,
+  MP-UR022A : exceptions nommées aux gardes des comptes et des mentions, jamais de jeton
+  d'utilisateur) et 15G (proposé, à implémenter par MP-01V : réponse du bot à son propre message,
+  dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) ;
+  détail : [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`
 

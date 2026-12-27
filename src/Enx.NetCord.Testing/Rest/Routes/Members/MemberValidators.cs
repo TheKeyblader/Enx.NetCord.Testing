@@ -49,6 +49,11 @@ internal static class MemberValidators
     {
         var errors = new FormErrors();
         var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxLimit, errors);
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
 
@@ -64,6 +69,11 @@ internal static class MemberValidators
     {
         var errors = new FormErrors();
         var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         var query = request.GetQuery("query");
         if (query is null)
         {

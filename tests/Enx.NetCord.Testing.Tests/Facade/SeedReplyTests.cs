@@ -354,10 +354,27 @@ public sealed class SeedReplyTests
         Assert.Equal(expected, read.MentionedUsers.Select(user => user.Id));
     }
 
-    // Hypotheses (UR-153): the state judges neither the author nor the type of the target, as for a reply sent through the route.
+    // Hypothesis (UR-153): the state does not judge the author of the target, as for a reply sent through the route.
     [Fact]
     [Parity(Route)]
-    public async Task Message_ReplyToOnesOwnMessageOrToASystemMessage_IsAccepted()
+    public async Task Message_ReplyToOnesOwnMessage_IsAccepted()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var question = general.Message("question", alice);
+        using var rest = discord.CreateRestClient();
+
+        var own = general.Message("bump", alice, options: ReplyTo(question));
+
+        Assert.Equal([alice], (await rest.GetMessageAsync(general.Id, own, cancellationToken: Ct)).MentionedUsers.Select(user => user.Id));
+    }
+
+    // UR-153 (observed 2026-12-27 through the route, for the system message of a pin): the seed applies the same rule.
+    [Fact]
+    [Parity(Route)]
+    public async Task Message_ReplyToASystemMessage_ThrowsAndWritesNothing()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -370,11 +387,12 @@ public sealed class SeedReplyTests
             message.Type == MessageType.MessagePinned
         );
 
-        var own = general.Message("bump", alice, options: ReplyTo(question));
-        var toSystem = general.Message("noted", alice, options: ReplyTo(pinNotice.Id));
+        var change = discord.State.TakeProjection().LastChangeNumber;
 
-        Assert.Equal([alice], (await rest.GetMessageAsync(general.Id, own, cancellationToken: Ct)).MentionedUsers.Select(user => user.Id));
-        Assert.Equal(pinNotice.Id, (await rest.GetMessageAsync(general.Id, toSystem, cancellationToken: Ct)).ReferencedMessage!.Id);
+        var exception = Assert.Throws<InvalidOperationException>(() => general.Message("noted", alice, options: ReplyTo(pinNotice.Id)));
+
+        Assert.Equal($"Message {pinNotice.Id} is a system message: Discord refuses a reply to it.", exception.Message);
+        Assert.Equal(change, discord.State.TakeProjection().LastChangeNumber);
     }
 
     [Fact]

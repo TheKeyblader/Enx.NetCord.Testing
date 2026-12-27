@@ -98,6 +98,12 @@ internal enum StateFailureKind
     /// <summary>The replied-to message does not exist and the reply must fail: 400 <c>50035</c> on <c>message_reference</c>.</summary>
     UnknownMessageReference,
 
+    /// <summary>
+    /// The replied-to message is a system message: 400 <c>50035</c> on <c>message_reference</c> (observed for the system message of a
+    /// pin, type 6, UR-153; extrapolated to the other system types).
+    /// </summary>
+    CannotReplyToSystemMessage,
+
     /// <summary>The action is for guild channels only and the channel is a DM: 403 <c>50003</c>.</summary>
     CannotExecuteInDm,
 
@@ -106,8 +112,8 @@ internal enum StateFailureKind
 
     /// <summary>
     /// No emoji matches: <c>10014</c>, 404 by default. The reaction operations yield it, after the message, for a name that is no emoji; adding
-    /// a new reaction also yields it for a custom emoji that does not exist or that the bot cannot use, and the <c>PUT</c> answers 400
-    /// (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed for an unknown emoji, UR-014).
+    /// a new reaction also yields it for a custom emoji that does not exist or that the bot cannot use. Every reaction route that names an
+    /// emoji answers it with 400 (<c>DiscordError.UnknownReactionEmoji</c>, observed, UR-014).
     /// </summary>
     UnknownEmoji,
 

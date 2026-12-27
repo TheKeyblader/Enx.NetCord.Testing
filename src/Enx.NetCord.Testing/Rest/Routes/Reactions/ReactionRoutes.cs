@@ -58,15 +58,10 @@ internal static class ReactionRoutes
         ),
     ];
 
-    // The status of an unknown emoji differs: 400 to add a reaction (observed, UR-014), 404 for a segment that is no emoji to list or remove
-    // (not observed, UR-072).
     private static RestResult AddOwn(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionEmojiRoute>();
-        var result = request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId);
-        return !result.IsSuccess && result.Failure.Kind == StateFailureKind.UnknownEmoji
-            ? DiscordError.UnknownEmojiOnAddReaction()
-            : NoContent(result);
+        return NoContent(request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId));
     }
 
     private static RestResult RemoveOwn(FakeRestRequest request)
@@ -109,13 +104,16 @@ internal static class ReactionRoutes
         );
         if (!result.TryGetValue(out var users))
         {
-            return DiscordError.FromStateFailure(result.Failure);
+            return ToError(result.Failure);
         }
 
         List<UserResponse> body = [.. users.Select(UserWire.ToUser)];
         return RestResult.Ok(body, FakeDiscordJsonContext.Default.ListUserResponse);
     }
 
-    private static RestResult NoContent(StateResult<bool> result) =>
-        result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+    private static RestResult NoContent(StateResult<bool> result) => result.IsSuccess ? RestResult.NoContent() : ToError(result.Failure);
+
+    // An unknown emoji is a 400 on a reaction route (observed, UR-014), not the 404 of the emoji resources.
+    private static DiscordError ToError(StateFailure failure) =>
+        failure.Kind == StateFailureKind.UnknownEmoji ? DiscordError.UnknownReactionEmoji() : DiscordError.FromStateFailure(failure);
 }

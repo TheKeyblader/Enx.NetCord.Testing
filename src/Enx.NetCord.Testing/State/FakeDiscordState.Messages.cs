@@ -41,9 +41,16 @@ internal sealed partial class FakeDiscordState
     // ----- Messages -------------------------------------------------------------------------
 
     /// <summary>
+    /// Whether a message of this type is one a user or an application wrote (default, reply, chat input and context menu responses), as
+    /// opposed to a system message.
+    /// </summary>
+    private static bool IsUserMessageType(int type) => type is 0 or ReplyMessageType or 20 or 23;
+
+    /// <summary>
     /// Creates a message. The mentions are built from its text (<see cref="MentionTextsOf"/>) and <see cref="CreateMessageInput.AllowedMentions"/>; a
     /// <see cref="CreateMessageInput.Reference"/> makes it a reply (type <c>19</c>) when the target is in the same channel, and fails with
-    /// <see cref="StateFailureKind.UnknownMessageReference"/> when it is not and the reply must fail. With
+    /// <see cref="StateFailureKind.UnknownMessageReference"/> when it is not and the reply must fail; a system message cannot be replied to
+    /// (<see cref="StateFailureKind.CannotReplyToSystemMessage"/>). With
     /// <see cref="CreateMessageInput.EnforceNonce"/>, a message the same author created with the same nonce in the last five minutes
     /// is returned and nothing is committed. A message created with <see cref="CreateMessageInput.Pinned"/> gets a pin time (the rule of
     /// <c>NextPinTime</c>), sets the channel's <c>last_pin_timestamp</c> and commits a <see cref="MessageCreated"/> then a
@@ -115,6 +122,12 @@ internal sealed partial class FakeDiscordState
                 var sameChannel = requested.ChannelId is null || requested.ChannelId == channel.Id;
                 if (sameChannel && _messages.TryGetValue(requested.MessageId, out referenced) && referenced.ChannelId == channel.Id)
                 {
+                    // The target exists: fail_if_not_exists does not apply (hypothesis).
+                    if (!IsUserMessageType(referenced.Type))
+                    {
+                        return new StateFailure(StateFailureKind.CannotReplyToSystemMessage, referenced.Id);
+                    }
+
                     reference = new MessageReferenceValue(referenced.Id, channel.Id, channel.GuildId);
                 }
                 else if (requested.FailIfNotExists)
@@ -240,7 +253,7 @@ internal sealed partial class FakeDiscordState
             return new StateFailure(StateFailureKind.UnknownMessageReference, request.MessageId);
         }
 
-        if (original.Type is not (0 or ReplyMessageType or 20 or 23) || original.Poll is not null)
+        if (!IsUserMessageType(original.Type) || original.Poll is not null)
         {
             return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, original.Id);
         }
@@ -589,7 +602,6 @@ internal sealed partial class FakeDiscordState
             var snapshot = Snapshot(message, channel.GuildId);
             _messages.Remove(messageId);
             channel.MessageIds.Remove(messageId);
-            RefreshLastPinTimestamp(channel);
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channelId, messageId));
             return snapshot;
         }
@@ -640,7 +652,6 @@ internal sealed partial class FakeDiscordState
 
             if (!deleted.IsEmpty)
             {
-                RefreshLastPinTimestamp(channel);
                 Publish(new MessagesBulkDeleted(NextChangeNumber(), channel.GuildId, channel.Id, deleted));
             }
 

@@ -347,7 +347,8 @@ public sealed class GatewayCommandTests
     [InlineData(true)] // NetCord does not read d (UR-038): same reaction
     public async Task InvalidateSession_ConnectedClient_IdentifiesAgainOnTheSameConnection(bool resumable)
     {
-        // That Discord accepts this IDENTIFY after an unsolicited op 9, without a new connection, is a hypothesis (UR-136).
+        // Discord accepts this IDENTIFY after an unsolicited op 9 with d false, on the same connection (observed, UR-136; UR-039, step 4.f); with
+        // d true, it is a hypothesis.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));

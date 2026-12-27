@@ -232,7 +232,7 @@ public sealed class GatewayFrameJournalTests
 
     [Theory]
     [InlineData("{not json", WebSocketMessageType.Text)]
-    [InlineData("""{"op":1,"d":1}""", WebSocketMessageType.Binary)]
+    [InlineData("{not json", WebSocketMessageType.Binary)]
     [InlineData(null, WebSocketMessageType.Text)] // larger than 4096 bytes
     public async Task Snapshot_UndecodableMessage_IsRecordedWithoutPayloadBeforeThe4002Close(string? message, WebSocketMessageType type)
     {

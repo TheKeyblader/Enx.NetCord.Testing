@@ -91,7 +91,10 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
   `MessageDispatches.WriteMessage`), jamais une seconde projection. Un champ facultatif (`guild_id?`)
   est omis (`JsonIgnore WhenWritingNull`) ; un champ nullable documenté (`last_pin_timestamp`
-  de `CHANNEL_PINS_UPDATE`) est écrit `null` (le même champ d'un objet salon, lui, est omis : UR-017).
+  de `CHANNEL_PINS_UPDATE`) est écrit `null`. Le même champ d'un objet salon est omis, sauf dans
+  `GUILD_CREATE`, où il est `null` pour un salon entièrement dépinglé (UR-142) : une ressource peut donc
+  différer d'un event à l'autre. Un tel écart s'écrit dans la traduction de l'event
+  (`GuildDispatches.WriteChannel`), pas dans le DTO REST partagé.
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
   l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
   un tiers l'est avec `RunContinuationsAsynchronously`.
@@ -99,7 +102,9 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   si le `d` est mal formé (le serveur ferme alors en 4001), puis un cas de `ProcessSessionCommand`. Lis les champs avec
   `TryGetValue` (un `null` vaut une absence : NetCord écrit tous les champs), `TryGetSnowflake`, `TryGetFlag`, jamais un
   `Get…` de `JsonElement`, qui lève dans l'envoi de NetCord. Teste `session.OwnsGuild(guildId)`, appelle l'état en
-  `StateCaller.Bot`, et ignore son refus.
+  `StateCaller.Bot`, et ignore son refus. La session peut être nulle (connexion dépossédée) : contrôle la forme du `d`, puis
+  ne fais rien. `IDENTIFY` et `RESUME` font exception au 4001 : un champ illisible y donne op 9, 4010 ou 4013
+  (`gateway.md`, « `IDENTIFY` » et « `RESUME` »).
 - **Réponse à une seule session** (`GUILD_MEMBERS_CHUNK`) : pas un fait. `PumpUnderLock()`, puis
   `DispatchUnderLock(session, nom, d)`, qui numérote, conserve et met en file.
 - **Fin de session** : `EndSessionUnderLock(session)`, jamais `session.End()` seul, qui laisserait l'état vocal.
@@ -204,7 +209,8 @@ Pièges et conventions de test :
 - **`RESUME` d'une session vivante** : il la **transfère** (`gateway.md`, « `RESUME` »). `second.ResumeAsync(first.SessionId!,
   seq)` fait perdre les events au premier client, que `WaitForReadyAsync(first)` dit pourtant prêt (la vérification suit la
   session) : asserter ce que chacun reçoit, ou le `ConnectionNumber` des frames du journal. Un `RESUME` écrit à la main :
-  `GatewayTestSupport.ResumeAsync` / `ResumeJson`.
+  `GatewayTestSupport.ResumeAsync` / `ResumeJson`. Envoyé par `SendMessageAsync` d'un client déjà connecté, il transfère
+  aussi, mais le `SessionId` de ce client reste l'ancien : attendre par `FlushAsync`, pas par `WaitForReadyAsync`.
 - **`s` après la poignée de main** : avec `GUILDS` (inclus dans les intents par défaut de NetCord),
   chaque guilde du bot sur le shard ajoute un `GUILD_CREATE` après `READY` (`s` 2, 3…). Un test qui
   compte les dispatchs lit `client.SequenceNumber` après `WaitForReadyAsync` comme point de départ,

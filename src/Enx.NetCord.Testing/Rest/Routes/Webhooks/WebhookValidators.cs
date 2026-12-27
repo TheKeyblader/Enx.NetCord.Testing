@@ -38,6 +38,11 @@ internal static class WebhookValidators
     {
         var errors = new FormErrors();
         var route = ReadRoute(request, errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
         return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
     }
@@ -52,6 +57,11 @@ internal static class WebhookValidators
     {
         var errors = new FormErrors();
         var route = ReadRoute(request, errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         _ = FormValidation.ReadQueryBoolean(request, "wait", errors);
         _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
         _ = FormValidation.ReadQueryBoolean(request, "with_components", errors);
@@ -109,6 +119,11 @@ internal static class WebhookValidators
     {
         var errors = new FormErrors();
         var route = ReadRoute(request, errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
         _ = FormValidation.ReadQueryBoolean(request, "with_components", errors);
         if (!errors.IsEmpty)

@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 1 | résolution | 404 code `0` (ou `NotSupportedException` en mode `Strict`), 405 code `0` |
 | 2 | authentification | 401 code `0` |
-| 3 | forme du chemin et de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés et les erreurs de query |
+| 3 | forme du chemin puis de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés ; chemin valide seulement, **un** 400 `50035` des erreurs de query |
 | 4 | portée (pas 2 bis c), les mêmes routes | 404 `10003` ; 404 `10004` ; 403 `50001` |
 | 5 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` |
 | 6 | interception | erreur ou 429 injectés |
@@ -51,6 +51,9 @@
 - Sur une route sans portée, le validateur juge aussi la forme des ID du chemin et de la query
   avant tout accès à l'état (E4, E7) ; sur une route à portée, c'est le pas 2 bis a du pipeline
   ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
+- **Chemin avant query** (UR-160) : un ID du chemin mal formé est rendu sans les erreurs de query, qui n'est lue
+  que pour un chemin valide, avec ou sans portée (chaque validateur sans portée rend son `50035` après les ID,
+  avant de lire la query). Observé sur `GET …/reactions/{emoji_name}` ; extrapolé aux autres routes.
 
 ## Les deux phases
 
@@ -532,11 +535,12 @@ accès et corps ; enfin interception et opération d'état.
 | autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
 | routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014 |
 
-- (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) et les
-  erreurs de query (`limit`, `after`, `before`, `with_counts`, `query` requis de `…/members/search`) ; il est
-  rendu seul, avant le corps. Observé : seulement l'antériorité sur la portée, sous `/channels/{channel_id}`,
-  pour un ID ou une query à la fois. Hypothèses : cette antériorité sous `/guilds/{guild_id}` ; « seul, avant
-  le corps » et la réunion de plusieurs erreurs, pour les deux préfixes.
+- (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) ; pour un
+  chemin valide seulement, **un** autre `50035` réunit les erreurs de query (`limit`, `after`, `before`,
+  `with_counts`, `query` requis de `…/members/search`). L'un comme l'autre est rendu seul, avant le corps.
+  Observé sous `/channels/{channel_id}` : l'antériorité sur la portée, pour un ID ou une query à la fois, et le
+  chemin sans la query (UR-160, une route). Hypothèses : les mêmes sous `/guilds/{guild_id}` ; « seul, avant le
+  corps » et la réunion de plusieurs ID, pour les deux préfixes.
 - Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
   (6.b, 6.c) et la borne de 28 jours (6.a), tous deux jugés par le validateur, donc avant tout accès à l'état
   (`ReadTimeout` lit l'instant par `request.TimeProvider`).
@@ -891,6 +895,16 @@ comprise), puis `50006` si rien n'est à envoyer. Le corps passe d'abord par `Me
 (limites de taille, ci-dessous). `PATCH …/messages/{message_id}` ne lit pas `poll` ni `message_reference` : un champ
 que le schéma `MessageEditRequestPartial` n'a pas est ignoré, comme toute clé inconnue.
 
+La **réponse** (`message_reference` de type 0) est jugée ensuite par l'état (phase 2), sur la cible dans le salon :
+
+| Cible | Refus |
+| --- | --- |
+| absente du salon | 400 `50035` `message_reference` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` « Unknown message » ; avec `fail_if_not_exists: false`, message ordinaire sans référence |
+| message système (type hors 0, 19, 20, 23) | 400 `50035` `message_reference` `REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE` « Cannot reply to a system message », quel que soit `fail_if_not_exists` (type 6 observé, UR-153 ; les autres types et `fail_if_not_exists` extrapolés) |
+
+Les réponses d'interaction, les followups et les webhooks ne lisent pas `message_reference` : ce refus n'existe que
+sur cette route et dans le seed (`ReplyTo`).
+
 ### `poll` (`PollValidation.ReadPoll`)
 
 Le schéma est `PollCreateRequest`. Chemins d'erreur sous `poll` ; les valeurs par défaut sont celles de la spec.
@@ -1038,8 +1052,8 @@ salon.
 
 ### Ordre
 
-1. Les ID du chemin et la query (`type`, `after`, `limit` : `ReactionValidators.ReadWindow`) : **un** `50035`
-   (pas 2 bis a).
+1. Les ID du chemin (**un** `50035`), puis, pour un chemin valide, la query (`type`, `after`, `limit` :
+   `ReactionValidators.ReadWindow`, **un** `50035`) (pas 2 bis a).
 2. Le salon et l'accès : `10003`, `50001` (portée).
 3. Le message : `10008`, par l'opération d'état.
 4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état
@@ -1050,32 +1064,32 @@ salon.
    limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET` et les `DELETE`
    ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
 
-L'ordre message puis emoji est observé au `PUT` (UR-014) et extrapolé au `GET` et aux `DELETE` (MP-UR014B). La
-phase 1 ne jugeant plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une
-requête dont l'emoji n'en est pas un.
+L'ordre message puis emoji est observé sur les cinq routes qui nomment un emoji (UR-014). La phase 1 ne jugeant
+plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une requête dont l'emoji n'en
+est pas un.
 
-| Routes | `emoji_name` qui n'est pas un emoji |
-| --- | --- |
-| `PUT …/reactions/{emoji_name}/@me` (aussi : emoji personnalisé inconnu ou inutilisable, pas 5) | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`, choisi par le handler) |
-| les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`, par `FromStateFailure`) |
+Sur ces cinq routes (`PUT …/@me`, les trois `DELETE` et le `GET`), `StateFailureKind.UnknownEmoji` rend **400**
+`10014` « Unknown Emoji » (`DiscordError.UnknownReactionEmoji()`, choisi par `ReactionRoutes.ToError` ; observé,
+UR-014). `FromStateFailure` rend le 404 `DiscordError.UnknownEmoji()`, réservé aux ressources d'emojis.
 
 **Ce qui est un emoji** (`ReactionEmoji.TryParse`, `State/Reactions.cs`, partagé avec le seed) :
 
 - avec `:`, un emoji personnalisé `name:id` : nom de 1 à 32 caractères parmi `A-Z a-z 0-9 _`, ID décimal non nul ;
   `TryParse` ne juge que la forme (l'existence est le pas 5 de l'« Ordre ») ;
 - sinon un emoji Unicode : au moins un point de code non ASCII, et aucun qui soit une lettre (catégories
-  Unicode `L*`, tous plans), un blanc, un contrôle ou `U+FFFD` (pourcentage mal formé, surrogate isolé). La
-  lecture est faite par `Rune`, non par `char`. Le sélecteur de variante n'est pas normalisé.
+  Unicode `L*`, tous plans), un symbole monétaire (catégorie `Sc`), un blanc, un contrôle ou `U+FFFD`
+  (pourcentage mal formé, surrogate isolé). La lecture est faite par `Rune`, non par `char`. Le sélecteur de
+  variante n'est pas normalisé.
   Exception : `ℹ` (U+2139, catégorie `Ll`), seul point de code à être à la fois une lettre et un emoji
   (`emoji-data.txt` d'Unicode, propriété `Emoji`), est accepté, avec ou sans `U+FE0F`.
 
-**`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1) : deux erreurs sur `type`, dans cet ordre,
-écrites par `ReactionValidators.AddReactionTypeErrors`.
+**`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1), écrit par
+`ReactionValidators.AddReactionTypeErrors` (observé, UR-014).
 
-| Valeur | Première | Seconde |
-| --- | --- | --- |
-| 2 ou plus | `BASE_TYPE_CHOICES` « Value must be one of (0, 1). » | `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 1. » |
-| négative | `BASE_TYPE_CHOICES` (même texte) | `NUMBER_TYPE_MIN` « int32 value should be greater than or equal to 0. » |
+| Valeur | Erreurs sur `type` |
+| --- | --- |
+| 2 ou plus | `BASE_TYPE_CHOICES` « Value must be one of (0, 1). » puis `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 1. » |
+| négative | `ENUM_TYPE_COERCE` « Value "-1" is not a valid enum value. » seule ; c'est une conversion, qui coupe aussi les bornes du reste de la query (UR-074) |
 
 Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. » (`ReadQueryInteger`).
 
@@ -1095,18 +1109,18 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | --- | --- | --- |
 | `10014` en 400 au `PUT` | observé pour `é` et un `name:id` inexistant | UR-014, UR-072 |
 | `10014` au `PUT` pour l'emoji d'une guilde sans le bot ou `available: false` ; réaction existante rejointe sans chercher l'emoji ; `10014` avant `30010` ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 | hypothèse | UR-077 |
-| `10014` en 404 sur `GET` et les trois `DELETE` | hypothèse | UR-072 ; MP-UR014B |
-| refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé | UR-071 ; MP-UR014B |
-| `ℹ` (U+2139) accepté | déduit de la table Unicode, non observé | UR-140 |
-| `€` (symbole qui n'est pas un emoji) accepté | limite connue | UR-140 |
+| `10014` en 400 sur `GET` et les trois `DELETE` | observé le 2026-12-27 | UR-014 |
+| refus de toute lettre `L*` | `é`, `日本`, `a` observés ; heuristique pour les autres | UR-071, UR-014 |
+| `ℹ` (U+2139) accepté | observé le 2026-12-27 | UR-140 |
+| `€` refusé, et toute la catégorie `Sc` | `€` observé ; les autres symboles monétaires extrapolés | UR-140 |
+| un autre symbole qui n'est pas un emoji accepté | limite connue (pas de table d'emojis) | UR-071 |
 | `❤` et `❤️` : deux emojis | observé | UR-014 |
 | 403 `30010` et son message ; emoji déjà présent accepté | observé | UR-014 |
 | les super réactions comptent dans les 20 | hypothèse (seul le seed en pose, donc lui seul permet de l'atteindre) | UR-140 |
 | `DELETE` d'une réaction absente ⇒ 204 | observé | UR-014 |
-| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
-| deux erreurs pour `type=2` | observé | UR-014 |
-| deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
-| salon et message avant la forme de l'emoji | `10003` et `10008` observés au `PUT` ; extrapolé pour `50001`, au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
+| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | observé le 2026-12-27 | UR-140 |
+| deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
+| salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
 ## Emojis de guilde
 

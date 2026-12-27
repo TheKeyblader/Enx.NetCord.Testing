@@ -37,8 +37,8 @@ public sealed class RecordedGatewayFrame
     /// <summary>Gets the opcode, <c>op</c>, or <see langword="null"/> for a close and for a client message in which the fake reads none.</summary>
     /// <remarks>
     /// An opcode that NetCord does not name is kept as a value outside the enumeration, such as <c>(GatewayOpcode)31</c>. It is
-    /// <see langword="null"/> for a client message that is binary, too large or not valid JSON, that has no integer <c>op</c>, or whose <c>op</c> is
-    /// not between 0 and 255.
+    /// <see langword="null"/> for a client message that is too large or not valid JSON, that has no integer <c>op</c>, or whose <c>op</c> is not
+    /// between 0 and 255. A binary message is read like a text one.
     /// </remarks>
     public GatewayOpcode? Opcode { get; }
 

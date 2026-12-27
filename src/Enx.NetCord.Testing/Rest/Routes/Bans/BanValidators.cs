@@ -32,6 +32,11 @@ internal static class BanValidators
     {
         var errors = new FormErrors();
         var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxLimit, errors);
         var before = FormValidation.ReadQuerySnowflake(request, "before", errors);
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);

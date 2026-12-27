@@ -148,8 +148,8 @@ public sealed class DiscordErrorTests
     [Parity("30010")]
     public void ReactionErrors_Factories_ProduceTheCatalogStatusCodeAndMessage()
     {
-        // UR-014: 400 10014 and 403 30010 are observed; the 404 of the other reaction routes is not (UR-072).
-        AssertCatalogError(DiscordError.UnknownEmojiOnAddReaction(), HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
+        // UR-014: the 400 10014 of the reaction routes and 403 30010 are observed; the 404 of the emoji resources is not.
+        AssertCatalogError(DiscordError.UnknownReactionEmoji(), HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
         AssertCatalogError(DiscordError.UnknownEmoji(), HttpStatusCode.NotFound, 10014, "Unknown Emoji");
         AssertCatalogError(DiscordError.MaxReactionsReached(), HttpStatusCode.Forbidden, 30010, "Maximum number of reactions reached (20)");
         AssertCatalogError(

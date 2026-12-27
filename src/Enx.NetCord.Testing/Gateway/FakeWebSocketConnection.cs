@@ -24,7 +24,6 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     private readonly FakeGatewayServer _server;
     private readonly Queue<OutgoingFrame> _outgoing = new();
     private readonly ArrayBufferWriter<byte> _incoming = new();
-    private WebSocketMessageType? _incomingType;
     private bool _incomingTooLarge;
     private int _headOffset;
     private TaskCompletionSource<WebSocketConnectionReceiveResult>? _pendingReceive;
@@ -54,8 +53,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     internal FakeGatewaySession? Session { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether another connection resumed the session this one held: it behaves like a connection without session,
-    /// but no handshake is awaited from its client. Cleared by its next IDENTIFY or RESUME; under the Gateway lock.
+    /// Gets or sets a value indicating whether another connection resumed the session this one held: it has no session any more, but its commands
+    /// are accepted without effect (observed for opcode 3, UR-039) and no handshake is awaited from its client. Cleared by its next IDENTIFY or
+    /// RESUME; under the Gateway lock.
     /// </summary>
     internal bool Dispossessed { get; set; }
 
@@ -152,7 +152,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// only after the client released the connection or the fake was disposed.
     /// </summary>
     /// <param name="buffer">The fragment.</param>
-    /// <param name="messageType">The message type.</param>
+    /// <param name="messageType">Unused: Discord reads a binary message like a text one (observed, UR-133).</param>
     /// <param name="messageFlags">The flags; <see cref="WebSocketMessageFlags.EndOfMessage"/> ends the message.</param>
     /// <param name="cancellationToken">Unused: the operation completes synchronously.</param>
     /// <returns>A completed task.</returns>
@@ -173,7 +173,6 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                 throw new WebSocketException(WebSocketError.InvalidState, "The fake WebSocket connection is not open.");
             }
 
-            _incomingType ??= messageType;
             if (_incoming.WrittenCount + buffer.Length > MaxClientMessageSize)
             {
                 _incomingTooLarge = true;
@@ -188,14 +187,12 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                 return ValueTask.CompletedTask;
             }
 
-            var type = _incomingType.Value;
             var tooLarge = _incomingTooLarge;
             var message = _incoming.WrittenSpan.ToArray();
             _incoming.ResetWrittenCount();
-            _incomingType = null;
             _incomingTooLarge = false;
 
-            _server.OnMessageUnderLock(this, type, message, tooLarge);
+            _server.OnMessageUnderLock(this, message, tooLarge);
         }
 
         return ValueTask.CompletedTask;

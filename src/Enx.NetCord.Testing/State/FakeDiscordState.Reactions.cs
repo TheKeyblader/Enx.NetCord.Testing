@@ -252,8 +252,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The order of the refusals of a route that names an emoji: the channel and the access, the message, then the emoji itself (observed for
-    // the PUT, UR-014; extrapolated to the GET and the DELETEs).
+    // The order of the refusals of a route that names an emoji: the channel and the access, the message, then the emoji itself (the message
+    // before the emoji is observed on the five routes, UR-014).
     private bool TryGetReactionTarget(
         StateCaller caller,
         ulong channelId,

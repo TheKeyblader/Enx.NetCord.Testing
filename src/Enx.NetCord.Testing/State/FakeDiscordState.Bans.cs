@@ -256,8 +256,6 @@ internal sealed partial class FakeDiscordState
                 channel.MessageIds.Remove(messageId);
             }
 
-            RefreshLastPinTimestamp(channel);
-
             // One message is a MESSAGE_DELETE, several are a MESSAGE_DELETE_BULK (hypothesis, docs/user-review.md UR-027).
             Publish(
                 messageIds.Length == 1

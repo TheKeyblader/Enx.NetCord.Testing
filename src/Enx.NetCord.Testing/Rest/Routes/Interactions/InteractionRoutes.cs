@@ -75,6 +75,11 @@ internal static class InteractionRoutes
     {
         var errors = new FormErrors();
         var interactionId = FormValidation.ReadRouteSnowflake(request, "interaction_id", errors);
+        if (!errors.IsEmpty)
+        {
+            return DiscordError.InvalidFormBody(errors);
+        }
+
         var withResponse = FormValidation.ReadQueryBoolean(request, "with_response", errors) ?? false;
         if (!errors.IsEmpty)
         {

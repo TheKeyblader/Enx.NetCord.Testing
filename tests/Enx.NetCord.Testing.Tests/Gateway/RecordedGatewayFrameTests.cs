@@ -386,7 +386,7 @@ public sealed class RecordedGatewayFrameTests
 
     [Theory, Parity(Key)]
     [InlineData("{not json", WebSocketMessageType.Text)]
-    [InlineData("""{"op":1,"d":1}""", WebSocketMessageType.Binary)]
+    [InlineData("{not json", WebSocketMessageType.Binary)]
     [InlineData(null, WebSocketMessageType.Text)] // larger than 4096 bytes
     public async Task Opcode_UndecodableMessage_IsNullLikeItsData(string? message, WebSocketMessageType type)
     {
@@ -402,6 +402,23 @@ public sealed class RecordedGatewayFrameTests
         Assert.Null(sent.Data);
         Assert.Null(sent.CloseCode);
         Assert.Equal(4002, frames[^1].CloseCode);
+    }
+
+    [Fact, Parity(Key)]
+    public async Task GatewayFrames_BinaryIdentify_IsRecordedLikeATextWithItsTokenMasked()
+    {
+        // A binary message is read like a text one (UR-133): its token must be masked like that of a text one.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        var identify = $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1}}""";
+
+        await connection.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Binary, WebSocketMessageFlags.EndOfMessage, Ct);
+
+        var frames = discord.Recorded.GatewayFrames;
+        var sent = Assert.Single(frames, f => f.Direction == GatewayFrameDirection.FromClient);
+        Assert.Equal(GatewayOpcode.Identify, sent.Opcode);
+        Assert.Equal("[redacted]", Data(sent).GetProperty("token").GetString());
+        Assert.Equal("READY", frames[^1].EventName);
     }
 
     [Theory, Parity(Key)]
