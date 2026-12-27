@@ -98,7 +98,7 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
 `ProbeConfiguration.FromPairs` reçoit des paires `Section:Clé` (user-secrets, puis variables
 `ENX_PROBE_*`, qui l'emportent). Clés : tableau de l'ADR 0015, § 6 ; `KnownKeys` liste celles
 que `configure` demande. `Channels:Media` (salon media de `$G1` créé à la main, un bot n'en crée
-pas) est facultative (UR-010 4).
+pas) est facultative (UR-010 4 ; `4.0` en relit le type).
 
 - Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
   une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
@@ -257,7 +257,8 @@ internal sealed class Ur900Example : IProbeScenario
   l'envoient sont `inconclusive` (`RunState.Resolve` : `$Media is not configured (Channels:Media)`)
   et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
   Utilisées par UR-001 11 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
-  pas dans `requires`, le scénario les dit par un `Deviation`.
+  pas dans `requires`, le scénario les dit par un `Deviation`. Une clé demandée à la fois comme
+  obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`).
 
 ### Déclencheurs d'une étape
 
@@ -794,13 +795,13 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
-| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.d à 2.f, 10 et 11 n'ont jamais été observés |
+| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 2.f, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.f a été observée par UR-019 (étape 8) ; 2.d, 2.e, 10 et 11 n'ont jamais été observés |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
-| UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
+| UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
 | UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
 | UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
@@ -916,6 +917,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x », 5 l'en ferait partir, 10.1 créerait un rôle, retiré à la fin, s'il y entrait en cours de run ; 11 n'est alors pas envoyée) | — |
 | UR-003 | aucun : 3 n'est envoyée qu'à un bot sans avatar, et son nettoyage le retire ; si Discord refuse ce retrait (débit des changements d'avatar), le WebP de 1×1 reste | portail des développeurs |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
+| UR-010 | si Discord acceptait 4 en créant un post (un fil) dans `$Media`, le post : le `DELETE` du message sur `$Media` rendrait 404, lu « already gone » | observation « channel of the message » de 4 ; post « probe message <run> » (le salon qu'elle nomme peut être `$Media` : l'outil ne le supprime pas) |
 | UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
 UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
@@ -983,7 +985,7 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 
 | Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
 | --- | --- | --- | --- |
-| UR-001 2.b, 2.c | 404 `10004` (observé) | 403 `50001` | PAR-ERR-02A |
+| UR-001 2.b, 2.c, 2.f | 404 `10004` (observé ; 2.f par UR-019 8) | 403 `50001` | PAR-ERR-02A |
 | UR-001 4.b | 403 `50001` (observé) | 404 `10004` | PAR-ERR-02A |
 | UR-001 9.a, 9.b | 404 `10004` (observé) | 400 `50035` | PAR-ERR-03D |
 | UR-001 10.7 | `50035` sur `role_id` seul (hypothèse, amendement 05I) | `50035` sur `role_id` et `color` | PAR-ERR-03D |

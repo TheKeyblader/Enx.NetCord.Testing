@@ -8,7 +8,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// 2026-12-10 (the "Réponse" of the point): the guild itself, its member and its roles are 404 <c>10004</c>, the channels and the guild
 /// commands (of a guild that does not exist too) are 403 <c>50001</c>, and a channel is created with its form judged before the access.
 /// The named alternative "(current fake, before …)" is what the fake answers until PAR-ERR-02A (profile of the sub-resources) and
-/// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The sub-resources of 2.d to 2.f were not observed. Steps 10 and 11 are the cases 1 to 7 of
+/// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The member search (2.f) is 404 <c>10004</c> too, observed by UR-019 (step 8);
+/// the member list and the bans (2.d, 2.e) were not observed. Steps 10 and 11 are the cases 1 to 7 of
 /// UR-132 (amendment 05I of ADR 0005): the form of a sub-resource is judged before the access, the form of the path and of the query
 /// before the access everywhere. Cases 8 and 9 of UR-132 belong to UR-019. Step 6 of the point was answered by UR-004 (step 3.b) and is
 /// not repeated; step 7 needs a human.
@@ -54,11 +55,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             "10.x is the case x of UR-132 (10.6a and 10.6b are the two requests of the case 6; the case 5 is step 11); 10.7 is in $G1, where the bot is, with a role_id that is no ID"
         );
         scenario.Deviation(
-            "11: the case names bans/1; the guard of ADR 0015 (7) lets the tool ban an account of Users:* only, so the target is Users:Second (optional for this scenario: without it 11 is inconclusive and the rest runs); the body is not valid, so nobody is banned"
-        );
-
-        scenario.Deviation(
-            "the case 5 of UR-132 is step 11, sent last, and 11.0 is added before it: the ban is not sent if the bot joined $G2 during the run"
+            "11: the case names bans/1; the guard of ADR 0015 (7) lets the tool ban an account of Users:* only, so the target is Users:Second (optional for this scenario: without it 11 is inconclusive and the rest runs); the body is not valid, so nobody is banned. It is sent last, after 11.0: not if the bot joined $G2 during the run"
         );
 
         // Step 1: the guild itself.
@@ -122,7 +119,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Step("2.f", "search the members of the guild")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/members/search")
             .Query("query", "probe")
-            .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
+            .Expect(HiddenSubResource());
 
         // Step 3: a channel of that guild.
         scenario
@@ -287,7 +284,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Observe("errors tree", "errors");
     }
 
-    // The member and the roles were observed as hidden (404); the fake refuses them like the other sub-resources until PAR-ERR-02A.
+    // The member, the roles (UR-001) and the member search (UR-019) were observed as hidden (404); the fake refuses them like the other sub-resources until PAR-ERR-02A.
     private static RestExpectation HiddenSubResource() =>
         Expect
             .Status(404)

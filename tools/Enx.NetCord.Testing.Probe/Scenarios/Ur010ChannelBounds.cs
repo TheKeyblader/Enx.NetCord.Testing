@@ -46,7 +46,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "creates, then deletes, up to seven channels of $G1: an announcement channel, a stage channel, a voice channel, a forum, a media channel (Discord refuses it) and a category, plus the temporary text channel; step 4 posts one message in $Media, your own channel, and deletes it if Discord accepts it; a partial rerun (--steps) needs 0: --steps 0,4,6 and not --steps 4,6"
+                "creates, then deletes, up to seven channels of $G1: an announcement channel, a stage channel, a voice channel, a forum, a media channel (Discord refuses it) and a category, plus the temporary text channel; step 4 posts one message in $Media, your own channel, and deletes it if Discord accepts it; if Discord accepted it as a new post (a thread), that deletion would not reach it and would read as already gone: delete the post \"probe message <run>\" by hand (channel_id of the answer is observed); a partial rerun (--steps) needs 0: --steps 0,4,6 and not --steps 4,6"
             ),
             Cost.Quota("channels-create", 7, "no documented limit: Discord may rate-limit the creation of channels in a guild")
         );
@@ -58,7 +58,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             "0.d creates the forum that 2 and 7 use: it needs a Community guild, otherwise the steps that use it are inconclusive. 0.e asks for a media channel, which Discord refuses to a bot (50024)"
         );
         scenario.Deviation(
-            "4: since a bot cannot create a media channel, the message goes to $Media, a media channel of $G1 created by hand (Channels:Media, optional: without it 4 is inconclusive and the rest runs)"
+            "4: since a bot cannot create a media channel, the message goes to $Media, a media channel of $G1 created by hand (Channels:Media, optional: without it 4 is inconclusive and the rest runs); 4.0 is added: if $Media is not of type 16, the analysis discards 4"
         );
         scenario.Deviation(
             "1: $G1 is one guild, not two: the main expectation is the Community guild with NEWS it has been since 2026-12-10; a guild without NEWS is the named alternative"
@@ -262,10 +262,17 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Observe("errors tree", "errors");
 
         // Step 4: a message in a media channel, which a human creates (never observed, UR-108).
+        // A forum configured by mistake answers 50008 too: 4.0 says what $Media is. No precondition, 4 writes nothing that stays.
+        scenario
+            .Step("4.0", "read $Media: a media channel (type 16), otherwise 4 says nothing")
+            .Rest(HttpMethod.Get, $"/channels/{mediaChannel}")
+            .Expect(Expect.Status(200).WithBody("type", Json.Is(16)).Or("$Media is not a media channel", Expect.Status(200)))
+            .Observe("type of $Media", "type");
+
         scenario
             .Step("4", "send a message in the media channel $Media (inconclusive without Channels:Media)")
             .Rest(HttpMethod.Post, $"/channels/{mediaChannel}/messages")
-            .Json($$"""{"content": "probe message"}""")
+            .Json($$"""{"content": "probe message <run>"}""")
             .CaptureIfCreated("id", out var message)
             .Cleanup(HttpMethod.Delete, $"/channels/{mediaChannel}/messages/{message}")
             .Expect(
@@ -276,6 +283,8 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                     .Or("another code for a channel that takes no message", Expect.Status(400).Code(50024))
                     .Or("accepted", Expect.Status(200))
             )
+            // A message accepted as a new post lives in a thread, not in $Media: its channel_id tells.
+            .Observe("channel of the message", "channel_id")
             .Observe("error message", "message");
 
         // Step 5: the thread defaults of an announcement channel.

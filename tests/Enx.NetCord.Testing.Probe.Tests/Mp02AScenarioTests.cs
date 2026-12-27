@@ -179,6 +179,7 @@ public sealed partial class Mp02AScenarioTests
     [Theory]
     [InlineData("2.b", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
     [InlineData("2.c", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
+    [InlineData("2.f", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
     [InlineData("4.b", 404, 10004, "the unknown guild is 404 (current fake, before PAR-ERR-02A)")]
     [InlineData("9.c", 403, 50001, "the access is judged before the form")]
     public async Task Ur001_TheObservedAnswerIsTheExpectation_AndTheOtherOneIsNamed(string step, int status, int code, string label)
@@ -598,8 +599,17 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal("match", harness.Verdicts()["0.e"]);
         Assert.Equal("inconclusive", harness.Verdicts()["4"]);
         Assert.Equal("match", harness.Verdicts()["5.a"]);
-        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "4");
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "4" or "4.0");
         Assert.DoesNotContain("Channels:Media", PlanOf("UR-010").Requires);
+    }
+
+    [Fact]
+    public async Task Ur010_AForumConfiguredAsMedia_IsSaidBy40_EvenWhen4Matches()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["4.0"] = Replies.Json(200, """{"type":15}"""));
+
+        Assert.Equal("$Media is not a media channel", harness.AlternativeOf("4.0"));
+        Assert.Equal("match", harness.Verdicts()["4"]);
     }
 
     [Fact]
@@ -761,6 +771,22 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal("inconclusive", harness.Verdicts()["1"]);
         Assert.Equal("match", harness.Verdicts()["2"]);
         Assert.Equal("2", Assert.Single(harness.Transport.Requests).Step);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OptionalKey_AlsoAskedAsRequired_IsAPlanError(bool optionalFirst)
+    {
+        var channel = new Inline(s =>
+            _ = optionalFirst ? (s.OptionalChannel("Media"), s.Channel("Media")) : (s.Channel("Media"), s.OptionalChannel("Media"))
+        );
+        var user = new Inline(s =>
+            _ = optionalFirst ? (s.OptionalUser("Second"), s.User("Second")) : (s.User("Second"), s.OptionalUser("Second"))
+        );
+
+        Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(channel));
+        Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(user));
     }
 
     // --- The cleanup of a value ---------------------------------------------------------------------------------------
