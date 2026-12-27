@@ -118,7 +118,9 @@ En anglais, lignes séparées par `\n`, nombres en culture invariante.
   examinée) `METHOD chemin-du-journal[?query] -> statut` ; `statut` est le numérique, suivi de
   « (`<code>`) » si une réponse d'erreur porte un `code` JSON, ou `no response` ; seules les
   tentatives de la même opération montrent le corps de requête (`GetRawText()`, retours à la ligne
-  remplacés par des espaces, coupé à 200 caractères suivis de `…`).
+  remplacés par des espaces, coupé à 200 caractères suivis de `…`). `GetRawText()` ne lève pas ici :
+  un corps dont une chaîne n'est pas du texte Unicode est `null` dans le journal
+  ([`rest-pipeline.md`](rest-pipeline.md), « Journal REST »), et la ligne n'a alors pas de corps.
 - **Plafonds** : 10 lignes par section, puis « … and `<n>` more ».
 - Le texte exact n'est pas un contrat : les tests vérifient la présence des éléments, pas le
   message entier.

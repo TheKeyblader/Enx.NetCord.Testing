@@ -54,9 +54,10 @@ public sealed class RecordedRestRequest
     /// <summary>Gets the detached JSON request or multipart payload, if available.</summary>
     /// <remarks>
     /// For <c>multipart/form-data</c> this is the <c>payload_json</c> part; file bytes are not kept. It is <see langword="null"/>
-    /// when the request had no content, a non-JSON content, content that was unreadable, or when the request ended before its
-    /// content was read (unknown or unimplemented route, method not allowed, rejected authentication). The JSON literal <c>null</c>
-    /// is a <see cref="JsonElement"/> whose kind is <see cref="JsonValueKind.Null"/>.
+    /// when the request had no content, a non-JSON content, content that was unreadable (including a string that is not Unicode
+    /// text: bytes that are not UTF-8, or an escaped surrogate without its pair), or when the request ended before its content was
+    /// read (unknown or unimplemented route, method not allowed, rejected authentication). The JSON literal <c>null</c> is a
+    /// <see cref="JsonElement"/> whose kind is <see cref="JsonValueKind.Null"/>.
     /// </remarks>
     public JsonElement? RequestBody { get; }
 
@@ -107,23 +108,18 @@ public sealed class RecordedRestRequest
         || mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
         || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
 
+    // A content that is not JSON, or holds a string that is not Unicode text, has no element: every element of the journal can be read.
     private static JsonElement? ParseDetached(ReadOnlyMemory<byte> json)
     {
-        if (json.IsEmpty)
+        if (!RestJson.TryParse(json, out var document))
         {
             return null;
         }
 
-        try
+        using (document)
         {
-            using var document = JsonDocument.Parse(json);
-
             // Clone copies the element out of the pooled document, which is disposed right after.
             return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
         }
     }
 

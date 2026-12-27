@@ -549,6 +549,10 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   `FormValidation.TryReadDateTime` (code `DATE_TIME_TYPE_PARSE`, classé conversion), jamais `DateTimeOffset.Parse` ;
   image de guilde, de rôle ou de membre :
   `GuildValidators.ReadImage` (interne, `Change<string>` avec hash dérivé), pas un second lecteur.
+- **JSON d'une requête** : `RestJson.TryParse` est le **seul** analyseur (par `RestRequestBody.TryParseJson` dans un
+  validateur). Jamais `JsonDocument.Parse` sur des octets reçus : il accepte des chaînes non UTF-8 ou à substitut
+  isolé, dont la lecture lève ensuite `InvalidOperationException` chez l'appelant. Un corps brut de test s'écrit en
+  Latin-1 (un caractère = un octet, `Rest/InvalidUnicodeBodyTests`).
 - **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; ne
   **jamais** écrire un second lecteur ni décoder le corps en `string`. Hors des routes de messages, lire
   `payload_json` comme le fait `MessageFormReaders.TryReadBody` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),

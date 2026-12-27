@@ -25,6 +25,7 @@
 | `RestRoutes` | `RestRoutes.cs` | la liste des liaisons de toutes les familles (`Routes/<Domaine>/<Domaine>Routes.Bindings`) |
 | `RestCaller`, `IRestIdentityResolver`, `BotIdentityResolver` | `RestCaller.cs` | identité de l'appelant |
 | `FakeRestRequest`, `RestRequestBody`, `RestMultipart` | fichiers du même nom | requête détachée remise au validateur et au handler |
+| `RestJson` | `Rest/RestJson.cs` | seul analyseur du JSON qui traverse le transport : corps de requête (routes, mémoire des refus), corps de requête et de réponse (journal) |
 | `RestRequestValidator`, `RestValidation` | `RestValidation.cs` | validateur d'une opération et son résultat |
 | `RestResult`, `FakeRestResponse` | fichiers du même nom | résultat d'un handler, réponse avant matérialisation |
 | `DiscordError` | `DiscordError.cs` | catalogue des erreurs Discord |
@@ -438,7 +439,10 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   chaque tentative une fois par `RecordedRestRequest.From` et rend une liste neuve à chaque
   lecture. `RequestBody` est le JSON du corps, ou la partie `payload_json` d'un multipart
   (`RestMultipart.TryParse`, mode indulgent) ; `null` si le corps est absent, non lu, non JSON ou
-  illisible. L'issue, l'effet, les en-têtes de réponse et `RecordedAt` restent internes.
+  illisible. La projection lit par `RestJson.TryParse` (« Lire », « Texte Unicode ») : un corps qui
+  porte une chaîne indécodable est `null` lui aussi, donc tout `JsonElement` du journal, message
+  d'échec des assertions compris (`GetRawText()`), se lit sans exception. Les octets restent dans
+  `RestAttempt`. L'issue, l'effet, les en-têtes de réponse et `RecordedAt` restent internes.
 
 ## Sérialisation
 
@@ -554,6 +558,17 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   l'interception). `TryParseJson` rend un `JsonDocument` (à libérer par l'appelant) ou `DiscordError.InvalidJson()`
   (`50109`) ; `FormValidation.TryReadJsonObject` y ajoute la racine qui n'est pas un objet
   (`50035` `MODEL_TYPE_CONVERT`).
+- **Texte Unicode** (`RestJson.TryParse`). `JsonDocument.Parse` accepte des chaînes qu'il ne sait pas
+  rendre : octets qui ne sont pas de l'UTF-8 et substitut échappé sans sa paire (`"\ud800"`). La lecture
+  suivante (`GetString`, recherche d'une propriété, `GetRawText`) lèverait `InvalidOperationException`.
+  `RestJson` refuse le contenu **entier**, comme un JSON mal formé (donc `50109`, au même pas du
+  pipeline), que la chaîne fautive soit une valeur, un nom de propriété ou un champ qu'aucune route ne
+  lit (hypothèse, UR-162) : `Utf8.IsValid` avant l'analyse, puis, après elle, un balayage des seuls
+  échappements `\u` de la plage des substituts, sans décodage ni allocation. Aucun validateur n'a donc à
+  s'en garder, et rien sous `src/` n'analyse le corps d'une requête autrement. Le multipart n'est concerné
+  que par `payload_json` (les octets d'un fichier sont libres ; les en-têtes de partie sont décodés avec
+  U+FFFD). NetCord ne produit jamais ces corps : son sérialiseur écrit U+FFFD à la place d'un substitut
+  isolé d'une chaîne C#.
 - **Messages.** `MessageFormReaders.TryReadBody` (`Rest/MessageFormReaders.cs`), partagé par les
   routes de messages, le callback d'interaction et les routes à jeton : un corps JSON, ou un
   `multipart/form-data` dont `payload_json` est le JSON (partie absente = objet vide) et dont les

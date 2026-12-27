@@ -75,7 +75,7 @@ phase 2 n'a qu'une feuille.
 
 | Aide | Accepte | Refus (code de champ : message) |
 | --- | --- | --- |
-| `TryReadJsonObject` | un objet JSON | corps absent ou illisible : 400 `50109` ; racine qui n'est pas un objet : `MODEL_TYPE_CONVERT` « Only dictionaries may be used in a ModelType » à la racine |
+| `TryReadJsonObject` | un objet JSON | corps absent, illisible, ou dont une chaîne n'est pas du texte Unicode (`RestJson`, [`rest-pipeline.md`](rest-pipeline.md), « Lire ») : 400 `50109` ; racine qui n'est pas un objet : `MODEL_TYPE_CONVERT` « Only dictionaries may be used in a ModelType » à la racine |
 | `ReadRouteSnowflake`, `ValidateRouteSnowflake`, `ReadQuerySnowflake`, `TryReadSnowflake` | chiffres décimaux seuls, sur 64 bits ; dans un corps, chaîne ou nombre JSON | `NUMBER_TYPE_COERCE` « Value "abc" is not snowflake. » |
 | `ReadOptionalInteger`, `ReadQueryInteger` | entier JSON ou chaîne numérique, signe permis ; absent et `null` = inchangé | `NUMBER_TYPE_COERCE` « Value "x" is not int. » ; `NUMBER_TYPE_MIN` « int value should be greater than or equal to 0. » ; `NUMBER_TYPE_MAX` « int value should be less than or equal to 21600. » |
 | `ReadOptionalBoolean` (corps) | `true`, `false`, les nombres `1` et `0`, les chaînes `"true"` et `"false"` ; absent et `null` = inchangé | `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » |
@@ -1133,6 +1133,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (UR-004, 3ᵉ exécution, 6.j : E17 « seul `type` coupe » démentie) ; règle étendue à toutes les routes (UR-074), extrapolée hors salons et à la création | UR-004, UR-074 |
 | E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
 | E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
+| E20 | corps qui porte des octets non UTF-8 ou un substitut échappé isolé, dans n'importe quelle chaîne : `50109`, rien écrit. `message.mdx` (« Discord may strip … invalid unicode characters » du contenu) laisse ouvert que Discord retire un substitut isolé au lieu de refuser | hypothèse, sans source pour le refus | UR-162 |
 
 E3 étant démentie pour les réactions, la correction est locale : la forme de l'emoji
 est jugée dans l'opération d'état, après le message. E2 l'est pour les sous-ressources de guilde :
