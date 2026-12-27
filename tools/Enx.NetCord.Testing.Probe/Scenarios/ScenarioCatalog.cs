@@ -36,6 +36,7 @@ internal sealed class ScenarioCatalog
             new Ur078GuildEmojis(),
             new Ur079ApplicationEmojis(),
             new Ur080GuildStickers(),
+            new Ur081ExpressionEvents(),
             new Ur039GatewaySession(),
             new Ur041InteractionCallback(),
             new Ur089OwnGestures(),

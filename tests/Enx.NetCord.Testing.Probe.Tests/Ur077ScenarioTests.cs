@@ -25,7 +25,9 @@ public sealed class Ur077ScenarioTests
     public void Plan_Ur077_DeletesOnlyTheEmojisItCreates()
     {
         var created = Scenario.Steps.Where(s => s.Request is { } r && r.Method == HttpMethod.Post).ToList();
-        var deletes = Scenario.Steps.Where(s => s.Request is { } r && r.Method == HttpMethod.Delete && s.Request.Route.Template.EndsWith("/emojis/{}", StringComparison.Ordinal));
+        var deletes = Scenario.Steps.Where(s =>
+            s.Request is { } r && r.Method == HttpMethod.Delete && s.Request.Route.Template.EndsWith("/emojis/{}", StringComparison.Ordinal)
+        );
 
         Assert.Equal(["0.a", "0.b", "0.c"], created.Select(s => s.Number));
         Assert.All(created, s => Assert.Equal(HttpMethod.Delete, s.Cleanup!.Method));
@@ -80,14 +82,17 @@ public sealed class Ur077ScenarioTests
         var outcome = await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(["0", "7"]), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Completed, outcome.AbortReason);
-        Assert.All(
-            harness.Verdicts().Where(v => v.Key is not "0.connect"),
-            v => Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}")
+        Assert.All(harness.Verdicts().Where(v => v.Key is not "0.connect"), v =>
+            Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}")
         );
         var deleted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Path.Contains("/emojis/", StringComparison.Ordinal)).ToList();
         Assert.Equal(3, deleted.Count);
         // The journal keeps the type and the length of an image, not its content.
-        Assert.DoesNotContain("iVBORw0KGgo", harness.Journal.Of("request").Aggregate("", (all, e) => all + e.ToJsonString()), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "iVBORw0KGgo",
+            harness.Journal.Of("request").Aggregate("", (all, e) => all + e.ToJsonString()),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

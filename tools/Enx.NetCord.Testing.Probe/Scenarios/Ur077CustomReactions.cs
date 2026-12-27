@@ -62,7 +62,11 @@ internal sealed class Ur077CustomReactions : IProbeScenario
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions);
 
         scenario.Costs(
-            Cost.Quota("guild emoji creates", 2, "50 still and 50 animated slots per guild without boost, and a quota of its own per guild"),
+            Cost.Quota(
+                "guild emoji creates",
+                2,
+                "50 still and 50 animated slots per guild without boost, and a quota of its own per guild"
+            ),
             Cost.Quota("application emoji creates", 1, "2000 per application"),
             Cost.Note(
                 "the bot needs Create Expressions and Manage Expressions in $G1; the run deletes the emojis it created only; a partial rerun (--steps) must include 0, which connects the bot and creates the emojis"
@@ -126,10 +130,7 @@ internal sealed class Ur077CustomReactions : IProbeScenario
                     .WithBody("reactions[0].emoji.name", Json.Is(stillName))
                     .WithBody("reactions[0].emoji.animated", Json.Absent)
                     .Or("the name of the path is kept", Expect.Status(200).WithBody("reactions[0].emoji.name", Json.Is("x")))
-                    .Or(
-                        "animated written false",
-                        Expect.Status(200).WithBody("reactions[0].emoji.animated", Json.Is(false))
-                    )
+                    .Or("animated written false", Expect.Status(200).WithBody("reactions[0].emoji.animated", Json.Is(false)))
             )
             .Observe("reactions", "reactions");
 
@@ -138,15 +139,14 @@ internal sealed class Ur077CustomReactions : IProbeScenario
             .Rest(HttpMethod.Put, Own(channel, main, "x", applicationEmoji))
             .Expect(Expect.Status(204).Or("refused as unknown", Expect.Status(400).Code(10014)))
             .ExpectDispatches(bot, w =>
-                w.Scope(channel).InOrder(Reaction(Add, main, applicationEmoji).Observing("emoji"))
+                w.Scope(channel)
+                    .InOrder(Reaction(Add, main, applicationEmoji).Observing("emoji"))
                     .Or("no event", other => other.Never(Reaction(Add, main, applicationEmoji)))
             );
 
         scenario
             .Step("3", "react with an emoji of a guild without the bot")
-            .NotAutomated(
-                "needs the ID of an emoji of $G2: the bot is not in that guild, cannot read its emojis, and no key names one"
-            );
+            .NotAutomated("needs the ID of an emoji of $G2: the bot is not in that guild, cannot read its emojis, and no key names one");
 
         // Step 8: the three events, for the still emoji then for the animated one.
         ReactionEvents(scenario, bot, channel, main, still, stillName, false, ["8.a", "8.b", "8.c"]);
@@ -244,7 +244,10 @@ internal sealed class Ur077CustomReactions : IProbeScenario
 
         scenario
             .Step("6.c", "remove the reaction of a user with x:1")
-            .Rest(HttpMethod.Delete, ProbeRoute.From("/channels/", channel, "/messages/", main, "/reactions/x:", unknown, "/", operatorUser))
+            .Rest(
+                HttpMethod.Delete,
+                ProbeRoute.From("/channels/", channel, "/messages/", main, "/reactions/x:", unknown, "/", operatorUser)
+            )
             .Expect(Ignored(Expect.Status(204)));
 
         scenario
@@ -327,10 +330,7 @@ internal sealed class Ur077CustomReactions : IProbeScenario
                     .Where("emoji.animated", animated ? Json.Is(true) : Json.Absent)
                     .Observing("emoji")
             )
-            .Or(
-                "another shape of the emoji",
-                other => other.InOrder(Reaction(type, message, emoji).Observing("emoji"))
-            )
+            .Or("another shape of the emoji", other => other.InOrder(Reaction(type, message, emoji).Observing("emoji")))
             .Or("no event", other => other.Never(Reaction(type, message, emoji)));
 
     // The emoji no longer exists: the fake keeps the name, emoji.mdx says it can be null.
@@ -347,8 +347,7 @@ internal sealed class Ur077CustomReactions : IProbeScenario
             .Or("unknown emoji", Expect.Status(404).Code(10014))
             .Or("unknown emoji, status 400 as on the PUT", Expect.Status(400).Code(10014));
 
-    private static ProbeJson Emoji(string name, string image) =>
-        ProbeJson.FromLiteral($$"""{"name":"{{name}}","image":"{{image}}"}""");
+    private static ProbeJson Emoji(string name, string image) => ProbeJson.FromLiteral($$"""{"name":"{{name}}","image":"{{image}}"}""");
 
     // …/reactions/{name}:{emoji}/@me
     private static ProbeRoute Own(Ref channel, Ref message, string name, Ref emoji) =>

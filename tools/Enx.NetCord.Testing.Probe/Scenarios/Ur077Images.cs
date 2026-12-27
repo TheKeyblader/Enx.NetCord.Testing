@@ -14,8 +14,12 @@ internal static class EmojiImages
     private const string GifHex =
         "47494638396101000100800000000000FFFFFF"
         + "21FF0B4E45545343415045322E300301000000"
-        + "21F904000A000000" + "2C000000000100010000" + "0202440100"
-        + "21F904000A000000" + "2C000000000100010000" + "02024C0100"
+        + "21F904000A000000"
+        + "2C000000000100010000"
+        + "0202440100"
+        + "21F904000A000000"
+        + "2C000000000100010000"
+        + "02024C0100"
         + "3B";
 
     // RIFF WEBP, VP8X with the animation flag on a canvas of 1 x 1, ANIM, then two ANMF frames holding the same VP8L pixel.
