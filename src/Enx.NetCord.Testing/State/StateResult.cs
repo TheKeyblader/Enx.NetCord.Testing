@@ -52,13 +52,13 @@ internal enum StateFailureKind
     /// <summary>The requested parent does not exist, or belongs to another guild (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c>.</summary>
     InvalidChannelParent,
 
-    /// <summary>The requested parent exists but is not a category (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The requested parent exists but is not a category (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelParentNotCategory,
 
-    /// <summary>The channel is a category, which cannot have a parent (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The channel is a category, which cannot have a parent (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelCannotHaveParent,
 
-    /// <summary>The requested parent category already holds 50 channels (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The requested parent category already holds 50 channels (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelParentFull,
 
     /// <summary>The guild already has 500 channels (ADR 0013, § 1): 400 <c>30013</c> (status is a hypothesis).</summary>
@@ -76,7 +76,7 @@ internal enum StateFailureKind
     /// <summary>A non-empty topic given to a voice channel: 400 <c>50035</c> on <c>topic</c>, <c>CHANNEL_TOPIC_INVALID</c> (observed with one value, UR-010; hypothesis).</summary>
     ChannelTopicNotAllowed,
 
-    /// <summary>The user limit exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>user_limit</c> (form is a hypothesis).</summary>
+    /// <summary>The user limit exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>user_limit</c> (observed for a voice channel, UR-010).</summary>
     InvalidChannelUserLimit,
 
     /// <summary>More than one entry of a <c>PATCH /guilds/{guild_id}/channels</c> carries a parent, whatever its value (observed, UR-009): 400 <c>40009</c> (status documented, <c>guild.mdx:961</c>).</summary>

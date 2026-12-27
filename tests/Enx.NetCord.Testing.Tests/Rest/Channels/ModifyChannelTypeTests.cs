@@ -75,6 +75,7 @@ public sealed class ModifyChannelTypeTests
         await using var discord = FakeDiscord.Create();
         var news = discord.Seed.Guild("Test").AnnouncementChannel("news", options: new() { Topic = "hi" });
         using var rest = discord.CreateRestClient();
+        await rest.ModifyGuildChannelAsync(news.Id, o => o.Slowmode = 5, cancellationToken: Ct);
 
         var converted = await rest.ModifyGuildChannelAsync(
             news.Id,
@@ -82,8 +83,9 @@ public sealed class ModifyChannelTypeTests
             cancellationToken: Ct
         );
 
+        // The slowmode survives the return to text (observed, UR-010, step 1).
         var text = Assert.IsType<TextGuildChannel>(converted);
-        Assert.Equal((news.Id, "news", "hi", 0), (text.Id, text.Name, text.Topic, text.Slowmode));
+        Assert.Equal((news.Id, "news", "hi", 5), (text.Id, text.Name, text.Topic, text.Slowmode));
         Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct));
     }
 

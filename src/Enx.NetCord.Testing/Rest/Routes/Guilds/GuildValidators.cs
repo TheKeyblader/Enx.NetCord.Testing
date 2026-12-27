@@ -231,7 +231,7 @@ internal static class GuildValidators
             }
             else
             {
-                // The rule of the update of a channel: an empty name has two codes (E12 of the amendment 05C of ADR 0005, a hypothesis).
+                // The rule of the update of a channel: an empty name has two codes (observed at creation too, UR-004, 12.a).
                 ChannelValidators.CheckGuildChannelName(name, "name", errors);
             }
 

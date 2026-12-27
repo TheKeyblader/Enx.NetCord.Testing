@@ -61,6 +61,31 @@ public sealed class ModifyChannelObservedBoundsTests
         Assert.Equal(5, read.Slowmode);
     }
 
+    [Fact]
+    [Parity("field:channel")]
+    [Parity("field:resolved")]
+    public async Task Materialize_AnAnnouncementWithSlowmode_CarriesItInTheChannelAndTheResolvedChannel()
+    {
+        // Extrapolated from the REST read of the channel (UR-010): no interaction payload was observed.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = discord.Seed.User("alice");
+        guild.Member(alice);
+        var news = guild.AnnouncementChannel("news");
+        using var rest = discord.CreateRestClient();
+        await rest.ModifyGuildChannelAsync(news.Id, o => o.Slowmode = 5, cancellationToken: Ct);
+
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.SlashCommand("move", alice, news.Id).WithChannel("where", news.Id),
+            InteractionDelivery.Direct
+        );
+
+        using var json = JsonDocument.Parse(payload);
+        var resolved = json.RootElement.GetProperty("data").GetProperty("resolved").GetProperty("channels");
+        Assert.Equal(5, json.RootElement.GetProperty("channel").GetProperty("rate_limit_per_user").GetInt32());
+        Assert.Equal(5, resolved.GetProperty($"{news.Id}").GetProperty("rate_limit_per_user").GetInt32());
+    }
+
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [InlineData("text")]

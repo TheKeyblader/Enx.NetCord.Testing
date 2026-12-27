@@ -69,7 +69,7 @@ internal readonly record struct ChannelTraits(
     int UserLimitMax
 )
 {
-    /// <summary>Default bitrate of a new voice or stage channel (hypothesis of ADR 0013, lot C).</summary>
+    /// <summary>Default bitrate of a new voice or stage channel (ADR 0013, lot C; observed on a voice channel, UR-010).</summary>
     internal const int DefaultBitrate = 64000;
 
     /// <summary>Gets whether the kind has default thread settings (<c>default_auto_archive_duration</c>, <c>default_thread_rate_limit_per_user</c>): text, announcement, forum and media.</summary>

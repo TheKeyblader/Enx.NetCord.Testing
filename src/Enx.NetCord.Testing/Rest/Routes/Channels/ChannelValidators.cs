@@ -100,8 +100,8 @@ internal static class ChannelValidators
 
     /// <summary>
     /// Checks the name of a guild channel (phase 1): 1 to 100 code points. An empty name receives, in the same <c>_errors</c> and in this order,
-    /// <c>BASE_TYPE_BAD_LENGTH</c> then <c>CHANNEL_NAME_INVALID</c> (observed for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; assumed at
-    /// creation, E12 of ADR 0005, amendment 05C); a name of more than 100 code points receives the first only. The fake does not normalize names,
+    /// <c>BASE_TYPE_BAD_LENGTH</c> then <c>CHANNEL_NAME_INVALID</c> (observed for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5, and at
+    /// creation, UR-004, 12.a); a name of more than 100 code points receives the first only. The fake does not normalize names,
     /// so only the empty string is <c>CHANNEL_NAME_INVALID</c>. The single rule of the update and of the creation of a guild channel.
     /// </summary>
     /// <param name="name">The name sent.</param>

@@ -315,8 +315,8 @@ internal sealed class DiscordError
 
     /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
-    /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; the same
-    /// rule is assumed at creation, E12 of ADR 0005, amendment 05C). The only writer of the second code.
+    /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5, and at
+    /// creation, UR-004, 12.a). The only writer of the second code.
     /// </summary>
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the name.</param>

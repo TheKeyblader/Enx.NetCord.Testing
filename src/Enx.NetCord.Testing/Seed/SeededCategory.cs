@@ -37,7 +37,8 @@ public sealed class SeededCategory
 
     /// <summary>Creates an announcement channel in this category and returns its handle.</summary>
     /// <remarks>
-    /// An announcement channel has no slowmode, so a nonzero <see cref="SeededChannelOptions.Slowmode"/> throws <see cref="ArgumentException"/>.
+    /// The seed takes no slowmode for an announcement channel, so a nonzero <see cref="SeededChannelOptions.Slowmode"/> throws
+    /// <see cref="ArgumentException"/>.
     /// Seeding is the way to get an announcement channel into a conversion test: the guilds of the fake behave like guilds without the
     /// NEWS feature, where Discord refuses to convert a text channel into an announcement channel.
     /// </remarks>
