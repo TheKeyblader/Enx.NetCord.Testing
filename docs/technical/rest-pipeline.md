@@ -591,9 +591,10 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
 - **`payload_json`.** La partie JSON d'un multipart se nomme `RestMultipart.PayloadJsonName` ; son contenu se lit
   comme un corps JSON, par `FormValidation.TryReadJsonObject(new RestRequestBody(part.Content, "application/json"),
   …)` (c'est ce que fait `MessageFormReaders.TryReadBody`, et le journal la projette de la même façon). Un
-  validateur qui reçoit un multipart hors des routes de messages reprend cet appel au lieu d'écrire son propre
-  lecteur ou de décoder le corps en `string` : `RestMultipart` travaille sur les octets (`MultipartPart.Length`
-  pour un fichier, `Text` seulement pour `payload_json`).
+  validateur qui reçoit un multipart hors des routes de messages passe par ce lecteur, jamais par le sien ni par
+  un décodage du corps en `string` : `RestMultipart` travaille sur les octets (`MultipartPart.Length` et
+  `Content` pour un fichier, `Text` pour `payload_json` ou un champ texte). `POST /guilds/{guild_id}/stickers`,
+  sans `payload_json`, lit ses champs de formulaire par leur nom (`StickerValidators`).
 - **Fichiers téléversés.** Le fake ne garde **ni octets ni contenu** : un fichier est réduit à un nom, une taille
   et un type de média (plus le titre et la description des métadonnées), `NewAttachment`, puis `AttachmentValue`
   avec un ID alloué. La représentation ne dépend d'aucun serveur : `MessageWire.ToAttachment` écrit une `url`

@@ -1179,13 +1179,53 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
 | salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
-## Emojis de guilde
+## Emojis et stickers
 
-`GET /guilds/{guild_id}/emojis` (`Routes/Emojis/EmojiRoutes.cs`) déclare la portée
-`RouteScope.Guild(GuildAccessProfile.Denied)` et n'a ni validateur ni query : ID mal formé ⇒ `50035`
-`guild_id`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`. Les permissions
-`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05). Les autres routes
-d'emojis sont à implémenter (M4-REST-04).
+Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Routes/Stickers/`
+(`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05).
+
+**Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied)` : ID mal formé ⇒
+`50035`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`, puis le corps, puis l'état (`10014` ou
+`10060`, puis les limites). Les routes d'application, `GET /stickers/{sticker_id}` et
+`GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
+`50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
+
+**Emoji** (`name`, `image`, `roles`).
+
+| Champ | Refus |
+| --- | --- |
+| `name` (requis à la création) | `BASE_TYPE_REQUIRED` ; non-chaîne (dont `null`) `BASE_TYPE_BAD_TYPE` ; hors 2-32 `BASE_TYPE_BAD_LENGTH` ; hors `A-Z a-z 0-9 _` `STRING_TYPE_REGEX` « String value did not match validation regex. » (les deux se cumulent) |
+| `image` (requis) | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_TYPE` ; `IMAGE_INVALID` « Invalid image data » hors data URI base64 png, jpeg, jpg, gif, webp, avif non vide ; plus de 256 Kio décodés : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 256.0 kb. » |
+| `roles` | tableau de 1521 IDs sans doublon (`FormValidation.ReadSnowflakeArray`) ; au `PATCH`, `null` ou `[]` retire la restriction. Un ID qui n'est pas un rôle de la guilde est **ignoré** pour le bot |
+| emoji d'application, nom déjà pris | `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this application. Applications can not have duplicate emoji names. » (état, à la création et au `PATCH`) |
+
+`animated` : type déclaré `gif`, ou WebP dont l'en-tête étendu porte le drapeau d'animation
+(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, pas aux `POST` ni aux `PATCH`.
+
+**Sticker.** `POST` lit un `multipart/form-data` (`RestMultipart`) : `name` et `tags` requis, `description`
+facultative, `file` requis. Un corps qui n'est pas multipart n'a aucun champ (`BASE_TYPE_REQUIRED` sur les
+trois) ; un multipart illisible ⇒ `50109`. `PATCH` lit du JSON.
+
+| Champ | Refus |
+| --- | --- |
+| `name` | 2-30, `BASE_TYPE_BAD_LENGTH` |
+| `description` | `""` admise, sinon 2-100 ; `null` admis au `PATCH` |
+| `tags` | 1-200 |
+| `file` | plus de 512 Kio : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 512.0 kb. » ; puis, sans autre erreur, un type de partie qui n'est ni `image/png`, ni `image/gif`, ni `application/json` ⇒ `50046` (`DiscordError.InvalidFileUploaded`) |
+
+L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`). Les routes de stickers
+écrivent toujours `user`. `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
+`10061`.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| `STRING_TYPE_REGEX` pour `-` et `é` ; rôle inconnu ignoré au `POST` ; WebP animé ⇒ `animated` ; `user` absent des `POST`/`PATCH` d'emoji de guilde ; `10014` d'un emoji absent ou supprimé | observé le 2026-12-27 | UR-078 |
+| message d'`APPLICATION_EMOJI_NAME_ALREADY_TAKEN`, casse distinguée ; `user` absent du `POST` ; `10002` d'une application inconnue (`GET` de la liste), `20012` de celle d'un autre bot | observé le 2026-12-27 (`20012` : injectable seulement) | UR-079 |
+| `10060` « Unknown sticker » aux deux `GET` ; liste vide `[]` | observé le 2026-12-27 | UR-080 |
+| jeu de caractères exact d'un nom ; rôle inconnu ignoré au `PATCH` ; 256 Kio et son code ; `30008`/`30018` | hypothèse | UR-078 |
+| `10002` sur les autres routes d'application ; `user` absent du `PATCH` d'application ; `30008` au 2001ᵉ | extrapolé ou hypothèse | UR-079 |
+| format lu dans le fichier, `description` vide, 512 Kio, `50046`, `30039`, `user` rendu au `POST` et au `PATCH`, `GET /stickers/{id}` sans adhésion | hypothèse | UR-080 |
 
 ## Observé, extrapolé, à confirmer
 
