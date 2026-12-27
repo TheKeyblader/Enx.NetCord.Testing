@@ -22,7 +22,7 @@ internal static class SweepCommand
 
         await using var session = await services.OpenSession(new SessionRequest(false), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
-        void Say(string text) => services.Console.WriteLine(session.Runtime.Redactor.Sweep(text));
+        void Say(string text) => services.Console.WriteLine(text);
         var directory = services.LogDirectory();
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, LogLocator.BaseName("sweep", services.Time.GetUtcNow()) + ".jsonl");
@@ -49,6 +49,8 @@ internal static class SweepCommand
             Say($"found {leftover.Kind} {leftover.Name}");
         }
 
+        // Nothing is confirmed blind: a withheld line stops the sweep before the question.
+        services.StopOnConsoleLeak();
         var answer = services.Console.ReadLine($"Delete these {leftovers.Count} item(s)? [y/N] ")?.Trim();
         if (!string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase))
         {

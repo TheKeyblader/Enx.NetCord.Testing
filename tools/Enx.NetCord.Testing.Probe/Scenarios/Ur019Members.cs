@@ -59,6 +59,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Step("0.a", "read the member $Second of the guild: the member the run acts on")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
             .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)))
+            .Precondition()
             // 3.b removes every role of the member and the tool cannot put them back: the IDs are kept here for a restoration by hand.
             .Observe("roles before the run", "roles");
 

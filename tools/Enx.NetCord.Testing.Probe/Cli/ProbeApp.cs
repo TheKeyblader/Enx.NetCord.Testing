@@ -21,7 +21,7 @@ internal static class ProbeApp
 
         try
         {
-            return parsed switch
+            var code = parsed switch
             {
                 ListArgs => OfflineCommands.List(services),
                 PlanArgs plan => OfflineCommands.Plan(plan, services),
@@ -32,8 +32,10 @@ internal static class ProbeApp
                 RunArgs run => await RunCommand.RunAsync(run, services, cancellationToken).ConfigureAwait(false),
                 _ => ExitCodes.Refused,
             };
+            // A withheld line never ends as a success.
+            return code == ExitCodes.Completed && services.ConsoleLeak is not null ? ExitCodes.Interrupted : code;
         }
-        // Every message below goes through ProbeServices.Report: once a session is open, it is swept by its redactor.
+        // Every message below goes through the console guard: swept by the redactor of the open session, then fused.
         catch (ProbeRefusalException refusal)
         {
             services.Report($"refused: {refusal.Message}");

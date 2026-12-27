@@ -1,0 +1,143 @@
+using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// A run that cannot prove anything sends nothing (MP-UR019C): the bot must be in the guilds the plan requires, and a
+/// precondition step that does not hold stops the steps after it.
+/// </summary>
+public sealed class PreconditionTests
+{
+    private static ProbeRestResponse Preflight(ProbeRestRequest request, params string[] guilds) =>
+        request.Path switch
+        {
+            "/users/@me" => Replies.Json(200, $$"""{"id":"{{Ids.Bot}}","username":"probe-bot","bot":true}"""),
+            "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
+            "/users/@me/guilds" => Replies.Json(200, "[" + string.Join(',', guilds.Select(g => $$"""{"id":"{{g}}"}""")) + "]"),
+            _ => Replies.Json(200, "{}"),
+        };
+
+    private static (ProbeServices Services, ScriptedConsole Console, ScriptedTransport Transport) Create(
+        string directory,
+        params string[] guilds
+    )
+    {
+        var console = new ScriptedConsole("y");
+        var transport = new ScriptedTransport(request => Preflight(request, guilds));
+        var services = TestServices.Create(
+            console,
+            open: (_, _) => Task.FromResult<IProbeSession>(new FakeSession(transport, Ids.ConfigurationWithOtherBot())),
+            logDirectory: directory
+        );
+        return (services, console, transport);
+    }
+
+    [Fact]
+    public async Task RunAsync_BotNotInARequiredGuild_IsRefusedBeforeAnythingIsAsked()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport) = Create(directory.Path);
+
+        var code = await ProbeApp.RunAsync(["run", "UR-019"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("the bot is not a member of $G1", console.Text);
+        Assert.Empty(console.Prompts);
+        Assert.Equal(["/users/@me", "/applications/@me", "/users/@me/guilds"], transport.Requests.Select(r => r.Path));
+    }
+
+    [Theory]
+    [InlineData("UR-001")]
+    [InlineData("UR-002")]
+    public async Task RunAsync_BotInTheGuildThePlanNeedsWithoutIt_IsRefused(string scenario)
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport) = Create(directory.Path, Ids.G1, Ids.G2);
+
+        var code = await ProbeApp.RunAsync(["run", scenario], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains($"the bot is a member of $G2, which {scenario} needs without the bot", console.Text);
+        Assert.Empty(console.Prompts);
+        Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+        Assert.Equal(3, transport.Requests.Count);
+    }
+
+    [Fact]
+    public void GuildsWithoutBot_AreDeclaredByUr001AndUr002Only()
+    {
+        var plans = ScenarioCatalog.Default.All.Select(ScenarioPlans.Build).ToList();
+
+        Assert.Equal(["UR-001", "UR-002"], plans.Where(p => p.GuildsWithoutBot.Count > 0).Select(p => p.Id).Order());
+        Assert.All(plans.Where(p => p.GuildsWithoutBot.Count > 0), p => Assert.Equal(["Guilds:G2"], p.GuildsWithoutBot));
+        Assert.All(plans, p => Assert.DoesNotContain("Guilds:G2", p.GuildsWithBot));
+    }
+
+    [Theory]
+    [InlineData(404, """{"code":10007,"message":"Unknown Member"}""")]
+    [InlineData(200, """{"user":{"id":"999"},"roles":[]}""")]
+    public async Task RunAsync_PreconditionThatDoesNotHold_SendsNoneOfTheStepsAfterIt(int status, string body)
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!);
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(plan, configuration);
+        replica.Overrides["0.a"] = Replies.Json(status, body);
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        var outcome = await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal("0.a", Assert.Single(harness.Transport.Requests).Step);
+        Assert.Equal(1, outcome.Counts["mismatch"]);
+        Assert.Equal(plan.Steps.Count - 1, outcome.Counts["inconclusive"]);
+        var ends = harness.Journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>());
+        Assert.Equal("not sent: the precondition step 0.a did not hold", ends["1.a"]["reason"]!.GetValue<string>());
+        Assert.StartsWith("not automated:", ends["4"]["reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task RunAsync_PreconditionThatIsInconclusive_SendsNoneOfTheStepsAfterIt()
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!);
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(plan, configuration);
+        replica.Overrides["0.a"] = Replies.Json(500, """{"message":"Internal Server Error"}""");
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        var outcome = await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("0.a", Assert.Single(harness.Transport.Requests).Step);
+        Assert.Equal(0, outcome.Counts["mismatch"]);
+        Assert.Equal(plan.Steps.Count, outcome.Counts["inconclusive"]);
+    }
+
+    [Fact]
+    public async Task DoctorAsync_PlanTheRunWouldRefuse_IsNotSaidRunnable()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, _) = Create(directory.Path, Ids.G1, Ids.G2);
+
+        await ProbeApp.RunAsync(["doctor"], services, TestContext.Current.CancellationToken);
+
+        Assert.Contains("warn  the bot is a member of $G2, which UR-001 needs without the bot", console.Text);
+        Assert.DoesNotContain("ok    UR-001 can run", console.Text);
+        Assert.Contains("ok    UR-019 can run", console.Text);
+    }
+
+    [Fact]
+    public void Precondition_IsShownByPlanAndOnlyUr019HasOne()
+    {
+        var marked = ScenarioCatalog
+            .Default.All.Select(ScenarioPlans.Build)
+            .SelectMany(p => p.Steps.Where(s => s.Precondition).Select(s => (p.Id, s.Number)));
+
+        Assert.Equal([("UR-019", "0.a")], marked);
+        Assert.Contains(
+            "precondition: the steps after it are sent only if it matches",
+            Enx.NetCord.Testing.Probe.Plan.PlanRenderer.Render(ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!))
+        );
+    }
+}
