@@ -1156,7 +1156,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** (partielle) : Observé le 2026-12-27 (sonde, lectures seules, plan `be15e8e3`) : liste
   d'une guilde sans sticker ⇒ 200 `[]` ; sticker inexistant, par `GET /stickers/{id}` comme par
   `GET /guilds/$G1/stickers/{id}` ⇒ 404 `10060` « Unknown sticker » (« s » minuscule). Les créations,
-  les limites et le sticker d'une guilde sans le bot restent à observer (MP-01M).
+  les limites et le sticker d'une guilde sans le bot restent à observer : `probe run UR-080` (plan
+  `46cac08d`, livré par MP-01M). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
+  Manage Expressions pour le bot ; `Stickers:G2Sticker` (sticker d'une guilde sans le bot) pour l'étape 6.
 
 ### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
 
@@ -2099,7 +2101,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : PAR-ERR-UTF8 (`b044293`, `e515f2b`, `4091277`, merge `ea90c4d`)
 - **Concerne** : `50109` (`errors.md`), toutes les routes REST qui lisent un corps ; hypothèse E20 de `docs/technical/rest-validation.md` ; tests `InvalidUnicodeBodyTests`
 - **Hypothèse / décision** : un corps qui n'est pas de l'UTF-8 valide, ou qui porte un substitut échappé sans sa paire (`"\ud800"`), est refusé en entier comme un JSON invalide : 400 `50109`. Ni les docs, ni la spec, ni fauxcord ne traitent le cas. La confiance est plus faible pour le substitut isolé : `"\ud800"` respecte la grammaire JSON, et `message.mdx` (« Discord may strip certain characters from message content, like invalid unicode characters ») rend plausible un 200 avec le caractère retiré. Un bot NetCord n'en envoie pas (NetCord écrit U+FFFD à la place).
-- **Procédure** : `$CH1`, bot avec `SEND_MESSAGES`. Préparer `printf '{"content":"a\xff"}' > bad.json` et `printf '{"content":"x","\xff":1}' > badkey.json`. Chaque étape est un `curl -sS -i -X POST "https://discord.com/api/v10/channels/$CH1/messages" -H "Authorization: Bot $TOKEN"` complété par ce qui suit (sans l'en-tête `Content-Type`, `--data-binary` envoie un formulaire et l'étape ne prouve rien). Noter le statut, le `code` et le `content` rendu.
+- **Procédure** : `probe run UR-162` (plan `c3d11a05`, MP-UR162) fait 1, 2, 5 et 6 ; 3 et 4 n'y sont essayées que sur un `PATCH` de salon, ce qui ne prouve rien pour `content` : les faire par `curl`. À la main : `$CH1`, bot avec `SEND_MESSAGES`. Préparer `printf '{"content":"a\xff"}' > bad.json` et `printf '{"content":"x","\xff":1}' > badkey.json`. Chaque étape est un `curl -sS -i -X POST "https://discord.com/api/v10/channels/$CH1/messages" -H "Authorization: Bot $TOKEN"` complété par ce qui suit (sans l'en-tête `Content-Type`, `--data-binary` envoie un formulaire et l'étape ne prouve rien). Noter le statut, le `code` et le `content` rendu.
   1. `-H "Content-Type: application/json" --data-binary @bad.json`
   2. `-H "Content-Type: application/json" --data-binary @badkey.json`
   3. `-H "Content-Type: application/json" --data-binary '{"content":"a\ud800b"}'`
