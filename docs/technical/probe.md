@@ -1669,10 +1669,22 @@ Livré d'après l'[amendement 15F](../adr/0015-real-discord-probe-tool.md#amende
 de l'ADR 0015 (MP-01J, MP-01I, MP-UR163). Seul le group DM désigné par la configuration reste à
 faire (en fin de section).
 
-Fichiers de sûreté, relus ligne à ligne : `Rest/GuardExceptions.cs` (liste fermée),
-`Rest/TargetPolicy.cs` (état et contrôles), `Rest/MessageGuard.cs` (table des mentions, sans état),
-`Rest/SideEffectRoutes.cs` (routes à effet de bord, sans état), `Rest/GuardPayload.cs` (lecture d'un
-corps) et `Rest/MessageRoutes.cs` (classeur de routes).
+**Ce qui est relu ligne à ligne** (la liste fait foi dans `.opencode/agents/reviewer.md`, point 12,
+et toute différence ici est une erreur de ce fichier) :
+
+- fichiers : la fabrique des transports (`Live/LiveSession.cs`), le masquage (`Journal/`) ; dans
+  `Rest/`, `ProbeHttpHandler.cs` (point de sortie, hôte figé, appels à `TargetPolicy`),
+  `GuardExceptions.cs` (liste fermée), `TargetPolicy.cs` (état et contrôles), `MessageGuard.cs` (table
+  des mentions, sans état), `SideEffectRoutes.cs` (routes à effet de bord, sans état),
+  `GuardPayload.cs` (lecture d'un corps) et `MessageRoutes.cs` (classeur de routes) ; ailleurs,
+  `GatewayHostPolicy` (`GatewayRuntime.cs`) et `RefusingRestRequestHandler` (`NetCordGuards.cs`) ;
+- tout appel ajouté, retiré ou déplacé à `GuardExceptions.Allows` (`ScenarioBuilder.CheckGuards`),
+  `KnowBot`, `BeginScenario`, `AllowCreated`, `AllowCaptured`, `TrustTemporaryChannel`,
+  `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au constructeur de
+  `SendExemption` ;
+- tests : le test d'architecture de l'outil, `GuardExceptionTests`, les contrôles d'hôte et de cible
+  de `ProbeHttpHandlerTests`, les contrôles d'hôte de `GatewayCaptureTests` et de `RawGatewayTests`,
+  `NetCordGuardsTests`.
 
 **Liste fermée.** `GuardExceptions.Table` : des `GuardExceptionEntry(Scenario, Step, Kind)`, avec
 `GuardExceptionKind` `RealMentions` ou `SelfDirectMessage`. Elle contient

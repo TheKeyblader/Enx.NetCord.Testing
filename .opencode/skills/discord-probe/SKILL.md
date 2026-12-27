@@ -68,6 +68,13 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    seulement sur le bot ou un compte de test. Un scénario qui écrit une route nouvelle vérifie
    dans la spec et les docs ce qu'elle fait au-delà de son nom : sinon, l'ajouter aux refus, ou
    dire dans `probe.md` pourquoi elle est acceptable.
+   Ces gardes ne sont pas les seuls fichiers de sûreté : `Rest/ProbeHttpHandler.cs` (point de sortie,
+   hôte figé, appels à `TargetPolicy`), `GatewayHostPolicy` (`GatewayRuntime.cs`),
+   `RefusingRestRequestHandler` (`NetCordGuards.cs`) et tout appel ajouté, retiré ou déplacé à
+   `GuardExceptions.Allows`, `KnowBot`, `BeginScenario`, `AllowCreated`, `AllowCaptured`,
+   `TrustTemporaryChannel`, `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au
+   constructeur de `SendExemption` sont relus ligne à ligne, avec leurs tests : signale-les dans ton
+   rapport (liste complète : `.opencode/agents/reviewer.md`, point 12).
    `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
    `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
    « Exceptions nommées et garde des mentions ».
