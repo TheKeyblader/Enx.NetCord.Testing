@@ -282,18 +282,26 @@ internal sealed record IdentifyFrame(TokenKind Token, long? Intents, (int Index,
     /// <summary>Fields of <c>d</c> replaced by raw JSON text (<c>token</c>, <c>shard</c>).</summary>
     public ImmutableList<KeyValuePair<string, string>> Overrides { get; init; } = [];
 
+    /// <summary>Fields of <c>d</c> left out (<c>token</c>).</summary>
+    public ImmutableList<string> Omitted { get; init; } = [];
+
     /// <inheritdoc />
     public override bool IsIdentify => true;
 
-    /// <summary>Replaces a field of <c>d</c> by this raw JSON (<c>With("token", "1")</c>).</summary>
+    /// <summary>Replaces (or adds) a field of <c>d</c> by this raw JSON (<c>With("token", "1")</c>, <c>With("large_threshold", "1")</c>).</summary>
     public IdentifyFrame With(string field, string rawJson) => this with { Overrides = Overrides.Add(new(field, rawJson)) };
+
+    /// <summary>Leaves a field of <c>d</c> out (<c>Without("token")</c>).</summary>
+    public IdentifyFrame Without(string field) => this with { Omitted = Omitted.Add(field) };
 
     /// <inheritdoc />
     public override string Describe()
     {
-        var parts = new List<string> { $"token {Token.ToString().ToLowerInvariant()}", Intents is { } i ? $"intents {i}" : "no intents" };
+        var token = Omitted.Contains("token") ? "no token" : $"token {Token.ToString().ToLowerInvariant()}";
+        var parts = new List<string> { token, Intents is { } i ? $"intents {i}" : "no intents" };
         parts.Add(Shard is { } s ? $"shard [{s.Index}, {s.Total}]" : "no shard");
         parts.AddRange(Overrides.Select(o => $"{o.Key} := {o.Value}"));
+        parts.AddRange(Omitted.Where(field => field != "token").Select(field => $"no {field}"));
         return $"IDENTIFY({string.Join(", ", parts)})";
     }
 }
@@ -304,9 +312,32 @@ internal sealed record IdentifyFrame(TokenKind Token, long? Intents, (int Index,
 /// <param name="Seq">The <c>seq</c> to resume from.</param>
 internal sealed record ResumeFrame(TokenKind Token, Ref Session, SeqSpec Seq) : RawFrame
 {
+    /// <summary>Fields of <c>d</c> replaced by raw JSON text (<c>seq</c>), for the points about a badly typed field.</summary>
+    public ImmutableList<KeyValuePair<string, string>> Overrides { get; init; } = [];
+
+    /// <summary>Replaces a field of <c>d</c> by this raw JSON (<c>With("seq", "1.5")</c>).</summary>
+    public ResumeFrame With(string field, string rawJson) => this with { Overrides = Overrides.Add(new(field, rawJson)) };
+
     /// <inheritdoc />
-    public override string Describe() =>
-        $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()})";
+    public override string Describe()
+    {
+        var overrides = string.Concat(Overrides.Select(o => $", {o.Key} := {o.Value}"));
+        return $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()}{overrides})";
+    }
+}
+
+/// <summary>
+/// Another frame sent in a binary WebSocket message instead of a text one (UR-133). Its text is the one the frame would have had, so
+/// the journal writes it, and masks it, as it does a text frame.
+/// </summary>
+/// <param name="Inner">The frame.</param>
+internal sealed record BinaryFrame(RawFrame Inner) : RawFrame
+{
+    /// <inheritdoc />
+    public override bool IsIdentify => Inner.IsIdentify;
+
+    /// <inheritdoc />
+    public override string Describe() => $"binary {Inner.Describe()}";
 }
 
 /// <summary>A <c>HEARTBEAT</c> (op 1).</summary>
@@ -322,6 +353,9 @@ internal sealed record HeartbeatFrame(SeqSpec? Seq) : RawFrame
 /// <param name="DataJson">The JSON of <c>d</c>.</param>
 internal sealed record OpFrame(int Op, string DataJson) : RawFrame
 {
+    /// <summary>True for op 2, whatever its <c>d</c>: the run counts and spaces it, so the plan does too.</summary>
+    public override bool IsIdentify => Op == 2;
+
     /// <inheritdoc />
     public override string Describe() => $"op {Op} {DataJson}";
 }
@@ -357,6 +391,15 @@ internal static class Frames
 
     /// <summary>A text sent as is.</summary>
     public static TextFrame Text(string text) => new(text);
+
+    /// <summary>
+    /// A frame in a binary message. Only a frame that reads nothing of the run: the plan checks the session and the <c>seq</c> of a
+    /// <c>RESUME</c> or a <c>HEARTBEAT</c> on the frame itself, not inside a wrapper.
+    /// </summary>
+    public static BinaryFrame Binary(RawFrame frame) =>
+        frame is ResumeFrame or HeartbeatFrame { Seq: SeqSpec.LastSeq } or BinaryFrame
+            ? throw new ScenarioException($"A binary message cannot carry {frame.Describe()}.")
+            : new(frame);
 }
 
 /// <summary>The kind of frame an exchange waits for.</summary>

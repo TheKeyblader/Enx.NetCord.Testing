@@ -52,6 +52,9 @@ internal interface IRawSocket : IAsyncDisposable
     /// <summary>Sends a text frame.</summary>
     Task SendTextAsync(string text, CancellationToken cancellationToken);
 
+    /// <summary>Sends a binary message holding the UTF-8 of this text (UR-133): the caller journals the text, never bytes.</summary>
+    Task SendBinaryAsync(string text, CancellationToken cancellationToken);
+
     /// <summary>Reads the next whole message (text frames are reassembled).</summary>
     Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken);
 

@@ -309,7 +309,8 @@ internal static class GatewayJournal
         string direction,
         GatewayFrame frame,
         bool auto = false,
-        bool refused = false
+        bool refused = false,
+        bool binary = false
     )
     {
         var fields = new JsonObject
@@ -340,6 +341,11 @@ internal static class GatewayJournal
         if (refused)
         {
             fields["refused"] = true;
+        }
+
+        if (binary)
+        {
+            fields["binary"] = true;
         }
 
         return journal.Write("gateway.frame", step, fields);

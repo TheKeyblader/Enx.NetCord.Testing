@@ -254,6 +254,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `restored` (et non `deleted`). Une valeur `null` ne se capture pas : l'étape est `inconclusive` et rien
   n'est restauré. Un scénario qui change un réglage de guilde ou un membre le **restaure**, et déclare
   `Cost.Destructive` quand il ne peut pas (les rôles d'un membre).
+- **Ce que `Capture` sait lire** : une **chaîne** JSON non vide seulement. Un nombre ne se capture pas, donc
+  ne se restaure pas : envoyer une requête qui ne peut pas réussir, et dire quoi remettre à la main. Une
+  valeur capturée devient un **alias que le résumé substitue partout** au texte : ne capturer ni un texte
+  court ni un texte courant (un nom de guilde, par exemple) sans nécessité.
 - **`CaptureIfCreated("id", out var created)`** : pour une étape de création invalide dont le refus est le
   résultat **attendu** (un refus n'est ni une capture ratée ni un `inconclusive`). Avec
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
@@ -275,7 +279,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;
   `Frames.Resume(token, session, SeqSpec.Literal(n) | SeqSpec.LastOf(connexion, +1000))` ; `intents: null`
-  omet le champ de l'`IDENTIFY`.
+  omet le champ de l'`IDENTIFY` ; `.With(champ, json)` remplace ou ajoute un champ (`IDENTIFY`, `RESUME`),
+  `.Without(champ)` l'omet (`IDENTIFY`) ; `Frames.Binary(frame)` l'envoie en message binaire (journal en texte,
+  donc masqué). Un silence a des alternatives (`Frame.Quiet(d).Or("…", Frame.Op(9))`). Pendant un échange l'outil
+  ne bat pas : pour observer plus longtemps que l'intervalle, une étape `Wait` puis un `Quiet` court.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».

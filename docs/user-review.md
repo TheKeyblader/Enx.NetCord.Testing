@@ -1190,7 +1190,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 4 ; livré par PAR-GW-06, `docs/technical/gateway.md`, « Hypothèses et observations »
 - **Concerne** : `gateway.md` `op 2`, `op 9`, `4001`, `4004` ; `FakeGatewayServer.Identify` ; tests de PAR-GW-06
 - **Hypothèse / décision** : la sonde n'a essayé qu'un `token` nombre (UR-039, point 12 : op 9 `d: false`, connexion ouverte). Le fake étend cette réponse à tout `token` qui n'est pas une chaîne, absent ou `null` compris, à la place du 4001 actuel. Alternative : garder 4001 pour un `token` absent ou `null` jusqu'à observation.
-- **Procédure** : MP-UR039B, étape 12.c, complétée par un `IDENTIFY` sans `token` et un avec `"token": null`, sur des connexions isolées.
+- **Procédure** : sonde `UR-039`, étapes 12.g (`IDENTIFY` sans `token`) et 12.h (`"token": null`), sur des connexions isolées.
 - **Résultat attendu** : op 9 `d: false`, connexion ouverte, dans les deux cas.
 - **Si différent** : 4001 (ou le code observé) pour ces cas, tests et note de `gateway.md` citant UR-095.
 - **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-18 : op 9 `d: false` pour un `token` absent ou `null`, dès PAR-GW-06. Reste l'observation (MP-UR039B, puis MP-RUN-04) ; le point se ferme avec elle.
