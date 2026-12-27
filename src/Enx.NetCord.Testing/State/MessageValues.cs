@@ -44,7 +44,10 @@ internal sealed record NewAttachment(
     string? Description = null
 );
 
-/// <summary>The <c>allowed_mentions</c> of a request. An absent object (<see langword="null"/> where it is used) allows everything.</summary>
+/// <summary>
+/// The <c>allowed_mentions</c> of a request. An absent object (<see langword="null"/> where it is used) means the default of the message whose
+/// content is written: <see cref="UsersOnly"/> for a message an interaction created, <see cref="Everything"/> for any other.
+/// </summary>
 internal sealed record AllowedMentionsValue(
     bool ParseUsers,
     bool ParseRoles,
@@ -52,7 +55,17 @@ internal sealed record AllowedMentionsValue(
     ImmutableArray<ulong> Users,
     ImmutableArray<ulong> Roles,
     bool RepliedUser
-);
+)
+{
+    /// <summary>
+    /// The default of an ordinary message and of an incoming webhook (type 1): <c>parse: ["users","roles","everyone"]</c>. The author a reply
+    /// cites is let through too: the reply itself keeps whether it pings them (<see cref="MessageEntity.PingsRepliedAuthor"/>).
+    /// </summary>
+    internal static AllowedMentionsValue Everything { get; } = new(true, true, true, [], [], RepliedUser: true);
+
+    /// <summary>The default of an application webhook (type 3), which sends the interaction responses and followups: <c>parse: ["users"]</c>.</summary>
+    internal static AllowedMentionsValue UsersOnly { get; } = new(true, false, false, [], [], RepliedUser: false);
+}
 
 /// <summary>
 /// The <c>message_reference</c> of a reply (<see cref="Type"/> <c>0</c>) or of a forward (<c>1</c>, <see cref="FakeDiscordState.ForwardReferenceType"/>), as sent.

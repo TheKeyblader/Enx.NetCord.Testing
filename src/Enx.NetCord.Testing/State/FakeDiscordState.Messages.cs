@@ -748,12 +748,28 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Rebuilds the mentions of a message from its content: users that exist, roles of the channel's guild, and <c>@everyone</c>/<c>@here</c>,
-    /// each only if <paramref name="allowed"/> lets it through (null allows everything). A reply also mentions the replied-to author
-    /// unless <c>replied_user</c> is false. The <c>MENTION_EVERYONE</c> permission and the role <c>mentionable</c> flag are not computed yet.
+    /// What a message mentions when the request that writes its content has no <c>allowed_mentions</c> (<c>message.mdx</c>, « Default Settings
+    /// for Allowed Mentions »): users only for a message of an application webhook (type 3), which is what an interaction creates (response,
+    /// deferred response, followup); everything for any other. The target message decides, never the route that writes it.
     /// </summary>
-    private void ApplyMentions(MessageEntity message, string content, ulong? guildId, AllowedMentionsValue? allowed, ulong? repliedAuthorId)
+    private static AllowedMentionsValue DefaultAllowedMentions(MessageEntity message) =>
+        message.Interaction is null ? AllowedMentionsValue.Everything : AllowedMentionsValue.UsersOnly;
+
+    /// <summary>
+    /// Rebuilds the mentions of a message from its content: users that exist, roles of the channel's guild, and <c>@everyone</c>/<c>@here</c>,
+    /// each only if <paramref name="requested"/> lets it through, or the default of the message when it is null
+    /// (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to author unless <c>replied_user</c> is false. The
+    /// <c>MENTION_EVERYONE</c> permission and the role <c>mentionable</c> flag are not computed yet.
+    /// </summary>
+    private void ApplyMentions(
+        MessageEntity message,
+        string content,
+        ulong? guildId,
+        AllowedMentionsValue? requested,
+        ulong? repliedAuthorId
+    )
     {
+        var allowed = requested ?? DefaultAllowedMentions(message);
         message.MentionUserIds.Clear();
         message.MentionRoleIds.Clear();
         message.MentionEveryone = false;
@@ -765,7 +781,7 @@ internal sealed partial class FakeDiscordState
                 if (
                     ulong.TryParse(match.Groups["user"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var userId)
                     && _users.ContainsKey(userId)
-                    && (allowed is null || allowed.ParseUsers || allowed.Users.Contains(userId))
+                    && (allowed.ParseUsers || allowed.Users.Contains(userId))
                     && !message.MentionUserIds.Contains(userId)
                 )
                 {
@@ -778,30 +794,31 @@ internal sealed partial class FakeDiscordState
                     ulong.TryParse(match.Groups["role"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var roleId)
                     && _roles.TryGetValue(roleId, out var role)
                     && role.GuildId == guildId
-                    && (allowed is null || allowed.ParseRoles || allowed.Roles.Contains(roleId))
+                    && (allowed.ParseRoles || allowed.Roles.Contains(roleId))
                     && !message.MentionRoleIds.Contains(roleId)
                 )
                 {
                     message.MentionRoleIds.Add(roleId);
                 }
             }
-            else if (allowed is null || allowed.ParseEveryone)
+            else if (allowed.ParseEveryone)
             {
                 message.MentionEveryone = true;
             }
         }
 
-        if (repliedAuthorId is { } replied && (allowed is null || allowed.RepliedUser) && !message.MentionUserIds.Contains(replied))
+        if (repliedAuthorId is { } replied && allowed.RepliedUser && !message.MentionUserIds.Contains(replied))
         {
             message.MentionUserIds.Add(replied);
         }
     }
 
     /// <summary>
-    /// Rebuilds the mentions of an edited message from the content it now has. A reply also concerns the author it cited when it was created,
-    /// even once the replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned;
-    /// without it, they are mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that rebuilds
-    /// mentions goes through here.
+    /// Rebuilds the mentions of an edited message from the content it now has; without <paramref name="allowed"/>, with the default of that
+    /// message, whatever its creation allowed and whichever route edits it (<see cref="DefaultAllowedMentions"/>). A reply also concerns the
+    /// author it cited when it was created, even once the replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c>
+    /// decides whether they are mentioned; without it, they are mentioned if the reply asked to ping them when it was created (hypothesis,
+    /// UR-161). Every edit that rebuilds mentions goes through here.
     /// </summary>
     private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed) =>
         ApplyMentions(
