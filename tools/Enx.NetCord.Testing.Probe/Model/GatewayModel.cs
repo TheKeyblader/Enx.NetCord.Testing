@@ -85,6 +85,12 @@ internal sealed record DispatchMatcher(string Name)
     /// <summary>Records these paths of the payload when the dispatch is matched (<c>position</c>).</summary>
     public DispatchMatcher Observing(params string[] paths) => this with { ObservedPaths = ObservedPaths.AddRange(paths) };
 
+    /// <summary>Paths of <c>d</c> of which only the shape is recorded (<c>empty</c>, <c>non-empty</c>…), never the value.</summary>
+    public ImmutableList<string> ShapePaths { get; init; } = [];
+
+    /// <summary>Records the shape of these paths when the dispatch is matched, never their value (<c>content</c>).</summary>
+    public DispatchMatcher ObservingShape(params string[] paths) => this with { ShapePaths = ShapePaths.AddRange(paths) };
+
     /// <summary>A short text for the plan.</summary>
     public string Describe()
     {

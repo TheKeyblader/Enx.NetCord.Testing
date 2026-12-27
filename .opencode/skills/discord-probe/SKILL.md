@@ -319,6 +319,24 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Raison d'une étape dépendante** : `Capture(path, out var x, "libellé-sans-espace")` nomme la référence ; ce
   libellé est ce que lit l'analyse dans « {…} has no value » quand la précondition manque (UR-011 0.b). Ajouter à
   l'étape de précondition une alternative qui dit le geste (`empty DM: write to the bot from the operator account`).
+- **Juger sans citer** (le contenu d'un message, un sondage) : `Json.Empty`, `NotEmpty`, `Omitted` dans un
+  attendu REST ou un `Where`, `ObserveShape(nom, chemin)` sur une étape, `ObservingShape(chemins…)` sur un
+  dispatch attendu : le verdict lit la vraie valeur, le journal n'écrit que `empty`, `non-empty`, `null` ou
+  `absent`. Jamais `Json.Is(texte)`, `Observe` ni une complétion de geste sur le contenu. Chaque absence a un
+  témoin lisible (une lecture qui a le droit de voir la valeur). Cela ne filtre pas les réponses et les frames
+  journalisées : le texte d'un compte connu y reste, la consigne donne donc un texte neutre.
+- **État du portail** (un intent activé ou non) : `GET /applications/@me`, `Json.AnyBit`/`NoBit` sur `flags`,
+  en `Precondition` avec une alternative qui dit quoi changer (`Ur128MessageContent`). Un changement demandé en
+  cours de run : `UndoByHand`, `Leaves` sur l'Entrée qui le demande, `Undoes` sur la lecture qui le voit rendu.
+- **Après un changement au portail** : rien ne dit quand il prend effet, ni que REST suit les `flags`. Une
+  étape `Wait` (avec sa raison) avant de lire l'état, une autre avant ce qui le mesure, et un témoin relu en
+  fin de groupe : un résultat qui change entre les deux lectures rend l'analyse non concluante. La limite est
+  écrite dans `probe.md`.
+- **Lier un jugement à une attribution** (un rôle, une permission que la run donne) : la relire, la capturer
+  par `CaptureIfMatched` (`Json.Holds(role)` sur les `roles` du membre), et citer la référence dans le `Scope`
+  de la fenêtre ou les `Needs` de la lecture qui en dépendent. Sans elle ces étapes sont `inconclusive`, au
+  lieu d'un `match` obtenu parce que l'attribution a échoué. Même règle pour un geste qui vise un message d'un
+  geste précédent : sa référence va dans le `Scope`.
 - **Corps énorme** (limite de taille) : `ProbeJson.FromLiteral` avec une suite d'un même caractère : `plan`
   l'abrège, le journal le tronque à 1 024 caractères ; au-delà de 30 s d'envoi plus 1 s par Mio, l'étape est
   `inconclusive`.
@@ -580,7 +598,7 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 ```
 
 Attendus : `Expect.Status(400).Code(50035).FieldError(path, code, message?)` (`FieldErrorPresent(path)` :
-n'importe quelle erreur sur le champ), `.WithBody(path, Json.Is | Null | Present | Absent | AbsentOrNull)`,
+n'importe quelle erreur sur le champ), `.WithBody(path, Json.Is | Null | Present | Absent | AbsentOrNull | Empty | NotEmpty | Omitted | AnyBit | NoBit)`,
 `.Or("libellé", Expect.…)`. `WithBody("errors.type", Json.Absent)` attend l'**absence** d'une erreur sur un
 champ.
 

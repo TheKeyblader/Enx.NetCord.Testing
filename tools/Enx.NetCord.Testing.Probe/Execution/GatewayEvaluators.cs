@@ -179,6 +179,13 @@ internal static class DispatchEvaluator
                     );
                 }
 
+                // A shape is read from the payload itself: it names nobody and holds no value.
+                foreach (var path in matcher.ShapePaths)
+                {
+                    var exists = JsonPath.TryGet(scoped[found].Frame.Data, path, out var held);
+                    observations.Add(($"{matcher.Name}.{path}", JsonValue.Create(ContentShape.Word(exists, held))));
+                }
+
                 next = Math.Max(next, found + 1);
             }
 

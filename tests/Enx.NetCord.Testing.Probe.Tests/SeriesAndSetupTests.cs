@@ -60,6 +60,36 @@ public sealed class SeriesAndSetupTests
     }
 
     [Fact]
+    public async Task Series_ObserveShape_WritesAWordPerFieldAndNeverTheValue()
+    {
+        const string words = "words that no observation may hold";
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var channel = s.Channel("CH1");
+            s.Step("1", "read twice")
+                .Rest(HttpMethod.Get, $"/channels/{channel}/messages/{s.Unknown}")
+                .Times(2)
+                .Expect(Expect.Status(200))
+                .ObserveShape("fields", "$")
+                .ObserveShape("content", "content");
+        });
+        var harness = ScenarioHarness.Create(_ => Replies.Json(200, $$"""{"content":"{{words}}","embeds":[]}"""));
+
+        await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), CancellationToken.None);
+
+        var observed = harness.Journal.Of("observation").Select(e => (e["name"]!.GetValue<string>(), e["value"]!.ToJsonString())).ToList();
+        Assert.Equal(
+            [
+                ("fields[1]", """{"content":"non-empty","embeds":"empty"}"""),
+                ("content[1]", "\"non-empty\""),
+                ("fields[2]", """{"content":"non-empty","embeds":"empty"}"""),
+                ("content[2]", "\"non-empty\""),
+            ],
+            observed
+        );
+    }
+
+    [Fact]
     public async Task Series_UntilRefused_SaysTheExpectedRefusalAndItsRank()
     {
         var plan = GatewayFixture.Plan(s =>

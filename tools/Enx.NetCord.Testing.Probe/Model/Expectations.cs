@@ -29,8 +29,20 @@ internal abstract record JsonExpectation
     /// <summary>The value is a list of at most this many entries (the free slots a creation needs).</summary>
     internal sealed record CountAtMost(int Value) : JsonExpectation;
 
+    /// <summary>
+    /// What a text, a list or an object holds, never its value: what is observed and quoted is only <c>empty</c>,
+    /// <c>non-empty</c>, <c>null</c> or <c>absent</c> (<c>ContentShape</c>).
+    /// </summary>
+    internal sealed record Shape(ShapeKind Kind) : JsonExpectation;
+
+    /// <summary>The value is a number with at least one of these bits set (or none of them, when <paramref name="Set"/> is false).</summary>
+    internal sealed record Bits(long Mask, bool Set) : JsonExpectation;
+
     /// <summary>The value is the string of this reference.</summary>
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
+
+    /// <summary>The value is a list of strings that holds the ID of this reference (the <c>roles</c> of a member).</summary>
+    internal sealed record Holds(Ref Reference) : JsonExpectation;
 
     /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
     internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
@@ -55,11 +67,22 @@ internal abstract record JsonExpectation
         this switch
         {
             IsReference reference => [reference.Reference],
+            Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
             Item item => [item.Id, .. item.Value.References],
             _ => [],
+        };
+
+    /// <summary>True when the expectation judges a shape, so that what it reads is never quoted.</summary>
+    public bool IsShape =>
+        this switch
+        {
+            Shape => true,
+            Entry entry => entry.Value.IsShape,
+            Item item => item.Value.IsShape,
+            _ => false,
         };
 
     /// <summary>A short text for the plan.</summary>
@@ -74,7 +97,13 @@ internal abstract record JsonExpectation
             AbsentValue => "absent",
             AbsentOrNullValue => "absent or null",
             CountAtMost count => $"a list of at most {count.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)} entries",
+            Shape { Kind: ShapeKind.Empty } => "empty",
+            Shape { Kind: ShapeKind.NotEmpty } => "non-empty",
+            Shape => "omitted",
+            Bits bits =>
+                $"a number with {(bits.Set ? "one" : "none")} of the bits {bits.Mask.ToString(System.Globalization.CultureInfo.InvariantCulture)} set",
             IsReference reference => reference.Reference.Label,
+            Holds holds => $"a list that holds {holds.Reference.Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
@@ -83,9 +112,37 @@ internal abstract record JsonExpectation
         };
 }
 
+/// <summary>What <see cref="JsonExpectation.Shape"/> accepts.</summary>
+internal enum ShapeKind
+{
+    /// <summary>The value exists and is an empty string, list or object.</summary>
+    Empty,
+
+    /// <summary>The value exists, is not <c>null</c> and is not empty.</summary>
+    NotEmpty,
+
+    /// <summary>The path does not exist.</summary>
+    Omitted,
+}
+
 /// <summary>Builders for <see cref="JsonExpectation"/>.</summary>
 internal static class Json
 {
+    /// <summary>An empty string, list or object; the value is never quoted.</summary>
+    public static JsonExpectation Empty { get; } = new JsonExpectation.Shape(ShapeKind.Empty);
+
+    /// <summary>A value that holds something; it is never quoted.</summary>
+    public static JsonExpectation NotEmpty { get; } = new JsonExpectation.Shape(ShapeKind.NotEmpty);
+
+    /// <summary>Like <see cref="Absent"/>, for a value that must not be quoted when it is there (a poll holds a question).</summary>
+    public static JsonExpectation Omitted { get; } = new JsonExpectation.Shape(ShapeKind.Omitted);
+
+    /// <summary>A number with at least one bit of <paramref name="mask"/> set (the flags of an application).</summary>
+    public static JsonExpectation AnyBit(long mask) => new JsonExpectation.Bits(mask, true);
+
+    /// <summary>A number with no bit of <paramref name="mask"/> set.</summary>
+    public static JsonExpectation NoBit(long mask) => new JsonExpectation.Bits(mask, false);
+
     /// <summary>The value equals this number.</summary>
     public static JsonExpectation Is(long value) => new JsonExpectation.Number(value);
 
@@ -100,6 +157,9 @@ internal static class Json
 
     /// <summary>The value is the ID of a reference.</summary>
     public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);
+
+    /// <summary>The value is a list of strings that holds the ID of <paramref name="reference"/>.</summary>
+    public static JsonExpectation Holds(Ref reference) => new JsonExpectation.Holds(reference);
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);

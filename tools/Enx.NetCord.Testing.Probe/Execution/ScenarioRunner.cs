@@ -574,7 +574,6 @@ internal sealed class ScenarioRunner(
         var shown = Shown(body);
         foreach (var observe in step.Observes)
         {
-            var found = JsonPath.TryGet(shown, observe.Path, out var value);
             journal.Write(
                 "observation",
                 step.Number,
@@ -582,10 +581,19 @@ internal sealed class ScenarioRunner(
                 {
                     ["name"] = observe.Name,
                     ["path"] = observe.Path,
-                    ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
+                    ["value"] = Observed(observe, body, shown),
                 }
             );
         }
+    }
+
+    // A shape is read from the answer itself and written as words; a value is read from what may be written of it.
+    private static JsonNode? Observed(ObserveSpec observe, JsonNode? body, JsonNode? shown)
+    {
+        var found = JsonPath.TryGet(observe.ShapeOnly ? body : shown, observe.Path, out var value);
+        return observe.ShapeOnly ? ContentShape.Fields(found, value)
+            : found ? BodySanitizer.Body(value?.ToJsonString())
+            : "absent";
     }
 
     // The direct message the run just opened with a configured account is not a third party's: its dispatches are kept.
@@ -972,7 +980,6 @@ internal sealed class ScenarioRunner(
 
             foreach (var observe in step.Observes)
             {
-                var found = JsonPath.TryGet(Shown(response.Json), observe.Path, out var observed);
                 journal.Write(
                     "observation",
                     step.Number,
@@ -980,7 +987,7 @@ internal sealed class ScenarioRunner(
                     {
                         ["name"] = $"{observe.Name}[{i + 1}]",
                         ["path"] = observe.Path,
-                        ["value"] = found ? BodySanitizer.Body(observed?.ToJsonString()) : "absent",
+                        ["value"] = Observed(observe, response.Json, Shown(response.Json)),
                     }
                 );
             }

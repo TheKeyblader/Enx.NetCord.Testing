@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 
@@ -20,6 +21,18 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
 
     /// <summary>The answer to give to a step instead of its main expectation, by step number.</summary>
     public Dictionary<string, ProbeRestResponse> Overrides { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The text a value expected as non-empty holds.</summary>
+    public string NotEmptyText { get; init; } = "replica";
+
+    /// <summary>The ID of a resource or of a capture, by the label of its reference.</summary>
+    public string IdOf(string label) => _ids[label];
+
+    /// <summary>The same, or <see langword="null"/> when nothing gave it one (a gesture that was skipped).</summary>
+    public string? FindId(string label) => _ids.GetValueOrDefault(label);
+
+    /// <summary>Gives a reference the ID of what a test made itself (the message of a gesture).</summary>
+    public void Know(string label, string id) => _ids[label] = id;
 
     /// <summary>Answers a request of the run.</summary>
     public ProbeRestResponse Answer(ProbeRestRequest request)
@@ -134,6 +147,24 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     break;
                 case JsonExpectation.IsReference reference:
                     Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
+                    break;
+                case JsonExpectation.Holds holds:
+                    Set(ref root, body.Path, new JsonArray(Resolve(holds.Reference)));
+                    break;
+                case JsonExpectation.Shape { Kind: ShapeKind.Empty }:
+                    Set(ref root, body.Path, JsonValue.Create(string.Empty));
+                    break;
+                case JsonExpectation.Shape { Kind: ShapeKind.NotEmpty }:
+                    Set(ref root, body.Path, JsonValue.Create(NotEmptyText));
+                    break;
+                // Several expectations may read the bits of one number: each one adds or clears its own.
+                case JsonExpectation.Bits bits:
+                    var held = JsonPath.TryGet(root, body.Path, out var written) ? written!.GetValue<long>() : 0;
+                    Set(ref root, body.Path, JsonValue.Create(bits.Set ? held | (bits.Mask & -bits.Mask) : held & ~bits.Mask));
+                    break;
+                case JsonExpectation.Item { Value: JsonExpectation.Shape shape } item when body.Path == "$":
+                    var content = shape.Kind == ShapeKind.Empty ? string.Empty : NotEmptyText;
+                    root = new JsonArray(new JsonObject { ["id"] = Resolve(item.Id), [item.Path] = content });
                     break;
                 case JsonExpectation.BotRoleAtLeast role:
                     var own = new JsonObject
