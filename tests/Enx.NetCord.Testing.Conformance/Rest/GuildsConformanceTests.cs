@@ -281,6 +281,7 @@ public sealed class GuildsConformanceTests
             .ResponseBody!.Value.GetProperty("errors")
             .GetProperty("parent_id")
             .GetProperty("_errors")[0];
+        // Observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the creation.
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", fieldError.GetProperty("code").GetString());
     }
 

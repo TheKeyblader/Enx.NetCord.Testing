@@ -509,7 +509,7 @@ requête à la main. Les invariants, vérifiés dans cet ordre par `CheckParent`
 | --- | --- | --- |
 | `InvalidChannelParent` : parent inconnu ou d'une autre guilde | `CHANNEL_PARENT_INVALID` « Category does not exist » | observé (UR-004, UR-008) |
 | `ChannelParentNotCategory` | `CHANNEL_PARENT_INVALID_TYPE` « Not a category » | observé (UR-008) |
-| `ChannelCannotHaveParent` : le salon est une catégorie | `CHANNEL_PARENT_INVALID` « Categories cannot have subcategories » | code de champ démenti le 2026-12-06 (UR-008), message confirmé ; fake non aligné : PAR-REST-02A |
+| `ChannelCannotHaveParent` : le salon est une catégorie | `CHANNEL_PARENT_INVALID_PARENT` « Categories cannot have subcategories » | observé (UR-008) |
 | `ChannelParentFull` : 50 enfants | `CHANNEL_PARENT_MAX_CHANNELS` « Maximum number of channels in category reached (50) » | observé (UR-008) |
 
 Dans le lot de positions, le chemin de l'erreur est `N.parent_id`, `N` étant l'indice de l'entrée
@@ -1217,7 +1217,7 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 
 | Lot | Hypothèses | Point |
 | --- | --- | --- |
-| A — hiérarchie | codes de champ et messages des refus de parent ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé. **Tranché le 2026-12-06** : tout est confirmé, sauf le code de champ d'un parent donné à une catégorie (tableau de `parent_id`) ; fake non aligné : PAR-REST-02A | UR-008 |
+| A — hiérarchie | **observé le 2026-12-06**, plus d'hypothèse : codes de champ et messages des refus de parent (tableau de `parent_id`) ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
 | B — positions | groupes de tri ; position par défaut d'un nouveau salon ; pas de renumérotation des voisins ; position inchangée par un déplacement ; ordre de `GET /guilds/{guild_id}/channels` par ID ; sens de « changes `parent_id` » pour `40009` ; `10003` pour un ID inconnu et ordre des `CHANNEL_UPDATE` du lot de positions | UR-009 |
 | C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
 
@@ -1231,15 +1231,7 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | --- | --- |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 4 d'« Ordre des refus d'une tentative » et E2 |
 | PAR-REST-07B, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
-| PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
 | M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-
-## Sondes du 2026-12-06 : fake à aligner (UR-008)
-
-Les statuts de ce fichier tiennent compte des sondes du 2026-12-06. Les observations d'UR-004
-(troisième exécution), d'UR-011, d'UR-014 et la règle d'UR-074 sont reflétées dans le fake. Une tâche de
-code aligne encore le reste et réécrit ici, dans la même tâche, les règles, les messages et les statuts
-qu'elle change : PAR-REST-02A (UR-008).

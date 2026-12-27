@@ -222,10 +222,35 @@ public sealed class GuildChannelPositionsTests
             )
         );
 
+        // The codes observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the positions batch.
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "0", "parent_id")).Code); // keyed by the entry's index
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "0", "parent_id")).Code);
         Assert.Equal(1, (await ReadAsync(discord, general.Id)).Position); // nothing of the refused batch was written
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelPositionsAsync_CategoryGivenAParent_Returns50035NoSubcategories()
+    {
+        // The code observed at PATCH /channels/{channel_id} (UR-008, step 2), extrapolated to the positions batch.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var archive = guild.Category("Archive");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [new GuildChannelPositionProperties(archive.Id) { ParentId = lobby.Id }],
+                cancellationToken: Ct
+            )
+        );
+
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", Assert.Single(FieldErrors(exception, "0", "parent_id")).Code);
+        Assert.Null((await ReadAsync(discord, archive.Id)).ParentId);
     }
 
     [Fact]

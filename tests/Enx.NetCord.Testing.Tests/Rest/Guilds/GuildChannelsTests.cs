@@ -308,10 +308,11 @@ public sealed class GuildChannelsTests
             rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = lobby.Id }, cancellationToken: Ct)
         );
 
+        // The codes observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the creation under a parent.
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(otherGuild, "parent_id")).Code);
-        Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(categoryInCategory, "parent_id")).Code);
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", Assert.Single(FieldErrors(categoryInCategory, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_MAX_CHANNELS", Assert.Single(FieldErrors(full, "parent_id")).Code);
         Assert.Equal(before, discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id).Value.Length);
     }

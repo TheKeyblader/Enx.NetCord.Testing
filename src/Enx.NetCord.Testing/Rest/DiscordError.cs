@@ -344,25 +344,28 @@ internal sealed class DiscordError
         return InvalidFormBody(errors);
     }
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. The field code and message are hypotheses (the message is reported by a third party).</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. Observed on Discord for <c>PATCH /channels/{channel_id}</c>
+    /// (UR-004, UR-008); at the creation under a parent and in the positions batch, extrapolated.
+    /// </summary>
     /// <param name="index">The index of the offending entry of a batch (<c>PATCH /guilds/{guild_id}/channels</c>), or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidChannelParent(int? index = null) =>
         InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Category does not exist"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent exists but is not a category. The field code and message are hypotheses.</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent exists but is not a category. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelParentNotCategory(int? index = null) =>
         InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_TYPE", "Not a category"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the channel is a category, which cannot have a parent. The field code and message are hypotheses.</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the channel is a category, which cannot have a parent. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelCannotHaveParent(int? index = null) =>
-        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"));
+        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_PARENT", "Categories cannot have subcategories"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the category already holds 50 channels (documented limit; field code and message are hypotheses).</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the category already holds 50 channels. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelParentFull(int? index = null) =>

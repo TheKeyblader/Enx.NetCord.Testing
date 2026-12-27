@@ -299,7 +299,7 @@ public sealed class DiscordErrorTests
     [InlineData((int)StateFailureKind.InvalidChannelParent, "parent_id", "CHANNEL_PARENT_INVALID")]
     [InlineData((int)StateFailureKind.InvalidChannelName, "name", "BASE_TYPE_BAD_LENGTH")]
     [InlineData((int)StateFailureKind.ChannelParentNotCategory, "parent_id", "CHANNEL_PARENT_INVALID_TYPE")]
-    [InlineData((int)StateFailureKind.ChannelCannotHaveParent, "parent_id", "CHANNEL_PARENT_INVALID")]
+    [InlineData((int)StateFailureKind.ChannelCannotHaveParent, "parent_id", "CHANNEL_PARENT_INVALID_PARENT")] // Observed, UR-008.
     [InlineData((int)StateFailureKind.ChannelParentFull, "parent_id", "CHANNEL_PARENT_MAX_CHANNELS")]
     [InlineData((int)StateFailureKind.InvalidChannelTopic, "topic", "BASE_TYPE_BAD_LENGTH")]
     [InlineData((int)StateFailureKind.InvalidChannelUserLimit, "user_limit", "NUMBER_TYPE_MAX")]
