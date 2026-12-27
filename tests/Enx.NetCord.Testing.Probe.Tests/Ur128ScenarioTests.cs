@@ -146,6 +146,7 @@ public sealed class Ur128ScenarioTests
     // k to m: only the intent of an unverified application (the limited flag) lets them go.
     [InlineData("k.0", Intent, true)]
     [InlineData("k.0", 1L << 18, false)]
+    [InlineData("k.0", Intent | (1L << 18), false)]
     [InlineData("k.0", 0L, false)]
     public void PortalState_IsReadInTheFlagsOfTheApplication(string number, long flags, bool matches)
     {
@@ -164,6 +165,7 @@ public sealed class Ur128ScenarioTests
         "MESSAGE_CONTENT is disabled in the portal: enable it, leave it enabled, launch again, and turn it off when k.off1 asks"
     )]
     [InlineData("k.0", 1L << 18, "the intent is that of a verified application: k to m are for an unverified test application")]
+    [InlineData("k.0", Intent | (1L << 18), "the intent is that of a verified application: k to m are for an unverified test application")]
     [InlineData(
         "k.off2",
         Intent,
@@ -421,6 +423,21 @@ public sealed class Ur128ScenarioTests
         );
         var state = Assert.Single(run.Fixture.Expectations("k.off2"));
         Assert.Equal(Step("k.off2").Expectation!.Alternatives.Single().Label, (string?)state["alternative"]);
+    }
+
+    // The state is refused before anything is asked of the user: there is nothing to turn back on.
+    [Theory]
+    [InlineData(1L << 18)]
+    [InlineData(Intent | (1L << 18))]
+    public async Task Run_OfKToM_OnAVerifiedApplication_AsksNoGestureAndLeavesNothingToUndo(long flags)
+    {
+        var run = await RunAsync(new Play { Steps = ["k", "l", "m"], Flags = flags }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("mismatch", run.Fixture.Verdicts()["k.0"]);
+        Assert.Equal(["k.0"], run.Sent.Where(r => r.Step != "setup" && !r.IsCleanup).Select(r => r.Step));
+        Assert.Empty(run.Fixture.Journal.Of("human"));
+        Assert.Empty(run.Outcome.Undos);
+        Assert.Empty(run.Outcome.CleanupFailures);
     }
 
     [Fact(Timeout = 30_000)]

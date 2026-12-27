@@ -819,6 +819,7 @@ internal sealed class Ur128MessageContent : IProbeScenario
         Expect
             .Status(200)
             .WithBody("flags", Json.AnyBit(LimitedIntentFlag))
+            .WithBody("flags", Json.NoBit(VerifiedIntentFlag))
             .Or(
                 "the intent is that of a verified application: k to m are for an unverified test application",
                 Expect.Status(200).WithBody("flags", Json.AnyBit(VerifiedIntentFlag))

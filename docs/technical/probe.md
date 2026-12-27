@@ -349,7 +349,7 @@ internal sealed class Ur900Example : IProbeScenario
   mais la clé est retirée de `Requires` : `run` ne la refuse pas quand elle manque, les étapes qui
   l'envoient sont `inconclusive` (`RunState.Resolve` : `$Media is not configured (Channels:Media)`)
   et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
-  Utilisées par UR-001 11 (`Users:Second`), UR-010 4 (`Channels:Media`) et UR-153 3
+  Utilisées par UR-001 11 (`Users:Second`), UR-010 4 (`Channels:Media`), UR-153 3 et UR-128 m.2 à m.4
   (`Channels:Join`) ; `plan` ne les liste
   pas dans `requires`, le scénario les dit par un `Deviation`. Une clé demandée à la fois comme
   obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`), tout comme
@@ -1696,8 +1696,8 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- run UR-128 --steps k,l,m
 
 Le second demande de **désactiver** l'intent (`k.off1`, après les préparations et leurs témoins `k.w1` à
 `k.w5`), puis de le **réactiver** (`k.z1`). L'état est lu dans les `flags` de `GET /applications/@me` :
-`0.flags` demande l'un des bits 18 et 19, `k.0` le bit 19 (intent d'une application non vérifiée), `k.off2`
-aucun des deux. Ce sont des préconditions : rien n'est envoyé ensuite, aucun geste demandé, et
+`0.flags` demande l'un des bits 18 et 19, `k.0` le bit 19 sans le bit 18 (intent d'une application non
+vérifiée), `k.off2` aucun des deux. Ce sont des préconditions : rien n'est envoyé ensuite, aucun geste demandé, et
 l'alternative nommée dit quoi faire (pour `k.0` : activer l'intent, le **laisser** activé, relancer et ne
 le couper que quand `k.off1` le demande ; pour `k.z2` : l'activer suffit). La ligne « réactiver l'intent »
 est listée « à défaire à la main » dès `k.off1` ; seul `k.z2` (`match`) la retire. Après un arrêt entre les
@@ -1725,7 +1725,7 @@ message ou la réponse que le geste vise.
 | b | b.1 à b.3 | mentionner le bot | lisible, réponse comprise |
 | c | c.1, c.2 | commande de message sur a | cible lisible dans `resolved.messages`, la réponse et son dispatch |
 | d | d.1 à d.3 | transférer a | copie de l'opérateur vide, témoin ; copie du bot lisible |
-| e | e.1 à e.4 | mentionner le rôle, puis `@everyone` | vide, témoins |
+| e | e.0 à e.4, dont `e.held` | mentionner le rôle, puis `@everyone` | rôle lu sur le bot (`e.held`), puis vide, témoins |
 | f | f.1 à f.6 | répondre avec notification au message du bot, lancer la commande slash, répondre à sa réponse | lisible puis vide |
 | h | h.1, h.2 | répondre à la réponse slash, notification coupée, en écrivant la mention du bot | lisible |
 | g | g.1, g.2 | envoyer un sondage | `poll` absent |

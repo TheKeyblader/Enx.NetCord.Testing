@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 
@@ -156,8 +157,10 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.Shape { Kind: ShapeKind.NotEmpty }:
                     Set(ref root, body.Path, JsonValue.Create(NotEmptyText));
                     break;
+                // Several expectations may read the bits of one number: each one adds or clears its own.
                 case JsonExpectation.Bits bits:
-                    Set(ref root, body.Path, JsonValue.Create(bits.Set ? bits.Mask & -bits.Mask : 0));
+                    var held = JsonPath.TryGet(root, body.Path, out var written) ? written!.GetValue<long>() : 0;
+                    Set(ref root, body.Path, JsonValue.Create(bits.Set ? held | (bits.Mask & -bits.Mask) : held & ~bits.Mask));
                     break;
                 case JsonExpectation.Item { Value: JsonExpectation.Shape shape } item when body.Path == "$":
                     var content = shape.Kind == ShapeKind.Empty ? string.Empty : NotEmptyText;
