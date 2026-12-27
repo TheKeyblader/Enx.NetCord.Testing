@@ -262,7 +262,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Observe("errors tree", "errors");
 
         // Step 4: a message in a media channel, which a human creates (never observed, UR-108).
-        // A forum configured by mistake answers 50008 too: 4.0 says what $Media is. No precondition, 4 writes nothing that stays.
+        // A forum configured by mistake answers 50008 too: 4.0 says what $Media is. No precondition: the steps after 4 do not depend on $Media.
         scenario
             .Step("4.0", "read $Media: a media channel (type 16), otherwise 4 says nothing")
             .Rest(HttpMethod.Get, $"/channels/{mediaChannel}")
