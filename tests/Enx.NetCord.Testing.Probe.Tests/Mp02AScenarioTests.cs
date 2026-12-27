@@ -410,6 +410,15 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Fact]
+    public async Task Ur009_ThePartialRerunTheCostAdvises_HasTheChannelsItNeeds()
+    {
+        var (harness, _) = await RunAsync("UR-009", steps: ["0", "1", "3"]);
+
+        Assert.Contains("--steps 0,1,3", Assert.Single(PlanOf("UR-009").DeclaredCosts.OfType<DestructiveCost>()).Describe());
+        Assert.All(new[] { "3.a", "3.b", "3.c" }, step => Assert.Equal("match", harness.Verdicts()[step]));
+    }
+
+    [Fact]
     public void Ur009_TheListingIsReadAgainAfterTheMove_WhenPositionAndIdOrderDiffer()
     {
         var steps = PlanOf("UR-009").Steps.ToList();

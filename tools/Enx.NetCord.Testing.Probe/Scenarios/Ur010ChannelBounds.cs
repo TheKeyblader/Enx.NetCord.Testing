@@ -357,10 +357,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                 window
                     .Scope(category)
                     .InOrder(Updated(category))
-                    .Or(
-                        CurrentFakeUntil("no CHANNEL_UPDATE without a change", "PAR-REST-02C"),
-                        other => other.Never("CHANNEL_UPDATE")
-                    )
+                    .Or(CurrentFakeUntil("no CHANNEL_UPDATE without a change", "PAR-REST-02C"), other => other.Never("CHANNEL_UPDATE"))
             );
 
         scenario
@@ -615,10 +612,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
             .Status(400)
             .Code(50035)
             .FieldError("topic", "CHANNEL_TOPIC_INVALID")
-            .Or(
-                CurrentFakeUntil("the topic is ignored", "PAR-REST-02C"),
-                Expect.Status(200).WithBody("topic", Json.AbsentOrNull)
-            )
+            .Or(CurrentFakeUntil("the topic is ignored", "PAR-REST-02C"), Expect.Status(200).WithBody("topic", Json.AbsentOrNull))
             .Or("the topic is applied", Expect.Status(200).WithBody("topic", Json.Is(topic)))
             .Or("another error on topic", Expect.Status(400).Code(50035).FieldErrorPresent("topic"));
 

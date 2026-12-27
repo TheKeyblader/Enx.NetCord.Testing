@@ -29,7 +29,7 @@ internal sealed class Ur009Positions : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "creates, then deletes, five channels of $G1: two text channels, a voice channel and two categories; the batches of steps 5 and 6 may move them between the categories; if Discord renumbers the neighbours of a moved channel (the alternative of 3.a), the positions of the channels $G1 already had stay changed, and the tool cannot put them back; a partial rerun (--steps) needs 0, and 4 before 5 (5.a needs $T1 already in the category)"
+                "creates, then deletes, five channels of $G1: two text channels, a voice channel and two categories; the batches of steps 5 and 6 may move them between the categories; if Discord renumbers the neighbours of a moved channel (the alternative of 3.a), the positions of the channels $G1 already had stay changed, and the tool cannot put them back; a partial rerun (--steps) needs 0 (the connection) and 1 (the five channels), and 4 before 5 (5.a needs $T1 already in the category): --steps 0,1,3 and not --steps 0,3"
             ),
             Cost.Quota("channels-create", 5, "no documented limit: Discord may rate-limit the creation of channels in a guild")
         );
