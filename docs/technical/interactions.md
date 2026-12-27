@@ -628,6 +628,8 @@ message créé par une interaction, tout pour un message ordinaire. La règle es
   (vide ou `null` compris), ou `components` envoyés à un message Components V2 après la mise à jour. Sinon elles
   restent, même avec un `allowed_mentions`. Le texte d'un message V2 est celui de ses Text Display
   ([`state.md`](state.md), « Texte lu pour les mentions »), à la création (4, followup) comme à l'édition.
+- `content` vide ou `null` envoyé **seul** (sans `components`) à un message Components V2 relit donc les mentions dans
+  ses composants stockés, selon l'`allowed_mentions` de l'édition ou le défaut : hypothèse, à confirmer (UR-163).
 - Le ping de l'auteur cité par une réponse du bot : [`state.md`](state.md), « Mentions d'une édition » (UR-161).
 
 ### Réécriture `attachment://`
