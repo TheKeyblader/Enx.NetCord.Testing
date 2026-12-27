@@ -1854,8 +1854,16 @@ scénario, ni la configuration, ni `AllowCaptured`, ni un dispatch, ni la répon
 préparation passe par le même handler : il y entre.
 
 **Réponse à soi-même** : l'objet lu porte `message_reference`, et **chaque** occurrence est un objet
-dont `message_id` (chaîne ou nombre) désigne un message du bot retenu pour le salon de la route,
-dont `channel_id` est absent ou égal à ce salon, et dont `type` est absent ou vaut 0.
+où :
+
+- il y a au moins un `message_id`, et chacune de ses occurrences (chaîne ou nombre) désigne un
+  message du bot retenu pour le salon de la route ;
+- chaque occurrence de `channel_id` (chaîne ou nombre) égale ce salon ;
+- chaque occurrence de `type` est le nombre 0.
+
+Une clé répétée **dans** `message_reference` doit donc satisfaire sa condition à chaque fois
+(« Lecture d'un corps »). Toute autre valeur d'une de ces trois clés, `null` compris, et l'absence
+de `message_id` n'en font pas une réponse à soi-même (ligne 3.a).
 
 | # | Étape | Cas | Décision |
 | --- | --- | --- | --- |
@@ -1869,13 +1877,39 @@ dont `channel_id` est absent ou égal à ce salon, et dont `type` est absent ou 
 Dès le plan (`CheckMentions`, sans les faits d'une run) : 3.b et 3.c ; 3.a et 3.d sont sautées. 1.b
 déclare `KeepAllowedMentions`, sinon le défaut `{"parse": []}` lui serait ajouté.
 
-**Modification d'une réponse** (15G, § 3). À la 2xx d'une création dont l'objet lu porte
-`message_reference` et qui n'est **pas** une réponse à soi-même, l'`id` rendu est retenu comme
-*message à mention* (ce qui refuse : tout le lancement). Les lignes 11 et « callback de type 7 »
-s'appliquent alors telles quelles. Une réponse à soi-même n'est pas retenue : ses modifications
-passent par la ligne 12, quel que soit leur `allowed_mentions`, la ligne 10 jugeant toujours leur
-texte. Limite : une réponse que la run n'a pas créée (ID capturé d'une liste) n'est pas connue
-comme réponse.
+**Modification d'une réponse** (15G, § 3). `Record` juge la **réponse** 2xx de Discord, pas le corps
+envoyé : Discord pose lui-même un `message_reference` sur la réponse initiale à une commande de
+message (`message.mdx`, `target_message_id`), souvent vers le message d'un humain. Sur toute route,
+`GET` compris :
+
+- *Messages rendus* : la racine, si c'est un objet qui a un `id` ; chaque entrée d'une liste (racine
+  en tableau, `items[].message` de la liste des pins) ; `resource.message` (callback) ; `message`
+  (fil de forum) ; et le `referenced_message` de chacun.
+- *Réponse à autrui* : un message rendu dont `message_reference` est présent et ne vise pas un
+  message du bot retenu (`message_id` retenu pour `message_reference.channel_id`, à défaut pour le
+  salon de la route). `type` n'est pas regardé : un transfert ou un message système qui cite
+  compte aussi.
+- Son `id` est retenu comme *message à mention* (ce qui refuse : tout le lancement). Sur une route à
+  jeton, le jeton l'est aussi, `@original` n'ayant pas d'ID, avec tous les effets du *jeton retenu*.
+
+Les lignes 11 et « callback de type 7 » s'appliquent alors telles quelles. Une réponse à soi-même
+n'est pas retenue **à ce titre** ; elle l'est, comme tout message, si son texte porte une mention.
+Hors ce cas, ses modifications passent par la ligne 12 quel que soit leur `allowed_mentions`, la
+ligne 10 jugeant toujours leur texte. Prix : après la lecture d'un message système qui cite le
+message d'un tiers (une épingle), un callback de type 7 non inerte est refusé jusqu'à la fin du
+lancement.
+
+Limites restantes, toutes deux derrière un callback sans `with_response`, qui ne rend aucun message :
+
+- la première modification sous son jeton n'est pas connue comme celle d'une réponse ; la réponse à
+  ce `PATCH` la fait retenir, trop tard pour lui ;
+- sa création elle-même : le corps d'un callback de type 4 ne porte pas de `message_reference`, la
+  ligne 3 ne la voit donc pas, même non inerte.
+
+Le défaut `{"parse": []}` ajouté à ces routes les couvre, sauf pour une étape qui écrit son
+`allowed_mentions` ou déclare `KeepAllowedMentions`. Aucun scénario livré n'invoque une commande de
+message ; celui qui le fera demande `with_response`, ou lit `@original`, avant toute modification,
+ce que le `reviewer` contrôle sur `plan`.
 
 **Étapes.**
 
@@ -1896,8 +1930,13 @@ un message à mention laissé par un autre scénario du lancement fait refuser s
 **Tests** (`GuardExceptionTests`, aucune requête ne sort d'un refus) : la liste, par son littéral ;
 une ligne par test ; l'auteur non démontré sous chacune de ses formes (message d'un scénario
 précédent du lancement, ID capturé d'un `GET`, `author.id` autre, `webhook_id` présent, bot inconnu,
-autre salon) ; transfert et `message_reference` dupliqué ; modification non inerte d'une réponse à
-autrui refusée, d'une réponse à soi-même envoyée ; le catalogue entier passe encore la garde.
+autre salon) ; transfert et `message_reference` dupliqué ; `message_id`, `channel_id` et `type`
+répétés dans `message_reference`, valant `null`, et `message_reference` sans `message_id` ;
+modification non inerte d'une réponse à autrui refusée, **un test par forme de réponse** (racine,
+entrée de liste, `items[].message`, `resource.message`, `message`, `referenced_message`), dont la
+réponse initiale à une commande de message ; jeton retenu, puis `PATCH …/@original` non inerte
+refusé ; modification d'une réponse à soi-même envoyée, et refusée (ligne 11) quand son texte envoyé
+portait une mention ; le catalogue entier passe encore la garde.
 
 ## À implémenter
 

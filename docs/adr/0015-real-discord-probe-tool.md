@@ -1113,7 +1113,7 @@ son texte. Docs lues : `discord-api-docs` @ `391bea7`, `resources/message.mdx` (
 
    | Nature | Étapes | Ce qui est permis |
    | --- | --- | --- |
-   | Réponse à soi-même | UR-153 : 1.b et 1.c ; UR-161 : les créations avec notification de 1, 6 et 7 (§ 4) | une réponse qui notifie l'auteur du message cité, quand cet auteur est le bot (§ 2) |
+   | Réponse à soi-même | UR-153 : 1.b et 1.c ; UR-161 : 1, 6.a et 7.a, ses créations avec notification (§ 4) | une réponse qui notifie l'auteur du message cité, quand cet auteur est le bot (§ 2) |
 
    UR-153 envoie deux requêtes : 1.b sans `allowed_mentions`, le corps du point, et 1.c avec
    `replied_user: true`. `message.mdx` dit que `replied_user` « defaults to false » : un `mentions`
@@ -1134,20 +1134,21 @@ son texte. Docs lues : `discord-api-docs` @ `391bea7`, `resources/message.mdx` (
    - `allowed_mentions` est absent, ou vaut `{"parse": [], "replied_user": true}`.
    - Pas de `SUPPRESS_NOTIFICATIONS` : un bot ne reçoit pas de notification, et l'effet du drapeau
      sur `mentions` n'est pas observé (UR-164).
-3. **Modification d'une réponse : la garde de 15F, § 2 est resserrée.** Une réponse créée par la
-   run à un message dont l'auteur n'est pas démontré être le bot compte comme un message dont le
-   texte porte une mention : sa modification sans `allowed_mentions: {"parse": []}` n'est pas
-   envoyée, par `PATCH` comme par un callback de type 7. UR-161 suppose justement qu'une telle
-   modification peut remettre l'auteur cité dans `mentions`. Une réponse à soi-même n'est pas
-   concernée : la modifier ne peut rendre que le bot, et ne demande pas d'exception.
+3. **Modification d'une réponse : la garde de 15F, § 2 est resserrée.** Toute réponse que Discord
+   rend à la run, qu'elle l'ait créée ou non (la réponse initiale à une commande de message cite le
+   message visé), compte comme un message dont le texte porte une mention, sauf si l'auteur du
+   message cité est démontré être le bot : sa modification sans `allowed_mentions: {"parse": []}`
+   n'est pas envoyée, par `PATCH` comme par un callback de type 7. UR-161 suppose justement qu'elle
+   peut remettre l'auteur cité dans `mentions`. Une réponse à soi-même n'y entre pas à ce titre :
+   la modifier ne demande pas d'exception, et son texte reste jugé comme celui de tout message.
 4. **UR-161 : aucune exception pour les messages d'un humain ; une variante où le bot se cite.**
    Dans les étapes 1 à 7, le bot répond à ses propres messages. Les créations avec notification
    relèvent du § 1 ; celles sans notification partent avec `{"parse": [], "replied_user": false}`
-   (écart déclaré : le point écrit `"parse": ["users"]`) ; les modifications sont libres (§ 3) ; les
-   clics de 7 sont des gestes de l'opérateur. L'étape 1 est un préalable : si elle ne rend pas le
-   bot dans `mentions`, la suite ne part pas et la run ne tranche rien. Sinon elle tranche, pour un
-   auteur cité qui est le bot, les trois issues du point, la cible supprimée, l'`allowed_mentions`
-   explicite et le callback 7.
+   (écart déclaré : le point écrit `"parse": ["users"]`) ; les modifications partent sans exception,
+   leur texte restant jugé (§ 3) ; les clics de 7 sont des gestes de l'opérateur. L'étape 1 est un
+   préalable : si elle ne rend pas le bot dans `mentions`, la suite ne part pas et la run ne
+   tranche rien. Sinon elle tranche, pour un auteur cité qui est le bot, les trois issues du point,
+   la cible supprimée, l'`allowed_mentions` explicite et le callback 7.
 
    Restent à la main : un **témoin** avec un humain, étapes 1 à 3 du point, qui dit si la règle
    dépend de l'auteur cité ; et l'étape 8, qui écrit `@everyone` dans un texte que Discord pourrait
