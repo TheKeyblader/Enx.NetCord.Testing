@@ -71,12 +71,18 @@ internal sealed class ScenarioRunner(
             await SetupAsync(plan, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
             var selected = plan.Select(settings.Steps);
             var index = 0;
+            string? blocked = null;
             foreach (var step in selected)
             {
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
-                verdicts.Add(await RunStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false));
+                var verdict = await RunStepAsync(step, blocked, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
+                verdicts.Add(verdict);
                 gateway?.Runtime.ThrowIfFailed();
+                if (step.Precondition && verdict != Verdict.Match)
+                {
+                    blocked ??= $"not sent: the precondition step {step.Number} did not hold";
+                }
             }
         }
         catch (OperationCanceledException)
@@ -303,6 +309,7 @@ internal sealed class ScenarioRunner(
 
     private async Task<Verdict> RunStepAsync(
         ProbeStep step,
+        string? blocked,
         RunState state,
         List<CleanupItem> cleanup,
         List<string> lost,
@@ -327,6 +334,13 @@ internal sealed class ScenarioRunner(
 
         switch (step.Trigger)
         {
+            // A step a human performs keeps its own reason.
+            case var trigger when blocked is not null && trigger != StepTrigger.NotAutomated:
+                WriteInconclusive(step, blocked);
+                verdict = Verdict.Inconclusive;
+                reason = blocked;
+                ran = false;
+                break;
             case StepTrigger.Connect or StepTrigger.Disconnect or StepTrigger.Raw when gateway is null:
                 verdict = Verdict.Inconclusive;
                 reason = "this run has no Gateway transport";
@@ -370,7 +384,7 @@ internal sealed class ScenarioRunner(
                 break;
         }
 
-        if (step.Dispatches is not null && step.Trigger != StepTrigger.NotAutomated && gateway is not null)
+        if (step.Dispatches is not null && step.Trigger != StepTrigger.NotAutomated && gateway is not null && blocked is null)
         {
             if (ran)
             {

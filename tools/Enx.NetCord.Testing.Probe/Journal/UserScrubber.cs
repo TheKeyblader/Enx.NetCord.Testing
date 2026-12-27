@@ -202,16 +202,13 @@ internal sealed partial class UserScrubber
     /// </summary>
     private static string ScrubProfilePaths(string text) =>
         QuotedProfileValue()
-            .Replace(
-                text,
-                match =>
-                {
-                    var value = JsonNode.Parse(match.Groups["value"].Value);
-                    return ProfileMask(match.Groups["path"].Value, value) is { } mask
-                        ? match.Groups["before"].Value + match.Groups["path"].Value + match.Groups["separator"].Value + mask
-                        : match.Value;
-                }
-            );
+            .Replace(text, match =>
+            {
+                var value = JsonNode.Parse(match.Groups["value"].Value);
+                return ProfileMask(match.Groups["path"].Value, value) is { } mask
+                    ? match.Groups["before"].Value + match.Groups["path"].Value + match.Groups["separator"].Value + mask
+                    : match.Value;
+            });
 
     private const string ProfileFields = "username|global_name|discriminator|avatar|banner|accent_color|email|nick|display_name";
 

@@ -24,7 +24,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
     /// <inheritdoc />
     public void Describe(ScenarioBuilder scenario)
     {
-        var g2 = scenario.Guild("G2");
+        var g2 = scenario.GuildWithoutBot("G2");
         var ch2 = scenario.Channel("CH2");
         var app = scenario.Application;
         var unknown = scenario.Unknown;

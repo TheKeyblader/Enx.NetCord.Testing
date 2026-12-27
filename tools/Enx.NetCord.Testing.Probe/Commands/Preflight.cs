@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -68,6 +69,26 @@ internal static class Preflight
 
         var flags = application["flags"] is JsonValue flagValue && flagValue.TryGetValue<long>(out var f) ? f : 0;
         return new PreflightResult(user["id"]?.ToString() ?? string.Empty, user["username"]?.ToString() ?? "?", applicationId, flags, ids);
+    }
+
+    /// <summary>
+    /// Refuses the launch when the bot is not where a chosen plan needs it: a guild the plan requires that
+    /// <c>GET /users/@me/guilds</c> does not list would turn every step into a wasted request.
+    /// </summary>
+    public static void RequireGuilds(ProbeConfiguration configuration, IReadOnlyList<ProbePlan> plans, PreflightResult bot)
+    {
+        foreach (var plan in plans)
+        {
+            foreach (var key in plan.GuildsWithBot)
+            {
+                if (configuration.Get(key) is { } id && !bot.GuildIds.Contains(id))
+                {
+                    throw new ProbeRefusalException(
+                        $"the bot is not a member of ${key["Guilds:".Length..]}, which {plan.Id} needs: invite it, then run again."
+                    );
+                }
+            }
+        }
     }
 
     /// <summary>Sends a GET as the bot and returns the JSON body; throws a refusal on any failure.</summary>

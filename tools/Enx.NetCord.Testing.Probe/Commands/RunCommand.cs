@@ -71,6 +71,7 @@ internal static class RunCommand
         try
         {
             bot = await Preflight.RunAsync(session, requireWhitelist: true, cancellationToken).ConfigureAwait(false);
+            Preflight.RequireGuilds(session.Configuration, plans, bot);
             session.Runtime.Policy.AllowCaptured(bot.BotId);
             names = await GuildNamesAsync(session, plans, bot, cancellationToken).ConfigureAwait(false);
             if (plans.Any(p => p.Gateways.Count + p.RawGateways.Count > 0))
