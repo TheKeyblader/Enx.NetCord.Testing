@@ -15,6 +15,7 @@ public sealed class Ur017ScenarioTests
     private const string AfterA = "2026-12-27T10:00:00.111000+00:00";
     private const string PinnedB = "2026-12-27T10:00:02.222000+00:00";
     private const string AfterD = "2026-12-27T10:00:04.333000+00:00";
+    private const string AfterE = "2026-12-27T10:00:06.444000+00:00";
 
     private static readonly ProbePlan Scenario = ScenarioPlans.Build(new Ur017Pins());
 
@@ -35,6 +36,7 @@ public sealed class Ur017ScenarioTests
         replica.Overrides["6.l"] = Channel(PinnedB);
         replica.Overrides["6.n"] = Channel(PinnedB);
         replica.Overrides["6.t"] = Channel(AfterD);
+        replica.Overrides["6.w1"] = Channel(AfterE);
         replica.Overrides["6.z"] = Channel(AfterD);
 
         // The list of 6.i names the two messages the replica created: they are read from the requests that pinned them.
@@ -212,15 +214,17 @@ public sealed class Ur017ScenarioTests
         Assert.NotNull(Step(step).Dispatches);
     }
 
-    [Fact(Timeout = 30_000)]
-    public async Task RunAsync_TheUnpinOfTheNewSteps_DoesNotKeepTheDateOfTheDeletedPin()
+    [Theory(Timeout = 30_000)]
+    [InlineData(AfterE, "the date of the deleted pin of E is kept")]
+    [InlineData(PinnedB, "another date")]
+    public async Task RunAsync_TheUnpinOfTheNewSteps_TellsTheDateOfTheDeletedPinFromAnother(string date, string alternative)
     {
         var (harness, replica) = Replica();
-        replica.Overrides["6.z"] = Channel(PinnedB);
+        replica.Overrides["6.z"] = Channel(date);
 
         await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(RestSteps), TestContext.Current.CancellationToken);
 
-        Assert.Equal("the date of the deleted pin of E is kept, or another one", harness.AlternativeOf("6.z"));
+        Assert.Equal(alternative, harness.AlternativeOf("6.z"));
     }
 
     private static string SystemMessageOf(string id) =>

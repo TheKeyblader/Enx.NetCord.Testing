@@ -101,7 +101,7 @@ internal sealed class Ur017Pins : IProbeScenario
             "7: UR-142, on a second handle connected after its channels exist; GUILD_CREATE (7.connect) is read by the analysis in the journal, the tool cannot pick a channel of its channels array"
         );
         scenario.Deviation(
-            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,1,2 and not --steps 1,2, or the windows of dispatches are inconclusive (7 connects its own handle); 2.a needs 1.a, which pins $M (without it, 2.a unpins a message that is not pinned and shows a false instability of the order); step 3 is rerun with --steps 0,1.a,1.d,2.a,3: 3.c needs the system message, and 2.a unpins $M, or the 250th pin of 3.b is refused"
+            "a partial rerun (--steps) must include 0, which connects the bot: --steps 0,1,2 and not --steps 1,2, or the windows of dispatches are inconclusive (7 connects its own handle); 2.a needs 1.a, which pins $M (without it, 2.a unpins a message that is not pinned and shows a false instability of the order); step 3 is rerun with --steps 0,1.a,1.d,2.a,3: 3.c needs the system message, and 2.a unpins $M, or the 250th pin of 3.b is refused; group 6 is rerun as a whole (--steps 0,6), its steps build on each other"
         );
     }
 
@@ -480,6 +480,12 @@ internal sealed class Ur017Pins : IProbeScenario
             .ExpectDispatches(bot, window => Pin(scenario, window.Scope(channel), newer, PinsUpdate()));
 
         scenario
+            .Step("6.w1", "read the channel: last_pin_timestamp after E")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .Capture("last_pin_timestamp", out var afterE)
+            .Expect(Expect.Status(200).WithBody("last_pin_timestamp", Json.Present));
+
+        scenario
             .Step("6.x", "delete E, the newest pin")
             .Rest(HttpMethod.Delete, $"/channels/{channel}/messages/{newer}")
             .Expect(Expect.Status(204))
@@ -501,10 +507,8 @@ internal sealed class Ur017Pins : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("last_pin_timestamp", Json.Is(afterD))
-                    .Or(
-                        "the date of the deleted pin of E is kept, or another one",
-                        Expect.Status(200).WithBody("last_pin_timestamp", Json.Present)
-                    )
+                    .Or("the date of the deleted pin of E is kept", Expect.Status(200).WithBody("last_pin_timestamp", Json.Is(afterE)))
+                    .Or("another date", Expect.Status(200).WithBody("last_pin_timestamp", Json.Present))
                     .Or("the key is gone with a pin left", Expect.Status(200).WithBody("last_pin_timestamp", Json.Absent))
                     .Or("last_pin_timestamp null", Expect.Status(200).WithBody("last_pin_timestamp", Json.Null))
             )

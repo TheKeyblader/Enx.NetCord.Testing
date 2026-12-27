@@ -56,7 +56,7 @@ internal sealed class Ur039GatewaySession : IProbeScenario
             "added to the point: 4.f (UR-136, A identifies again after it was dispossessed), 4.g, 4.h and 4.m (sends on a dispossessed connection), 4.j, 4.k, 4.i and 4.l (RESUMEs on a bound connection and the session it leaves), 7.c to 7.e (a seq that is not an integer, is negative or is absent), 12.c to 12.j (UR-095 and the badly typed fields), 14 (UR-133, a binary message) and 15 (UR-083, large_threshold); 12.a is the \"token\": 1 case of 12.c"
         );
         scenario.Deviation(
-            "4 is run in the order it is listed: 4.j (the wrong token, on a connection that is still bound) comes before 4.i, which takes the session of B"
+            "4 is run in the order it is listed: 4.j (the wrong token, on a connection that is still bound) comes before 4.i, which takes the session of B; on the expected path 4.j has already detached that session from F, so 4.i resumes a detached session from a bound connection"
         );
         scenario.Deviation(
             "4: the wait of 60 s of the run of 2026-12-27 (4.d, 4.e) is gone: the late INVALID_SESSION that Discord sends to a dispossessed connection has no known cause and is not modelled, so 4.f identifies at once"

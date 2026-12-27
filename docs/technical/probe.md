@@ -1136,7 +1136,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
-| UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c et 2.d si 2.b n'est pas `match` ; 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 2.d et 3.b n'ont jamais été observées. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
+| UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c et 2.d si 2.b n'est pas `match` ; 3.0, 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.0 si `$Join` n'est pas un salon de `$G1` ; 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 2.d et 3.b n'ont jamais été observées. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
@@ -1147,14 +1147,21 @@ se relance avec `--steps 4,7.a,7.e` : 3 `IDENTIFY` (4.a, 4.f, 7.a).
 
 **Ordre de l'étape 4.** Les numéros ne suivent pas l'ordre : 4.a, 4.b, 4.c, 4.f, 4.g, 4.h, 4.m,
 4.j, 4.k, 4.i, 4.l. 4.j (jeton faux) passe avant 4.i pour que F soit encore liée à la session de
-B. Extrapolations du fake que l'étape vise : une connexion dépossédée accepte op 4, 8, 31 et 43
-sans effet (4.m) ; un `RESUME` refusé sur une connexion liée répond op 9 `d: false` sans close
-(4.j) et lui retire sa session (4.k attend 4003 sur un op 3) ; la session qu'une connexion laisse
-en reprenant une autre reste reprenable (4.l, celle de A que W tenait). 4.f ne répond à UR-136
-que pour un `IDENTIFY` sans op 9 préalable.
+B. Sur le chemin attendu, 4.j a déjà détaché cette session de F : 4.i reprend donc une session
+**détachée** depuis une connexion liée. Extrapolations du fake que l'étape vise : une connexion
+dépossédée accepte op 4, 8, 31 et 43 sans effet (4.m) ; un `RESUME` refusé sur une connexion liée
+répond op 9 `d: false` sans close (4.j) et lui retire sa session (4.k attend 4003 sur un op 3) ; la
+session qu'une connexion laisse en reprenant une autre reste reprenable (4.l, celle de A que W
+tenait). Le verdict de 4.m prouve seulement qu'aucun close ne suit les quatre commandes (op 11
+reçu), pas qu'elles sont sans effet : les dispatchs sautés avant l'op 11 sont à lire (`skipped` du
+journal). 4.f ne répond à UR-136 que pour un `IDENTIFY` sans op 9 préalable.
 
 **Dépendances.** 4.g, 4.h, 4.m et 4.l dépendent de la session que 4.f ouvre : si A ne l'obtient
-pas, elles sont `inconclusive`. 4.i suppose que W est lié (4.g). 7.d reprend la session de 7.c :
+pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` ne
+vaut que pour les étapes REST, `Precondition` arrêterait tout le reste du scénario) ; l'analyse
+écarte, quel que soit leur verdict : 4.j si 4.b n'est pas `match`, 4.h et 4.m si 4.g ne l'est pas,
+4.l si 4.i ne l'est pas. Si 4.h reçoit « late INVALID_SESSION », écarter aussi 4.m, sur la même
+connexion. 7.d reprend la session de 7.c :
 si Discord la termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 7.e envoie le
 `RESUME` sans `seq`, puis le même avec `seq` sur la même connexion : ce second échange est le
 contrôle, sans `RESUMED` le refus ne prouve rien. 15 lit `large` sur le premier `GUILD_CREATE`,
@@ -1174,13 +1181,14 @@ se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
 | --- | --- | --- |
 | `--steps 0,1,2` | idempotence, pin et dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
 | `--steps 0,4` | pins et typing d'une catégorie (muette) et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
-| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, date gardée après suppression, relecture après le dépin (6.q), recalcul après un dépin (6.r à 6.z) ; salon à part, 3.b le remplirait | 1 salon, 5 messages |
+| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, date gardée après suppression, relecture après le dépin (6.q), recalcul après un dépin (6.r à 6.z, où 6.w1 relève la date du pin de E pour que 6.z distingue « la date de E est gardée » d'une autre) ; salon à part, 3.b le remplirait. Le groupe 6 se relance **en entier** : ses étapes s'enchaînent | 1 salon, 5 messages |
 | `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
 
 **Ordre `MESSAGE_UPDATE` / `CHANNEL_PINS_UPDATE`.** Discord n'en a pas de stable (observé le
 2026-12-27) et une fenêtre n'attend qu'un ordre (`DispatchExpectation.Ordered`) : chaque étape de
 pin ou de dépin n'en contrôle donc qu'**un**, et les deux ordres réels sont `match`. Pin, suivi du
 message système : `MESSAGE_UPDATE` à 1.a, 6.c et 6.s, `CHANNEL_PINS_UPDATE` à 2.c, 6.g et 6.w.
+7.j (pin, sans contrôle du message système) : `MESSAGE_UPDATE`.
 Dépin : `MESSAGE_UPDATE` à 1.c et 7.k, `CHANNEL_PINS_UPDATE` (et sa date) à 2.a, 6.p et 6.y. L'ordre
 observé se lit dans `observed_text` ; la présence des deux dispatchs d'un **même** geste n'est pas
 contrôlée par le verdict.
@@ -1229,8 +1237,10 @@ autre bot (UR-079 3.b). UR-089 2 attend `MESSAGE_REACTION_ADD` sans `burst_color
 (voir « Attendus des emojis et stickers ») ; ce que le point supposait avant est nommé
 `FormerHypothesis`.
 
-**UR-153 3** ne répond qu'à un message que 3.a a lu de type 7 (`CaptureIfMatched`) : sinon 3.a est
-`mismatch` (alternative qui le dit) et rien n'est envoyé. Une réponse acceptée est supprimée.
+**UR-153 3** lit d'abord `$Join` (3.0) : 3.a et 3.b ne partent que si c'est un salon de `$G1`
+(`guild_id`), leur chemin portant l'ID que 3.0 capture (`CaptureIfMatched`). 3.b ne répond qu'à un
+message que 3.a a lu de type 7 : sinon 3.a est `mismatch` (alternative qui le dit) et rien n'est
+envoyé. Une réponse acceptée est supprimée.
 
 UR-011, étapes ajoutées : 0.e envoie deux pièces jointes pour 4.c ; 7.j et 7.k départagent les
 fenêtres de `after` (curseur éloigné, `limit=3`) ; 11 déroule UR-129 ; 12.a envoie un corps **JSON**

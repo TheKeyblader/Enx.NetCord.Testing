@@ -9,7 +9,15 @@ public sealed class Ur153ScenarioTests
 {
     private static readonly ProbePlan Scenario = ScenarioPlans.Build(new Ur153Replies());
 
+    private const string JoinChannel = "200000000000000007";
+
     private static ProbeStep Step(string number) => Scenario.Steps.Single(s => s.Number == number);
+
+    private static ProbeConfiguration WithJoinChannel() =>
+        ProbeConfiguration.FromPairs([
+            .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Channels:Join", JoinChannel),
+        ]);
 
     [Fact]
     public void Catalog_HoldsUr153()
@@ -56,7 +64,23 @@ public sealed class Ur153ScenarioTests
         Assert.True(outcome.Completed, outcome.AbortReason);
         var verdicts = harness.Verdicts();
         Assert.All(new[] { "1.a", "2.a", "2.b", "2.c", "2.d" }, step => Assert.Equal("match", verdicts[step]));
-        Assert.All(new[] { "3.a", "3.b" }, step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.All(new[] { "3.0", "3.a", "3.b" }, step => Assert.Equal("inconclusive", verdicts[step]));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task RunAsync_WithAJoinChannelOfAnotherGuild_ReadsNoMessageAndSendsNothing()
+    {
+        var configuration = WithJoinChannel();
+        var replica = new PlanReplica(Scenario, configuration);
+        replica.Overrides["3.0"] = Replies.Json(200, $$"""{"id":"{{JoinChannel}}","guild_id":"100000000000000009"}""");
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        var outcome = await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        var verdicts = harness.Verdicts();
+        Assert.Equal(("mismatch", "inconclusive", "inconclusive"), (verdicts["3.0"], verdicts["3.a"], verdicts["3.b"]));
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "3.a" or "3.b");
     }
 
     [Theory(Timeout = 30_000)]
@@ -64,10 +88,7 @@ public sealed class Ur153ScenarioTests
     [InlineData(0, "mismatch", "inconclusive")]
     public async Task RunAsync_WithAJoinChannel_RepliesOnlyToAJoinMessage(int type, string read, string reply)
     {
-        var configuration = ProbeConfiguration.FromPairs([
-            .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
-            new("Channels:Join", "200000000000000007"),
-        ]);
+        var configuration = WithJoinChannel();
         var replica = new PlanReplica(Scenario, configuration);
         replica.Overrides["3.a"] = Replies.Json(200, $$"""[{"id":"600000000000000008","type":{{type}}}]""");
         var harness = ScenarioHarness.Create(replica.Answer, configuration);

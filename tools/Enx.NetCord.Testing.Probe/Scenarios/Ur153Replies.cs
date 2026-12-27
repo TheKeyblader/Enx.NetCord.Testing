@@ -20,7 +20,8 @@ internal sealed class Ur153Replies : IProbeScenario
     /// <inheritdoc />
     public void Describe(ScenarioBuilder scenario)
     {
-        var channel = scenario.TempTextChannel(scenario.Guild("G1"), "ur153", replaces: "CH1");
+        var guild = scenario.Guild("G1");
+        var channel = scenario.TempTextChannel(guild, "ur153", replaces: "CH1");
         var first = scenario.TempMessage(channel, "probe ur153 a");
         var joins = scenario.OptionalChannel("Join");
 
@@ -112,10 +113,17 @@ internal sealed class Ur153Replies : IProbeScenario
             .Observe("errors tree", "errors")
             .Observe("message reference", "message_reference");
 
+        // The reply goes out in a channel that the run did not create: it is shown to be one of $G1 before anything is read there.
+        scenario
+            .Step("3.0", "read $Join: a channel of $G1")
+            .Rest(HttpMethod.Get, $"/channels/{joins}")
+            .CaptureIfMatched("id", out var joinsOfG1)
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(joins)).WithBody("guild_id", Json.Is(guild)));
+
         // Captured only when it is a join message: a reply to anything else would be a message under someone's own.
         scenario
             .Step("3.a", "read the newest message of $Join: a join message (type 7)")
-            .Rest(HttpMethod.Get, $"/channels/{joins}/messages")
+            .Rest(HttpMethod.Get, $"/channels/{joinsOfG1}/messages")
             .Query("limit", "1")
             .CaptureIfMatched("[0].id", out var join)
             .Expect(
@@ -127,12 +135,12 @@ internal sealed class Ur153Replies : IProbeScenario
 
         scenario
             .Step("3.b", "reply to the join message (type 7)")
-            .Rest(HttpMethod.Post, $"/channels/{joins}/messages")
+            .Rest(HttpMethod.Post, $"/channels/{joinsOfG1}/messages")
             .Json(
                 $$$"""{"content": "probe ur153 e", "message_reference": {"message_id": {{{join}}} }, "allowed_mentions": {"parse": []} }"""
             )
             .CaptureIfCreated("id", out var reply)
-            .Cleanup(HttpMethod.Delete, $"/channels/{joins}/messages/{reply}")
+            .Cleanup(HttpMethod.Delete, $"/channels/{joinsOfG1}/messages/{reply}")
             .Expect(
                 Refused()
                     .Or("accepted", Accepted(join))
