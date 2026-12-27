@@ -232,6 +232,9 @@ internal sealed class Ur900Example : IProbeScenario
   `CaptureEach`, `Capture` d'un échange brut), `ShardGuild` (`GuildOnShard(shard, of)` : première
   guilde de la liste blanche dont le bot est membre et qui tombe sur ce shard, résolue à
   l'exécution).
+- Le libellé d'une capture est le nom de la variable ; un troisième argument de `Capture` le
+  remplace. C'est la seule phrase qu'un scénario peut mettre dans la raison des étapes qui en
+  dépendent (`{…} has no value: …`), ce que fait UR-011 0.b pour le message de l'opérateur.
 - `ProbeRoute` : chaîne interpolée dont les trous n'acceptent que `Ref` et `SecretRef` ;
   `ProbeRoute.From(…)` pour un segment encodé. `Validate` refuse un segment littéral fait de
   chiffres.
@@ -734,12 +737,12 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé montre `<profile avatar>`, le hash reste dans le JSONL |
-| UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0) ; 24.g, alternative « a bot cannot create a media channel (observed, UR-010) ». Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
+| UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
-| UR-010 | dans une guilde sans NEWS : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 4, 7.f à 7.j, 7.m (forum et media absents) | 0.a, 0.b, 0.d, 0.e (alternatives « guild without … ») ; 1.b si la guilde a NEWS |
-| UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») ; 5, 10.a, 10.b (alternative « current fake », voir « Attendus d'ordre… ») |
-| UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-010 | 4 (le bot ne crée pas de salon media, refus de 0.e, même dans la `$G1` actuelle). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | 0.e (alternative « a bot cannot create a media channel (observed, UR-010) ») ; 1.b si la guilde a NEWS. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») |
+| UR-011 | 4.c et 12.b (multipart, MP-04C), 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 7.j, 7.k, 10.c à 10.e, 11 et 12.a n'ont jamais été observés |
+| UR-014 | 9.l (emoji d'une autre guilde : aucune clé de configuration n'en désigne) et 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
@@ -780,8 +783,26 @@ le niveau à remettre sont dans la réponse de 22.a au journal ; seul le niveau 
 Sauf mention contraire ci-dessus, les attendus des étapes 14 à 24 sont des hypothèses du fake, pas des observations.
 UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé) et nomme « CHANNEL_PARENT_INVALID
 (current fake, before PAR-REST-02A) ».
-UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et
-son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
+
+UR-014 : le `10014` du fake vaut 400 au `PUT` (observé) et 404 au `GET` et aux `DELETE`
+(hypothèse, UR-072) : les étapes 9.a à 9.d attendent 404 et nomment 400 ; 9.e à 9.h attendent que
+le message inconnu passe avant la forme de l'emoji (`10008`).
+
+UR-011, étapes ajoutées : 7.j et 7.k départagent les fenêtres de `after` (curseur éloigné,
+`limit=3`) ; 11 déroule UR-129 ; 12.a déroule UR-159 avec un corps **JSON** de 26 214 446 octets
+(25 Mio de `content` et l'enveloppe), faute de multipart. `plan` l'affiche `<'a' x 26214400>`
+(`PlanRenderer.Abbreviate`), le journal le tronque (`BodySanitizer` : `truncated`, `length`, les
+1 024 premiers caractères). UR-160 est aux étapes 11.a et 11.b d'UR-014.
+
+**Lire 12.a.** Un 404 sur un corps JSON ne prouve pas l'ordre pour un envoi multipart : UR-159
+reste ouvert jusqu'à 12.b (MP-04C). Un refus en amont peut couper la connexion pendant l'envoi :
+l'étape est alors `inconclusive` avec la raison `network error: …` (`HandlerRestTransport`),
+indice de ce refus. Un envoi de plus de 30 s (`AttemptTimeout`) la rend `inconclusive` avec
+`timeout: …`.
+
+Relances ciblées : `--steps 0,7,10` (UR-011, ce que la première exécution laissait ouvert),
+`--steps 11` (UR-129), `--steps 12` (UR-159) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140),
+`--steps 11` (UR-160).
 
 ### Effets qui restent après un run (MP-02A)
 
@@ -799,29 +820,31 @@ UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le memb
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 
-Les routes de messages et de réactions n'ont pas de `RouteScope` avant PAR-ERR-03C et
-PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour huit
-étapes, l'attendu principal est la cible de l'amendement 05C de l'ADR 0005 et l'alternative
-nommée `<libellé> (current fake, before PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) ou, pour les
-routes `/guilds/{guild_id}`, `… before PAR-ERR-03D)` (`ScenarioLabels.CurrentFakeGuild`) est ce que
-le fake répond aujourd'hui.
+Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 
-| Étape | Attendu principal (05C) | Alternative « current fake » |
+| Aide | Libellé | Sens |
 | --- | --- | --- |
-| UR-011 5 | 404 `10003` (E1) | 400 `50006` |
-| UR-011 10.a | 403 `50001` (E1) | 400 `50006` |
-| UR-011 10.b | 404 `10003` (E4, query) | 400 `50035` |
-| UR-014 7 | 404 `10003` (E1) | 404 `10014` |
-| UR-014 8.b | 404 `10003` (E7) | 400 `50035` |
-| UR-001 9.a | 404 `10004` (E2) | 400 `50035` (03D) |
-| UR-001 9.b | 404 `10004` (E2) | 400 `50035` (03D) |
-| UR-001 9.c | 403 `50001` (E2) | 400 `50035` (03D) |
+| `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, que l'observation a fait changer |
+| `CurrentFakeUntil(label, task)` | `… (current fake, before PAR-…)` | réponse actuelle du fake, l'attendu principal étant une observation qu'il ne suit pas encore |
+| `CurrentFakeGuild(label)` | `… (current fake, before PAR-ERR-03D)` | routes `/guilds/{guild_id}`, sans `RouteScope` |
 
-Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation, et
-PAR-ERR-03C/D **doit changer le fake** ; un résultat égal à l'alternative « current fake »
-dit que l'extrapolation E1/E4/E7 est fausse et que le fake actuel est juste (corriger
-l'amendement 05C, pas le fake). Ces étapes sont des `mismatch` nommés tant que le fake n'est pas
-changé : attendu, pas une régression. Une fois PAR-ERR-03C/D livrés, retirer le suffixe.
+Depuis PAR-ERR-03C, les routes sous `/channels/{channel_id}` jugent la forme du chemin et de la
+query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'ancien étant nommé
+`FormerFake`. Restent en avance sur le fake :
+
+| Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
+| --- | --- | --- | --- |
+| UR-001 9.a, 9.b | 404 `10004` (E2) | 400 `50035` | PAR-ERR-03D |
+| UR-001 9.c | 403 `50001` (E2) | 400 `50035` | PAR-ERR-03D |
+| UR-008 2.c | `50035` `CHANNEL_PARENT_INVALID_PARENT` (observé) | `50035` `CHANNEL_PARENT_INVALID` | PAR-REST-02A |
+| UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
+| UR-004 24.g, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | aucune |
+
+UR-010 0.e attend encore le 201 du fake, avec le refus observé en alternative (MP-UR001B).
+
+Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation ou
+l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
+dit qu'elle est juste. À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
 
 Deux écarts du **point lui-même** avec le fake, écrits chacun dans le sens de ce que le point dit du
 fake. UR-009 6.b : le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
@@ -871,7 +894,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
   `POST /users/@me/channels` vers un `Users:*`, avec le premier scénario qui écoute un DM ; ne
   pas apprendre de salon d'une frame envoyée (`inbound: false`).
 - **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d,
-  UR-001 7, UR-023 2), pièce jointe d'UR-011 4.c. Deux étapes que la **garde** (ADR 0015, § 7) interdit
+  UR-001 7, UR-023 2), pièce jointe d'UR-011 4.c et envoi multipart d'UR-011 12.b. Deux étapes que la **garde** (ADR 0015, § 7) interdit
   à l'outil et qu'un geste humain seul peut faire : UR-003 2.b (`POST /users/@me/channels` vers le bot
   lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire). Les
   autoriser demande un amendement de l'ADR 0015 (l'`architect`), non un changement de code.
@@ -888,7 +911,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
   | État de départ | en partie | `$G1`, `$CH1`, `$G2` sans le bot, opérateur : `discord.Seed` ; le reste d'une vraie guilde n'est pas reproduit |
   | Attentes réelles | oui | une étape `Wait` avance le `TimeProvider` du fake |
   | Gestes humains | au cas par cas | une traduction par type de geste (`discord.Interactions…`, `guild.RemoveMember(…)`) |
-  | Dispatchs | pas avant M3-10 | le journal des frames du fake est interne |
+  | Dispatchs | oui | `discord.Recorded.GatewayFrames` (public depuis M3-10A, jetons masqués) après `discord.Gateway.FlushAsync()` ; il faut un client Gateway connecté au fake |
 
   Coût : un transport REST vers le fake derrière `IProbeRestTransport`, un traducteur des
   prérequis vers le seed, un normalisateur (horodatages, en-têtes de quota).
