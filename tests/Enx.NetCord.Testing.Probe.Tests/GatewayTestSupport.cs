@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Gateways;
@@ -435,11 +436,12 @@ internal static class TestWait
 
     public static async Task UntilAsync(Func<bool> condition)
     {
-        for (var i = 0; i < 400 && !condition(); i++)
+        var started = Stopwatch.GetTimestamp();
+        while (!condition() && Stopwatch.GetElapsedTime(started) < Guard)
         {
-            await Task.Delay(5, CancellationToken.None);
+            await Task.Yield();
         }
 
-        Assert.True(condition(), "the condition did not become true");
+        Assert.True(condition(), $"the condition did not become true within {Guard.TotalSeconds} s");
     }
 }

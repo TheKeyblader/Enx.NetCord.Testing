@@ -511,8 +511,10 @@ jq 'select(.kind=="run.end") | .identify'
   (le test d'architecture échoue, commentaires et chaînes exceptés). Le transport REST se simule par
   `HttpMessageInvoker` + `StubHandler` ; `ProbeConfiguration.FromPairs` remplace toute source de configuration ;
   les IDs de `Ids` et les jetons de `FakeTokens` sont synthétiques.
-- **Temps** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente REST (429, pacing, `Wait`). Avec un
-  socket scripté, `VirtualTimeTask.CompleteRealAsync(tâche, transports.World)` (ce que fait `GatewayFixture.RunAsync`) :
+- **Temps** : `DelayClock` + `time.CompleteAsync(tâche)` pour toute attente REST (429, pacing, `Wait`) : l'horloge
+  n'avance que pour finir un `Task.Delay` de l'outil. Un délai d'expiration (`CancellationTokenSource`) ne la fait pas
+  avancer : attends que le serveur simulé soit bloqué, puis `time.Advance`. Aucune aide ne compte des tours : un
+  garde-fou de test est une durée réelle (`Stopwatch`). Avec un socket scripté, `VirtualTimeTask.CompleteRealAsync(tâche, transports.World)` (ce que fait `GatewayFixture.RunAsync`) :
   l'horloge n'avance que quand l'outil a traité tout ce que le serveur a dit. Le serveur scripté répond **dans l'envoi**
   du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
   le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.

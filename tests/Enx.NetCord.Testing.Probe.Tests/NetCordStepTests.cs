@@ -167,7 +167,7 @@ public sealed class NetCordStepTests
         CancellationToken? interrupt = null
     )
     {
-        var time = new FakeTimeProvider();
+        var time = new DelayClock();
         var journal = new MemoryJournal(time: time);
         IJournal writer = journalFails is null ? journal.Writer : new FlakyJournal(journal.Writer, journalFails);
         var configuration = Ids.Configuration();
