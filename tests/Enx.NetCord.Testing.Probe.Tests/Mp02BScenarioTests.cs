@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028", "UR-030", "UR-048"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -260,6 +260,31 @@ public sealed partial class Mp02BScenarioTests
         Assert.Equal("accepted", harness.AlternativeOf("1"));
         Assert.Contains(harness.Transport.Requests, r => r.IsCleanup && r.Body == """{"communication_disabled_until":null}""");
         Assert.Contains(harness.Transport.Requests, r => r.IsCleanup && r.Path.StartsWith("/invites/", StringComparison.Ordinal));
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    // --- UR-048 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Ur048_ThePutsOfTheListComeLast_AndTheCreationsAreDeclared()
+    {
+        var plan = PlanOf("UR-048");
+
+        Assert.Equal(["7.a", "7.b", "7.c", "7.d"], plan.Steps.TakeLast(4).Select(s => s.Number));
+        Assert.Contains(plan.DeclaredCosts, c => c is QuotaCost { Amount: 24 });
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("REPLACES", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur048_WithoutStep7_TheListOfG1IsNeverReplaced()
+    {
+        var steps = PlanOf("UR-048").Steps.Select(s => s.Number).Where(n => !n.StartsWith("7.", StringComparison.Ordinal)).ToList();
+
+        var (harness, outcome) = await RunAsync("UR-048", steps: steps);
+
+        Assert.DoesNotContain(harness.Transport.Requests, r =>
+            r.Method == HttpMethod.Put && r.Path.EndsWith($"/guilds/{Ids.G1}/commands", StringComparison.Ordinal)
+        );
         Assert.Empty(outcome.CleanupFailures);
     }
 

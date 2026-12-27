@@ -35,7 +35,7 @@ modifié) ; le journal la porte.
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017, UR-019,
 UR-023, UR-024, UR-025, UR-027,
-UR-028, UR-030, UR-039.
+UR-028, UR-030, UR-039, UR-048.
 
 ## Commandes
 
@@ -630,7 +630,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048), `Ur039ScenarioTests` (serveur scripté aux règles du fake) |
 
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
@@ -677,6 +677,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : la garde refuse), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
 | UR-028 | 0.b et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
 | UR-030 | aucun ; le bot a `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE` | aucun connu |
+| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, la limite de 15 arrive plus tôt (alternative de 5.x) |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
@@ -726,6 +727,7 @@ UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le memb
 | UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles) : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés ; 2 lèverait un ban posé à la main avant le run | observation « roles before the run » de 0.c |
 | UR-028 | un surnom que `$Second` avait avant le run est **retiré** (3.b pose `probe-nick-…`, le nettoyage met `null`) ; le rôle créé est supprimé, le timeout de cinq minutes levé (un timeout antérieur aussi) | observation « nickname before the run » de 0.a |
 | UR-030 | aucun si le timeout est refusé. S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`) | — |
+| UR-048 | les commandes du run sont supprimées ; **7.c remplace la liste des commandes de `$G1`** (`PUT`) : celles que le run n'a pas créées sont supprimées et pas remises (`--steps 0,1,2,3,4,5,6,8,9` l'évite) ; 24 créations du quota de 200 par jour et par guilde | observation « commands before the run » de 0.a |
 | UR-025 | **le bot quitte `$G1`** (5.a) : le réinviter à la main, avec ses permissions et son rôle, avant tout autre scénario ; `--steps 0,1,2,3,4,6,7` l'évite. 4.a quitte `$G2` si le bot y est | — (l'outil ne peut pas réinviter un bot) |
 
 **Une date relative au run.** Un plan est statique : il ne peut pas écrire « maintenant + 5

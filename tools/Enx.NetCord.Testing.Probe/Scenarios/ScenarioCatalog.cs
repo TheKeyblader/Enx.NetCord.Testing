@@ -29,6 +29,7 @@ internal sealed class ScenarioCatalog
             new Ur027Bans(),
             new Ur028MembersSearch(),
             new Ur030SelfTimeout(),
+            new Ur048ApplicationCommands(),
             new Ur039GatewaySession(),
         ]);
 
