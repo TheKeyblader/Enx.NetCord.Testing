@@ -504,8 +504,38 @@ reste du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name
   parent. Le fake ne modélise ni `sku_id` ni `application_id` : les fournir ne change pas le refus
   (extrapolation).
 - Les fonctionnalités de guilde ne sont pas modélisées : le fake se comporte comme une guilde sans
-  `NEWS` pour la conversion, mais crée un salon d'annonces ou un stage dans toute guilde. À
-  implémenter (M4-REST-10, après `M4-ADR-10`) : contrôles par `features`.
+  `NEWS` pour la conversion, mais crée un salon d'annonces, un stage ou un salon media dans toute
+  guilde. À implémenter (M4-REST-10) : section suivante.
+
+### Types selon les fonctionnalités de la guilde — à implémenter (M4-REST-10)
+
+Décision : [ADR 0018](../adr/0018-guild-features.md), § 3. Contrôles de l'appelant `Bot`, dans l'opération
+d'état (phase 2, un refus à la fois) ; le seed n'y est pas soumis. Modèle et consignes d'état :
+[`state.md`](state.md), « Fonctionnalités de la guilde ». Dans une guilde sans fonctionnalité, les lignes
+`PATCH` du tableau ci-dessus ne changent pas (« (0,) », E18).
+
+| Cas | Réponse | Statut |
+| --- | --- | --- |
+| création, type 5, guilde sans `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}. » : **accolades**, les dix valeurs sans 5 | message observé (UR-010) ; rang : F3 |
+| création, type 13, guilde sans `COMMUNITY` | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | observé (UR-010) ; F1 |
+| création, type 16, toute guilde | 400 `50024`, sans arbre `errors` | observé sans fonctionnalité, puis avec `COMMUNITY` et `NEWS` (UR-010) ; F2 |
+| création, type 5 avec `NEWS`, type 13 avec `COMMUNITY` | 201 | observé avec les deux fonctionnalités ensemble ; F1 |
+| création, type 15, toute guilde | 201 | observé dans les deux guildes (UR-010) |
+| `PATCH`, salon texte, `type` 5, guilde avec `NEWS` | 200, converti, slowmode gardé ; le retour en 0 puis en 5 aussi | observé (UR-010, 1, 9.d, 9.e) |
+| `PATCH`, salon texte, tout autre type des dix valeurs, guilde avec `NEWS` | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | observé pour 14 (UR-010, 7.k) ; autres valeurs : extrapolation |
+
+La liste entre accolades est une forme de plus que le tuple de `FormatChoices` : une aide de `FormValidation`
+l'écrit (valeurs croissantes, séparées par `, `), aucun handler ne compose le message. Le refus d'état ne porte
+pas de `Choices` : `DiscordError` compose la liste depuis `ChannelValidators.GuildChannelTypes` moins 5
+([`state.md`](state.md), « Fonctionnalités de la guilde »).
+
+| | Hypothèse | Statut | Point |
+| --- | --- | --- | --- |
+| F1 | `NEWS` seule ouvre le type 5 (création et conversion) ; `COMMUNITY` seule ouvre le type 13 | lecture de `guild.mdx` et `channel.mdx` ; observées seulement ensemble | UR-010 ; point à ouvrir (rapport M4-ADR-10) |
+| F2 | aucune fonctionnalité que le fake connaît n'ouvre le type 16 au bot | refus observé dans deux guildes ; ce qui l'ouvre : ni documenté ni observé | UR-010 ; point à ouvrir |
+| F3 | le refus du type 5 est de phase 2, seul, au rang des types 6, 14 et 21 : après la forme, l'accès et les 500 salons, avant le parent. `{"name":"","type":5}` rend donc `name` seul | extrapolation : une liste qui dépend de la guilde lit l'état | point à ouvrir |
+| F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | point à ouvrir |
+| F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
 ## `parent_id`
 

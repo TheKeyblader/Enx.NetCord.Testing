@@ -741,9 +741,10 @@ annonces de l'état reste couverte par les tests d'état en `Fixture`. C'est un 
 l'appelant, pas un invariant : le seed crée un salon d'annonces dans toute guilde, et la création
 d'un type 5 par REST reste permise.
 
-À implémenter (M4-REST-10, après l'ADR `M4-ADR-10`) : `HasNewsFeature` lit les `features` de la
-guilde ; la création des types 5 et 13 par le bot est contrôlée de la même façon. Ne pas ajouter
-de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette tâche.
+À implémenter (M4-REST-10, [ADR 0018](../adr/0018-guild-features.md)) : `HasNewsFeature` lit les
+fonctionnalités de la guilde, et la création des types 5, 13 et 16 par le bot est contrôlée au même
+endroit. Consignes : « Fonctionnalités de la guilde », plus bas. Avec `NEWS`, les deux sens de la
+conversion aboutissent par REST ; sans elle, rien de ce qui précède ne change.
 
 ### `DeleteChannel(caller, channelId)`
 
@@ -1151,6 +1152,61 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   membre et de commande l'utilisent ; les entrées de salon portent plutôt un indicateur `ChangeX` à côté de la
   valeur (« Champs et blocs »). Un champ où `null` veut dire « inchangé » reste un `int?` ou une chaîne
   nullable : NetCord n'envoie jamais `null`, et ce cas se teste par une requête brute.
+
+### Fonctionnalités de la guilde — à implémenter (M4-REST-10)
+
+Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Rien n'est livré : toute guilde rend
+`features: []`. Réponses REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Types selon les
+fonctionnalités de la guilde ».
+
+- **Modèle.** `GuildEntity.Features` et `GuildSnapshot.Features` : un `EquatableArray<string>` sans doublon, dans
+  l'ordre donné, vide par défaut. `CreateGuildInput.Features` le pose dans le commit de `CreateGuild` (le
+  `GuildCreated` le porte). Hors de `GuildSettings` : `PATCH /guilds/{guild_id}` ne le change pas, `features` y
+  reste validé puis ignoré (M4-REST-10D).
+- **`SetGuildFeatures(guildId, features)`**, sans `StateCaller`, comme `CreateGuild` : le seed seul l'appelle, et
+  `Architecture/RestIsolationTests` l'interdit à `Rest/`. Guilde inconnue : `UnknownGuild`. La comparaison se fait
+  **en ensemble** : égal à l'ensemble courant, rien n'est écrit (l'ordre stocké reste) ni publié ; sinon la liste
+  est remplacée et **un** `GuildUpdated` publié. Aucun salon n'est touché, aucun ID alloué.
+- **Une seule lecture**, `HasFeature(guild, name)` (comparaison ordinale), et deux règles qui la consultent, les
+  seuls endroits où un salon dépend de la guilde : `CanBecome` (inchangée, `HasNewsFeature` lit désormais
+  l'ensemble) et `CanCreate(caller, guild, kind)`, vraie pour `Fixture` ; pour `Bot`, fausse pour
+  `GuildAnnouncement` sans `NEWS`, `GuildStageVoice` sans `COMMUNITY`, et toujours pour `GuildMedia`.
+- **`CreateGuildChannel`** : `CanCreate` se juge au rang du type, après les refus des types 6, 21 et 14, avant le
+  parent. Type 5 : un `StateFailureKind` **propre** (nom indicatif : `AnnouncementChannelRequiresNews`), **sans
+  `Choices`** ; types 13 et 16 : `CannotExecuteOnChannelType`. C'est `DiscordError` qui compose la liste du type
+  5, depuis `ChannelValidators.GuildChannelTypes` moins 5, entre accolades : `State/` ne dépend pas de `Rest/` et
+  ne connaît pas cette liste, qui est un fait du fil.
+- **Projections** : `GuildWire` (guilde et preview, donc `GUILD_CREATE` et `GUILD_UPDATE` par
+  `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`), `InviteWire` et `InteractionWire` (guilde d'une
+  interaction) écrivent aujourd'hui `Features = []` : chacun rend la liste du snapshot. `GuildProjection` la
+  porte pour le cache de NetCord.
+- **Seed** (`SeedGuard`, avant l'état) : liste nulle pour `SetFeatures` ⇒ `ArgumentNullException` ; un nom nul,
+  vide ou qui n'est pas fait de `A-Z`, `0-9` et `_` ⇒ `ArgumentException`, « '{name}' is not a guild feature
+  name: Discord writes them in upper case, such as COMMUNITY. » ; un doublon compte une fois. `GuildFeatures`
+  (constantes `Community`, `News`) est le seul type public ajouté ; ses valeurs sont celles que `HasFeature` lit.
+- **Seed des salons** (`SeedChannels`) : le cas « salon d'annonces » sort du refus de `Slowmode`, qui ne vise plus
+  que la catégorie (« A category has no slowmode. ») ; l'article des messages suit le type (« an announcement
+  channel »). `MediaChannel` sur `SeededGuild` et `SeededCategory` : `ChannelKind.GuildMedia`, poignée
+  `SeededForumChannel`, options d'un forum (les traits les donnent déjà). Les remarques XML d'`AnnouncementChannel`
+  et de `StageChannel` sont à récrire : ni l'un ni l'autre ne demande ni n'ajoute de fonctionnalité.
+- **Tests à adapter** : créations par REST des types 5, 13 et 16 (`Rest/Guilds/GuildChannelsTests`,
+  `Conformance/Rest/GuildsConformanceTests`) ; conversion dans les deux sens avec `NEWS`
+  (`Rest/Channels/ModifyChannelTypeTests`, les cas « (0,) » ne changent pas) ;
+  `AnnouncementChannel_Slowmode_ThrowsArgumentException` (`Facade/SeedChannelTests`) à **inverser** : le slowmode
+  est accepté et relu ; les tests qui obtiennent un salon media par
+  `State.CreateGuildChannel(StateCaller.Fixture, …)` peuvent passer par `guild.MediaChannel`.
+- **Tests à écrire** : `features` rendues par **chaque** projection (`GET` et `PATCH /guilds/{guild_id}`, preview,
+  `GET /users/@me/guilds`, guilde d'une invitation, `GUILD_CREATE`, `GUILD_UPDATE`, champ `guild` d'une
+  interaction **et** `Interaction.Guild` relu du cache en transport `Gateway`) ; `SetFeatures` : **un seul**
+  `GUILD_UPDATE` par changement, aucun pour le même ensemble dans un autre ordre, aucun pour une guilde sans le
+  bot ; `MediaChannel` (guilde, catégorie, options) ; refus des noms mal formés.
+- **Textes à récrire dans la même tâche** (ils décrivent l'état d'avant) : ici, la ligne `GuildMedia` du tableau
+  de « Salons : types, familles, traits » (« créé par REST seulement, pas par le seed »), « Conversion de type »,
+  le pas 3 de « Seed des salons », la phrase sur `features` de « Réglages de la guilde », le tableau de « Seed »
+  et « Écarts entre le code et l'ADR 0013 » ; dans [`rest-validation.md`](rest-validation.md), la ligne
+  « création, type 5 » du tableau de `type`, E19, le lot C et le paragraphe qui suit « Hypothèses de l'ADR 0013 »
+  (« ne se voient par REST que pour 5 → 0 »), la ligne M4-REST-10 d'« À implémenter » ; dans la skill
+  `fake-rest-endpoint`, « un salon media n'est pas seedable » et la consigne de conversion 0 → 5 en `Fixture`.
 
 ### Adhésion et retrait d'un membre
 
@@ -2643,7 +2699,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde *discoverable*) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
+| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
 | sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
