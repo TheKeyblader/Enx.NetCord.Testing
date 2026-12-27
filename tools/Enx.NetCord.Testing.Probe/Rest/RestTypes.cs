@@ -39,6 +39,9 @@ internal sealed record ProbeRestRequest(
     /// <summary>Told by the transport how far the request went, for a caller whose send throws.</summary>
     public SendTrace? Trace { get; init; }
 
+    /// <summary>Who wrote the request: <c>raw</c> (the tool) or <c>netcord</c> (NetCord's own client).</summary>
+    public string Via { get; init; } = "raw";
+
     /// <summary>
     /// When the interaction whose token the route carries came in (a timestamp of the clock of the run): the entry then says
     /// <c>since_interaction_ms</c>, for the rule of the 3 s.

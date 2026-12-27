@@ -103,6 +103,9 @@ internal sealed class LiveSession : IProbeSession
     /// <inheritdoc />
     public IProbeGatewayTransports? Gateway { get; }
 
+    /// <inheritdoc />
+    public IProbeNetCordRest? NetCordRest { get; } = new LiveNetCordRest();
+
     /// <summary>
     /// Opens a session: refuses in an agent shell or with a redirected input, reads the configuration (refusing a token key),
     /// asks for the token, and builds the transports. Without a typed token, no transport exists.
@@ -202,6 +205,36 @@ internal sealed class LiveSession : IProbeSession
         }
 
         public IRawSocket CreateRawSocket() => new RawClientSocket();
+    }
+
+    /// <summary>
+    /// NetCord's REST client for the calls a step makes through NetCord: it has no token and no transport of its own, only the handler
+    /// it is given, which goes through the probe transport.
+    /// </summary>
+    private sealed class LiveNetCordRest : IProbeNetCordRest
+    {
+        public IProbeNetCordCalls Create(IRestRequestHandler handler) =>
+            new LiveNetCordCalls(new RestClient(new RestClientConfiguration { RequestHandler = handler }));
+    }
+
+    private sealed class LiveNetCordCalls(RestClient client) : IProbeNetCordCalls
+    {
+        public Task SendInteractionResponseAsync(
+            ulong interactionId,
+            string interactionToken,
+            InteractionCallbackProperties callback,
+            bool withResponse,
+            CancellationToken cancellationToken
+        ) =>
+            client.SendInteractionResponseAsync(
+                interactionId,
+                interactionToken,
+                callback,
+                withResponse,
+                cancellationToken: cancellationToken
+            );
+
+        public void Dispose() => client.Dispose();
     }
 
     private sealed class SingleClient(GatewayClient client) : IGatewayClientHandle

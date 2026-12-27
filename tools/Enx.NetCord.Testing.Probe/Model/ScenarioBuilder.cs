@@ -437,6 +437,7 @@ internal sealed partial class StepBuilder
     private List<ProbeRequestSpec>? _cleanupEach;
     private HumanSpec? _human;
     private SecretRef? _waitSince;
+    private NetCordCall? _netCord;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -469,6 +470,24 @@ internal sealed partial class StepBuilder
         _method = method;
         _route = route;
         _auth = auth;
+        return this;
+    }
+
+    /// <summary>
+    /// A request written by NetCord's own client, on a client of its own built over the tool's handler: the route shown by the plan is
+    /// enforced, the body is NetCord's. It takes an expectation, captures, observations and a cleanup like <see cref="Rest"/>, but no
+    /// body, header or series.
+    /// </summary>
+    public StepBuilder NetCord(NetCordCall call)
+    {
+        var response = (InteractionResponseCall)call;
+        Rest(HttpMethod.Post, $"/interactions/{response.Interaction}/{response.Token}/callback");
+        if (response.WithResponse)
+        {
+            Query("with_response", "True");
+        }
+
+        _netCord = call;
         return this;
     }
 
@@ -885,6 +904,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a step has a JSON body or a raw body, not both.");
         }
 
+        if (_netCord is not null && (_body is not null || _rawBody is not null || _headers.Count > 0 || _times > 0))
+        {
+            throw new ScenarioException($"Step {Number}: NetCord writes this request: no body, header or series.");
+        }
+
         ProbeRequestSpec? request = null;
         SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
@@ -957,7 +981,8 @@ internal sealed partial class StepBuilder
             series,
             _precondition,
             _human,
-            _waitSince
+            _waitSince,
+            _netCord
         );
     }
 

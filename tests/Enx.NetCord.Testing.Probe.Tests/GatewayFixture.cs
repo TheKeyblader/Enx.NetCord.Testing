@@ -53,6 +53,9 @@ internal sealed class GatewayFixture
     /// <summary>What the user types while a human step waits; <see langword="null"/>: nothing.</summary>
     public Func<CancellationToken, Task<string?>>? Typed { get; set; }
 
+    /// <summary>The NetCord REST client of the <c>NetCord</c> steps; <see langword="null"/>: the session has none.</summary>
+    public IProbeNetCordRest? NetCordRest { get; set; }
+
     /// <summary>A scenario runner over this runtime and a scripted REST transport.</summary>
     public ScenarioRunner Runner(Func<ProbeRestRequest, ProbeRestResponse>? rest = null, ScriptedTransport? transport = null)
     {
@@ -67,7 +70,8 @@ internal sealed class GatewayFixture
             Time,
             text => Say(text),
             Session,
-            Typed
+            Typed,
+            NetCordRest
         );
     }
 

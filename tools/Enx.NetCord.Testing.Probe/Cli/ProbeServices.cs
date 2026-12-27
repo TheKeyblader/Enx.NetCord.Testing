@@ -47,6 +47,9 @@ internal interface IProbeSession : IAsyncDisposable
 
     /// <summary>The Gateway transports (NetCord clients behind the capturing provider, raw sockets); <see langword="null"/> when the session has none.</summary>
     IProbeGatewayTransports? Gateway => null;
+
+    /// <summary>NetCord's own REST client over the probe handler; <see langword="null"/> when the session has none.</summary>
+    IProbeNetCordRest? NetCordRest => null;
 }
 
 /// <summary>What a launch asks of the session factory.</summary>

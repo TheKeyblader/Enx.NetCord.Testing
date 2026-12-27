@@ -186,7 +186,8 @@ internal static class RunCommand
                     services.Time,
                     Progress,
                     gateway,
-                    services.Console.WaitLineAsync
+                    services.Console.WaitLineAsync,
+                    session.NetCordRest
                 );
                 var settings = new RunSettings(
                     now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),

@@ -430,7 +430,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         var entry = new JsonObject
         {
             ["attempt"] = attempt,
-            ["via"] = "raw",
+            ["via"] = info.Via,
             ["auth"] = info.Auth switch
             {
                 ProbeAuth.Bot => "bot",

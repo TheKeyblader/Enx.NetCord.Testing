@@ -227,7 +227,9 @@ public sealed class InteractionStepTests
         Assert.DoesNotContain("<run>", transport.Requests[0].Body, StringComparison.Ordinal);
         Assert.Equal(HttpMethod.Delete, transport.Requests[^1].Method);
         Assert.Equal($"/applications/{Ids.App}/guilds/{Ids.G1}/commands/{CommandId}", transport.Requests[^1].Path);
-        Assert.Contains(said, line => line.StartsWith("ACTION", StringComparison.Ordinal) && line.Contains("Run /probe-", StringComparison.Ordinal));
+        Assert.Contains(said, line =>
+            line.StartsWith("ACTION", StringComparison.Ordinal) && line.Contains("Run /probe-", StringComparison.Ordinal)
+        );
         AssertNoToken(fixture, said);
     }
 

@@ -165,6 +165,7 @@ public sealed class LiveSessionIsolationTests
                 "new ShardedGatewayClient(",
                 "new WebSocketConnectionProvider(",
                 "new BotToken(",
+                "new RestClient(",
             }
         )
         {
@@ -197,6 +198,27 @@ public sealed class LiveSessionIsolationTests
 
         Assert.All(implementers, entry => Assert.StartsWith(LiveFile + ":", entry, StringComparison.Ordinal));
         Assert.Contains(implementers, entry => entry.EndsWith("LiveGatewayTransports", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ToolSources_TheNetCordRestClient_IsBuiltOnlyByTheFactoryFile()
+    {
+        var implementers = new List<string>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            foreach (
+                Match match in Regex.Matches(
+                    code,
+                    @"\b(class|record|struct)\s+(?<name>\w+)[^{;=]*:[^{;=]*\b(IProbeNetCordRest|IProbeNetCordCalls)\b"
+                )
+            )
+            {
+                implementers.Add($"{file}: {match.Groups["name"].Value}");
+            }
+        }
+
+        Assert.All(implementers, entry => Assert.StartsWith(LiveFile + ":", entry, StringComparison.Ordinal));
+        Assert.Equal(2, implementers.Count);
     }
 
     [Fact]

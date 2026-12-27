@@ -114,6 +114,11 @@ internal static partial class PlanRenderer
         {
             case StepTrigger.Rest:
                 lines.Add($"{head} {RenderRequest(step.Request!)}{SeriesSuffix(step)}");
+                if (step.NetCord is { } call)
+                {
+                    lines.Add($"{Indent}via NetCord {call.Describe()}");
+                }
+
                 break;
             case StepTrigger.Wait:
                 var length = step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);

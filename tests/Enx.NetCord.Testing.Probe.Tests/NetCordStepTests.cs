@@ -1,0 +1,161 @@
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Rest;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// The <c>NetCord</c> trigger. The client of the tests writes what NetCord's method writes (NetCord's own serialization of the
+/// properties) to the handler it is given; only the one-line call of the real client is left to the factory file.
+/// </summary>
+public sealed class NetCordStepTests
+{
+    private const string InteractionId = "1500000000000000777";
+
+    private static readonly string Token = FakeTokens.Interaction("SyntheticNetCordInteractionToken0123456789");
+
+    private sealed class ScriptedNetCordRest(string? otherPath = null) : IProbeNetCordRest
+    {
+        public List<HttpResponseMessage> Handed { get; } = new();
+
+        public IProbeNetCordCalls Create(IRestRequestHandler handler) => new Calls(handler, this, otherPath);
+
+        private sealed class Calls(IRestRequestHandler handler, ScriptedNetCordRest owner, string? otherPath) : IProbeNetCordCalls
+        {
+            public async Task SendInteractionResponseAsync(
+                ulong interactionId,
+                string interactionToken,
+                InteractionCallbackProperties callback,
+                bool withResponse,
+                CancellationToken cancellationToken
+            )
+            {
+                var path = otherPath ?? $"/interactions/{interactionId}/{interactionToken}/callback";
+                using var content = callback.Serialize();
+                using var message = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    "https://discord.com/api/v10" + path + (withResponse ? "?with_response=True" : string.Empty)
+                )
+                {
+                    Content = content,
+                };
+                var response = await handler.SendAsync(message, cancellationToken);
+                owner.Handed.Add(response);
+                response.EnsureSuccessStatusCode();
+            }
+
+            public void Dispose() => handler.Dispose();
+        }
+    }
+
+    private static ProbePlan Plan() =>
+        GatewayFixture.Plan(s =>
+        {
+            var bot = s.Gateway("bot", GatewayIntents.Guilds);
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("1", "a click")
+                .Human($"Click the button", HumanCompletion.Component("go"))
+                .Capture("id", out var interaction)
+                .CaptureSecret("token", "interaction-token", out var token);
+            s.Step("2", "defer through NetCord")
+                .NetCord(
+                    NetCordCall.InteractionResponse(
+                        interaction,
+                        token,
+                        NetCordCallback.Deferred(MessageFlags.SuppressNotifications),
+                        withResponse: true
+                    )
+                )
+                .Observe("flags", "resource.message.flags")
+                .Expect(Expect.Status(200));
+        });
+
+    private static async Task<(GatewayFixture Fixture, ScriptedTransport Transport)> RunAsync(
+        IProbeNetCordRest netCord,
+        ProbeRestResponse answer
+    )
+    {
+        var fixture = new GatewayFixture { NetCordRest = netCord };
+        ScriptedWebSocketConnection? server = null;
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => server = connection, Ids.G1);
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                server!.Push(
+                    Wire.Dispatch(
+                        "INTERACTION_CREATE",
+                        10,
+                        new JsonObject
+                        {
+                            ["id"] = InteractionId,
+                            ["type"] = 3,
+                            ["token"] = Token,
+                            ["guild_id"] = Ids.G1,
+                            ["channel_id"] = Ids.CH1,
+                            ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+                            ["data"] = new JsonObject { ["custom_id"] = "go" },
+                        }.ToJsonString()
+                    )
+                );
+            }
+        };
+        var transport = new ScriptedTransport(_ => answer);
+        await fixture.RunAsync(Plan(), transport: transport);
+        return (fixture, transport);
+    }
+
+    [Fact]
+    public async Task NetCord_Callback_LeavesThroughTheTransportWithNetCordsBody()
+    {
+        var netCord = new ScriptedNetCordRest();
+
+        var (fixture, transport) = await RunAsync(netCord, Replies.Json(200, """{"resource":{"message":{"flags":128}}}"""));
+
+        var request = Assert.Single(transport.Requests);
+        Assert.Equal("netcord", request.Via);
+        Assert.Equal($"/interactions/{InteractionId}/{Token}/callback", request.Path);
+        Assert.Equal([new KeyValuePair<string, string>("with_response", "True")], request.Query);
+        var body = JsonNode.Parse(request.Body!)!;
+        Assert.Equal(5, body["type"]!.GetValue<int>());
+        Assert.Equal((int)MessageFlags.SuppressNotifications, body["data"]!["flags"]!.GetValue<int>());
+        Assert.Equal("match", fixture.Verdicts()["2"]);
+        Assert.Single(netCord.Handed);
+        Assert.DoesNotContain(Token, fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NetCord_DiscordRefuses_IsTheResultOfTheStepNotAFailure()
+    {
+        var (fixture, _) = await RunAsync(new ScriptedNetCordRest(), Replies.Json(404, """{"code":10062,"message":"x"}"""));
+
+        Assert.Equal("mismatch", fixture.Verdicts()["2"]);
+        Assert.Empty(fixture.Journal.Of("netcord.log"));
+    }
+
+    [Fact]
+    public async Task NetCord_AnotherRouteThanTheStepDeclares_IsNotSent()
+    {
+        var (fixture, transport) = await RunAsync(new ScriptedNetCordRest("/channels/1"), Replies.Empty(204));
+
+        Assert.Empty(transport.Requests);
+        Assert.Equal("inconclusive", fixture.Verdicts()["2"]);
+    }
+
+    [Fact]
+    public void NetCord_Plan_ShowsTheRouteAndTheCall()
+    {
+        var text = PlanRenderer.Render(Plan());
+
+        Assert.Contains("POST /interactions/{interaction}/{token}/callback?with_response=True", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "via NetCord SendInteractionResponseAsync(DeferredMessage(SuppressNotifications), withResponse: true)",
+            text,
+            StringComparison.Ordinal
+        );
+    }
+}

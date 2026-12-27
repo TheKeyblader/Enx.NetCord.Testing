@@ -51,7 +51,8 @@ internal sealed class ScenarioRunner(
     TimeProvider time,
     Action<string> progress,
     GatewaySession? gateway = null,
-    Func<CancellationToken, Task<string?>>? replies = null
+    Func<CancellationToken, Task<string?>>? replies = null,
+    IProbeNetCordRest? netCord = null
 )
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
@@ -504,6 +505,46 @@ internal sealed class ScenarioRunner(
         }
     }
 
+    // The request of a step leaves through the transport, or through NetCord's own method over the same transport.
+    private Task<ProbeRestResponse> SendStepAsync(
+        ProbeStep step,
+        ProbeRestRequest request,
+        RunState state,
+        CancellationToken cancellationToken
+    )
+    {
+        if (step.NetCord is not { } call)
+        {
+            return rest.SendAsync(request, cancellationToken);
+        }
+
+        if (netCord is null)
+        {
+            return Task.FromResult(ProbeRestResponse.Failed(RestFailure.Refused, "this run has no NetCord REST client"));
+        }
+
+        return NetCordStep.SendAsync(
+            netCord,
+            rest,
+            call,
+            request,
+            state,
+            redactor,
+            exception =>
+                journal.Write(
+                    "netcord.log",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["level"] = "Error",
+                        ["message"] = "NetCord could not read the response",
+                        ["exception"] = exception.GetType().Name,
+                    }
+                ),
+            cancellationToken
+        );
+    }
+
     private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(
         ProbeStep step,
         RunState state,
@@ -566,7 +607,8 @@ internal sealed class ScenarioRunner(
         ProbeRestResponse response;
         try
         {
-            response = await rest.SendAsync(request with { OnSuccess = Record, Trace = trace }, cancellationToken).ConfigureAwait(false);
+            response = await SendStepAsync(step, request with { OnSuccess = Record, Trace = trace }, state, cancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

@@ -99,7 +99,8 @@ internal sealed record ProbeStep(
     SeriesSpec? Series = null,
     bool Precondition = false,
     HumanSpec? Human = null,
-    SecretRef? WaitSince = null
+    SecretRef? WaitSince = null,
+    NetCordCall? NetCord = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
