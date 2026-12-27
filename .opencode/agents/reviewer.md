@@ -170,9 +170,19 @@ Pour ne pas être refusé :
      `list`/`plan`/`report` ne construit de source de configuration ou de transport réel ;
      aucun code ne lit, n'écrit ni ne transmet un jeton hors de la fabrique et du registre de
      masquage ; hôte figé ; aucun ID littéral ;
-   - tout changement du fichier de la fabrique des transports, du masquage ou du test
-     d'architecture de l'outil est relu **ligne à ligne** et cité dans le verdict
-     (`[BLOCKER]` en cas de doute) ;
+   - tout changement du fichier de la fabrique des transports, du masquage, du test
+     d'architecture de l'outil ou des gardes de `Rest/` (`TargetPolicy.cs`,
+     `GuardExceptions.cs`, `SideEffectRoutes.cs`) et de leurs tests (`GuardExceptionTests.cs`,
+     contrôles de cible de `ProbeHttpHandlerTests.cs`) est relu **ligne à ligne** et cité dans
+     le verdict (`[BLOCKER]` en cas de doute). Pour les gardes, vérifie que :
+     - une exception nouvelle ou élargie est prévue par l'ADR 0015 ou un amendement (15F : liste
+       fermée) et liée à une étape nommée (scénario, étape, nature) ; le littéral de
+       `Table_IsExactlyTheOneOfTheAmendment` se relit avec la table ;
+     - un test de refus existe pour elle : rien ne part hors de son étape, de sa route ou de ses
+       comptes ;
+     - une route ou un champ à effet de bord n'est ni retiré de `SideEffectRoutes.cs` ni rendu
+       conditionnel sans raison écrite dans `docs/technical/probe.md` ;
+     - aucun test de refus n'est supprimé ou affaibli pour faire passer un scénario ;
    - ne lance jamais `run`, `sweep`, `doctor` ni `configure`.
 
 ## Sortie
