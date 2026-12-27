@@ -34,8 +34,9 @@ modifié) ; le journal la porte.
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
-UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-039, UR-041, UR-048, UR-051, UR-077, UR-078,
-UR-079, UR-080 (lectures seules), UR-081, UR-089, UR-092.
+UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
+UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080 (lectures seules),
+UR-081, UR-089, UR-092.
 
 ## Commandes
 
@@ -878,7 +879,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle) |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
@@ -946,6 +947,12 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
+| UR-033 | 4.list (les salons proposés par le client, `NotAutomated`) ; hors geste passé ou expiré (3 gestes) ; 3.global et 3.run si 3.dm n'est pas `match` | aucun connu ; `data.resolved` (les deux gestes à option `CHANNEL`) se lit au résumé ou au JSONL, sa clé étant un ID |
+| UR-042 | aucun, hors geste passé ou expiré (2 gestes) | aucun connu ; 4.a et 4.b sont la référence des routes de messages à laquelle comparer 1.a à 3.d |
+| UR-043 | aucun, hors geste passé ou expiré (3 gestes) | aucun connu ; un `404` après la suppression (étape 4) ne prouve quelque chose que si 1.c, 1.d (ou 2.c, 2.d) sont `match` |
+| UR-044 | tout le scénario sans guilde de la liste blanche sur le shard 1 de 2 où le bot est : 0.guild le dit, et rien n'est envoyé, ni `IDENTIFY` ni consigne (1 geste) | aucun connu ; les absences de 2.a à 2.c ne disent « pas sous `GUILD_MESSAGES` » que si la passe 3 reçoit les trois dispatchs |
+| UR-049 | aucun, hors geste passé ou expiré (2 gestes) | aucun connu |
+| UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 
@@ -1084,6 +1091,37 @@ réponse, il peut être invalidé après 3 s.
 
 **Lire UR-005 3.b.** Sans réponse, `@original` n'existe pas non plus : un `match` de 3.b ne prouve
 le cas « après un modal » que si 3.a est `match`.
+
+### Interactions : gestes et relances (MP-04D)
+
+| Scénario | Gestes de l'opérateur | Relances (`--steps`) |
+| --- | --- | --- |
+| UR-033 | commande à option `CHANNEL` visant le salon temporaire ; sous-commande `list` ; commande globale dans le DM avec le bot | `0,1`, `0,2`, `0,3` |
+| UR-042 | la même commande deux fois | `0.connect,1.run,1.a`, `0.connect,2,3`, `4.a,4.b` |
+| UR-043 | la même commande trois fois (éphémère, publique, différée) | `0.connect,1,4,5`, `0.connect,2,4,6`, `0.connect,3,4,7` |
+| UR-044 | la commande une fois | `0,1` (passe 1), `0,1.run,1.a,1.d,2,3` (passes 2 et 3 : la 3 est le contrôle de la 2), `0,1.run,1.a,1.d,3` (passe 3) |
+| UR-049 | l'entrée globale puis l'entrée de guilde d'un même nom | `0,1`, `0,2` |
+| UR-052 | la commande deux fois, puis un message dans le salon | `0.connect,1` (UR-052), `0.connect,1.run,1.a,1.b,2,3.run,4,5` (UR-053) |
+
+Les prérequis sont ceux d'UR-005 (pas d'*Interactions Endpoint URL*, scope `applications.commands`,
+`Users:Operator` autorisé à utiliser les commandes), plus un DM ouvrable avec le bot (UR-033) et une
+guilde sur le shard 1 de 2 (UR-044).
+
+**Commandes globales (UR-033 `3.global`, UR-049 `0.global`).** Chacune est créée par une étape, avec
+son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` : `sweep` ne liste que les commandes de
+guilde, donc après un processus tué il faut la supprimer à la main.
+
+**Gestes terminés par tout `INTERACTION_CREATE` (UR-049).** Les deux gestes finissent sur n'importe
+quelle commande de l'opérateur dans le salon (`HumanCompletion.Event`), et la fenêtre de l'étape juge
+`data.id` : une complétion `Command` aurait changé un mauvais ID en expiration.
+
+**Préconditions (UR-044 `0.guild`, UR-033 `3.dm`).** La préparation qui échoue n'arrête pas la run :
+sans guilde sur le shard 1, `0.guild` (`GET /guilds/{guild}`, `Precondition`) porte la raison et
+retient tout le reste, `IDENTIFY` et consigne compris. `3.dm` retient de même le geste dans le DM.
+
+**Une fenêtre par étape (UR-044).** Une étape n'observe qu'un handle : les trois passes d'intents sont
+donc trois handles de deux shards connectés l'un après l'autre, les passes 2 et 3 sur des followups
+éphémères de la même interaction.
 
 ### Effets qui restent après un run (MP-02A)
 
