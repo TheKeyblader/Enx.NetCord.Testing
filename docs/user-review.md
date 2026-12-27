@@ -1150,7 +1150,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
 - **Concerne** : les cinq routes `/guilds/{guild_id}/stickers…`, `GET /stickers/{sticker_id}`, `30039`, `50046` ; tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M4-REST-04)
 - **Hypothèse / décision** : description vide rendue `""` ; format déduit du fichier (PNG contre APNG ; NetCord envoie `image/png` pour les deux) ; Lottie sans `VERIFIED`/`PARTNERED` ⇒ 400 `50046` ; 6ᵉ sticker sans boost ⇒ 400 `30039` « Maximum number of stickers reached (5) » ; `GET /stickers/{id}` d'un sticker de G2 (sans le bot) ⇒ 200.
-- **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`.
+- **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`. (ajout M4-REST-04) `user` présent ou non dans la réponse du `POST` puis du `PATCH` ; `POST` d'un fichier de plus de 512 Kio, puis d'un JPEG (codes) ; `GET /sticker-packs/1` (statut du `10061`, 404 par hypothèse).
 - **Résultat attendu** : comme l'hypothèse.
 - **Si différent** : ajuster l'état, la validation et les tests.
 - **Réponse** (partielle) : Observé le 2026-12-27 (sonde, lectures seules, plan `be15e8e3`) : liste
