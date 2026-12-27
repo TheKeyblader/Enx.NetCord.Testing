@@ -154,6 +154,9 @@ public sealed class PreconditionTests
                 ("UR-030", "3.a"),
                 ("UR-048", "0.a"),
                 ("UR-051", "0.a"),
+                ("UR-163", "0.a"),
+                ("UR-163", "0.b"),
+                ("UR-163", "2.0"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );

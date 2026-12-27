@@ -129,7 +129,16 @@ public sealed class GuardExceptionTests
 
     [Fact]
     public void Table_IsExactlyTheOneOfTheAmendment() =>
-        Assert.Equal([new GuardExceptionEntry("UR-003", "2.b", GuardExceptionKind.SelfDirectMessage)], GuardExceptions.Table);
+        Assert.Equal(
+            [
+                new GuardExceptionEntry("UR-003", "2.b", GuardExceptionKind.SelfDirectMessage),
+                new GuardExceptionEntry("UR-163", "1", GuardExceptionKind.RealMentions),
+                new GuardExceptionEntry("UR-163", "2", GuardExceptionKind.RealMentions),
+                new GuardExceptionEntry("UR-163", "3.a", GuardExceptionKind.RealMentions),
+                new GuardExceptionEntry("UR-163", "3.b", GuardExceptionKind.RealMentions),
+            ],
+            GuardExceptions.Table
+        );
 
     private sealed class Inline(string id, Action<ScenarioBuilder> describe) : IProbeScenario
     {
@@ -244,19 +253,16 @@ public sealed class GuardExceptionTests
     [Fact]
     public void Json_AMentionOfAReference_IsWrittenInsideItsString()
     {
-        IProbeScenario scenario = new Inline(
-            "UR-903",
-            s =>
-            {
-                var operatorUser = s.User("Operator");
-                ProbeJson body = $$"""{"content": "hi {{operatorUser.Mention}}!", "id": {{operatorUser}} }""";
+        IProbeScenario scenario = new Inline("UR-903", s =>
+        {
+            var operatorUser = s.User("Operator");
+            ProbeJson body = $$"""{"content": "hi {{operatorUser.Mention}}!", "id": {{operatorUser}} }""";
 
-                Assert.Equal("""{"content": "hi <@$Operator>!", "id": "$Operator" }""", body.RenderForPlan());
-                // Both forms stay inside their string, whatever the value holds.
-                Assert.Equal("""{"content": "hi <@1\"2>!", "id": "1\u00222" }""", body.Render(_ => "1\"2"));
-                Assert.Equal([operatorUser], body.Mentions);
-            }
-        );
+            Assert.Equal("""{"content": "hi <@$Operator>!", "id": "$Operator" }""", body.RenderForPlan());
+            // Both forms stay inside their string, whatever the value holds.
+            Assert.Equal("""{"content": "hi <@1\"2>!", "id": "1\u00222" }""", body.Render(_ => "1\"2"));
+            Assert.Equal([operatorUser], body.Mentions);
+        });
 
         ScenarioPlans.Build(scenario);
     }
@@ -264,20 +270,22 @@ public sealed class GuardExceptionTests
     [Fact]
     public void Build_AMentionOfAReferenceWithoutTheExceptionForIt_IsAPlanError()
     {
-        var withoutException = Refusal(
-            "UR-903",
-            s => MentionStep(s, "1", s => $$"""{"content": "{{s.User("Operator").Mention}}", "allowed_mentions": {"parse": []} }""")
+        var withoutException = Refusal("UR-903", s =>
+            MentionStep(s, "1", s => $$"""{"content": "{{s.User("Operator").Mention}}", "allowed_mentions": {"parse": []} }""")
         );
-        var notAMessage = Refusal(
-            "UR-903",
-            s =>
-                s.Step("1", "topic")
-                    .Rest(HttpMethod.Patch, $"/channels/{s.Channel("CH1")}")
-                    .Json($$"""{"topic": "{{s.User("Operator").Mention}}"}""")
+        var notAMessage = Refusal("UR-903", s =>
+            s.Step("1", "topic")
+                .Rest(HttpMethod.Patch, $"/channels/{s.Channel("CH1")}")
+                .Json($$"""{"topic": "{{s.User("Operator").Mention}}"}""")
+        );
+
+        var otherAccount = Refusal("UR-163", s =>
+            MentionStep(s, "1", s => $$"""{"content": "{{s.User("Second").Mention}}", "flags": 4096}""", "Operator")
         );
 
         Assert.Contains("needs RealMentions", withoutException);
         Assert.Contains("needs RealMentions", notAMessage);
+        Assert.Contains("needs RealMentions", otherAccount);
     }
 
     [Theory]
@@ -286,9 +294,8 @@ public sealed class GuardExceptionTests
     [InlineData("""{"content": "<@&123456789012345678>"}""")]
     public void Build_ALiteralIdInAMention_IsAPlanError(string body)
     {
-        var message = Refusal(
-            "UR-903",
-            s => s.Step("1", "post").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Json(ProbeJson.FromLiteral(body))
+        var message = Refusal("UR-903", s =>
+            s.Step("1", "post").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").Json(ProbeJson.FromLiteral(body))
         );
 
         Assert.Contains("literal ID", message);

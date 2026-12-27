@@ -30,7 +30,14 @@ internal sealed record GuardExceptionEntry(string Scenario, string Step, GuardEx
 internal static class GuardExceptions
 {
     /// <summary>Every exception there is.</summary>
-    public static ImmutableArray<GuardExceptionEntry> Table { get; } = [new("UR-003", "2.b", GuardExceptionKind.SelfDirectMessage)];
+    public static ImmutableArray<GuardExceptionEntry> Table { get; } =
+    [
+        new("UR-003", "2.b", GuardExceptionKind.SelfDirectMessage),
+        new("UR-163", "1", GuardExceptionKind.RealMentions),
+        new("UR-163", "2", GuardExceptionKind.RealMentions),
+        new("UR-163", "3.a", GuardExceptionKind.RealMentions),
+        new("UR-163", "3.b", GuardExceptionKind.RealMentions),
+    ];
 
     /// <summary>Whether the step of the scenario may declare this exception.</summary>
     public static bool Allows(string scenario, string step, GuardExceptionKind kind) => Table.Contains(new(scenario, step, kind));
