@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
 
@@ -134,10 +135,42 @@ public sealed class Mp04dScenarioTests
         var deletion = steps.IndexOf("4");
         Assert.All(new[] { "1.c", "1.d", "2.c", "2.d", "3.a" }, step => Assert.InRange(steps.IndexOf(step), 0, deletion - 1));
         Assert.Equal(
-            new[] { HttpMethod.Get, HttpMethod.Get, HttpMethod.Patch, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Delete, HttpMethod.Post },
+            new[]
+            {
+                HttpMethod.Get,
+                HttpMethod.Get,
+                HttpMethod.Patch,
+                HttpMethod.Patch,
+                HttpMethod.Delete,
+                HttpMethod.Delete,
+                HttpMethod.Post,
+            },
             transport.Requests.Where(r => r.Step.StartsWith("5.", StringComparison.Ordinal)).Select(r => r.Method)
         );
         Assert.Equal($"/webhooks/{Ids.App}/{Token(3)}", transport.Requests.Single(r => r.Step == "7.a").Path);
+    }
+
+    [Fact]
+    public void Ur044_WatchesEachPassOnItsOwnTwoShards()
+    {
+        var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find("UR-044")!.Describe);
+
+        Assert.Equal(
+            [GatewayIntents.DirectMessages, GatewayIntents.GuildMessages, GatewayIntents.GuildMessages | GatewayIntents.DirectMessages],
+            plan.Gateways.Select(g => g.Intents)
+        );
+        Assert.All(plan.Gateways, gateway => Assert.Equal(2, gateway.Shards));
+        foreach (var (pass, handle) in new[] { ("1", "direct"), ("2", "guild"), ("3", "both") })
+        {
+            var windows = plan.Steps.Where(s => s.Number.StartsWith(pass + ".", StringComparison.Ordinal) && s.Dispatches is not null);
+            Assert.Equal(3, windows.Count());
+            Assert.All(windows, step => Assert.Equal(handle, step.Dispatches!.Handle.Label));
+        }
+
+        // Only GUILD_MESSAGES expects silence.
+        Assert.All(plan.Steps.Where(s => s.Dispatches is not null), step =>
+            Assert.Equal(step.Number.StartsWith("2.", StringComparison.Ordinal), step.Dispatches!.Expectation.Ordered.IsEmpty)
+        );
     }
 
     [Fact]

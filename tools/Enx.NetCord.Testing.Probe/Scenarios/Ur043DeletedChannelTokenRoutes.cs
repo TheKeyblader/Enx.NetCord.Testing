@@ -43,7 +43,10 @@ internal sealed class Ur043DeletedChannelTokenRoutes : IProbeScenario
 
         scenario
             .Step("1.run", "gesture A: the operator runs the command (ephemeral pass)")
-            .Human($"In {room}, run {command}. It may say the interaction failed: that is expected.", HumanCompletion.Command(command).In(room))
+            .Human(
+                $"In {room}, run {command}. It may say the interaction failed: that is expected.",
+                HumanCompletion.Command(command).In(room)
+            )
             .Capture("id", out var a)
             .CaptureSecret("token", "interaction-token", out var tokenA);
 
