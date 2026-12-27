@@ -135,6 +135,23 @@ public sealed class ExpectationEvaluatorTests
         Assert.Equal(Verdict.Match, Evaluate(Expect.Status(200).WithBody("c", Json.Absent), body).Verdict);
     }
 
+    // MP-01R: data.resolved.channels is keyed by the ID of the channel.
+    [Theory]
+    [InlineData("""{"resolved":{"100000000000000001":{"type":1}}}""", true)]
+    [InlineData("""{"resolved":{"100000000000000001":{"type":0}}}""", false)]
+    [InlineData("""{"resolved":{"200000000000000002":{"type":1}}}""", false)]
+    [InlineData("""{"resolved":null}""", false)]
+    public void Evaluate_EntryKeyedByAReference_ReadsTheEntryOfThatId(string body, bool matches)
+    {
+        var channel = new Ref(RefKind.Configured, "$CH1", "Channels:CH1");
+        var expectation = Expect.Status(200).WithBody("resolved", Json.Entry(channel, "type", Json.Is(1)));
+
+        var result = ExpectationEvaluator.Evaluate(expectation, Replies.Json(200, body), _ => "100000000000000001");
+
+        Assert.Equal(matches ? Verdict.Match : Verdict.Mismatch, result.Verdict);
+        Assert.Equal([channel], Json.Entry(channel, "type", Json.Is(1)).References);
+    }
+
     [Fact]
     public void Text_RendersTheExpectationOnOneLine()
     {

@@ -1240,7 +1240,7 @@ internal sealed partial class StepBuilder
     public StepBuilder Expect(RestExpectation expectation)
     {
         _expectation = expectation;
-        foreach (var reference in expectation.Body.Select(b => b.Value.Referenced).OfType<Ref>())
+        foreach (var reference in expectation.Body.SelectMany(b => b.Value.References))
         {
             CheckDefined([reference]);
         }

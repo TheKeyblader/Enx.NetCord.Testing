@@ -611,6 +611,11 @@ rétablissement, à la console comme au journal, porte les ID bruts des rôles. 
 renumérotés, `sweep` ne le rétablit pas. L'attendu `Json.BotRoleAtLeast(bot, n)` juge que le rôle
 propre du bot est à la position `n` ou au-dessus.
 
+**Objet indexé par ID** (`data.resolved.channels`). `Json.Entry(ref, chemin, valeur)` s'applique au
+chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge `valeur` au `chemin`
+(`$` pour l'entrée elle-même). Il vaut pour un attendu REST comme pour un dispatch. Aucun scénario ne
+s'en sert aujourd'hui (UR-033 et UR-125 observent `data.resolved`).
+
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
 `CleanupEach`, jamais un `GET`. Deux voies :

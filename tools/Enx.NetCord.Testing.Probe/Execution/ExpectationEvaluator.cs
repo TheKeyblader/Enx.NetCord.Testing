@@ -150,6 +150,10 @@ internal static class ExpectationEvaluator
                 && s == resolve(reference.Reference),
             JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
             JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
+            JsonExpectation.Entry entry => value is JsonObject keyed
+                && resolve(entry.Key) is { } key
+                && keyed.TryGetPropertyValue(key, out var held)
+                && CheckBody(new BodyExpectation(entry.Path, entry.Value), held, resolve) is null,
             _ => false,
         };
 
