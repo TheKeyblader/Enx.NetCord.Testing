@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Commands;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -1266,18 +1267,20 @@ internal sealed class ScenarioRunner(
     /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a command with a probe name.</summary>
     private static bool SweepCanFind(ProbeRequestSpec sent)
     {
-        var prefix =
+        var kind =
             sent.Method != HttpMethod.Post
                 ? null
                 : sent.Route.Template switch
                 {
-                    "/guilds/{}/channels" or "/guilds/{}/roles" => "probe-",
-                    "/applications/{}/commands" or "/applications/{}/guilds/{}/commands" => "probe",
+                    "/guilds/{}/channels" => "channel",
+                    "/guilds/{}/roles" => "role",
+                    "/applications/{}/commands" or "/applications/{}/guilds/{}/commands" => "command",
                     _ => null,
                 };
-        return prefix is not null
+        return kind is not null
             && sent.Body?.ParseForPlan() is JsonObject body
-            && body["name"]?.ToString().StartsWith(prefix, StringComparison.Ordinal) == true;
+            && body["name"] is { } name
+            && SweepCommand.IsOfARun(kind, name.ToString());
     }
 
     /// <summary>The leftover of a setup creation whose ID never came back.</summary>

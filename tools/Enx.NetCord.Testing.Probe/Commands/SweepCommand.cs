@@ -8,10 +8,14 @@ using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Commands;
 
-/// <summary><c>sweep</c>: removes the leftovers named <c>probe-…</c> of an interrupted run. Only the user starts it.</summary>
+/// <summary><c>sweep</c>: removes the leftovers of an interrupted run, named after its point. Only the user starts it.</summary>
 internal static partial class SweepCommand
 {
     private sealed record Leftover(string Kind, string Name, string DeletePath, string Template);
+
+    // A deletion cannot be taken back: "probe-results" or "/probe" can be the user's own, so the number of a point is asked for.
+    [GeneratedRegex(@"^probe-ur\d{3}", RegexOptions.CultureInvariant)]
+    private static partial Regex NameOfARun();
 
     [GeneratedRegex(@"^probe_ur\d{3}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EmojiOfARun();
@@ -21,9 +25,21 @@ internal static partial class SweepCommand
     private static partial Regex StickerOfARun();
 
     /// <summary>
-    /// Lists the channels and roles <c>probe-…</c>, the commands <c>probe…</c> and the emojis and stickers named after a point
-    /// (<c>probe_urNNN…</c>) of the whitelisted guilds, and the global commands and application emojis of those names, then deletes
-    /// them after confirmation.
+    /// Whether a resource of this kind (<c>channel</c>, <c>role</c>, <c>command</c>, <c>emoji</c>, <c>sticker</c>…) and name is one
+    /// <c>sweep</c> removes: it carries the number of a point.
+    /// </summary>
+    internal static bool IsOfARun(string kind, string name) =>
+        kind switch
+        {
+            // An emoji name takes no hyphen, and the case of UR-079 1.c (probe_UR079_) is kept.
+            "emoji" or "application emoji" => EmojiOfARun().IsMatch(name),
+            "sticker" => StickerOfARun().IsMatch(name),
+            _ => NameOfARun().IsMatch(name),
+        };
+
+    /// <summary>
+    /// Lists the channels, roles and commands <c>probe-urNNN…</c> and the emojis and stickers <c>probe_urNNN…</c> of the whitelisted
+    /// guilds, and the global commands and application emojis of those names, then deletes them after confirmation.
     /// </summary>
     public static async Task<int> RunAsync(ProbeServices services, CancellationToken cancellationToken)
     {
@@ -194,16 +210,7 @@ internal static partial class SweepCommand
     {
         var name = item["name"]?.ToString() ?? string.Empty;
         var id = item["id"]?.ToString();
-        // Emojis and stickers are the user's to name too, and "probe_x" can be theirs: the number of a point is asked for. An emoji
-        // name takes no hyphen, and the case of UR-079 1.c (probe_UR079_) is kept.
-        var ours = kind switch
-        {
-            "command" or "global command" => name.StartsWith("probe", StringComparison.Ordinal),
-            "emoji" or "application emoji" => EmojiOfARun().IsMatch(name),
-            "sticker" => StickerOfARun().IsMatch(name),
-            _ => name.StartsWith("probe-", StringComparison.Ordinal),
-        };
-        if (id is null || !ours)
+        if (id is null || !IsOfARun(kind, name))
         {
             return;
         }

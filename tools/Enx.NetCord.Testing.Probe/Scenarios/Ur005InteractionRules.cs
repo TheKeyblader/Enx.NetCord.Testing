@@ -25,7 +25,7 @@ internal sealed class Ur005InteractionRules : IProbeScenario
         var app = scenario.Application;
         var unknown = scenario.Unknown;
         var room = scenario.TempTextChannel(g1, "ur005");
-        var command = scenario.TempGuildCommand(g1);
+        var command = scenario.TempGuildCommand(g1, "ur005");
 
         scenario.Deviation(
             "the handler of the point is replaced by raw REST calls on the interaction the gesture creates: the status and the code are read from the response instead of a RestException"

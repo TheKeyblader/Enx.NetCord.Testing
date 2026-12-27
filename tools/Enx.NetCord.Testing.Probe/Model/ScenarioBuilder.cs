@@ -175,17 +175,18 @@ internal sealed partial class ScenarioBuilder
     /// <summary>
     /// Creates a slash command <c>probe-…</c> of a configured guild before step 1, deletes it at cleanup (<c>sweep</c> finds it
     /// otherwise) and declares the quota it consumes. <paramref name="options"/> is the JSON array of its options;
-    /// <paramref name="purpose"/> tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
+    /// <paramref name="purpose"/> starts with the number of the point (<c>ur005</c>), without which <c>sweep</c> leaves the command,
+    /// and tells two commands of a plan apart. A human step names it <c>/probe-…</c> to the user.
     /// </summary>
-    public Ref TempGuildCommand(Ref guild, string? purpose = null, string? options = null)
+    public Ref TempGuildCommand(Ref guild, string purpose, string? options = null)
     {
         EnsureGuildAlias(guild);
-        if (purpose is not null && !Purpose().IsMatch(purpose))
+        if (!Purpose().IsMatch(purpose))
         {
             throw new ScenarioException($"Purpose '{purpose}' must be lowercase letters, digits and hyphens.");
         }
 
-        var name = purpose is null ? "probe-<run>" : $"probe-{purpose}-<run>";
+        var name = $"probe-{purpose}-<run>";
         if (_setup.Any(s => s.Display == "/" + name))
         {
             throw new ScenarioException($"Two commands are named {name}: give them different purposes.");

@@ -162,9 +162,12 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   `warn` avec la raison).
 - `sweep` liste salons, rôles, commandes de guilde, emojis et stickers des guildes du bot, puis les
   commandes globales et les emojis de l'application, puis les supprime après un `y` ; il écrit aussi son
-  journal (`sweep-….jsonl`). Noms retenus : `probe-…` (salon, rôle), `probe…` (commande), `^probe_ur\d{3}`
-  (emoji, dont le nom n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans
-  égard à la casse : un « probe_x » de l'utilisateur n'est pas touché.
+  journal (`sweep-….jsonl`). Noms retenus (`SweepCommand.IsOfARun`), tous avec le numéro d'un point :
+  `^probe-ur\d{3}` (salon, rôle, commande de guilde ou globale), `^probe_ur\d{3}` (emoji, dont le nom
+  n'a pas de tiret) et `^probe[-_]ur\d{3}` (sticker), ces deux derniers sans égard à la casse. Une
+  suppression ne se reprend pas : un salon `probe-results` ou une commande `/probe` de l'utilisateur
+  ne sont pas touchés. C'est plus étroit que le `probe-*` de l'ADR 0015 § 7.4. `SweepNameTests` vérifie
+  que tout salon, rôle et commande qu'un scénario du catalogue demande de créer porte un tel nom.
 
 ## Transport REST
 
@@ -297,11 +300,12 @@ internal sealed class Ur900Example : IProbeScenario
   sous l'alias de l'original suffixé `~altered`.
 - Une référence capturée utilisée avant l'étape qui la définit est une erreur de plan.
 - Ressources temporaires : créées avant l'étape 1 (`SetupResource`), nommées
-  `probe-<objet>-<run>`. `replaces: "CH1"` déclare la substitution générale. Trois méthodes :
-  `TempTextChannel`, `TempMessage`, `TempGuildCommand(guild, purpose?, options?)` (commande slash
+  `probe-<objet>-<run>`, où `<objet>` commence par le numéro du point (`ur004`, `ur023-pin`), sans quoi
+  `sweep` les laisse. `replaces: "CH1"` déclare la substitution générale. Trois méthodes :
+  `TempTextChannel`, `TempMessage`, `TempGuildCommand(guild, purpose, options?)` (commande slash
   `probe-…` d'une guilde ; `options` est le tableau JSON, sans ID littéral ; elle déclare elle-même
   `Cost.Quota("application-command creates", 1, …)`).
-  `SetupResource.Display` (`#probe-room-<run>`, `/probe-<run>`) est le nom qu'une consigne montre.
+  `SetupResource.Display` (`#probe-ur004-<run>`, `/probe-ur005-<run>`) est le nom qu'une consigne montre.
 - `GuildWithoutBot(alias)` rend la même `Ref` que `Guild(alias)` et déclare que le bot ne doit pas
   être membre de cette guilde au lancement ; `plan` l'écrit sur une ligne `absent`.
 - `OptionalChannel(alias)` et `OptionalUser(alias)` rendent la même `Ref` que `Channel` et `User`,
@@ -635,7 +639,7 @@ soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou
 
 Le geste (`CutShort`, `CreationCutShort`) ne propose `sweep` que pour ce qu'il retrouve
 (`SweepCanFind`) : un salon, un rôle ou une commande (de guilde ou globale) créés par un `POST` sous un nom
-`probe-…` (`probe` pour une commande). Sinon (DM, timeout, mute, ajout d'un membre, message,
+que `sweep` retient (`SweepCommand.IsOfARun`). Sinon (DM, timeout, mute, ajout d'un membre, message,
 réglage) il dit que `sweep` ne le trouve pas, quoi vérifier (le titre de l'étape, ou la route de
 la création temporaire) et la requête qui défait. `SweepCanFind` ne connaît pas les emojis ni les
 stickers : pour un emoji dont la création a été coupée, le geste dit à tort que `sweep` ne le trouve
@@ -1389,7 +1393,7 @@ guilde sur le shard 1 de 2 (UR-044).
 
 **Commandes globales (UR-033 `3.global`, UR-049 `0.global`).** Chacune est créée par une étape, avec
 son `Cleanup` `DELETE`, et annoncée par `Cost.Destructive` ; après un processus tué, `sweep` la
-retrouve à son nom `probe…`.
+retrouve à son nom `probe-urNNN…`.
 
 **Gestes terminés par tout `INTERACTION_CREATE` (UR-049).** Les deux gestes finissent sur n'importe
 quelle commande de l'opérateur dans le salon (`HumanCompletion.Event`), et la fenêtre de l'étape juge
@@ -1567,7 +1571,7 @@ n'inscrit rien.
 | UR-027 | **`$Second` n'est plus membre de `$G1`** (1.a ; le ban est levé, pas l'adhésion ni ses rôles), et **les messages qu'il a écrits dans la dernière heure, dans tous les salons de `$G1`, sont purgés** : le réinviter à la main ; `--steps 0,2,3,4,5,7,8,9` l'évite. Les bans d'`$OtherBot` sont levés | observation « roles before the run » de 0.c |
 | UR-028 | aucun : le surnom posé est retiré, le rôle créé supprimé, le timeout de cinq minutes levé, et 0.a arrête le run si `$Second` avait un surnom ou un timeout | observations « … before the run » de 0.a |
 | UR-030 | aucun si le timeout est refusé (celui de `$Second`, 3.b, est levé). S'il est accepté, le bot peut ne pas pouvoir le lever : il prend fin seul en cinq minutes (le salon temporaire part alors avec `sweep`), et 3.b est refusé | — |
-| UR-048 | les commandes du run sont supprimées (7.c remplace la liste de `$G1`, que 0.a veut vide) ; 24 créations du quota de 200 par jour et par guilde, jusqu'à 32 si Discord accepte ce qu'il devrait refuser | `sweep` retire les commandes `probe…` d'un run interrompu, que 0.a refuserait |
+| UR-048 | les commandes du run sont supprimées (7.c remplace la liste de `$G1`, que 0.a veut vide) ; 24 créations du quota de 200 par jour et par guilde, jusqu'à 32 si Discord accepte ce qu'il devrait refuser | `sweep` retire les commandes `probe-urNNN…` d'un run interrompu, que 0.a refuserait |
 | UR-051 | les commandes du run sont supprimées ; 4 créations du quota quotidien, jusqu'à 9 si Discord accepte ce qu'il devrait refuser | idem |
 | UR-025 | **le bot quitte `$G3`** (5.a), une guilde gardée pour cela : le réinviter à la main avant de relancer UR-025 ; `--steps 0,1,2,3,4,6,7` l'évite. Les autres scénarios ne l'utilisent pas | — (l'outil ne peut pas réinviter un bot) |
 

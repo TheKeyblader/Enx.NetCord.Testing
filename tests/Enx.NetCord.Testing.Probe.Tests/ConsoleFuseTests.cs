@@ -109,7 +109,7 @@ public sealed class ConsoleFuseTests
         var console = new ScriptedConsole("y");
         var transport = new ScriptedTransport(request =>
             request.Path.EndsWith($"/guilds/{Ids.G1}/channels", StringComparison.Ordinal)
-                ? Replies.Json(200, $$"""[{"id":"{{Channel}}","name":"probe-{{token}}"}]""")
+                ? Replies.Json(200, $$"""[{"id":"{{Channel}}","name":"probe-ur004-{{token}}"}]""")
             : request.Path.EndsWith("/roles", StringComparison.Ordinal) || request.Path.EndsWith("/commands", StringComparison.Ordinal)
                 ? Replies.Json(200, "[]")
             : Reply(request)

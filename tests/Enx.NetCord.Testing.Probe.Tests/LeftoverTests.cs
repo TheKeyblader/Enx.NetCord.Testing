@@ -40,12 +40,12 @@ public sealed class LeftoverTests
             var guild = s.Guild("G1");
             if (shape == Shape.Setup)
             {
-                var channel = s.TempTextChannel(guild, "leftover");
+                var channel = s.TempTextChannel(guild, "ur900-leftover");
                 s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{channel}");
                 return;
             }
 
-            var step = s.Step("1", "create").Rest(HttpMethod.Post, $"/guilds/{guild}/channels").Json($$"""{"name": "probe-x"}""");
+            var step = s.Step("1", "create").Rest(HttpMethod.Post, $"/guilds/{guild}/channels").Json($$"""{"name": "probe-ur900"}""");
             if (shape == Shape.Series)
             {
                 step.Times(2).CaptureEach("id", out var channels).CleanupEach(HttpMethod.Delete, c => ProbeRoute.From("/channels/", c));
@@ -147,7 +147,7 @@ public sealed class LeftoverTests
             scenario
                 .Step(number, "timeout of a member")
                 .Rest(HttpMethod.Patch, $"/guilds/{guild}")
-                .Json($$"""{"name": "probe-x"}""")
+                .Json($$"""{"name": "probe-ur900"}""")
                 .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"communication_disabled_until": null}""");
         }
     }
@@ -216,7 +216,7 @@ public sealed class LeftoverTests
 
                 s.Step("2", "change the description")
                     .Rest(HttpMethod.Patch, $"/guilds/{guild}")
-                    .Json($$"""{"description": "probe-x"}""")
+                    .Json($$"""{"description": "probe-ur900"}""")
                     .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"description": null}""");
             },
             request =>
@@ -227,7 +227,7 @@ public sealed class LeftoverTests
                 }
 
                 var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-                return body.Contains("probe-x", StringComparison.Ordinal) ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}") : Ok();
+                return body.Contains("probe-ur900", StringComparison.Ordinal) ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}") : Ok();
             }
         );
 
@@ -244,7 +244,7 @@ public sealed class LeftoverTests
                 var guild = s.Guild("G1");
                 s.Step("1", "create")
                     .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
-                    .Json($$"""{"name": "probe-x"}""")
+                    .Json($$"""{"name": "probe-ur900"}""")
                     .CaptureIfCreated("id", out var channel)
                     .Cleanup(HttpMethod.Delete, $"/channels/{channel}")
                     .Expect(Expect.Status(201).Or("observed", Expect.Status(500)));
@@ -262,7 +262,7 @@ public sealed class LeftoverTests
             s =>
             {
                 var guild = s.Guild("G1");
-                var channel = s.TempTextChannel(guild, "leftover");
+                var channel = s.TempTextChannel(guild, "ur900-leftover");
                 var message = s.TempMessage(channel, "hello");
                 s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{channel}/messages/{message}");
             },
