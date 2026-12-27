@@ -2,6 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace Enx.NetCord.Testing.Serialization;
 
+/// <summary>The Discord <c>ListApplicationEmojisResponse</c>: the emojis of the application under <c>items</c>.</summary>
+internal sealed class ApplicationEmojiListResponse
+{
+    /// <summary>Gets the emojis, by creation order.</summary>
+    [JsonPropertyName("items")]
+    public required List<EmojiResponse> Items { get; init; }
+}
+
 /// <summary>
 /// The Discord <c>EmojiResponse</c>: an emoji of a guild (or of the application). <c>user</c> is written by the emoji routes only, never in the
 /// emojis a guild object carries (hypothesis, UR-081); there is no image field, the ID is the CDN key.

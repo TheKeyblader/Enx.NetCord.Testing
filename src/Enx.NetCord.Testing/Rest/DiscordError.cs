@@ -140,6 +140,33 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError UnknownReactionEmoji() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
 
+    /// <summary>404 with code 10002: no application has this ID (observed on the emoji routes, UR-079).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownApplication() => new(HttpStatusCode.NotFound, 10002, "Unknown Application");
+
+    /// <summary>
+    /// 403 with code 20012: the application belongs to another bot (observed on the emoji routes, UR-079). The fake holds one application,
+    /// so no request produces it: a test injects it.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnauthorizedForApplication() =>
+        new(HttpStatusCode.Forbidden, 20012, "You are not authorized to perform this action on this application");
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>name</c>, <c>APPLICATION_EMOJI_NAME_ALREADY_TAKEN</c>: another emoji of the application has the name. Code and
+    /// message are observed (UR-079).
+    /// </summary>
+    /// <param name="name">The name sent.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError ApplicationEmojiNameTaken(string name) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "name",
+                "APPLICATION_EMOJI_NAME_ALREADY_TAKEN",
+                $"An emoji named {name} already exists for this application. Applications can not have duplicate emoji names."
+            )
+        );
+
     /// <summary>
     /// 400 with code 30008: the 50 static emoji slots of the guild are full. The code is documented; the status and the message are
     /// hypotheses (UR-078).
@@ -669,6 +696,10 @@ internal sealed class DiscordError
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
             StateFailureKind.MaxGuildEmojis or StateFailureKind.MaxApplicationEmojis => MaxEmojisReached(failure.Limit),
             StateFailureKind.MaxGuildAnimatedEmojis => MaxAnimatedEmojisReached(),
+            StateFailureKind.UnknownApplication => UnknownApplication(),
+            StateFailureKind.DuplicateEmojiName => ApplicationEmojiNameTaken(
+                failure.Name ?? throw new InvalidOperationException("A DuplicateEmojiName failure carries its name.")
+            ),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
@@ -758,6 +789,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 40009) => OnlyOneParentChange(),
             (HttpStatusCode.NotFound, 10014) => UnknownEmoji(),
             (HttpStatusCode.BadRequest, 10014) => UnknownReactionEmoji(),
+            (HttpStatusCode.NotFound, 10002) => UnknownApplication(),
+            (HttpStatusCode.Forbidden, 20012) => UnauthorizedForApplication(),
             (HttpStatusCode.BadRequest, 30008) => MaxEmojisReached(),
             (HttpStatusCode.BadRequest, 30018) => MaxAnimatedEmojisReached(),
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),

@@ -216,6 +216,9 @@ internal enum StateFailureKind
     /// <summary>Another emoji of the application has this name: 400 <c>50035</c> on <c>name</c> (observed, UR-079).</summary>
     DuplicateEmojiName,
 
+    /// <summary>No application has this ID: 404 <c>10002</c> (observed on the emoji routes, UR-079).</summary>
+    UnknownApplication,
+
     /// <summary>The bot creates a static emoji in a guild whose static slots are full: 400 <c>30008</c> (status is a hypothesis).</summary>
     MaxGuildEmojis,
 
@@ -237,6 +240,7 @@ internal enum StateFailureKind
 /// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
 /// </param>
 /// <param name="Components">The refused top level of a component array, for <see cref="StateFailureKind.InvalidMessageComponents"/> only; <see langword="null"/> otherwise.</param>
+/// <param name="Name">The name another resource already has, for <see cref="StateFailureKind.DuplicateEmojiName"/> only; <see langword="null"/> otherwise.</param>
 internal readonly record struct StateFailure(
     StateFailureKind Kind,
     ulong ResourceId,
@@ -244,7 +248,8 @@ internal readonly record struct StateFailure(
     string? Field = null,
     int? Index = null,
     EquatableArray<int> Choices = default,
-    ComponentsRefusal? Components = null
+    ComponentsRefusal? Components = null,
+    string? Name = null
 )
 {
     public override string ToString() =>

@@ -187,9 +187,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Creates an emoji of the application. Every refusal comes before the first write: the application of the route must be
-    /// the bot's, then the creator, the <see cref="MaxEmojisPerApplication"/> limit and the name, unique per application
-    /// (observed, UR-079).
+    /// Creates an emoji of the application. Every refusal comes before the first write: the application
+    /// (<see cref="StateFailureKind.UnknownApplication"/>), the creator, the <see cref="MaxEmojisPerApplication"/> limit and the name,
+    /// unique per application (observed, UR-079).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="input">The emoji.</param>
@@ -202,10 +202,10 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            // The rule of the commands (CheckCommandScope), whoever asks: the fake has one application.
-            if (_botId != input.ApplicationId || !_applications.TryGetValue(input.ApplicationId, out var application))
+            var resolved = ResolveApplicationUnderLock(input.ApplicationId);
+            if (!resolved.TryGetValue(out var application))
             {
-                return new StateFailure(StateFailureKind.MissingAccess, input.ApplicationId);
+                return resolved.Failure;
             }
 
             var creatorId = input.CreatorId ?? application.Id;
@@ -219,9 +219,9 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxApplicationEmojis, application.Id, Limit: MaxEmojisPerApplication);
             }
 
-            if (application.EmojiIds.Any(existing => string.Equals(_emojis[existing].Name, input.Name, StringComparison.Ordinal)))
+            if (IsApplicationEmojiNameTakenUnderLock(application, input.Name, except: null))
             {
-                return new StateFailure(StateFailureKind.DuplicateEmojiName, application.Id);
+                return new StateFailure(StateFailureKind.DuplicateEmojiName, application.Id, Name: input.Name);
             }
 
             var id = ResolveNewId(input.Id, ReadClock());
@@ -234,11 +234,127 @@ internal sealed partial class FakeDiscordState
             _emojis.Add(id, emoji);
             application.EmojiIds.Add(id);
 
-            var emojis = application.EmojiIds.Select(existing => SnapshotOfUnderLock(_emojis[existing]));
-            Publish(new ApplicationEmojisUpdated(NextChangeNumber(), application.Id, EquatableArray<EmojiSnapshot>.From(emojis)));
+            PublishApplicationEmojisUnderLock(application);
             return SnapshotOfUnderLock(emoji);
         }
     }
+
+    /// <summary>Lists the emojis of the application by creation order.</summary>
+    /// <param name="caller">The caller, not used: an application has no member to hide from.</param>
+    /// <param name="applicationId">The application of the route.</param>
+    /// <returns>The emojis, or <see cref="StateFailureKind.UnknownApplication"/>.</returns>
+    internal StateResult<ImmutableArray<EmojiSnapshot>> ListApplicationEmojis(StateCaller caller, ulong applicationId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveApplicationUnderLock(applicationId);
+            return resolved.TryGetValue(out var application) ? ApplicationEmojisOfUnderLock(application) : resolved.Failure;
+        }
+    }
+
+    /// <summary>Gets one emoji of the application.</summary>
+    /// <param name="caller">The caller, not used: an application has no member to hide from.</param>
+    /// <param name="applicationId">The application of the route.</param>
+    /// <param name="emojiId">The emoji ID.</param>
+    /// <returns>
+    /// The emoji, <see cref="StateFailureKind.UnknownApplication"/>, or <see cref="StateFailureKind.UnknownEmoji"/> for an emoji that is
+    /// not of the application.
+    /// </returns>
+    internal StateResult<EmojiSnapshot> GetApplicationEmoji(StateCaller caller, ulong applicationId, ulong emojiId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveApplicationEmojiUnderLock(applicationId, emojiId);
+            return resolved.TryGetValue(out var found) ? SnapshotOfUnderLock(found.Emoji) : resolved.Failure;
+        }
+    }
+
+    /// <summary>Renames an emoji of the application. A name another emoji has is refused; the same name publishes nothing.</summary>
+    /// <param name="caller">The caller, not used: an application has no member to hide from.</param>
+    /// <param name="input">The change.</param>
+    /// <returns>The emoji after the change, or the refusal.</returns>
+    internal StateResult<EmojiSnapshot> UpdateApplicationEmoji(StateCaller caller, UpdateApplicationEmojiInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var resolved = ResolveApplicationEmojiUnderLock(input.ApplicationId, input.EmojiId);
+            if (!resolved.TryGetValue(out var found))
+            {
+                return resolved.Failure;
+            }
+
+            var (application, emoji) = found;
+            if (input.Name is { } name && !string.Equals(emoji.Name, name, StringComparison.Ordinal))
+            {
+                if (IsApplicationEmojiNameTakenUnderLock(application, name, except: emoji.Id))
+                {
+                    return new StateFailure(StateFailureKind.DuplicateEmojiName, application.Id, Name: name);
+                }
+
+                emoji.Name = name;
+                PublishApplicationEmojisUnderLock(application);
+            }
+
+            return SnapshotOfUnderLock(emoji);
+        }
+    }
+
+    /// <summary>Deletes an emoji of the application. The reactions already on messages stay.</summary>
+    /// <param name="caller">The caller, not used: an application has no member to hide from.</param>
+    /// <param name="applicationId">The application of the route.</param>
+    /// <param name="emojiId">The emoji ID.</param>
+    /// <returns>Success, or the refusal.</returns>
+    internal StateResult<bool> DeleteApplicationEmoji(StateCaller caller, ulong applicationId, ulong emojiId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveApplicationEmojiUnderLock(applicationId, emojiId);
+            if (!resolved.TryGetValue(out var found))
+            {
+                return resolved.Failure;
+            }
+
+            _emojis.Remove(emojiId);
+            found.Application.EmojiIds.Remove(emojiId);
+            PublishApplicationEmojisUnderLock(found.Application);
+            return true;
+        }
+    }
+
+    // The fake has one application, the bot's: every other ID is unknown (observed for an ID no application has, UR-079). Discord answers
+    // 403 20012 for the application of another bot, which the fake cannot hold.
+    private StateResult<ApplicationEntity> ResolveApplicationUnderLock(ulong applicationId) =>
+        _applications.TryGetValue(applicationId, out var application)
+            ? application
+            : new StateFailure(StateFailureKind.UnknownApplication, applicationId);
+
+    private StateResult<(ApplicationEntity Application, EmojiEntity Emoji)> ResolveApplicationEmojiUnderLock(
+        ulong applicationId,
+        ulong emojiId
+    )
+    {
+        var resolved = ResolveApplicationUnderLock(applicationId);
+        if (!resolved.TryGetValue(out var application))
+        {
+            return resolved.Failure;
+        }
+
+        return _emojis.TryGetValue(emojiId, out var emoji) && emoji.ApplicationId == application.Id
+            ? (application, emoji)
+            : new StateFailure(StateFailureKind.UnknownEmoji, emojiId);
+    }
+
+    // Case matters: the same name in another case is another name (observed, UR-079).
+    private bool IsApplicationEmojiNameTakenUnderLock(ApplicationEntity application, string name, ulong? except) =>
+        application.EmojiIds.Any(id => id != except && string.Equals(_emojis[id].Name, name, StringComparison.Ordinal));
+
+    private ImmutableArray<EmojiSnapshot> ApplicationEmojisOfUnderLock(ApplicationEntity application) =>
+        [.. application.EmojiIds.Select(id => SnapshotOfUnderLock(_emojis[id]))];
+
+    private void PublishApplicationEmojisUnderLock(ApplicationEntity application) =>
+        Publish(new ApplicationEmojisUpdated(NextChangeNumber(), application.Id, new(ApplicationEmojisOfUnderLock(application))));
 
     // The roles of a guild emoji that are roles of the guild. An unknown one is ignored for the bot (observed at the creation, UR-078;
     // extrapolated to the change) and refused for the seed, where it can only be a mistake of the test.

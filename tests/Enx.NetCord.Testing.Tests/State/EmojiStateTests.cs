@@ -79,7 +79,7 @@ public sealed class EmojiStateTests
     [Fact]
     public async Task CreateApplicationEmoji_OtherApplicationOrTakenName_RefusesAndWritesNothing()
     {
-        // Names unique per application and 50001 for another application: hypothesis (UR-079).
+        // Names unique per application and 10002 for an ID no application has (observed, UR-079).
         await using var discord = FakeDiscord.Create();
         discord.Seed.ApplicationEmoji("wave");
         using var subscription = discord.State.SubscribeGateway();
@@ -90,8 +90,8 @@ public sealed class EmojiStateTests
             new CreateApplicationEmojiInput(discord.ApplicationId, "wave")
         );
 
-        Assert.Equal(StateFailureKind.MissingAccess, otherApplication.Failure.Kind);
-        Assert.Equal(StateFailureKind.DuplicateEmojiName, takenName.Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownApplication, otherApplication.Failure.Kind);
+        Assert.Equal((StateFailureKind.DuplicateEmojiName, "wave"), (takenName.Failure.Kind, takenName.Failure.Name));
         Assert.Empty(Drain(subscription));
     }
 

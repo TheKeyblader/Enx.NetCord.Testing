@@ -4,10 +4,11 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Emojis;
 
-/// <summary>The handlers of the emoji resource: the emojis of a guild (M4-REST-04A, M4-REST-04).</summary>
+/// <summary>The handlers of the emoji resource: the emojis of a guild and of the application (M4-REST-04A, M4-REST-04).</summary>
 /// <remarks>
 /// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05: until then the bot may do
-/// everything. The listing and the unit read write <c>user</c>; the creation and the change of a guild emoji do not (observed, UR-078).
+/// everything. The listing and the unit read write <c>user</c>; the creations and the changes do not (observed for the guild emojis,
+/// UR-078, and the creation of an application emoji, UR-079; extrapolated to its change).
 /// </remarks>
 internal static class EmojiRoutes
 {
@@ -26,7 +27,69 @@ internal static class EmojiRoutes
             scope: Guild
         ),
         RouteBinding.Of("DELETE /guilds/{guild_id}/emojis/{emoji_id}", DeleteGuildEmoji, scope: Guild),
+        RouteBinding.Of("GET /applications/{application_id}/emojis", ListApplicationEmojis, EmojiValidators.ValidateApplicationRoute),
+        RouteBinding.Of(
+            "POST /applications/{application_id}/emojis",
+            CreateApplicationEmoji,
+            EmojiValidators.ValidateCreateApplicationEmoji
+        ),
+        RouteBinding.Of(
+            "GET /applications/{application_id}/emojis/{emoji_id}",
+            GetApplicationEmoji,
+            EmojiValidators.ValidateApplicationEmojiRoute
+        ),
+        RouteBinding.Of(
+            "PATCH /applications/{application_id}/emojis/{emoji_id}",
+            ModifyApplicationEmoji,
+            EmojiValidators.ValidateModifyApplicationEmoji
+        ),
+        RouteBinding.Of(
+            "DELETE /applications/{application_id}/emojis/{emoji_id}",
+            DeleteApplicationEmoji,
+            EmojiValidators.ValidateApplicationEmojiRoute
+        ),
     ];
+
+    private static RestResult ListApplicationEmojis(FakeRestRequest request)
+    {
+        var result = request.State.ListApplicationEmojis(StateCaller.Bot, request.GetPayload<ulong>());
+        return result.TryGetValue(out var emojis)
+            ? RestResult.Ok(
+                new ApplicationEmojiListResponse { Items = [.. emojis.Select(emoji => EmojiWire.ToEmoji(emoji, withUser: true))] },
+                FakeDiscordJsonContext.Default.ApplicationEmojiListResponse
+            )
+            : DiscordError.FromStateFailure(result.Failure);
+    }
+
+    private static RestResult CreateApplicationEmoji(FakeRestRequest request)
+    {
+        var input = request.GetPayload<CreateApplicationEmojiInput>() with { CreatorId = request.Caller.UserId };
+        return Render(request.State.CreateApplicationEmoji(StateCaller.Bot, input), HttpStatusCode.Created, withUser: false);
+    }
+
+    private static RestResult GetApplicationEmoji(FakeRestRequest request)
+    {
+        var route = request.GetPayload<ApplicationEmojiRoute>();
+        return Render(
+            request.State.GetApplicationEmoji(StateCaller.Bot, route.ApplicationId, route.EmojiId),
+            HttpStatusCode.OK,
+            withUser: true
+        );
+    }
+
+    private static RestResult ModifyApplicationEmoji(FakeRestRequest request) =>
+        Render(
+            request.State.UpdateApplicationEmoji(StateCaller.Bot, request.GetPayload<UpdateApplicationEmojiInput>()),
+            HttpStatusCode.OK,
+            withUser: false
+        );
+
+    private static RestResult DeleteApplicationEmoji(FakeRestRequest request)
+    {
+        var route = request.GetPayload<ApplicationEmojiRoute>();
+        var result = request.State.DeleteApplicationEmoji(StateCaller.Bot, route.ApplicationId, route.EmojiId);
+        return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+    }
 
     private static RestResult ListGuildEmojis(FakeRestRequest request)
     {

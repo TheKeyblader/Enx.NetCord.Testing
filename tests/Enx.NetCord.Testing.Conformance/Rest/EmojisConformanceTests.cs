@@ -78,6 +78,42 @@ public sealed class EmojisConformanceTests
     }
 
     [Fact]
+    [Parity("GET /applications/{application_id}/emojis")]
+    [Parity("POST /applications/{application_id}/emojis")]
+    [Parity("GET /applications/{application_id}/emojis/{emoji_id}")]
+    [Parity("PATCH /applications/{application_id}/emojis/{emoji_id}")]
+    [Parity("DELETE /applications/{application_id}/emojis/{emoji_id}")]
+    public async Task ApplicationEmojiLifecycle_CreateListGetModifyDelete_Conforms()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var created = await rest.CreateApplicationEmojiAsync(
+            discord.ApplicationId,
+            new ApplicationEmojiProperties("wave", new ImageProperties(ImageFormat.Png, "PNG"u8.ToArray())),
+            cancellationToken: Ct
+        );
+        var list = await rest.GetApplicationEmojisAsync(discord.ApplicationId, cancellationToken: Ct);
+        await rest.GetApplicationEmojiAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
+        var modified = await rest.ModifyApplicationEmojiAsync(
+            discord.ApplicationId,
+            created.Id,
+            o => o.Name = "party",
+            cancellationToken: Ct
+        );
+        await rest.DeleteApplicationEmojiAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
+        await Assert.ThrowsAsync<RestException>(() => rest.GetApplicationEmojisAsync(1, cancellationToken: Ct));
+
+        Assert.Single(list);
+        Assert.Equal("party", modified.Name);
+        ContractAssert.Conforms(discord, "GET /applications/{application_id}/emojis");
+        ContractAssert.Conforms(discord, "POST /applications/{application_id}/emojis");
+        ContractAssert.Conforms(discord, "GET /applications/{application_id}/emojis/{emoji_id}");
+        ContractAssert.Conforms(discord, "PATCH /applications/{application_id}/emojis/{emoji_id}");
+        ContractAssert.Conforms(discord, "DELETE /applications/{application_id}/emojis/{emoji_id}");
+    }
+
+    [Fact]
     [Parity("GET /guilds/{guild_id}")]
     [Parity("GET /guilds/{guild_id}/preview")]
     public async Task GetGuildAndPreview_GuildWithEmojis_Conform()
