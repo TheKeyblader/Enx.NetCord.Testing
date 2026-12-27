@@ -199,7 +199,7 @@ internal static class MemberSearchValidators
         root.TryGetProperty(name, out var element) && element.ValueKind != JsonValueKind.Null;
 
     // An integer that does not fit an `int` (Unix milliseconds), sent as a JSON number or, tolerated, as a numeric string. Absent and
-    // null give null; anything else is BIGINT_TYPE_COERCE (the code is a hypothesis, as for the permissions of a role).
+    // null give null; anything else is BIGINT_TYPE_COERCE (the code is a hypothesis).
     private static long? ReadInt64(JsonElement root, string name, FormErrors errors)
     {
         if (!root.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)

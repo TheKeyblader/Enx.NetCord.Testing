@@ -420,7 +420,7 @@ public sealed class GuildChannelsTests
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooLong, "name")).Code);
 
         // Phase 1: a type outside the channel types of the docs is ENUM_TYPE_COERCE, alone (UR-004, second run, 7.a observed for the update,
-        // extrapolated to creation, E14; MP-UR004E).
+        // extrapolated to creation, E14).
         var enumeration = Assert.Single(FieldErrors(outside, "type"));
         Assert.Equal(("ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), (enumeration.Code, enumeration.Message));
     }
@@ -429,8 +429,6 @@ public sealed class GuildChannelsTests
     [Parity("POST /guilds/{guild_id}/channels")]
     [Parity("50024")]
     [InlineData(ChannelType.DirectoryGuildChannel)] // 14: observed on Discord, 2026-12-03 (UR-004, second run, 12.b).
-    [InlineData((ChannelType)6)] // 6 and 21: in the list of guild channel types, so past phase 1; 50024 is a hypothesis (UR-004, third run, 7.f, 7.g).
-    [InlineData((ChannelType)21)]
     public async Task CreateGuildChannelAsync_TypeOfTheListTheFakeDoesNotCreate_Returns50024WithoutAnErrorsTree(ChannelType type)
     {
         await using var discord = FakeDiscord.Create();
@@ -449,8 +447,37 @@ public sealed class GuildChannelsTests
     [Theory]
     [Parity("POST /guilds/{guild_id}/channels")]
     [Parity("50035")]
+    [InlineData(6, "sku_id", "CHANNEL_STORE_SKU_INVALID", "Store (and only) channels need an associated SKU")]
+    [InlineData(21, "application_id", "APP_CHANNEL_REQUIRES_APPLICATION", "App channels need an associated application")]
+    public async Task CreateGuildChannelAsync_StoreOrAppChannel_Returns50035NamingWhatItMisses(
+        int type,
+        string field,
+        string code,
+        string message
+    )
+    {
+        // Observed on Discord (UR-004, fourth run).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", (ChannelType)type), cancellationToken: Ct)
+        );
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        var error = Assert.Single(FieldErrors(exception, field));
+        Assert.Equal((code, message), (error.Code, error.Message));
+        Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
+    }
+
+    [Theory]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
     [InlineData(ChannelType.DMChannel)] // 1: observed on Discord, 2026-12-06 (UR-004, third run, 12.g).
-    [InlineData(ChannelType.GroupDMChannel)] // 3, 10 to 12: in the enumeration but not in the list, extrapolated from 1 and 11 (MP-UR004E).
+    [InlineData(ChannelType.GroupDMChannel)] // 3: observed (UR-004, fourth run), as 11; 10 and 12 extrapolated at the creation.
+    [InlineData((ChannelType)17)] // 17 and 20: in the enumeration (observed at the update), the list of ten is extrapolated.
+    [InlineData((ChannelType)20)]
     [InlineData(ChannelType.AnnouncementGuildThread)]
     [InlineData(ChannelType.PublicGuildThread)]
     [InlineData(ChannelType.PrivateGuildThread)]
@@ -475,7 +502,7 @@ public sealed class GuildChannelsTests
     [Parity("POST /guilds/{guild_id}/channels")]
     [Parity("50035")]
     [InlineData("""{"name":"x","type":"x"}""", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // UR-004, third run, 7.c (the update); extrapolated to creation.
-    [InlineData("""{"name":"x","type":true}""", "NUMBER_TYPE_COERCE", "Value \"true\" is not int32.")] // Extrapolated (MP-UR004E).
+    [InlineData("""{"name":"x","type":[]}""", "ENUM_TYPE_COERCE", "Value \"[]\" is not a valid enum value.")] // Observed at the update.
     [InlineData("""{"name":"x","type":"99"}""", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
     public async Task SendRequest_PostWithATypeThatIsNotOfTheEnumeration_Returns50035OnType(string body, string code, string message)
     {
@@ -526,7 +553,7 @@ public sealed class GuildChannelsTests
     [Parity("50035")]
     public async Task SendRequest_PostWithAnEmptyNameAndATypeOutsideTheList_ReportsBothInOneForm()
     {
-        // The list of ten values is a constraint of the schema (a hypothesis of order, MP-UR004E): it is gathered with the other constraints.
+        // The list of ten values is a constraint of the schema, gathered with the other constraints (observed, UR-004, fourth run).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
@@ -544,7 +571,7 @@ public sealed class GuildChannelsTests
     [Parity("50035")]
     public async Task SendRequest_PostWithAConversionErrorAndAnEmptyName_ReportsTheConversionAlone()
     {
-        // UR-074, extrapolated from the update of a channel (UR-004, third run, 6.j; MP-UR004E).
+        // UR-074, observed at the creation (UR-004, fourth run).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();

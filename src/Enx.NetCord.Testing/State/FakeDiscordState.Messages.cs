@@ -97,11 +97,16 @@ internal sealed partial class FakeDiscordState
                 && _messages.TryGetValue(prior.MessageId, out var duplicate)
             )
             {
-                // The nonce is per author, not per channel: the duplicate may live in another channel (or a DM).
+                // The nonce is per author, not per channel: the duplicate may live in another channel (or a DM). Discord gives it back
+                // with the nonce as sent this time, so 456 then "456" answers "456" (observed, UR-129); the stored one does not change.
                 return Snapshot(
                     duplicate,
                     _channels.TryGetValue(duplicate.ChannelId, out var duplicateChannel) ? duplicateChannel.GuildId : null
-                );
+                ) with
+                {
+                    Nonce = input.Nonce,
+                    NumericNonce = input.NumericNonce,
+                };
             }
 
             MessageEntity? referenced = null;
@@ -661,8 +666,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Publishes a message of an announcement channel: sets <c>CROSSPOSTED</c> and commits a <see cref="MessageEdited"/> (Discord fires
-    /// <c>MESSAGE_UPDATE</c>). The fake has no channel to follow, so nothing else happens. Any other channel type is refused, and so is
-    /// a second crosspost of the same message (<see cref="StateFailureKind.MessageAlreadyCrossposted"/>, nothing committed).
+    /// <c>MESSAGE_UPDATE</c>). The fake has no channel to follow, so nothing else happens. Any other guild channel type is refused with
+    /// <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>, observed on a text channel, UR-011), a DM with
+    /// <see cref="StateFailureKind.CannotExecuteInDm"/>, and so is a second crosspost of the same message
+    /// (<see cref="StateFailureKind.MessageAlreadyCrossposted"/>, nothing committed).
     /// </summary>
     internal StateResult<MessageSnapshot> CrosspostMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
@@ -680,7 +687,8 @@ internal sealed partial class FakeDiscordState
 
             if (channel.Kind != ChannelKind.GuildAnnouncement)
             {
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
+                // The channel type is the cause: the same bot crossposts in an announcement channel of the same guild.
+                return new StateFailure(StateFailureKind.MissingAccess, channel.Id);
             }
 
             if ((message.Flags & CrosspostedFlag) != 0)

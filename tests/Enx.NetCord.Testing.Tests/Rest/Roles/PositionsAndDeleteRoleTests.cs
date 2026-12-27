@@ -90,27 +90,25 @@ public sealed class PositionsAndDeleteRoleTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/roles")]
-    [Parity("50028")]
-    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_Returns50028AndWritesNothing()
+    public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_IsAcceptedAndLeavesItAtZero()
     {
+        // Observed on Discord (UR-024, 1): 200, @everyone stays at 0. Discord also renumbered the other roles (seen once, not modeled);
+        // applying the other entries of the batch is an extrapolation.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var first = guild.Role("First");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildRolePositionsAsync(
-                guild.Id,
-                [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }],
-                cancellationToken: Ct
-            )
+        var roles = await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }],
+            cancellationToken: Ct
         );
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50028);
-        Assert.Equal(1, discord.State.FindRole(first)!.Position);
+        Assert.Equal([0, 9], roles.Select(r => r.RawPosition));
         Assert.Equal(0, discord.State.FindRole(guild.Id)!.Position);
-        Assert.Empty(Drain(subscription));
+        Assert.Equal(first, Assert.IsType<RoleUpdated>(Assert.Single(Drain(subscription))).Role.Id);
     }
 
     [Fact]
@@ -228,7 +226,7 @@ public sealed class PositionsAndDeleteRoleTests
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "0", "id"));
 
-        // UR-074 (extrapolated outside channels, MP-UR004E): the missing `id` is a constraint and the conversion of the guild ID cuts it.
+        // UR-074 (extrapolated outside guild channels and guilds): the missing `id` is a constraint and the conversion of the guild ID cuts it.
         Assert.Single(FieldErrors(required, "guild_id"));
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(required, "0"));
     }
@@ -255,7 +253,7 @@ public sealed class PositionsAndDeleteRoleTests
 
     [Fact]
     [Parity("DELETE /guilds/{guild_id}/roles/{role_id}")]
-    public async Task DeleteGuildRoleAsync_RoleGivenToMembers_RemovesItEverywhereAndPublishesRoleDeletedOnly()
+    public async Task DeleteGuildRoleAsync_RoleGivenToMembers_RemovesItEverywhereAndPublishesTheMembersThenTheRole()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -276,8 +274,17 @@ public sealed class PositionsAndDeleteRoleTests
         Assert.Equal([guild.Id, vips], (await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct)).Select(r => r.Id));
         Assert.Equal([vips], (await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
         Assert.Empty((await rest.GetGuildUserAsync(guild.Id, bob, cancellationToken: Ct)).RoleIds);
-        var change = Assert.Single(Drain(subscription)); // no MemberUpdated: Discord sends GUILD_ROLE_DELETE only
-        Assert.Equal((moderators, guild.Id), (Assert.IsType<RoleDeleted>(change).Role.Id, ((RoleDeleted)change).Role.GuildId));
+        // One MemberUpdated per holder, then RoleDeleted (order observed, UR-024, 5).
+        var changes = Drain(subscription);
+        Assert.Equal(3, changes.Count);
+        var members = changes
+            .Take(2)
+            .Cast<MemberUpdated>()
+            .ToDictionary(change => change.User.Id, change => change.Member.RoleIds.ToArray());
+        Assert.Equal([vips], members[alice]);
+        Assert.Empty(members[bob]);
+        var deleted = Assert.IsType<RoleDeleted>(changes[2]);
+        Assert.Equal((moderators, guild.Id), (deleted.Role.Id, deleted.Role.GuildId));
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[3].StatusCode);
     }
 

@@ -924,15 +924,28 @@ internal sealed class GatewaySession
 
                 return new JsonObject { ["op"] = 2, ["d"] = data }.ToJsonString();
             case ResumeFrame resume:
-                var resumed = new JsonObject
+                var resumed = new JsonObject();
+
+                // A left out token or seq is not read: the seq of a connection that never received one must not hold the frame back.
+                if (!resume.Omitted.Contains("token"))
                 {
-                    ["token"] = Token(resume.Token),
-                    ["session_id"] = state.Resolve(resume.Session),
-                    ["seq"] = Seq(resume.Seq),
-                };
+                    resumed["token"] = Token(resume.Token);
+                }
+
+                resumed["session_id"] = state.Resolve(resume.Session);
+                if (!resume.Omitted.Contains("seq"))
+                {
+                    resumed["seq"] = Seq(resume.Seq);
+                }
+
                 foreach (var (field, json) in resume.Overrides)
                 {
                     resumed[field] = JsonNode.Parse(json);
+                }
+
+                foreach (var field in resume.Omitted)
+                {
+                    resumed.Remove(field);
                 }
 
                 return new JsonObject { ["op"] = 6, ["d"] = resumed }.ToJsonString();

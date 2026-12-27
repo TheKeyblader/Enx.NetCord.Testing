@@ -108,7 +108,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `GuildUpdated` | `UpdateGuild` (si une valeur change) ; `DeleteChannel` qui efface une référence |
 | `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted` | création, modification, suppression de salon (voir « Faits publiés » des salons) ; `ChannelDeleted` porte aussi le group DM quitté |
 | `ChannelRecipientRemoved` | retrait d'un destinataire autre que le bot d'un group DM |
-| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, sans `MemberUpdated` |
+| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, avec un `MemberUpdated` chacun avant `RoleDeleted` |
 | `MemberAdded`, `MemberUpdated`, `MemberRemoved` | ajout, modification, retrait ou départ (bot compris) d'un membre ; un ban d'un membre |
 | `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
 | `PresenceUpdated` | `SetPresence` qui change une présence, un fait par guilde de l'utilisateur (voir « Présences ») |
@@ -1314,12 +1314,22 @@ Fichiers : `FakeDiscordState.Roles.cs` (lecture, modification, lot de positions,
 `MaxRolesPerGuild`) ; `CreateRole` et `ListGuildRoles` sont dans `FakeDiscordState.cs`. `CreateRole` sert la route
 et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les rôles d'une guilde sont
 `GuildEntity.RoleIds`, par ordre de création (`@everyone` d'abord) : c'est l'ordre de toute liste de rôles.
+Discord rend l'ordre des ID, même quand les positions ne le suivent pas (observé, UR-024) : les deux
+coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés garde l'ordre de création.
+
+**Positions et hiérarchie.** Plusieurs rôles peuvent partager une position (tous ceux que le bot crée sont en
+1). Discord les départage par ID, le plus petit ID (le plus ancien) étant le plus haut (`permissions.mdx`,
+« sorted by id » ; sens du départage : hypothèse). Le fake ne calcule aucune hiérarchie ni aucun droit
+(M4-REST-05) : quand il le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre.
 
 - **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil `Denied`), puis `UnknownRole` si le rôle
   n'existe pas **ou** appartient à une autre guilde. Toute opération de rôle y passe sous le verrou.
 - **`CreateRole(caller, CreateRoleInput)`** : accès ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
   `@everyone` compris) sinon `MaxGuildRoles`, donc un refus ne consomme pas le générateur d'IDs ; puis l'ID, la
-  position (celle donnée, sinon `1 + max` des positions de la guilde), l'entité, et `RoleCreated`.
+  position, l'entité, et `RoleCreated`. Position : celle donnée ; sinon **1** pour le bot (route REST), sans
+  renumérotation ni `RoleUpdated` des autres rôles (observé, UR-024) ; sinon, pour le seed (`Fixture`),
+  `1 + max` des positions de la guilde : un test décrit sa hiérarchie par l'ordre de déclaration, ce que
+  la règle de Discord (tous en 1) ne permettrait pas.
 - **Permissions par défaut qui dépendent de l'état** : le validateur ne lit pas l'état, il pose
   `CreateRoleInput.InheritEveryonePermissions` quand le corps n'a pas de `permissions` ; l'état copie alors
   les permissions du rôle `@everyone` de la guilde (comportement documenté de la route). Le seed garde
@@ -1333,16 +1343,19 @@ et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les r
   `null` est inchangé, sauf `Icon` et `UnicodeEmoji`, des `Change<string>` où `To(null)` efface.
 - **`UpdateRolePositions(caller, guildId, placements)`** — lot de `PATCH …/roles`, validé en entier puis appliqué
   en un commit, dans l'ordre du tableau, comme `UpdateChannelPositions`. Ordre des refus : accès à la guilde ;
-  **par entrée, dans l'ordre**, rôle inexistant dans la guilde (`UnknownRole`, **le premier** est rendu) puis
-  `@everyone` dont la position **diffère** de la sienne (`InvalidRole`) ; garder la position 0 d'`@everyone`
-  est accepté et ne change rien. Les positions sont des **valeurs stockées** : aucune renumérotation des
-  autres rôles, et un `position` absent ne change pas la valeur. Un `RoleUpdated` par rôle dont la position
+  **par entrée, dans l'ordre**, rôle inexistant dans la guilde (`UnknownRole`, **le premier** est rendu). Une
+  entrée qui déplace `@everyone` est acceptée et **ignorée** : il reste en 0 (observé : 200, UR-024) ; les
+  autres entrées du lot s'appliquent (extrapolation). Discord a alors aussi renuméroté les autres rôles de
+  façon contiguë, ordre conservé, avec un `GUILD_ROLE_UPDATE` chacun : vu une fois, **non modélisé**. Les
+  positions sont des **valeurs stockées** : aucune renumérotation des autres rôles, et un `position` absent
+  ne change pas la valeur. Un `RoleUpdated` par rôle dont la position
   **diffère réellement** après le lot, dans l'ordre de première apparition (un rôle cité deux fois en reçoit
   un, avec la dernière valeur), pas un par entrée. La valeur rendue est la liste de **tous** les rôles de la
   guilde, par ordre de création.
 - **`DeleteGuildRole(caller, guildId, roleId)`** : `ResolveRole`, puis `@everyone` ⇒ `InvalidRole`. Dans le même
   commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
-  guilde ; **un seul** fait `RoleDeleted`, **aucun** `MemberUpdated` (hypothèse : UR-024).
+  guilde ; un `MemberUpdated` par membre qui l'avait, **puis** `RoleDeleted` (ordre observé, UR-024 ; l'ordre
+  entre plusieurs membres n'a pas été observé).
 - La hiérarchie des rôles et `MANAGE_ROLES` ne sont pas calculés : M4-REST-05.
 
 ### États vocaux
@@ -1504,7 +1517,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
   d'un salon privé (`NotChannelRecipient`) ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
   le même nonce depuis moins de 5 minutes est rendu sans rien écrire (le nonce est par auteur, le doublon peut
-  vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce, hypothèse) ;
+  vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce ; la valeur
+  rendue porte le nonce **de la seconde requête**, dans son type, sans changer l'entité : observé, UR-129) ;
   le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
   (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
   `UnknownMessageReference` si la réponse doit échouer ; un message cité qui est un message système, c'est-à-dire d'un
@@ -2645,7 +2659,8 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | membres : `10013` et `10007` (`ResolveMember`), rôle avant membre sur `PUT …/roles/{role_id}`, `@everyone` en `10011` sur cette route, rôles inconnus et `@everyone` ignorés dans `roles` d'un `PATCH`, `50025` avant « déjà membre », `40032` pour `mute` hors vocal, code du timeout à plus de 28 jours | observé le 2026-12-10 et le 2026-12-11 | UR-019 |
 | membres : `DELETE` d'un rôle comme le `PUT`, `10011` avant `10013`, rôle d'une autre guilde ignoré, `40007` avant `50025`, timeout de 28 jours juste accepté | hypothèse | UR-146 |
 | voix par `PATCH` d'un membre : `deaf`, `false` comme `true` et `channel_id` suivent `mute` hors vocal, place de ce refus ; `10003` / `50024` d'un salon refusé ; ordre `MemberUpdated` puis `VoiceStateUpdated`, aucun `MemberUpdated` pour un déplacement seul | hypothèse | UR-145 |
-| rôles : statut 400 de `30005` et `@everyone` compté dans les 250, `50028` à la suppression ou au déplacement d'`@everyone`, aucun `MemberUpdated` à la suppression d'un rôle, `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
+| rôles : `30005` (statut, message, `@everyone` compté dans les 250), `50028` à la suppression d'`@everyone`, position 1 d'un rôle créé, déplacement d'`@everyone` accepté et sans effet sur lui, `GUILD_MEMBER_UPDATE` avant `GUILD_ROLE_DELETE` | observé | UR-024 |
+| rôles : `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
 | commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
 | ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |

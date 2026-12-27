@@ -724,9 +724,13 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   suit le même chemin. La condition des docs (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`) n'est pas appliquée : le
   fake ne calcule pas de permissions (M4-REST-05).
 - `GUILD_ROLE_CREATE`/`_UPDATE` : `GuildRoleEventPayload` (`guild_id`, `role` de `RoleWire.ToRole`, l'objet des
-  routes REST) ; un `PATCH /guilds/{guild_id}/roles` publie un `RoleUpdated` par rôle déplacé. `GUILD_ROLE_DELETE` :
-  `guild_id`, `role_id`. Les porteurs du rôle le perdent dans l'état sans `MemberUpdated`, donc sans
-  `GUILD_MEMBER_UPDATE` (hypothèse, UR-024, point 5).
+  routes REST) ; un `PATCH /guilds/{guild_id}/roles` publie un `RoleUpdated` par rôle déplacé. Un rôle
+  créé n'envoie que son `GUILD_ROLE_CREATE` : les voisins ne sont pas renumérotés (observé, UR-024, point 2).
+- `GUILD_ROLE_DELETE` : `guild_id`, `role_id`. L'état publie d'abord un `MemberUpdated` par porteur du rôle, puis
+  `RoleDeleted` : chaque `GUILD_MEMBER_UPDATE`, dont `roles` n'a déjà plus le rôle, précède donc le
+  `GUILD_ROLE_DELETE` (observé pour un porteur, UR-024, point 5). Sans `GUILD_MEMBERS`, seul celui du bot, s'il
+  portait le rôle, arrive avant (règle de `ConcernsCurrentUser`). Entre plusieurs porteurs, l'ordre est celui de
+  leur arrivée dans la guilde : déterministe, non observé, sans qu'un bot doive en dépendre.
 - `APPLICATION_COMMAND_PERMISSIONS_UPDATE` : l'objet de `GET …/commands/{command_id}/permissions`
   (`CommandWire.ToResponse`), guilde du dispatch = celle des permissions (adhésion et shard), sans intent.
 
@@ -1154,8 +1158,11 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 ; l'état publie l'inverse, corrigé par PAR-REST-04A ; tests sans ordre figé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
-| suppression d'un rôle porté : `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE` | hypothèse : à confirmer | UR-024 (5) |
-| rôle créé en position `max + 1` sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | hypothèse (état, M1-REST-08) : à confirmer | UR-024 (2) |
+| suppression d'un rôle porté : un `GUILD_MEMBER_UPDATE` par porteur, puis `GUILD_ROLE_DELETE` | observé le 2026-12-27, conforme ; ordre entre plusieurs porteurs : extrapolé | UR-024 (5) |
+| rôle créé par le bot en position 1 sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | observé le 2026-12-27 (trois fois), conforme | UR-024 (2) |
+| `@everyone` déplacé : il reste en 0, sans `GUILD_ROLE_UPDATE` pour lui ; Discord renumérote alors les autres rôles, un `GUILD_ROLE_UPDATE` chacun | observé le 2026-12-27 (une fois) ; renumérotation non reproduite | UR-024 (1) |
+| `nonce` de `MESSAGE_CREATE` dans le type JSON envoyé, nombre ou chaîne | observé (message rendu par la route), conforme | UR-011 (8), UR-129 (3) |
+| doublon `enforce_nonce` : aucun `MESSAGE_CREATE` | hypothèse | UR-129 (4) |
 | `GUILD_MEMBER_UPDATE` du bot lui-même sans `GUILD_MEMBERS` | documenté (`gateway.mdx`, « Caveats ») | — |
 | `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres en ligne, en vocal, avec rôle ou pseudo, et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
 | `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
@@ -1249,7 +1256,7 @@ pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `prese
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie, dont catégorie muette et forum), `MessageDispatchTests` (forme
-brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
+brute avec `member` et mentions partiels, réponse citée, doublon `enforce_nonce`, `tts` d'une mise à jour, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
 édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction, message cité, forward, rejeu,
 privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : `State/InteractionResponseReplyStateTests`, fait
@@ -1262,7 +1269,8 @@ départ du bot par REST et par le seed puis plus rien de la guilde, forme brute 
 `MemberDispatchTests` (ajout, mise à jour, retrait et cache,
 formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désactivé : seule la mise à jour du bot
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
-positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
+positions, rôle créé sans mise à jour des voisins, rôle porté supprimé : un ou plusieurs porteurs, bot porteur, sans
+`GUILD_MEMBERS` ; intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
 levée, forme brute, intent), `InviteDispatchTests` (création, suppression, formes brutes, cible, réutilisation, intent,
 salon et catégorie supprimés, expiration, guilde quittée par le bot), `InteractionDispatchTests` (commande et bouton reçus, guilde du cache, octets de la
 voie directe, réponse du bot, session sans intent, shards, DM et group DM, guilde sans le bot, voies directe et HTTP

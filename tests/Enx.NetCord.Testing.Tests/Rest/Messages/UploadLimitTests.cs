@@ -74,7 +74,8 @@ public sealed class UploadLimitTests
     [Parity("10003")]
     public async Task SendMessageAsync_FileOverTheLimitToAnUnknownChannel_Returns404UnknownChannel()
     {
-        // The channel is resolved before the body is measured: extrapolated, not observed on Discord.
+        // UR-159 (observed 2026-12-27): the channel is resolved before the size is judged, for a JSON body and for a multipart file over the 25 MiB
+        // of a request. Extrapolated here to the 20 MiB of one file.
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 

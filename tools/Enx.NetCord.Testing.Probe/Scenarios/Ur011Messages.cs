@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Model;
+using NetCord.Gateway;
 using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
@@ -7,10 +8,10 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-011: messages, the codes, the statuses and the pagination, completed by UR-129 (step 11: embed URL, string nonce,
 /// <c>enforce_nonce</c>) and UR-159 (step 12: a request over 25 MiB to a channel that does not exist). The expectation of a
-/// step is what the fake does, which follows the observations of 2026-12-06 and 2026-12-19; the answer the fake gave before is
-/// a named alternative, as is what the point or another source says Discord might answer. Where the fake does not follow the
-/// observation yet (step 3, PAR-ERR-04B) or cannot create what Discord refuses (step 9.d), the expectation is the observation.
-/// Steps 0.x prepare what the procedure assumes (a DM where the operator has written, messages of the bot).
+/// step is what the fake does, which follows the observations of 2026-12-06, 2026-12-19 and 2026-12-27; the answer the fake gave
+/// before is a named alternative, as is what the point or another source says Discord might answer. Where the fake cannot create
+/// what Discord refuses (step 9.d), the expectation is the observation. Steps 0.x prepare what the procedure assumes (a DM where
+/// the operator has written, messages of the bot).
 /// </summary>
 internal sealed class Ur011Messages : IProbeScenario
 {
@@ -40,6 +41,7 @@ internal sealed class Ur011Messages : IProbeScenario
 
         // General substitution: the procedure's $CH1 is a temporary text channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur011", replaces: "CH1");
+        var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
 
         scenario.Costs(
             Cost.Destructive(
@@ -53,10 +55,13 @@ internal sealed class Ur011Messages : IProbeScenario
             "2.b: the message of more than 14 days is the snowflake 1 (an ID of 2015 that names no message): the tool cannot create an old message; the fake reads the age from the ID alone"
         );
         scenario.Deviation(
-            "2.c and 6: the message of the other party is the newest message of the DM, which must be written by $Operator (0.b checks it); the bulk delete of 2.c also lists the throwaway message of $CH1, which is not a message of the DM (Discord may refuse it as a foreign message: named alternative)"
+            "2.c and 6: the message of the other party is the newest message of the DM, which must be written by $Operator (0.b checks it, and keeps the message only then: otherwise 2.c, 4.a and 6 are inconclusive and nothing destructive is sent); the bulk delete of 2.c also lists the throwaway message of $CH1, which is not a message of the DM (Discord may refuse it as a foreign message: named alternative)"
         );
         scenario.Deviation(
             "a partial rerun (--steps) must include 0, which prepares the DM and the messages: --steps 0,3 and not --steps 3, or the steps that use them are inconclusive (11 and 12 need nothing from step 0)"
+        );
+        scenario.Deviation(
+            "11.connect and 11.disconnect are added: a second MESSAGE_CREATE after 11.e would show that enforce_nonce did not hold back the message on the Gateway"
         );
         scenario.Deviation("4.a: the message of another user is the message of $Operator in the DM, not a message of $CH1");
         scenario.Deviation(
@@ -72,7 +77,7 @@ internal sealed class Ur011Messages : IProbeScenario
             "9.d is expected refused (50024, observed even in a Community guild with NEWS), so 9.g, the message in a media channel, is not automated (UR-108)"
         );
         scenario.Deviation(
-            "10.c to 10.e replace the edit with a number of the point, which Discord may convert: an object on a message that does not exist (10.c), then a number and an array on $M (10.d, 10.e)"
+            "10.c to 10.f replace the edit with a number of the point, which Discord converts: an array, which it cannot convert, on a message that does not exist (10.c: the body or the message first), then a number, an array and an object on $M (10.d to 10.f)"
         );
         scenario.Deviation(
             "12.b is the procedure of UR-159; 12.a is added and sends a JSON body of 25 MiB, which says how such a body is treated but proves nothing about an upload"
@@ -91,16 +96,21 @@ internal sealed class Ur011Messages : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{dm}")
             .Expect(Expect.Status(200).WithBody("type", Json.Is(1)));
 
+        // Captured only when the author is $Operator: 2.c, 4.a and 6 bulk delete, edit and delete it, and prove nothing on another message.
         scenario
             .Step("0.b", "read the newest message of the DM (empty DM: write to the bot from the operator account, then run again)")
             .Rest(HttpMethod.Get, $"/channels/{dm}/messages")
             .Query("limit", "1")
-            .Capture("[0].id", out var theirs, OperatorMessageLabel)
+            .CaptureIfMatched("[0].id", out var theirs, OperatorMessageLabel)
             .Expect(
                 Expect
                     .Status(200)
                     .WithBody("[0].author.id", Json.Is(operatorUser))
                     .Or("empty DM: write to the bot from the operator account", Expect.Status(200).WithBody("[0]", Json.Absent))
+                    .Or(
+                        "the newest message is the bot's: write to the bot from the operator account",
+                        Expect.Status(200).WithBody("[0].author.id", Json.Is(scenario.Bot))
+                    )
             );
 
         scenario
@@ -254,15 +264,12 @@ internal sealed class Ur011Messages : IProbeScenario
             )
             .Observe("error message", "message");
 
-        // Step 3: a crosspost outside an announcement channel. The fake does not follow the observation yet (PAR-ERR-04B).
+        // Step 3: a crosspost outside an announcement channel.
         scenario
             .Step("3", "crosspost a message of a text channel")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages/{message}/crosspost")
             .Expect(
-                Expect
-                    .Status(403)
-                    .Code(50001)
-                    .Or(CurrentFakeUntil("refused as a channel type", "PAR-ERR-04B"), Expect.Status(400).Code(50024))
+                Expect.Status(403).Code(50001).Or(FormerFake("refused as a channel type", "PAR-ERR-04B"), Expect.Status(400).Code(50024))
             )
             .Observe("error message", "message");
 
@@ -564,14 +571,15 @@ internal sealed class Ur011Messages : IProbeScenario
             .Observe("errors tree", "errors");
 
         scenario
-            .Step("10.c", "edit a message that does not exist with an object as content")
+            .Step("10.c", "edit a message that does not exist with an empty array as content")
             .Rest(HttpMethod.Patch, $"/channels/{channel}/messages/{unknown}")
-            .Json($$"""{"content": {} }""")
+            .Json($$"""{"content": []}""")
             .Expect(
-                Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("content", "BASE_TYPE_BAD_TYPE")
+                StringConvert()
+                    .Or(
+                        FormerFake("the type error of an array", "PAR-ERR-04D"),
+                        Expect.Status(400).Code(50035).FieldError("content", "BASE_TYPE_BAD_TYPE")
+                    )
                     .Or("message looked up first", Expect.Status(404).Code(10008))
             )
             .Observe("errors tree", "errors");
@@ -582,10 +590,12 @@ internal sealed class Ur011Messages : IProbeScenario
             .Json($$"""{"content": 123}""")
             .Expect(
                 Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("content", "BASE_TYPE_BAD_TYPE")
-                    .Or("the number is converted to a string", Expect.Status(200).WithBody("content", Json.Is("123")))
+                    .Status(200)
+                    .WithBody("content", Json.Is("123"))
+                    .Or(
+                        FormerFake("the number is refused", "PAR-ERR-04D"),
+                        Expect.Status(400).Code(50035).FieldError("content", "BASE_TYPE_BAD_TYPE")
+                    )
             )
             .Observe("errors tree", "errors");
 
@@ -594,12 +604,34 @@ internal sealed class Ur011Messages : IProbeScenario
             .Rest(HttpMethod.Patch, $"/channels/{channel}/messages/{message}")
             .Json($$"""{"content": []}""")
             .Expect(
-                Expect.Status(400).Code(50035).FieldError("content", "BASE_TYPE_BAD_TYPE").Or("the array is accepted", Expect.Status(200))
+                StringConvert()
+                    .Or(
+                        FormerFake("the type error of an array", "PAR-ERR-04D"),
+                        Expect.Status(400).Code(50035).FieldError("content", "BASE_TYPE_BAD_TYPE")
+                    )
+                    .Or("the array is accepted", Expect.Status(200))
+            )
+            .Observe("errors tree", "errors")
+            .Observe("content after the edit", "content");
+
+        scenario
+            .Step("10.f", "edit $M with an empty object as content")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}/messages/{message}")
+            .Json($$"""{"content": {} }""")
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("content", "BASE_TYPE_BAD_TYPE")
+                    .Or("converted like a number or an array", Expect.Status(400).Code(50035).FieldError("content", "STRING_TYPE_CONVERT"))
+                    .Or("the object is accepted", Expect.Status(200))
             )
             .Observe("errors tree", "errors")
             .Observe("content after the edit", "content");
 
         // Step 11 (UR-129): embed URLs of another scheme and in another field, a string nonce, enforce_nonce across the types.
+        scenario.Step("11.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
+
         scenario
             .Step("11.a", "UR-129 (1): embed url of another scheme, well formed")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
@@ -609,14 +641,14 @@ internal sealed class Ur011Messages : IProbeScenario
                     .Status(400)
                     .Code(50035)
                     .FieldError("embeds.0.url", "URL_TYPE_INVALID_SCHEME")
-                    .WithBody("errors.embeds.0.url._errors[1]", Json.Absent)
+                    .FieldError("embeds.0.url", "URL_TYPE_INVALID_URL")
                     .Or(
-                        "both errors, as for a string without a scheme",
+                        FormerFake("the scheme error alone", "PAR-ERR-04D"),
                         Expect
                             .Status(400)
                             .Code(50035)
                             .FieldError("embeds.0.url", "URL_TYPE_INVALID_SCHEME")
-                            .FieldError("embeds.0.url", "URL_TYPE_INVALID_URL")
+                            .WithBody("errors.embeds.0.url._errors[1]", Json.Absent)
                     )
                     .Or("accepted", Expect.Status(200))
             )
@@ -630,15 +662,18 @@ internal sealed class Ur011Messages : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError(
-                        "embeds.0.image.url",
-                        "URL_TYPE_INVALID_SCHEME",
-                        "Scheme \"x\" is not supported. Scheme must be one of ('http', 'https')."
-                    )
-                    .FieldError("embeds.0.image.url", "URL_TYPE_INVALID_URL")
-                    .WithBody("errors.embeds.0.image.url._errors[0].code", Json.Is("URL_TYPE_INVALID_SCHEME"))
+                    .FieldError("embeds.0.image.url", "URL_TYPE_INVALID_URL", "Not a well formed URL.")
+                    .WithBody("errors.embeds.0.image.url._errors[1]", Json.Absent)
                     .Or(
-                        "another list of schemes",
+                        FormerFake("the scheme error then the URL error", "PAR-ERR-04D"),
+                        Expect
+                            .Status(400)
+                            .Code(50035)
+                            .FieldError("embeds.0.image.url", "URL_TYPE_INVALID_SCHEME")
+                            .FieldError("embeds.0.image.url", "URL_TYPE_INVALID_URL")
+                    )
+                    .Or(
+                        "the scheme error alone",
                         Expect.Status(400).Code(50035).FieldError("embeds.0.image.url", "URL_TYPE_INVALID_SCHEME")
                     )
                     .Or("accepted", Expect.Status(200))
@@ -656,24 +691,36 @@ internal sealed class Ur011Messages : IProbeScenario
                     .Or("the string comes back as a number", Expect.Status(200).WithBody("nonce", Json.Is(123)))
             );
 
+        // The content names the message in the windows: no other message of the run has it.
         scenario
             .Step("11.d", "UR-129 (4): send with the nonce 456 as a number and enforce_nonce")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
-            .Json($$"""{"content": "x", "nonce": 456, "enforce_nonce": true}""")
+            .Json($$"""{"content": "probe enforce nonce", "nonce": 456, "enforce_nonce": true}""")
             .Capture("id", out var enforced)
-            .Expect(Expect.Status(200).WithBody("nonce", Json.Is(456)));
+            .Expect(Expect.Status(200).WithBody("nonce", Json.Is(456)))
+            .ExpectDispatches(bot, window => window.Scope(channel).InOrder(Enforced(scenario)));
 
         scenario
-            .Step("11.e", "UR-129 (4): the same body with the nonce \"456\" as a string, at once")
+            .Step("11.e", "UR-129 (4): the same body with the nonce \"456\" as a string, at once: no second MESSAGE_CREATE")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
-            .Json($$"""{"content": "x", "nonce": "456", "enforce_nonce": true}""")
+            .Json($$"""{"content": "probe enforce nonce", "nonce": "456", "enforce_nonce": true}""")
             .Expect(
                 Expect
                     .Status(200)
                     .WithBody("id", Json.Is(enforced))
+                    .WithBody("nonce", Json.Is("456"))
+                    .Or(
+                        FormerFake("the nonce of the first send comes back", "PAR-ERR-04D"),
+                        Expect.Status(200).WithBody("id", Json.Is(enforced)).WithBody("nonce", Json.Is(456))
+                    )
                     .Or("a second message: the number and the string are two nonces", Expect.Status(200))
             )
-            .Observe("nonce", "nonce");
+            .Observe("nonce", "nonce")
+            .ExpectDispatches(bot, window =>
+                window.Scope(channel).Never(Enforced(scenario)).Or("a second MESSAGE_CREATE", other => other.InOrder(Enforced(scenario)))
+            );
+
+        scenario.Step("11.disconnect", "close the bot").Disconnect(bot);
 
         // Step 12 (UR-159): a request over the size limit sent to a channel that does not exist: the channel or the size first?
         scenario
@@ -713,6 +760,12 @@ internal sealed class Ur011Messages : IProbeScenario
                 .Json($$"""{"content": "probe pagination"}""")
                 .Expect(Expect.Status(200).WithBody("id", Json.Present));
     }
+
+    private static RestExpectation StringConvert() =>
+        Expect.Status(400).Code(50035).FieldError("content", "STRING_TYPE_CONVERT", "Could not interpret \"[]\" as string.");
+
+    private static DispatchMatcher Enforced(ScenarioBuilder scenario) =>
+        Dispatch.Named("MESSAGE_CREATE").Where("content", Json.Is("probe enforce nonce")).Where("author.id", Json.Is(scenario.Bot));
 
     // 256 + 4096 characters of text, then two fields of 256 + 1024: 6912 characters in one embed, over the budget of 6000, each
     // piece within its own limit so that only the budget is wrong.

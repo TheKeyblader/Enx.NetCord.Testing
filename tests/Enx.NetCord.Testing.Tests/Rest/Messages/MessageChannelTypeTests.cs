@@ -165,7 +165,7 @@ public sealed class MessageChannelTypeTests
         var lobby = discord.Seed.Guild("Test").Category("Lobby");
         using var rest = discord.CreateRestClient();
 
-        var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{lobby.Id}/messages", """{"content":5}""");
+        var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{lobby.Id}/messages", """{"content":true}""");
 
         Assert.Equal(50035, exception.Error!.Code);
     }

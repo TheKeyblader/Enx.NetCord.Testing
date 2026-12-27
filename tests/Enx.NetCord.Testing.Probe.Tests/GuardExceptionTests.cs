@@ -942,6 +942,7 @@ public sealed class GuardExceptionTests
             new("Guilds:G4", "100000000000000004"),
             new("Guilds:G5", "100000000000000005"),
             new("Channels:Media", "500000000000000009"),
+            new("Channels:Join", "500000000000000010"),
         ]);
 
     // Every request a scenario declares (setup, steps, series, cleanups), whether or not a run without a user would reach it: a gesture

@@ -440,7 +440,7 @@ public sealed class ModifyChannelTests
     public async Task SendRequest_PatchWithSeveralInvalidFields_ReportsTheConversionsAndLeavesOutTheConstraints()
     {
         // UR-074: a conversion error cuts the constraints (observed for {"name":"","rate_limit_per_user":"x"}, UR-004 third run, 6.j); several
-        // conversions are reported together (extrapolation, MP-UR004E), and so is a `BOOLEAN_TYPE_CONVERT` or a `BASE_TYPE_BAD_TYPE` (idem).
+        // conversions are reported together and `BOOLEAN_TYPE_CONVERT` cuts too (observed, fourth run); `BASE_TYPE_BAD_TYPE` is extrapolated.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -463,7 +463,7 @@ public sealed class ModifyChannelTests
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
     [InlineData("""{"name":"","rate_limit_per_user":"x"}""")] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.j).
-    [InlineData("""{"name":"","nsfw":"x"}""")] // Whether BOOLEAN_TYPE_CONVERT cuts: extrapolation (MP-UR004E).
+    [InlineData("""{"name":"","nsfw":"x"}""")] // Observed on Discord, 2026-12-27 (UR-004, fourth run).
     public async Task SendRequest_PatchWithAnEmptyNameAndAConversionError_ReportsTheConversionAlone(string body)
     {
         await using var discord = FakeDiscord.Create();
@@ -483,7 +483,9 @@ public sealed class ModifyChannelTests
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
     [InlineData("""{"nsfw":"true"}""", true)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.i).
-    [InlineData("""{"nsfw":"false"}""", false)] // Extrapolated from "true" (MP-UR004E).
+    [InlineData("""{"nsfw":"false"}""", false)] // Observed on Discord, 2026-12-27 (UR-004, fourth run), as "True" and "1".
+    [InlineData("""{"nsfw":"True"}""", true)]
+    [InlineData("""{"nsfw":"1"}""", true)]
     public async Task SendRequest_PatchWithATextBoolean_IsAccepted(string body, bool expected)
     {
         await using var discord = FakeDiscord.Create();

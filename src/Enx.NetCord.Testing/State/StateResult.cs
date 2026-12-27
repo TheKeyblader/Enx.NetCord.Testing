@@ -13,7 +13,7 @@ internal enum StateFailureKind
     UnknownMessage,
     MemberAlreadyExists,
 
-    /// <summary>The role cannot be deleted or moved: it is the guild's <c>@everyone</c> role (M1-REST-08): 400 <c>50028</c> (status is a hypothesis).</summary>
+    /// <summary>The role cannot be deleted: it is the guild's <c>@everyone</c> role (M1-REST-08): 400 <c>50028</c>.</summary>
     InvalidRole,
 
     /// <summary>
@@ -109,6 +109,12 @@ internal enum StateFailureKind
 
     /// <summary>The action does not apply to this type of channel: 400 <c>50024</c>.</summary>
     CannotExecuteOnChannelType,
+
+    /// <summary>A store channel (type 6) needs an SKU, which the fake does not model: 400 <c>50035</c> <c>CHANNEL_STORE_SKU_INVALID</c>.</summary>
+    StoreChannelRequiresSku,
+
+    /// <summary>An app channel (type 21) needs an application, which the fake does not model: 400 <c>50035</c> <c>APP_CHANNEL_REQUIRES_APPLICATION</c>.</summary>
+    AppChannelRequiresApplication,
 
     /// <summary>
     /// No emoji matches: <c>10014</c>, 404 by default. The reaction operations yield it, after the message, for a name that is no emoji; adding

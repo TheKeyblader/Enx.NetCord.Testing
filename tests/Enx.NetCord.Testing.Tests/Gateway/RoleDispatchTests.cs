@@ -109,9 +109,9 @@ public sealed class RoleDispatchTests
     }
 
     [Fact, Parity("GUILD_ROLE_DELETE"), Parity("GUILD_MEMBER_UPDATE")]
-    public async Task DeleteGuildRole_HeldByAMember_NoGuildMemberUpdate()
+    public async Task DeleteGuildRole_HeldByAMember_GuildMemberUpdateThenRoleDelete()
     {
-        // Discord sends GUILD_ROLE_DELETE alone, without GUILD_MEMBER_UPDATE for the members that had the role: hypothesis, to be confirmed (UR-024).
+        // Observed on Discord (UR-024, 5): the member that had the role gets a GUILD_MEMBER_UPDATE, before GUILD_ROLE_DELETE.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
@@ -136,8 +136,113 @@ public sealed class RoleDispatchTests
         await client.Rest.DeleteGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([$"role {moderators}"], events);
+        Assert.Equal([$"member {alice}", $"role {moderators}"], events);
         Assert.Empty((await client.Rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct)).RoleIds);
+    }
+
+    [Fact, Parity("GUILD_ROLE_DELETE"), Parity("GUILD_MEMBER_UPDATE")]
+    public async Task DeleteGuildRole_HeldBySeveralMembers_OneGuildMemberUpdateEachWithoutTheRoleThenRoleDelete()
+    {
+        // The updates come first (observed for one member, UR-024, 5); their order between members was not observed, so it is not asserted.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        var carol = guild.Member("carol");
+        var moderators = guild.Role("Moderators");
+        var helpers = guild.Role("Helpers");
+        guild.SetMemberRoles(alice, [moderators, helpers]);
+        guild.SetMemberRoles(bob, [moderators]);
+        guild.SetMemberRoles(carol, [helpers]);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers });
+        var events = new ConcurrentQueue<string>();
+        client.GuildUserUpdate += user =>
+        {
+            events.Enqueue($"member {user.Id} [{string.Join(' ', user.RoleIds)}]");
+            return default;
+        };
+        client.RoleDelete += args =>
+        {
+            events.Enqueue($"role {args.RoleId}");
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.DeleteGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"member {alice} [{helpers}]", $"member {bob} []"], events.SkipLast(1).Order(StringComparer.Ordinal));
+        Assert.Equal($"role {moderators}", events.Last());
+    }
+
+    [Theory, Parity("GUILD_ROLE_DELETE"), Parity("GUILD_MEMBER_UPDATE"), Parity("intents-filter")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteGuildRole_WithoutGuildMembersIntent_OnlyTheBotsOwnUpdatePrecedesTheRoleDelete(bool heldByTheBot)
+    {
+        // The bot's own GUILD_MEMBER_UPDATE needs no GUILD_MEMBERS (gateway.mdx, « Caveats »); alice's does.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var moderators = guild.Role("Moderators");
+        guild.SetMemberRoles(alice, [moderators]);
+        if (heldByTheBot)
+        {
+            guild.SetMemberRoles(discord.ApplicationId, [moderators]);
+        }
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        var events = new ConcurrentQueue<string>();
+        client.GuildUserUpdate += user =>
+        {
+            events.Enqueue($"member {user.Id} [{string.Join(' ', user.RoleIds)}]");
+            return default;
+        };
+        client.RoleDelete += args =>
+        {
+            events.Enqueue($"role {args.RoleId}");
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.DeleteGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        string[] expected = heldByTheBot ? [$"member {discord.ApplicationId} []", $"role {moderators}"] : [$"role {moderators}"];
+        Assert.Equal(expected, events);
+    }
+
+    [Fact, Parity("GUILD_ROLE_CREATE"), Parity("GUILD_ROLE_UPDATE")]
+    public async Task CreateGuildRole_OtherRolesExist_PositionOneWithoutRoleUpdate()
+    {
+        // Observed on Discord (UR-024, 2): the new role takes position 1, the others are not renumbered and send no GUILD_ROLE_UPDATE.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var first = guild.Role("First");
+        var second = guild.Role("Second");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        var events = new ConcurrentQueue<string>();
+        client.RoleCreate += role =>
+        {
+            events.Enqueue($"create {role.Name} {role.RawPosition}");
+            return default;
+        };
+        client.RoleUpdate += role =>
+        {
+            events.Enqueue($"update {role.Name} {role.RawPosition}");
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.Rest.CreateGuildRoleAsync(guild.Id, new RoleProperties { Name = "Fresh" }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(["create Fresh 1"], events);
+        var roles = client.Cache.Guilds[guild.Id].Roles;
+        Assert.Equal((1, 2), (roles[first].RawPosition, roles[second].RawPosition));
     }
 
     [Fact, Parity("GUILD_ROLE_CREATE"), Parity("intents-filter")]

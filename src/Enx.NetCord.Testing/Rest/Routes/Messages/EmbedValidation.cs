@@ -220,13 +220,15 @@ internal static class EmbedValidation
         return url;
     }
 
-    // Observed on Discord for embeds.0.url = "x" only (UR-011, step 1.e): an unsupported scheme, then a URL that is not well formed, both on
-    // the field. Extrapolated: the same for every URL field of an embed; a well formed scheme://… URL of another scheme gets the first error
-    // alone; the listed schemes are the same for the image fields, which also take attachment://.
-    private static void CheckUrl(string url, string name, FormErrors errors, bool allowAttachment)
+    // The embed has two kinds of URL, which Discord judges differently. A link (url, author.url) of an unsupported scheme gets two errors,
+    // the scheme then the form, even when well formed (observed for embeds.0.url = "x", UR-011, and ftp://, UR-129). A media (image,
+    // thumbnail, the icons), which also takes attachment://, gets only the form error when it is not well formed (observed for
+    // embeds.0.image.url = "x", UR-129). Extrapolated: author.url as url, thumbnail and the icons as image; a well formed scheme://… media
+    // of another scheme gets the scheme error alone.
+    private static void CheckUrl(string url, string name, FormErrors errors, bool media)
     {
         var parsed = Uri.TryCreate(url, UriKind.Absolute, out var uri);
-        if (parsed && IsSupportedScheme(uri!.Scheme, allowAttachment))
+        if (parsed && IsSupportedScheme(uri!.Scheme, media))
         {
             return;
         }
@@ -234,14 +236,16 @@ internal static class EmbedValidation
         // The scheme is what precedes the first colon, the whole text when there is none ("x" is reported as the scheme "x").
         var colon = url.IndexOf(':', StringComparison.Ordinal);
         var scheme = colon < 0 ? url : url[..colon];
-        var supported = IsSupportedScheme(scheme, allowAttachment);
-        if (!supported)
+        var supported = IsSupportedScheme(scheme, media);
+
+        // A rooted path parses as a file URI on Unix: only an authority form counts as a well formed URL of another scheme.
+        var wellFormedOtherScheme = !supported && parsed && url.Contains("://", StringComparison.Ordinal);
+        if (!supported && (!media || wellFormedOtherScheme))
         {
             errors.Add(name, "URL_TYPE_INVALID_SCHEME", $"Scheme \"{scheme}\" is not supported. Scheme must be one of ('http', 'https').");
         }
 
-        // A rooted path parses as a file URI on Unix: only an authority form counts as a well formed URL of another scheme.
-        if (supported || !parsed || !url.Contains("://", StringComparison.Ordinal))
+        if (!media || !wellFormedOtherScheme)
         {
             errors.Add(name, "URL_TYPE_INVALID_URL", "Not a well formed URL.");
         }

@@ -275,7 +275,7 @@ public sealed class CurrentUserGuildsRoutesTests
             rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=x&before=y", cancellationToken: Ct)
         );
 
-        // UR-074 (extrapolated outside channels, MP-UR004E): the conversion of `before` cuts the bound of `limit`.
+        // UR-074 (extrapolated outside guild channels and guilds): the conversion of `before` cuts the bound of `limit`.
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(constraints, "before")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(constraints, "limit"));
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(conversions, "limit")).Code);

@@ -5,19 +5,25 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-039: the protocol of a Gateway session, on raw connections (ADR 0015 section 3): the order of the refusals of an
 /// <c>IDENTIFY</c>, the sessions that <c>RESUME</c> resumes, the frames that make no sense. The expectation of a step is what the fake
-/// does (amendment 09C of ADR 0009, after the run of 2026-12-06); what the fake did before, and what Discord might do instead, are
-/// named alternatives. The cases of UR-083, UR-095, UR-133 and UR-136, which are about the same connections, are run with it. A
-/// connection that must stay open while another one acts (step 4) keeps its heartbeat between the exchanges.
+/// does (amendment 09C of ADR 0009, aligned on the runs of 2026-12-06 and 2026-12-27); what the fake did before, and what Discord
+/// might do instead, are named alternatives. The cases of UR-083, UR-095, UR-133 and UR-136, which are about the same connections,
+/// are run with it. A connection that must stay open while another one acts (step 4) keeps its heartbeat between the exchanges.
 /// </summary>
 internal sealed class Ur039GatewaySession : IProbeScenario
 {
     private const int Identifies = 28;
     private const int DocumentedMinimum = 50;
     private const string Before = "(the fake before PAR-GW-06)";
+    private const string Before08 = "(the fake before PAR-GW-08)";
     private const string PresenceUpdate = """{"since":null,"activities":[],"status":"online","afk":false}""";
 
+    // The commands a dispossessed connection sends (4.m). The guild 1 does not exist: nothing can happen to a real one.
+    private const string VoiceStateUpdate = """{"guild_id":"1","channel_id":null,"self_mute":false,"self_deaf":false}""";
+    private const string RequestGuildMembers = """{"guild_id":"1","query":"","limit":1}""";
+    private const string RequestSoundboardSounds = """{"guild_ids":[]}""";
+    private const string RequestChannelInfo = """{"guild_id":"1","fields":["status"]}""";
+
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan AfterTransfer = TimeSpan.FromSeconds(60);
 
     /// <inheritdoc />
     public string Id => "UR-039";
@@ -47,10 +53,16 @@ internal sealed class Ur039GatewaySession : IProbeScenario
             "the bot is dedicated to the probe and a raw IDENTIFY gets a READY with the guilds of the whitelist: the payload of a guild outside the whitelist is dropped from the journal"
         );
         scenario.Deviation(
-            "added to the point: 4.d to 4.f (UR-136, A stays open 60 s after the transfer, then identifies), 4.g to 4.j (a send on a dispossessed connection, a RESUME on a connection that is already bound), 7.c and 7.d (a seq that is not an integer or is negative), 12.c to 12.j (UR-095 and the badly typed fields), 14 (UR-133, a binary message) and 15 (UR-083, large_threshold); 12.a is the \"token\": 1 case of 12.c"
+            "added to the point: 4.f (UR-136, A identifies again after it was dispossessed), 4.g, 4.h and 4.m (sends on a dispossessed connection), 4.j, 4.k, 4.i and 4.l (RESUMEs on a bound connection and the session it leaves), 7.c to 7.e (a seq that is not an integer, is negative or is absent), 12.c to 12.j (UR-095 and the badly typed fields), 14 (UR-133, a binary message) and 15 (UR-083, large_threshold); 12.a is the \"token\": 1 case of 12.c"
         );
         scenario.Deviation(
-            "a partial rerun (--steps) includes the whole of 4 (the sessions come from 4.a and 4.f) and 7.a before 7.c and 7.d"
+            "4 is run in the order it is listed: 4.j (the wrong token, on a connection that is still bound) comes before 4.i, which takes the session of B; on the expected path 4.j has already detached that session from F, so 4.i resumes a detached session from a bound connection"
+        );
+        scenario.Deviation(
+            "4: the wait of 60 s of the run of 2026-12-27 (4.d, 4.e) is gone: the late INVALID_SESSION that Discord sends to a dispossessed connection has no known cause and is not modelled, so 4.f identifies at once"
+        );
+        scenario.Deviation(
+            "a partial rerun (--steps) includes the whole of 4 (the sessions come from 4.a and 4.f) and 7.a before 7.c, 7.d and 7.e"
         );
         scenario.Deviation(
             "15: large is read on the first GUILD_CREATE, of a guild of 2 to 50 members (the guilds of the probe); large is false there whatever is done with 300, so 15.b only shows that 300 is accepted or refused"
@@ -195,24 +207,9 @@ internal sealed class Ur039GatewaySession : IProbeScenario
 
         scenario.Step("4.c", "connection A (E): what it received meanwhile").Raw(e4, e => e.Expect(Frame.Quiet(Settle)));
 
-        scenario
-            .Step("4.d", "keep connection A (E) open after the transfer (the tool beats for it)")
-            .Wait(AfterTransfer, "an op 9 arrived about 38 s after the transfer, cause not established (UR-039 point 4)");
-
-        scenario
-            .Step("4.e", "connection A (E): what it received during the wait")
-            .Raw(e4, e =>
-                e.Expect(
-                    Frame
-                        .Quiet(Settle)
-                        .Or("late INVALID_SESSION, not resumable (observed 2026-12-06)", Frame.Op(9).Where("d", Json.Is(false)))
-                        .Or("late INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
-                )
-            );
-
         Ref session4f = null!;
         scenario
-            .Step("4.f", "connection A (E): IDENTIFY again (UR-136, if 4.e saw the late op 9)")
+            .Step("4.f", "connection A (E): IDENTIFY again, although it was dispossessed (UR-136)")
             .Raw(e4, e =>
                 e.Send(Frames.Identify())
                     .Expect(
@@ -239,26 +236,76 @@ internal sealed class Ur039GatewaySession : IProbeScenario
             .Raw(e4, e =>
                 e.Send(Frames.Op(3, PresenceUpdate))
                     .Send(Frames.Heartbeat(null))
-                    .Expect(Frame.Close(4003).Or("the presence update is accepted: the connection stays open", Frame.Op(11)))
+                    .Expect(
+                        Frame
+                            .Op(11)
+                            .Or($"closing 4003 {Before08}", Frame.Close(4003))
+                            .Or("late INVALID_SESSION (cause unknown, not modelled)", Frame.Op(9))
+                    )
+            );
+
+        scenario
+            .Step("4.m", "the dispossessed connection A (E) sends op 4, 8, 31 and 43, then a heartbeat")
+            .Raw(e4, e =>
+                e.Send(Frames.Op(4, VoiceStateUpdate))
+                    .Send(Frames.Op(8, RequestGuildMembers))
+                    .Send(Frames.Op(31, RequestSoundboardSounds))
+                    .Send(Frames.Op(43, RequestChannelInfo))
+                    .Send(Frames.Heartbeat(null))
+                    .Expect(
+                        Frame
+                            .Op(11)
+                            .Or("closing 4003, as on a connection that never identified", Frame.Close(4003))
+                            .Or("closing 4001", Frame.Close(4001))
+                            .Or("late INVALID_SESSION (cause unknown, not modelled)", Frame.Op(9))
+                    )
+            );
+
+        scenario
+            .Step("4.j", "connection B (F), still bound to its session, RESUMEs it with a wrong token")
+            .Raw(f4, e =>
+                e.Send(Frames.Resume(TokenKind.Invalid, session4, SeqSpec.LastOf(f4)))
+                    .Expect(
+                        Frame
+                            .Op(9)
+                            .Where("d", Json.Is(false))
+                            .Or("closing 4004", Frame.Close(4004))
+                            .Or("closing 4005", Frame.Close(4005))
+                            .Or("INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
+                    )
+            );
+
+        scenario
+            .Step(
+                "4.k",
+                "after the refusal, connection B (F) sends a presence update (op 3), then a heartbeat: does it still hold a session"
+            )
+            .Raw(f4, e =>
+                e.Send(Frames.Op(3, PresenceUpdate))
+                    .Send(Frames.Heartbeat(null))
+                    .Expect(Frame.Close(4003).Or("the connection keeps its session: op 11", Frame.Op(11)))
             );
 
         scenario
             .Step("4.i", "connection W, bound to a session, RESUMEs the session of B (F)")
             .Raw(w, e =>
                 e.Send(Frames.Resume(TokenKind.Bot, session4, SeqSpec.LastOf(f4)))
-                    .Expect(
-                        Frame
-                            .Close(4005)
-                            .Or("the other session moves to this connection: RESUMED", Frame.Dispatch("RESUMED"))
-                            .Or("INVALID_SESSION", Frame.Op(9))
-                    )
+                    .Expect(Frame.Dispatch("RESUMED").Or($"closing 4005 {Before08}", Frame.Close(4005)).Or("INVALID_SESSION", Frame.Op(9)))
             );
 
+        var y = scenario.RawGateway("Y");
         scenario
-            .Step("4.j", "connection B (F), bound to its session, RESUMEs it with a wrong token")
-            .Raw(f4, e =>
-                e.Send(Frames.Resume(TokenKind.Invalid, session4, SeqSpec.LastOf(f4)))
-                    .Expect(Frame.Close(4005).Or("INVALID_SESSION", Frame.Op(9)).Or("closing 4004", Frame.Close(4004)))
+            .Step("4.l", "connection Y: RESUME the session that W held before 4.i and left")
+            .Raw(y, e =>
+                e.Open()
+                    .ExpectOp(10)
+                    .Send(Frames.Resume(TokenKind.Bot, session4f, SeqSpec.LastOf(e4)))
+                    .Expect(
+                        Frame
+                            .Dispatch("RESUMED")
+                            .Or("the session that was left is not resumable", Frame.Op(9).Where("d", Json.Is(false)))
+                            .Or("INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
+                    )
             );
     }
 
@@ -350,11 +397,11 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                     .Send(Frames.Resume(TokenKind.Bot, session7, SeqSpec.LastOf(m)).With("seq", "1.5"))
                     .Expect(
                         Frame
-                            .Close(4001)
+                            .Dispatch("RESUMED")
+                            .Or($"invalid payload: 4001 {Before08}", Frame.Close(4001))
                             .Or("decode error: 4002", Frame.Close(4002))
                             .Or("invalid seq: 4007", Frame.Close(4007))
                             .Or("INVALID_SESSION", Frame.Op(9))
-                            .Or("RESUMED: accepted", Frame.Dispatch("RESUMED"))
                     )
             );
 
@@ -367,11 +414,34 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                     .Send(Frames.Resume(TokenKind.Bot, session7, SeqSpec.Literal(-1)))
                     .Expect(
                         Frame
-                            .Dispatch("RESUMED")
+                            .Op(9)
+                            .Where("d", Json.Is(false))
+                            .Or($"RESUMED {Before08}", Frame.Dispatch("RESUMED"))
                             .Or("invalid seq: 4007", Frame.Close(4007))
                             .Or("invalid payload: 4001", Frame.Close(4001))
-                            .Or("INVALID_SESSION", Frame.Op(9))
+                            .Or("INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
                     )
+            );
+
+        var m4 = scenario.RawGateway("M4");
+        scenario
+            .Step("7.e", "RESUME the same session without the field seq, then with it: the control that the session was alive")
+            .Raw(m4, e =>
+                e.Open()
+                    .ExpectOp(10)
+                    .Send(Frames.Resume(TokenKind.Bot, session7, SeqSpec.LastOf(m)).Without("seq"))
+                    .Expect(
+                        Frame
+                            .Op(9)
+                            .Where("d", Json.Is(false))
+                            .Or("RESUMED: accepted without seq", Frame.Dispatch("RESUMED"))
+                            .Or("invalid payload: 4001", Frame.Close(4001))
+                            .Or("decode error: 4002", Frame.Close(4002))
+                            .Or("invalid seq: 4007", Frame.Close(4007))
+                            .Or("INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
+                    )
+                    .Send(Frames.Resume(TokenKind.Bot, session7, SeqSpec.LastOf(m)))
+                    .Expect(Frame.Dispatch("RESUMED").Or("the session was not alive: the refusal above proves nothing", Frame.Op(9)))
             );
     }
 
@@ -507,10 +577,10 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                     .Send(Frames.Identify().With("intents", "\"1\""))
                     .Expect(
                         Frame
-                            .Close(4001)
+                            .Dispatch("READY")
+                            .Or($"invalid payload: 4001 {Before08}", Frame.Close(4001))
                             .Or("invalid intents: 4013", Frame.Close(4013))
                             .Or("decode error: 4002", Frame.Close(4002))
-                            .Or("accepted: READY", Frame.Dispatch("READY"))
                     )
             );
 
@@ -523,10 +593,12 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                     .Send(Frames.Op(2, "1"))
                     .Expect(
                         Frame
-                            .Close(4001)
+                            .Op(9)
+                            .Where("d", Json.Is(false))
+                            .Or($"invalid payload: 4001 {Before08}", Frame.Close(4001))
                             .Or("decode error: 4002", Frame.Close(4002))
                             .Or("authentication failed: 4004", Frame.Close(4004))
-                            .Or("INVALID_SESSION", Frame.Op(9))
+                            .Or("INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
                     )
             );
     }
@@ -604,7 +676,9 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                 e.Open()
                     .ExpectOp(10)
                     .Send(Frames.Binary(Frames.Heartbeat(null)))
-                    .Expect(Frame.Close(4002).Or("read as text: op 11", Frame.Op(11)).Or("invalid payload: 4001", Frame.Close(4001)))
+                    .Expect(
+                        Frame.Op(11).Or($"decode error: 4002 {Before08}", Frame.Close(4002)).Or("invalid payload: 4001", Frame.Close(4001))
+                    )
             );
     }
 

@@ -73,6 +73,25 @@ public sealed class MessageDispatchTests
     }
 
     [Fact, Parity("MESSAGE_CREATE")]
+    public async Task SendMessage_EnforcedNonceSentTwice_OneMessageCreate()
+    {
+        // Discord returns the first message (observed, UR-129); that it dispatches nothing for the duplicate is a hypothesis.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GuildMessages });
+        var created = Collect(client);
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var first = await client.Rest.SendMessageAsync(general.Id, new() { Content = "a", Nonce = 456 }, cancellationToken: Ct);
+        await client.Rest.SendMessageAsync(general.Id, new() { Content = "b", Nonce = "456" }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var message = Assert.Single(created);
+        Assert.Equal((first.Id, "a", "456"), (message.Id, message.Content, message.Nonce));
+    }
+
+    [Fact, Parity("MESSAGE_CREATE")]
     public async Task SeedMessage_RawShape_HasTheExtraFieldsWithPartialMembers()
     {
         // gateway-events.mdx, « Message Create Extra Fields »: guild_id, member (partial: no user), mentions with a partial member.
