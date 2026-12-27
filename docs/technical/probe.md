@@ -35,7 +35,8 @@ modifié) ; le journal la porte.
 
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
-UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092, UR-153.
+UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-089, UR-092, UR-145 (qui porte le cas 2
+d'UR-152), UR-153.
 
 ## Commandes
 
@@ -396,6 +397,21 @@ Limites d'UR-092 :
   description est rendue, et une ancienne description conservée y vaut `match`. L'analyse compare
   les relevés « description after the PATCH » et « description before the run ». « no
   GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé.
+
+**Présences et états vocaux d'autres membres** (`Scenarios/UrKnownMembers.cs`). La règle des payloads
+de tiers écarte une guilde hors liste blanche et le privé d'un tiers, **pas** un autre membre d'une
+guilde de la liste blanche : son `PRESENCE_UPDATE`, sa présence ou son état vocal dans un
+`GUILD_CREATE` entreraient au journal. Un scénario dont la connexion les reçoit (UR-145) appelle
+donc `UrKnownMembers.Require` avant son premier `Connect` : quatre préconditions (`0.g1` à `0.g4`)
+prouvent que le bot n'est que dans `$G1` et que `$G1` compte trois membres (le bot, `$Operator`,
+`$Second`), par `approximate_member_count`, qui ne journalise aucun profil d'un tiers. La garde est
+portée par les étapes, pas par le socle : `--steps 0.connect` seul la contourne (le coût du scénario
+dit de sélectionner `0` en entier).
+
+**Voix (UR-145).** Un membre hors vocal ne peut pas être modifié (`40032`) : le nettoyage
+`mute: false` inscrit par 2.b ne passe que si `$Second` est en vocal à la fin. L'étape humaine 5.c l'y
+ramène après la déconnexion de 5.b ; la précondition `0.g3` refuse de démarrer si `$Second` est déjà
+muet ou sourd côté serveur, pour ne pas lever un réglage antérieur à la run.
 
 ### Attendus
 
@@ -860,7 +876,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle) |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
 `ACTION` ; les lignes tapées se donnent par `GatewayFixture.Replies`.
@@ -931,6 +947,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-052 (avec UR-053) | aucun, hors geste passé ou expiré (3 gestes) ; 4.a à 5.e si 4.0 n'est pas `match` | aucun connu |
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
+| UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g1` à `0.g4`, `0.a`) qui n'est pas `match` ; exige `Users:Operator`, `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
