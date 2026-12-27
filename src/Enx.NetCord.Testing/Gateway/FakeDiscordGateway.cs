@@ -84,6 +84,11 @@ public sealed class FakeDiscordGateway
     /// (<see cref="GatewayClient.ResumeAsync"/>), Discord transfers it: both clients then name the same session, and this method succeeds for
     /// both, although only the client that resumed it last receives its events.
     /// </para>
+    /// <para>
+    /// Conversely, when an already connected client resumes another session with a RESUME written by the test (<c>SendMessageAsync</c>), it
+    /// receives the events of that session, but NetCord still names the one it left: this method then throws
+    /// <see cref="InvalidOperationException"/>. Use <see cref="FlushAsync"/> instead.
+    /// </para>
     /// </remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or a shard of a sharded client of this fake.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>

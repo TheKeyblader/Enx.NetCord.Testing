@@ -7,7 +7,6 @@ using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.State;
 using NetCord.Gateway;
-using WebSocketMessageType = NetCord.Gateway.WebSockets.WebSocketMessageType;
 
 namespace Enx.NetCord.Testing.Gateway;
 
@@ -263,12 +262,11 @@ internal sealed class FakeGatewayServer
     /// client has not seen it yet (§ 1). Call under the Gateway lock.
     /// </summary>
     /// <param name="connection">The connection.</param>
-    /// <param name="type">The message type.</param>
     /// <param name="message">The message bytes.</param>
     /// <param name="tooLarge">Whether the message exceeded <see cref="FakeWebSocketConnection.MaxClientMessageSize"/>.</param>
-    internal void OnMessageUnderLock(FakeWebSocketConnection connection, WebSocketMessageType type, byte[] message, bool tooLarge)
+    internal void OnMessageUnderLock(FakeWebSocketConnection connection, byte[] message, bool tooLarge)
     {
-        using (var document = Decode(type, message, tooLarge))
+        using (var document = Decode(message, tooLarge))
         {
             var root = document?.RootElement ?? default;
             int? opcode =
@@ -321,13 +319,13 @@ internal sealed class FakeGatewayServer
                 or GatewayFrames.RequestGuildMembers
                 or GatewayFrames.RequestSoundboardSounds
                 or GatewayFrames.RequestChannelInfo:
-                    if (connection.Session is not { } session)
+                    if (connection.Session is null && !connection.Dispossessed)
                     {
                         CloseUnderLock(connection, (int)DiscordGatewayCloseCode.NotAuthenticated);
                     }
-                    else if (!ProcessSessionCommand(session, opcode.Value, data))
+                    else if (!ProcessSessionCommand(connection.Session, opcode.Value, data))
                     {
-                        // « or an invalid payload for an opcode » (4001), like a malformed IDENTIFY (hypothesis, UR-144).
+                        // « or an invalid payload for an opcode » (4001), like a malformed presence of IDENTIFY (hypothesis, UR-144).
                         CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
                     }
 
@@ -348,11 +346,14 @@ internal sealed class FakeGatewayServer
     /// Processes a presence, voice state or members message of a session. A well-formed request the fake cannot serve is ignored, as nothing tells
     /// the client about it (hypotheses, UR-144). No rate limit is simulated (M6-02).
     /// </summary>
-    /// <param name="session">The session bound to the connection.</param>
+    /// <param name="session">
+    /// The session bound to the connection, or <see langword="null"/> when another connection resumed it: a well-formed command is then accepted
+    /// without effect (observed for opcode 3, UR-039; extrapolated to the others).
+    /// </param>
     /// <param name="opcode">The opcode.</param>
     /// <param name="data">The <c>d</c>.</param>
     /// <returns><see langword="false"/> when the <c>d</c> is malformed.</returns>
-    private bool ProcessSessionCommand(FakeGatewaySession session, int opcode, JsonElement data)
+    private bool ProcessSessionCommand(FakeGatewaySession? session, int opcode, JsonElement data)
     {
         switch (opcode)
         {
@@ -360,10 +361,18 @@ internal sealed class FakeGatewayServer
                 // Without effect: the bot is not told about its own presence (hypothesis, UR-144), and it is the only client of the fake.
                 return PresenceUpdateRequest.IsValid(data);
             case GatewayFrames.VoiceStateUpdate when VoiceStateRequest.Read(data) is { } voice:
-                UpdateVoiceState(session, voice);
+                if (session is not null)
+                {
+                    UpdateVoiceState(session, voice);
+                }
+
                 return true;
             case GatewayFrames.RequestGuildMembers when GuildMembersRequest.Read(data) is { } members:
-                SendGuildMembers(session, members);
+                if (session is not null)
+                {
+                    SendGuildMembers(session, members);
+                }
+
                 return true;
             default:
                 // 31 and 43 are ignored whatever their d (out of scope: NetCord has neither).
@@ -459,10 +468,13 @@ internal sealed class FakeGatewayServer
         _state.EndVoiceStatesOfSession(session.Id);
     }
 
-    /// <summary>Parses a client message, or returns <see langword="null"/> for one the fake cannot decode: binary, too large or invalid JSON.</summary>
-    private static JsonDocument? Decode(WebSocketMessageType type, byte[] message, bool tooLarge)
+    /// <summary>
+    /// Parses a client message, text or binary alike (observed, UR-133), or returns <see langword="null"/> for one the fake cannot decode: too large
+    /// or invalid JSON.
+    /// </summary>
+    private static JsonDocument? Decode(byte[] message, bool tooLarge)
     {
-        if (type != WebSocketMessageType.Text || tooLarge)
+        if (tooLarge)
         {
             return null;
         }
@@ -483,10 +495,11 @@ internal sealed class FakeGatewayServer
     /// </summary>
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
     {
-        // 1. Not an object. The numbers are those of docs/technical/gateway.md, « IDENTIFY ».
+        // 1. Not an object: Invalid Session, like a missing token (observed for a number, UR-039; extrapolated to the other kinds and to an absent
+        // d). The numbers are those of docs/technical/gateway.md, « IDENTIFY ».
         if (data.ValueKind != JsonValueKind.Object)
         {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+            connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
             return;
         }
 
@@ -511,35 +524,28 @@ internal sealed class FakeGatewayServer
             shardSent = true;
         }
 
-        // 3. A token that is not a string: Invalid Session, and the connection stays open (observed for a number, UR-039; extended to an absent
-        // or null one, UR-095). A string that cannot be read is a wrong token.
+        // 3. A token that is not a string: Invalid Session, and the connection stays open (observed for a number, UR-039, and for an absent or null
+        // one, UR-095; extrapolated to the other kinds). A string that cannot be read is a wrong token.
         if (!data.TryGetMember("token", out var token) || token.ValueKind != JsonValueKind.String)
         {
             connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
             return;
         }
 
-        // 4. Wrong token.
+        // 4. Wrong token, before the intents (observed, UR-039).
         if (!IsBotToken(token.GetStringOrNull()))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
             return;
         }
 
-        // 5. Intents: required since v8 (absent ⇒ 4013, observed, UR-039), and only documented bits.
-        if (!data.TryGetMember("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
-            return;
-        }
-
-        if (intentsElement.ValueKind != JsonValueKind.Number || !intentsElement.TryGetUInt64(out var intentBits))
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
-            return;
-        }
-
-        if ((intentBits & ~GatewayIntentRules.Documented) != 0)
+        // 5. Intents: required since v8 (absent ⇒ 4013), a number or a string of digits (both observed, UR-039), and only documented bits. Any other
+        // value is refused like an absent one (extrapolated).
+        if (
+            !data.TryGetMember("intents", out var intentsElement)
+            || !intentsElement.TryGetUnsigned(out var intentBits)
+            || (intentBits & ~GatewayIntentRules.Documented) != 0
+        )
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
             return;
@@ -561,7 +567,8 @@ internal sealed class FakeGatewayServer
             return;
         }
 
-        // large_threshold: 50 to 250, 50 when absent; an integer out of range is clamped, anything else ignored (hypothesis).
+        // large_threshold: 50 to 250, 50 when absent. An integer out of range is accepted (observed, UR-083) and clamped; anything else is ignored
+        // (extrapolated).
         var largeThreshold = DefaultLargeThreshold;
         if (data.TryGetMember("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
         {
@@ -645,32 +652,23 @@ internal sealed class FakeGatewayServer
 
     /// <summary>
     /// Processes a RESUME (ADR 0009, § 2, amendment 09C; observed, UR-039): a live session is resumed whether it is detached, bound to another
-    /// connection (it is transferred) or bound to this one (its dispatches are replayed). <c>seq</c> is not compared to the last <c>s</c>: beyond it,
-    /// nothing is replayed.
+    /// connection (it is transferred) or bound to this one (its dispatches are replayed), and whether this connection holds another session or none.
+    /// <c>seq</c> is not compared to the last <c>s</c>: beyond it, nothing is replayed. Every refusal is an Invalid Session, never a close.
     /// </summary>
     private void Resume(FakeWebSocketConnection connection, JsonElement data)
     {
-        var isObject = data.ValueKind == JsonValueKind.Object;
-        var validToken = isObject && data.TryGetMember("token", out var token) && IsBotToken(token.GetStringOrNull());
-        var sessionId = isObject && data.TryGetMember("session_id", out var id) ? id.GetStringOrNull() : null;
-
-        // A connection already bound resumes its own session only (any other RESUME ⇒ 4005: hypothesis).
-        if (connection.Session is { } own && !(validToken && sessionId == own.Id))
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AlreadyAuthenticated);
-            return;
-        }
-
-        if (!isObject || !data.TryGetMember("seq", out var seqElement) || !seqElement.TryGetInt32Strict(out var seq))
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
-            return;
-        }
-
         PumpUnderLock();
+        var session = FindResumedSession(data, out var sequence);
 
-        // Wrong token, unknown or ended session: Invalid Session, not resumable; the connection stays open.
-        if (!validToken || sessionId is null || !_sessions.TryGetValue(sessionId, out var session) || session.Ended)
+        // The session the connection held, unless it is the one resumed, is left detached, so resumable (extrapolated: UR-039 does not tell what
+        // becomes of it). After a refusal, the connection has no session, like after any opcode 9: it accepts an IDENTIFY.
+        if (connection.Session is { } held && !ReferenceEquals(held, session))
+        {
+            held.Connection = null;
+            connection.Session = null;
+        }
+
+        if (session is null)
         {
             connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
             return;
@@ -684,12 +682,33 @@ internal sealed class FakeGatewayServer
         }
 
         BindUnderLock(connection, session);
-        foreach (var frame in session.RetainedAfter(seq))
+        foreach (var frame in session.RetainedAfter(sequence))
         {
             connection.EnqueueUnderLock(frame, replay: true);
         }
 
         connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("RESUMED", session.NextSequence(), "{}"u8));
+    }
+
+    /// <summary>
+    /// Finds the live session a RESUME names, or <see langword="null"/> when the RESUME is refused: wrong token, unknown or ended session, negative
+    /// <c>seq</c> (observed, UR-039), and any malformed <c>d</c>, <c>seq</c> absent included (extrapolated).
+    /// </summary>
+    private FakeGatewaySession? FindResumedSession(JsonElement data, out double sequence)
+    {
+        sequence = 0;
+        return
+            data.ValueKind == JsonValueKind.Object
+            && data.TryGetMember("token", out var token)
+            && IsBotToken(token.GetStringOrNull())
+            && data.TryGetMember("seq", out var seq)
+            && seq.TryGetSequence(out sequence)
+            && data.TryGetMember("session_id", out var id)
+            && id.GetStringOrNull() is { } sessionId
+            && _sessions.TryGetValue(sessionId, out var session)
+            && !session.Ended
+            ? session
+            : null;
     }
 
     private bool IsBotToken(string? token)

@@ -188,11 +188,36 @@ internal static class GatewayClientMessageExtensions
     /// <param name="element">The element.</param>
     /// <param name="id">The snowflake.</param>
     /// <returns><see langword="true"/> when the element is a snowflake.</returns>
-    public static bool TryGetSnowflake(this JsonElement element, out ulong id)
+    public static bool TryGetSnowflake(this JsonElement element, out ulong id) => element.TryGetUnsigned(out id);
+
+    /// <summary>Reads an unsigned integer, written as a number or as a string of digits (accepted by Discord for <c>intents</c>, UR-039).</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the element is an unsigned integer in range.</returns>
+    public static bool TryGetUnsigned(this JsonElement element, out ulong value)
     {
-        id = 0;
+        value = 0;
         return element.ValueKind == JsonValueKind.Number
-            ? element.TryGetUInt64(out id)
-            : ulong.TryParse(element.GetStringOrNull(), NumberStyles.None, CultureInfo.InvariantCulture, out id);
+            ? element.TryGetUInt64(out value)
+            : ulong.TryParse(element.GetStringOrNull(), NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>
+    /// Reads the <c>seq</c> of a RESUME: a number that is not negative, whole or not (observed, UR-039), or a string of digits (extrapolated from
+    /// <c>intents</c>).
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="sequence">The sequence number; infinite for a number too large, beyond every <c>s</c> like any other that was never sent.</param>
+    /// <returns><see langword="true"/> when the session can be resumed from it.</returns>
+    public static bool TryGetSequence(this JsonElement element, out double sequence)
+    {
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            return element.TryGetDouble(out sequence) && sequence >= 0;
+        }
+
+        var read = element.TryGetUnsigned(out var digits);
+        sequence = digits;
+        return read;
     }
 }

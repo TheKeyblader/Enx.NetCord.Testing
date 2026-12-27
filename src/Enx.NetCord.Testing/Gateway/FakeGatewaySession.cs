@@ -87,9 +87,9 @@ internal sealed class FakeGatewaySession
     public void Retain(GatewayFrame frame) => _retained.Add(frame);
 
     /// <summary>Gets the retained dispatches numbered after <paramref name="sequence"/>, in order.</summary>
-    /// <param name="sequence">The last sequence the client received.</param>
+    /// <param name="sequence">The last sequence the client says it received; Discord accepts one that is not whole (UR-039).</param>
     /// <returns>The frames to replay.</returns>
-    public IEnumerable<GatewayFrame> RetainedAfter(int sequence) => _retained.Where(frame => frame.Sequence > sequence);
+    public IEnumerable<GatewayFrame> RetainedAfter(double sequence) => _retained.Where(frame => frame.Sequence > sequence);
 
     /// <summary>Ends the session: it is detached and can no longer be resumed.</summary>
     public void End()
