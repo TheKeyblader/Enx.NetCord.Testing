@@ -203,7 +203,7 @@ internal static partial class PlanRenderer
         + (
             human.Completion is EnterCompletion
                 ? "Enter"
-                : $"{human.Completion.Describe()} by {human.Completion.Actor} on {human.Completion.Handle!.Label}"
+                : $"{human.Completion.Describe()}{(human.Completion.Channel is { } channel ? $" in {channel.Label}" : string.Empty)} by {human.Completion.Actor} on {human.Completion.Handle!.Label}"
         )
         + $", {human.Timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s at the most (skip: type skip)";
 

@@ -35,9 +35,7 @@ public sealed class DirectMessageTrustTests
     public void DropReason_AFrameTheToolSends_TeachesNoChannel()
     {
         var privacy = new GatewayFramePrivacy(Ids.Configuration()) { BotId = Ids.Bot };
-        var sent = GatewayFrame.Parse(
-            Wire.Dispatch("TYPING_START", 1, $$"""{"channel_id":"{{Ids.Dm}}","user_id":"{{Ids.Operator}}"}""")
-        );
+        var sent = GatewayFrame.Parse(Wire.Dispatch("TYPING_START", 1, $$"""{"channel_id":"{{Ids.Dm}}","user_id":"{{Ids.Operator}}"}"""));
 
         Assert.Null(privacy.DropReason(sent, inbound: false));
 

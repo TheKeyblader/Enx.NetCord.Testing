@@ -74,6 +74,9 @@ internal abstract record HumanCompletion
     /// <summary>Whose gesture counts.</summary>
     public HumanActor Actor { get; init; }
 
+    /// <summary>The channel the gesture must be made in; <see langword="null"/> for any.</summary>
+    public Ref? Channel { get; init; }
+
     /// <summary>A dispatch: <c>HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE"))</c>. A dispatch that names no account counts.</summary>
     public static EventCompletion Event(DispatchMatcher matcher) => new(matcher);
 
@@ -96,7 +99,7 @@ internal abstract record HumanCompletion
     public abstract string Describe();
 
     /// <summary>The references the completion compares.</summary>
-    public virtual IEnumerable<Ref> References() => [];
+    public virtual IEnumerable<Ref> References() => Channel is null ? [] : [Channel];
 }
 
 /// <summary>Ends on a matching dispatch of the actor (<c>MESSAGE_CREATE</c> of the operator, a <c>GUILD_DELETE</c>).</summary>
@@ -108,7 +111,8 @@ internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletio
 
     /// <inheritdoc />
     public override IEnumerable<Ref> References() =>
-        Matcher.Conditions.Select(c => c.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference);
+        base.References()
+            .Concat(Matcher.Conditions.Select(c => c.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference));
 }
 
 /// <summary>The interaction types Discord sends for a gesture (the values of <c>d.type</c>).</summary>
@@ -147,7 +151,7 @@ internal sealed record InteractionCompletion(InteractionKind Kind, Ref? CommandR
         };
 
     /// <inheritdoc />
-    public override IEnumerable<Ref> References() => CommandRef is null ? [] : [CommandRef];
+    public override IEnumerable<Ref> References() => CommandRef is null ? base.References() : base.References().Append(CommandRef);
 }
 
 /// <summary>Ends when the user presses Enter: only for a gesture Discord shows nothing of.</summary>
@@ -163,6 +167,10 @@ internal static class HumanCompletionExtensions
     /// <summary>Reads the fact on this connected handle.</summary>
     public static T On<T>(this T completion, GatewayHandle handle)
         where T : HumanCompletion => (T)(completion with { Handle = handle });
+
+    /// <summary>Counts only a gesture made in this channel: one made elsewhere is told to the user and journaled as ignored.</summary>
+    public static T In<T>(this T completion, Ref channel)
+        where T : HumanCompletion => (T)(completion with { Channel = channel });
 
     /// <summary>Counts the gesture of this account.</summary>
     public static T By<T>(this T completion, HumanActor actor)

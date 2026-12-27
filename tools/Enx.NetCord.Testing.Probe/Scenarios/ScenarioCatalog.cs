@@ -15,6 +15,7 @@ internal sealed class ScenarioCatalog
             new Ur002BotGuild(),
             new Ur003Users(),
             new Ur004PatchChannel(),
+            new Ur005InteractionRules(),
             new Ur008CategoryParent(),
             new Ur009Positions(),
             new Ur010ChannelBounds(),
@@ -25,6 +26,7 @@ internal sealed class ScenarioCatalog
             new Ur019Members(),
             new Ur023SystemMessageDelete(),
             new Ur039GatewaySession(),
+            new Ur041InteractionCallback(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

@@ -9,6 +9,44 @@ using NetCord.Rest;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
+/// Stands for NetCord's REST client: it hands the handler the message NetCord's method would write (NetCord's own serialization of the
+/// properties). <c>otherPath</c> makes it send another route than the one asked.
+/// </summary>
+internal sealed class ScriptedNetCordRest(string? otherPath = null) : IProbeNetCordRest
+{
+    public List<HttpResponseMessage> Handed { get; } = new();
+
+    public IProbeNetCordCalls Create(IRestRequestHandler handler) => new Calls(handler, this, otherPath);
+
+    private sealed class Calls(IRestRequestHandler handler, ScriptedNetCordRest owner, string? otherPath) : IProbeNetCordCalls
+    {
+        public async Task SendInteractionResponseAsync(
+            ulong interactionId,
+            string interactionToken,
+            InteractionCallbackProperties callback,
+            bool withResponse,
+            CancellationToken cancellationToken
+        )
+        {
+            var path = otherPath ?? $"/interactions/{interactionId}/{interactionToken}/callback";
+            using var content = callback.Serialize();
+            using var message = new HttpRequestMessage(
+                HttpMethod.Post,
+                "https://discord.com/api/v10" + path + (withResponse ? "?with_response=True" : string.Empty)
+            )
+            {
+                Content = content,
+            };
+            var response = await handler.SendAsync(message, cancellationToken);
+            owner.Handed.Add(response);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public void Dispose() => handler.Dispose();
+    }
+}
+
+/// <summary>
 /// The <c>NetCord</c> trigger. The client of the tests writes what NetCord's method writes (NetCord's own serialization of the
 /// properties) to the handler it is given; only the one-line call of the real client is left to the factory file.
 /// </summary>
@@ -17,40 +55,6 @@ public sealed class NetCordStepTests
     private const string InteractionId = "1500000000000000777";
 
     private static readonly string Token = FakeTokens.Interaction("SyntheticNetCordInteractionToken0123456789");
-
-    private sealed class ScriptedNetCordRest(string? otherPath = null) : IProbeNetCordRest
-    {
-        public List<HttpResponseMessage> Handed { get; } = new();
-
-        public IProbeNetCordCalls Create(IRestRequestHandler handler) => new Calls(handler, this, otherPath);
-
-        private sealed class Calls(IRestRequestHandler handler, ScriptedNetCordRest owner, string? otherPath) : IProbeNetCordCalls
-        {
-            public async Task SendInteractionResponseAsync(
-                ulong interactionId,
-                string interactionToken,
-                InteractionCallbackProperties callback,
-                bool withResponse,
-                CancellationToken cancellationToken
-            )
-            {
-                var path = otherPath ?? $"/interactions/{interactionId}/{interactionToken}/callback";
-                using var content = callback.Serialize();
-                using var message = new HttpRequestMessage(
-                    HttpMethod.Post,
-                    "https://discord.com/api/v10" + path + (withResponse ? "?with_response=True" : string.Empty)
-                )
-                {
-                    Content = content,
-                };
-                var response = await handler.SendAsync(message, cancellationToken);
-                owner.Handed.Add(response);
-                response.EnsureSuccessStatusCode();
-            }
-
-            public void Dispose() => handler.Dispose();
-        }
-    }
 
     private static ProbePlan Plan() =>
         GatewayFixture.Plan(s =>

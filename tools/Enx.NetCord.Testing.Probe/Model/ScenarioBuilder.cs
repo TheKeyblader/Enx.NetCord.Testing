@@ -482,7 +482,7 @@ internal sealed partial class StepBuilder
     public StepBuilder NetCord(NetCordCall call)
     {
         var response = (InteractionResponseCall)call;
-        Rest(HttpMethod.Post, $"/interactions/{response.Interaction}/{response.Token}/callback");
+        Rest(HttpMethod.Post, $"/interactions/{response.Interaction}/{response.Token}/callback", ProbeAuth.None);
         if (response.WithResponse)
         {
             Query("with_response", "True");

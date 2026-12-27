@@ -66,13 +66,21 @@ internal sealed class HumanStepRunner(
                     continue;
                 }
 
-                if (IsActor(completion.Actor, frame.Frame.Data))
+                if (!IsActor(completion.Actor, frame.Frame.Data))
                 {
-                    found = frame;
+                    Write("ignored", "a gesture of an account that is not the one asked for", frame.JournalSeq);
+                }
+                else if (
+                    completion.Channel is { } channel
+                    && (frame.Frame.Data as JsonObject)?["channel_id"]?.ToString() != state.TryResolve(channel)
+                )
+                {
+                    Write("ignored", "a gesture made in another channel", frame.JournalSeq);
+                    say($"  that was in another channel: do it in {state.Name(channel)}");
                 }
                 else
                 {
-                    Write("ignored", "a gesture of an account that is not the one asked for", frame.JournalSeq);
+                    found = frame;
                 }
             }
 
