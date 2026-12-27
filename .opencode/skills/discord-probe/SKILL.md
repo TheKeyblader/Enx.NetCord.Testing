@@ -125,7 +125,8 @@ s'assouplit pour les besoins d'un scénario.
    la run (`StopOnConsoleLeak`).
 8. **Nettoyage** inscrit dès la réponse qui crée la ressource, **avant** son entrée au journal
    (`ProbeRestRequest.OnSuccess`), et déroulé dans un `finally`. Un nouveau chemin qui envoie une
-   requête créatrice pose ce rappel.
+   requête créatrice pose ce rappel et signale le doute (`SendTrace`, `RestFailure.Network`) :
+   `probe.md`, « Restes signalés ».
 9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
    quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
    du scénario. Aucune option ne la saute.

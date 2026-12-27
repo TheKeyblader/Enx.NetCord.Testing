@@ -138,7 +138,8 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
 - `doctor` écrit son propre journal (`doctor-….jsonl`) et affiche : jeton et application,
   guildes hors liste, `$G2` sans le bot, `$CH1` dans `$G1`, opérateur membre de `$G1`, intents
   privilégiés, `remaining` et `max_concurrency`, shard de chaque guilde pour deux shards,
-  scénarios lançables.
+  scénarios lançables (clés présentes et guildes conformes à `Preflight.GuildProblem`, sinon
+  `warn` avec la raison).
 - `sweep` liste salons, rôles et commandes de guilde `probe-…` (`probe…` pour une commande) des
   guildes du bot, puis les supprime après un `y` ; il écrit aussi son journal (`sweep-….jsonl`).
 
@@ -159,8 +160,10 @@ Ordre dans `ProbeHttpHandler.SendAsync` :
 5. Une requête à la fois (sémaphore), puis par tentative : attente (`PaceAsync`), envoi avec un
    délai par tentative (`RestRuntime.AttemptTimeout`, 30 s), inscription des jetons de webhook
    vus dans la réponse (`token`, URL `/webhooks/<id>/<jeton>`), entrée `rest`, mise à jour des
-   buckets. Sur une 2xx, `ProbeRestRequest.OnSuccess` est appelé **avant** tout cela : l'appelant
-   enregistre ce que la requête a créé avant qu'une écriture puisse échouer.
+   buckets. Sur une 2xx, `ProbeRestRequest.OnSuccess` est appelé **avant** l'inscription des
+   jetons et l'entrée `rest` : l'appelant enregistre ce que la requête a créé avant qu'une écriture
+   puisse échouer. Le handler dit aussi à `ProbeRestRequest.Trace` (`SendTrace`) où en est la
+   requête : reçue (`Held`, avant chaque tentative), partie (`Left`), répondue (`Answered`).
 
 Règles d'envoi (`RestRuntime`) :
 
@@ -316,8 +319,8 @@ secrets) :
 2. `SetupAsync` : crée chaque ressource temporaire. La suppression est inscrite dès la réponse,
    par `OnSuccess`, **avant** toute écriture au journal, entrée `rest` comprise : un fusible sauté
    sur la réponse de création ne laisse rien derrière lui. Un salon créé est déclaré à
-   `GatewayFramePrivacy.TrustChannel`. Une création coupée sans que la réponse ait été lue
-   apparaît dans `leftovers` avec le geste « run `sweep` ».
+   `GatewayFramePrivacy.TrustChannel`. Une création dont l'effet est douteux apparaît dans
+   `leftovers` avec le geste « run `sweep` » (« Restes signalés » ci-dessous).
 3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`). Pour
    chacune : `step.start`, marque de la capture si l'étape a une fenêtre, déclencheur, fenêtre
    de dispatchs, `step.end`. Après chaque étape, un arrêt demandé par la Gateway est levé
@@ -332,7 +335,9 @@ secrets) :
    rien à remettre), un 2xx `deleted` (`DELETE`) ou `restored` (toute autre méthode : la
    restauration d'une valeur) ; un échec est écrit avec le geste manuel. Pour une restauration, le
    geste cite la méthode, la route et le corps de la requête, références résolues (« put back
-   what it changed (PATCH … with {…}) »).
+   what it changed (PATCH … with {…}) »). Une 2xx est connue par `OnSuccess` : un fusible sauté
+   sur le corps rendu par la suppression la laisse `deleted`. Un fusible pendant le nettoyage le
+   laisse finir, puis la run est `aborted` avec sa raison.
 5. `run.end`.
 
 Une étape qui échoue n'arrête pas le scénario : `RunState.Resolve` lève `UnresolvedException`
@@ -342,9 +347,23 @@ pour une référence sans valeur, et l'étape qui en dépend est `inconclusive`.
 
 Étape `Rest` : captures définies et nettoyage de l'étape inscrit dès la réponse (`OnSuccess` sur
 une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même pour chaque itération
-d'une série avec `CaptureEach` et `CleanupEach`. Une requête à nettoyage coupée sans que sa
-réponse ait été lue laisse un `leftover` « may have taken effect » avec le geste (un `GET` n'en
-laisse pas). `CaptureIfCreated` ignore un refus. Série (`RunSeriesStepAsync`) : un `rest` par
+d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus.
+
+**Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
+soit inscrit ajoute un `leftover` : création temporaire (« run `sweep` »), étape à `Cleanup` ou
+itération à `CleanupEach` (« may have taken effect », avec la requête qui défait), jamais un
+`GET`. Deux voies :
+
+- réponse `RestFailure.Network` (délai dépassé, erreur réseau : pas d'exception) ; `Refused` et
+  `RateLimited` n'en laissent pas ;
+- exception à l'envoi, sauf quand `SendTrace.MayHaveTakenEffect` l'exclut : `ProbeAbortException`
+  (401 inattendu, budget épuisé), requête pas encore partie, ou statut 3xx/4xx reçu. Partie sans
+  réponse, répondue 2xx ou 5xx, ou transport qui ne dit rien : signalée.
+
+Un 5xx lu sans exception n'ajoute pas de reste (`setup` en échec ou étape `inconclusive`) ;
+`sweep` retrouve une ressource `probe-…` qu'il aurait créée.
+
+Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
 itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
 `inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
@@ -625,7 +644,8 @@ Une **valeur scalaire de profil lue par son chemin** n'a pas la forme d'un objet
 par `<profile avatar>` (etc.) dans l'« observé » (`chemin = valeur`), la raison d'un `mismatch`
 (`body chemin: valeur`), résumé et console, et dans les relevés du résumé. Restent visibles : `null`,
 `absent`, un booléen, et le discriminateur `0`. Le masquage suit le nom du champ, pas son
-propriétaire (le `avatar` d'un webhook est masqué aussi).
+propriétaire (le `avatar` d'un webhook est masqué aussi). Un texte entre guillemets ou un nombre
+qui n'est pas du JSON sur un de ces chemins est masqué.
 
 ## Tests
 
@@ -652,7 +672,7 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Ligne de commande, configuration | `CommandLineTests`, `ConfigurationTests` |
 | Handler REST, cibles | `ProbeHttpHandlerTests` |
 | Masquage, résumé | `RedactionTests`, `SummaryTests`, `ConsoleFuseTests`, `RunCommandTests` |
-| Nettoyage quand le journal échoue, préconditions, guildes requises | `CreationCleanupTests`, `PreconditionTests` |
+| Nettoyage quand le journal échoue, restes signalés, préconditions, guildes requises | `CreationCleanupTests`, `LeftoverTests`, `PreconditionTests` |
 | Plan, primitives, séries | `PlanTests`, `ScenarioPrimitivesTests`, `RawBodyAndOptionalCaptureTests`, `SeriesAndSetupTests` |
 | Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
@@ -689,7 +709,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | --- | --- | --- |
 | UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
-| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé contient alors le hash d'avatar du bot |
+| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé montre `<profile avatar>`, le hash reste dans le JSONL |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
