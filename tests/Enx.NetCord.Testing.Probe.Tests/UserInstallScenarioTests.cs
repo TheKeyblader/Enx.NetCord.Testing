@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -162,7 +163,8 @@ public sealed class UserInstallScenarioTests
     private static async Task<Run> PlayAsync(
         string id,
         string[] payloads,
-        Func<ProbeRestRequest, ScriptedWebSocketConnection, PlanReplica, ProbeRestResponse> rest
+        Func<ProbeRestRequest, ScriptedWebSocketConnection, PlanReplica, ProbeRestResponse> rest,
+        string? skip = null
     )
     {
         var fixture = new GatewayFixture { NetCordRest = new ScriptedNetCordRest() };
@@ -180,7 +182,13 @@ public sealed class UserInstallScenarioTests
                 return;
             }
 
-            if (text.Contains("press Enter", StringComparison.Ordinal))
+            if (skip is not null && text.Contains(skip, StringComparison.Ordinal))
+            {
+                // A skipped gesture sends nothing: its payload is dropped so that the next gesture gets its own.
+                played++;
+                lines.Writer.TryWrite("skip");
+            }
+            else if (text.Contains("Press Enter", StringComparison.OrdinalIgnoreCase))
             {
                 lines.Writer.TryWrite(string.Empty);
             }
@@ -236,11 +244,13 @@ public sealed class UserInstallScenarioTests
         Assert.Null(run.Outcome.AbortReason);
         Assert.Equal(0, run.Outcome.CleanupFailures);
         Assert.Equal(gestures, run.Outcome.Gestures);
-        Assert.Equal(gestures, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        // Every gesture, and the last prompt that lists what to undo.
+        Assert.Equal(gestures + 1, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
         var verdicts = run.Fixture.Verdicts();
-        Assert.All(run.Plan.Steps.Where(s => s.Trigger is not StepTrigger.NotAutomated), step =>
+        Assert.All(run.Plan.Steps.Where(s => s.Trigger is not StepTrigger.NotAutomated && s.Number != "0.undo"), step =>
             Assert.Equal((step.Number, "match"), (step.Number, verdicts[step.Number]))
         );
+        Assert.Equal("0.undo", run.Fixture.Journal.Of("step.start")[^1]["step"]!.GetValue<string>());
 
         var summary = SummaryWriter.Build(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
         for (var gesture = 1; gesture <= gestures; gesture++)
@@ -361,7 +371,8 @@ public sealed class UserInstallScenarioTests
         Assert.Null(run.Outcome.AbortReason);
         Assert.Equal(0, run.Outcome.CleanupFailures);
         Assert.Equal(9, run.Outcome.Gestures);
-        Assert.Equal(11, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
+        // Eleven gestures, 6.restore and 0.undo.
+        Assert.Equal(13, run.Fixture.Journal.Of("human").Count(e => e["outcome"]!.GetValue<string>() == "done"));
         var verdicts = run.Fixture.Verdicts();
         Assert.All(run.Plan.Steps, step =>
             Assert.True(verdicts[step.Number] is "match" or "observed", $"{step.Number}: {verdicts[step.Number]}")
@@ -386,6 +397,30 @@ public sealed class UserInstallScenarioTests
         Assert.Equal(0, run.Outcome.Gestures);
         Assert.Equal(["0.app", "0.g2"], run.Transport.Requests.Where(r => r.Step != "setup" && !r.IsCleanup).Select(r => r.Step));
         Assert.Empty(run.Fixture.Journal.Of("gateway.frame"));
+    }
+
+    [Fact]
+    public async Task Ur135_WhenTheAdministratorGestureIsSkipped_StillAsksToRemoveItNext()
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest, skip: "switch Administrator on");
+
+        var steps = run.Fixture.Journal.Of("human").Select(e => (e["step"]!.GetValue<string>(), e["outcome"]!.GetValue<string>())).ToList();
+        var skipped = steps.IndexOf(("6.run", "skipped"));
+        Assert.True(skipped >= 0);
+        Assert.Equal(("6.restore", "done"), steps[skipped + 1]);
+        Assert.Contains(run.Outcome.Said, line => line.Contains("NOW remove Administrator", StringComparison.Ordinal));
+    }
+
+    // The run command passes this text to the journal, and the summary repeats it as "Costs accepted", even of a run cut short.
+    [Theory]
+    [InlineData("UR-125", "leave the group DM")]
+    [InlineData("UR-135", "Administrator OFF on @everyone of $G2")]
+    public void WhatToUndoByHand_IsInTheAcceptedCosts(string scenario, string expected)
+    {
+        var costs = CostAnalyzer.Analyze(ScenarioPlans.Build(ScenarioCatalog.Default.Find(scenario)!)).Describe();
+
+        Assert.Contains("TO UNDO BY HAND", costs, StringComparison.Ordinal);
+        Assert.Contains(expected, costs, StringComparison.Ordinal);
     }
 
     [Fact]

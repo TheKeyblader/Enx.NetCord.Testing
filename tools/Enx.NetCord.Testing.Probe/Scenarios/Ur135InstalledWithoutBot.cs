@@ -7,13 +7,18 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-135: a guild where the application is authorized with <c>applications.commands</c> alone, without the bot user. Expected, as
 /// the fake does it: guild commands work, the rest of the guild is that of a guild without the bot, <c>app_permissions</c> is what
-/// <c>@everyone</c> gives of the response bits, the installation ends when the bot leaves or is expelled. Eleven gestures. It also
-/// plays UR-125 (7): the click on a button after the expulsion of the bot. The point's <c>$G3</c> and <c>$CH3</c> are <c>$G2</c> and
+/// <c>@everyone</c> gives of the response bits, the installation ends when the bot leaves or is expelled. Eleven gestures, plus the
+/// prompts that take Administrator back (6.restore) and list what to undo (0.undo). It also plays UR-125 (7): the click on a button
+/// after the expulsion of the bot. The point's <c>$G3</c> and <c>$CH3</c> are <c>$G2</c> and
 /// <c>$CH2</c>.
 /// </summary>
 internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 {
     private const string Button = "probe-ur135-go";
+
+    // What a human gesture leaves behind: the tool only prints it in the confirmation and in the summary, also of a run that stopped early.
+    private const string Undo =
+        "TO UNDO BY HAND, also after a run that stopped early: (1) Administrator OFF on @everyone of $G2; (2) kick the bot from $G2 if it is still there; (3) remove the application from $G2 (Server Settings > Integrations), its command permissions with it; (4) give @everyone of $G2 \"Mention @everyone, @here and All Roles\" back; (5) once UR-125 and UR-135 are done, remove the application from $Operator (Authorized Apps) and disable User Install if it should not stay";
 
     /// <inheritdoc />
     public string Id => "UR-135";
@@ -46,8 +51,9 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "the bot joins and leaves $G2 (7, 8), @everyone of $G2 gets Administrator until you remove it (6, 7), the authorization of $G2 changes, and two global commands probe-ur135… exist until the cleanup (`sweep` does not list global commands: after a killed run, delete them by hand, remove Administrator and remove the bot from $G2). The messages sent in $CH2 stay there"
+                "EVERY MEMBER OF $G2 IS ADMINISTRATOR from 6.run until you do 6.restore: $G2 must hold your test accounts only. The bot joins and leaves $G2 (7, 8), the authorization of $G2 changes, and two global commands probe-ur135… exist until the cleanup (`sweep` does not list global commands: after a killed run, delete them by hand). The messages sent in $CH2 stay there"
             ),
+            Cost.Note(Undo),
             Cost.Quota("global application-command creates", 2, "200 per day"),
             Cost.Note(
                 "before the run (docs/technical/probe.md, \"Application installée par l'utilisateur\"): User Install enabled and the application installed on $Operator; $G2 authorized with the scope applications.commands ALONE, without the bot; $Operator owns $G2, $Second is a member without any role, @everyone has NOT \"Mention @everyone, @here and All Roles\" and not Administrator"
@@ -273,7 +279,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
         scenario
             .Step("6.run", "UR-135 6: the same guild command with Administrator on @everyone")
             .Human(
-                $"In $G2, Server Settings > Roles > @everyone: switch Administrator on and save. Then, as $Operator, in {ch2}, run the command starting with /probe-ur135g and pick {ch2} for 'where'.",
+                $"ONLY IF $G2 holds your test accounts alone (else type skip): Server Settings > Roles > @everyone, switch Administrator on and save. Every member is administrator until you remove it, right after this step. Then, as $Operator, in {ch2}, run the command starting with /probe-ur135g and pick {ch2} for 'where'.",
                 HumanCompletion.Command(guildCommand).In(ch2)
             )
             .Capture("id", out var sixth)
@@ -296,12 +302,20 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 
         scenario.Step("6.a", "answer").Respond(sixth, sixthToken, Message("ur135 administrator"));
 
+        // Its own step: it is asked even when 6.run was skipped or ran out, after the role may have been changed.
+        scenario
+            .Step("6.restore", "remove Administrator from @everyone of $G2")
+            .Human(
+                $"NOW remove Administrator from @everyone of $G2 (Server Settings > Roles) and save, even if you skipped the step before. Then press Enter.",
+                HumanCompletion.Enter()
+            );
+
         // UR-135 7.
         var left = Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2));
         scenario
             .Step("7.run", "UR-135 7: invite the bot into $G2")
             .Human(
-                $"FIRST remove Administrator from @everyone in $G2 and save. Then invite the bot into $G2 (install link with the scope bot alone).",
+                $"Check that Administrator is off on @everyone of $G2. Then invite the bot into $G2 (install link with the scope bot alone).",
                 HumanCompletion.Event(joined)
             );
 
@@ -475,6 +489,14 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             );
 
         scenario.Step("10c.a", "answer").Respond(witness, witnessToken, Message("ur135 guild control"));
+
+        // Declared last and numbered 0 so that every partial rerun ends on it.
+        scenario
+            .Step("0.undo", "what to undo by hand")
+            .Human(
+                $"TO UNDO: (1) Administrator off on @everyone of $G2; (2) kick the bot from $G2 if it is still there; (3) remove the application from $G2 (Server Settings > Integrations); (4) give @everyone of $G2 'Mention @everyone, @here and All Roles' back; (5) once UR-125 and UR-135 are done, remove the application from your account (Authorized Apps). Then press Enter.",
+                HumanCompletion.Enter()
+            );
     }
 
     private static ProbeJson CommandBody(string name, string? integrationTypes)

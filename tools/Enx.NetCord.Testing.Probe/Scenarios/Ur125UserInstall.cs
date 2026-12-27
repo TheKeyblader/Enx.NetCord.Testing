@@ -15,6 +15,10 @@ internal sealed class Ur125UserInstall : IProbeScenario
 {
     private const string Button = "probe-ur125-go";
     private const string PairButton = "probe-ur125-pair";
+
+    // What the preparation and the gestures leave behind: printed in the confirmation and in the summary, also of a run that stopped early.
+    private const string Undo =
+        "TO UNDO BY HAND once UR-125 and UR-135 are done: give @everyone of $G2 \"Mention @everyone, @here and All Roles\" back, leave the group DM, remove the application from $Operator (Authorized Apps) and disable User Install if it should not stay";
     private const string PrivateChannel =
         "private channel without the bot: the tool neither reads it by REST nor judges its dispatches (its guards and the group DM of the configuration are MP-UR022A, not delivered)";
 
@@ -59,6 +63,7 @@ internal sealed class Ur125UserInstall : IProbeScenario
             Cost.Destructive(
                 "0.global creates a global command probe-ur125-…, visible everywhere until the cleanup deletes it; `sweep` does not list global commands: after a killed run, delete it by hand. The messages sent in $CH2 and in your DM with $Second stay there"
             ),
+            Cost.Note(Undo),
             Cost.Quota("global application-command creates", 1, "200 per day"),
             Cost.Note(
                 "before the run (docs/technical/probe.md, \"Application installée par l'utilisateur\"): User Install enabled and the application installed on $Operator only; no authorization of the application at all in $G2; in $G2, $Operator is the owner, $Second a member without any role and @everyone has NOT \"Mention @everyone, @here and All Roles\" (put it back after); $Operator and $Second share a DM and a group DM that holds them only"
@@ -507,6 +512,14 @@ internal sealed class Ur125UserInstall : IProbeScenario
             );
 
         scenario.Step("8.a", "answer the guild command").Respond(eighth, eighthToken, Message("ur125 guild command"));
+
+        // Declared last and numbered 0 so that every partial rerun ends on it.
+        scenario
+            .Step("0.undo", "what to undo by hand")
+            .Human(
+                $"TO UNDO once UR-125 and UR-135 are done (keep it for UR-135): give @everyone of $G2 'Mention @everyone, @here and All Roles' back, leave the group DM, remove the application from your account (Authorized Apps). Press Enter.",
+                HumanCompletion.Enter()
+            );
     }
 
     // Nothing public reaches a bot that is not in the guild: 5 s of silence, longer than a window.
