@@ -17,6 +17,31 @@ internal abstract record Cost
 
     /// <summary>A short text for the plan.</summary>
     public abstract string Describe();
+
+    /// <summary>
+    /// The costs of a run as they are announced: the amounts of the quotas of one name and limit add up, and an effect or a note
+    /// declared several times is written once. Quotas and effects come first, then the notes, each in the order of its first
+    /// occurrence.
+    /// </summary>
+    public static IReadOnlyList<Cost> Merge(IEnumerable<Cost> costs)
+    {
+        var merged = new List<Cost>();
+        foreach (var cost in costs)
+        {
+            if (cost is QuotaCost quota && merged.FindIndex(c => Same(c, quota)) is var at and >= 0)
+            {
+                merged[at] = quota with { Amount = ((QuotaCost)merged[at]).Amount + quota.Amount };
+            }
+            else if (!merged.Contains(cost))
+            {
+                merged.Add(cost);
+            }
+        }
+
+        return [.. merged.OrderBy(c => c is NoteCost)];
+
+        static bool Same(Cost other, QuotaCost quota) => other is QuotaCost q && q.Name == quota.Name && q.Limit == quota.Limit;
+    }
 }
 
 /// <summary>A quota consumed.</summary>

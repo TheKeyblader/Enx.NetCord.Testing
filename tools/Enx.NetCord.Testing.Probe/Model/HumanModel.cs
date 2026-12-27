@@ -106,6 +106,9 @@ internal abstract record HumanCompletion
 /// <param name="Matcher">The dispatch.</param>
 internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletion
 {
+    /// <summary>True when the account of the dispatch is the bot, acted upon (<c>AboutTheBot</c>).</summary>
+    public bool OnTheBot { get; init; }
+
     /// <inheritdoc />
     public override string Describe() => Matcher.Describe();
 
@@ -173,6 +176,12 @@ internal static class HumanCompletionExtensions
     /// <summary>Counts the gesture of this account.</summary>
     public static T By<T>(this T completion, HumanActor actor)
         where T : HumanCompletion => (T)(completion with { Actor = actor });
+
+    /// <summary>
+    /// Counts a fact about the bot: what a moderator does to it (move it in voice, disconnect it) reaches the Gateway with the ID
+    /// of the bot and no word of who did it. The dispatch must still match.
+    /// </summary>
+    public static EventCompletion AboutTheBot(this EventCompletion completion) => completion with { OnTheBot = true };
 }
 
 /// <summary>A human step.</summary>

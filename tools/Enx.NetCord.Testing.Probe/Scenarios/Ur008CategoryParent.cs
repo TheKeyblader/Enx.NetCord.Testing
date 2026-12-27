@@ -28,11 +28,24 @@ internal sealed class Ur008CategoryParent : IProbeScenario
         var other = scenario.TempTextChannel(g1, "ur008-other");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
 
-        scenario.Costs(
+        const string createLimit = "no documented limit: Discord may rate-limit the creation of channels in a guild";
+
+        // The two temporary channels of the preparation; each step counts what it creates.
+        scenario.Costs(Cost.Quota("channels-create", 2, createLimit));
+        scenario.CostsOf(Cost.Quota("channels-create", 1, createLimit), "2.a", "2.b", "3.a", "4.a", "5.a");
+        scenario.CostsOf(Cost.Quota("channels-create", 51, createLimit), "3.b");
+        scenario.CostsOf(Cost.Quota("channels-create", 3, createLimit), "4.b");
+        scenario.CostsOf(
             Cost.Destructive(
                 "creates, then deletes, about 60 channels of $G1: two categories, the 50 children of a third and a 51st attempt, a fourth category and its three children, one channel with messages"
             ),
-            Cost.Quota("channels-create", 61, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+            "2.a",
+            "2.b",
+            "3.a",
+            "3.b",
+            "4.a",
+            "4.b",
+            "5.a"
         );
         scenario.Deviation(
             "0.connect: the bot connects with GUILDS and GUILD_MESSAGES, not GUILDS alone: step 5 must be able to see a MESSAGE_DELETE for its absence to mean something"

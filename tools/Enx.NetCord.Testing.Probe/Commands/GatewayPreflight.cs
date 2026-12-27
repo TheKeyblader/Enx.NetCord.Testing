@@ -31,12 +31,14 @@ internal static class GatewayPreflight
         plans.Sum(plan => CostAnalyzer.Analyze(plan, plan.Select(steps)).Identify);
 
     /// <summary>
-    /// The privileged intents the plans ask for that the application flags do not enable, with the setting to activate in the
-    /// developer portal.
+    /// The privileged intents the plans ask for, by a NetCord handle or by a raw <c>IDENTIFY</c>, that the application flags do not
+    /// enable, with the setting to activate in the developer portal.
     /// </summary>
     public static IReadOnlyList<string> MissingIntents(long applicationFlags, IEnumerable<ProbePlan> plans)
     {
-        var intents = plans.SelectMany(plan => plan.Gateways).Aggregate(default(GatewayIntents), (all, handle) => all | handle.Intents);
+        var all = plans.ToList();
+        var intents = all.SelectMany(plan => plan.Gateways.Select(handle => handle.Intents).Concat(RawIntents(plan)))
+            .Aggregate(default(GatewayIntents), (union, next) => union | next);
         var missing = new List<string>();
         if (intents.HasFlag(GatewayIntents.GuildUsers) && (applicationFlags & GuildMembers) == 0)
         {
@@ -55,6 +57,15 @@ internal static class GatewayPreflight
 
         return missing;
     }
+
+    // What the IDENTIFY of the raw exchanges ask for, sent as a text or as a binary message.
+    private static IEnumerable<GatewayIntents> RawIntents(ProbePlan plan) =>
+        plan
+            .Steps.SelectMany(step => step.Exchange?.Actions ?? [])
+            .OfType<RawAction.Send>()
+            .Select(send => send.Frame is BinaryFrame binary ? binary.Inner : send.Frame)
+            .OfType<IdentifyFrame>()
+            .Select(identify => (GatewayIntents)(identify.Intents ?? 0));
 
     /// <summary>Reads <c>GET /gateway/bot</c> and refuses when the budget or the intents do not allow the plans.</summary>
     public static async Task<GatewayLimits> RunAsync(

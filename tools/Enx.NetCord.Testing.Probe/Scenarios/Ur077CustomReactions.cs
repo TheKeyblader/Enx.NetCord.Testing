@@ -61,13 +61,17 @@ internal sealed class Ur077CustomReactions : IProbeScenario
         var full = scenario.TempMessage(channel, "probe ur077 full");
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Quota(
                 "guild emoji creates",
-                2,
+                1,
                 "50 still and 50 animated slots per guild without boost, and a quota of its own per guild"
             ),
-            Cost.Quota("application emoji creates", 1, "2000 per application"),
+            "0.a",
+            "0.b"
+        );
+        scenario.CostsOf(Cost.Quota("application emoji creates", 1, "2000 per application"), "0.c");
+        scenario.Costs(
             Cost.Note(
                 "the bot needs Create Expressions and Manage Expressions in $G1; the run deletes the emojis it created only; a partial rerun (--steps) must include 0, which connects the bot and creates the emojis"
             )

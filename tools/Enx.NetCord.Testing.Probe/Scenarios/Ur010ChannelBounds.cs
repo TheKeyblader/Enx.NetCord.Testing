@@ -47,11 +47,24 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
 
         var longTopic = new string('t', 1025);
 
-        scenario.Costs(
+        const string createLimit = "no documented limit: Discord may rate-limit the creation of channels in a guild";
+
+        // The temporary text channel of the preparation; each step counts what it creates.
+        scenario.Costs(Cost.Quota("channels-create", 1, createLimit));
+        scenario.CostsOf(Cost.Quota("channels-create", 1, createLimit), "0.a", "0.b", "0.c", "0.d", "0.e", "0.f", "10.b", "10.c");
+        scenario.CostsOf(
             Cost.Destructive(
                 "creates, then deletes, up to nine channels of $G1: an announcement channel, a stage channel, a voice channel, a forum, a media channel (Discord refuses it) and a category, a second voice and a second announcement channel (10), plus the temporary text channel; step 4 posts one message in $Media, your own channel, and deletes it if Discord accepts it; if Discord accepted it as a new post (a thread), that deletion would not reach it and would read as already gone: delete the post \"probe message <run>\" by hand (channel_id of the answer is observed); a partial rerun (--steps) needs 0: --steps 0,4,6 and not --steps 4,6"
             ),
-            Cost.Quota("channels-create", 9, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+            "0.a",
+            "0.b",
+            "0.c",
+            "0.d",
+            "0.e",
+            "0.f",
+            "4",
+            "10.b",
+            "10.c"
         );
         scenario.Deviation(
             "0.a and 0.b are the creations of § 9 (type 5, then type 13), made first because the steps 5, 6 and 9 need the channels: a guild without the NEWS and Community features refuses them, and the steps that use them are then inconclusive (named alternatives \"guild without …\")"

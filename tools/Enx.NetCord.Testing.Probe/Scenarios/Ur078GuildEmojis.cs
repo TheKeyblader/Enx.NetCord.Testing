@@ -27,12 +27,19 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
         var bot = scenario.Bot;
         var unknown = scenario.Unknown;
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Quota(
                 "guild emoji creates",
-                5,
+                1,
                 "50 still and 50 animated slots per guild without boost, and a quota of its own per guild"
             ),
+            "1.a",
+            "1.b",
+            "3",
+            "5",
+            "5.b"
+        );
+        scenario.Costs(
             Cost.Note(
                 "1.a, 1.b, 3, 5 and 5.b create an emoji each; 4 only if Discord takes an image over 256 KiB, and 2.a and 2.b only if it accepts a name it refused on 2026-12-27 (up to 3 more); every emoji created is deleted at the end. The bot needs Create Expressions and Manage Expressions in $G1; a partial rerun (--steps) must include 1, which creates the emoji of steps 6.c, 7, 8 and 9"
             )

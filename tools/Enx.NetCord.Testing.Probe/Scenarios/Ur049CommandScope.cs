@@ -24,13 +24,14 @@ internal sealed class Ur049CommandScope : IProbeScenario
         var local = scenario.TempGuildCommand(g1, "ur049");
 
         scenario.Deviation("the point's /ping is a temporary command probe-ur049-…, registered globally (0.global) and in $G1");
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "0.global creates a global command probe-ur049-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it"
             ),
-            Cost.Quota("global application-command creates", 1, "200 per day"),
-            Cost.Note("a partial rerun (--steps) takes 0,1 (global entry) or 0,2 (guild entry)")
+            "0.global"
         );
+        scenario.CostsOf(Cost.Quota("global application-command creates", 1, "200 per day"), "0.global");
+        scenario.Costs(Cost.Note("a partial rerun (--steps) takes 0,1 (global entry) or 0,2 (guild entry)"));
 
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
 

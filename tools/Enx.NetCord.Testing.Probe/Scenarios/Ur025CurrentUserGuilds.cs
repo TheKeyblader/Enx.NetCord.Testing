@@ -29,10 +29,11 @@ internal sealed class Ur025CurrentUserGuilds : IProbeScenario
         var unknown = scenario.Unknown;
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "5.a makes the bot LEAVE $G3: the tool cannot bring it back. Re-invite it by hand before UR-025 is run again; --steps 0,1,2,3,4,6,7 leaves step 5 out"
-            )
+            ),
+            "5.a"
         );
         scenario.Deviation(
             "0.a reads the first three guilds of the bot (the bot must be in three at least); 1 takes its cursors from them"

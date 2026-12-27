@@ -11,6 +11,9 @@ internal enum GuardExceptionKind
 
     /// <summary>A direct message may be opened with the bot itself.</summary>
     SelfDirectMessage,
+
+    /// <summary>A reply may notify the author it cites, when that author is the bot (amendment 15G).</summary>
+    SelfReply,
 }
 
 /// <summary>The exception a step declares. The accounts are those of <see cref="GuardExceptionKind.RealMentions"/> only.</summary>
@@ -23,9 +26,9 @@ internal sealed record SendExemption(GuardExceptionKind Kind, IReadOnlySet<strin
 internal sealed record GuardExceptionEntry(string Scenario, string Step, GuardExceptionKind Kind);
 
 /// <summary>
-/// The closed list of the exceptions to the mention rule and to the guard of the accounts (ADR 0015, amendment 15F, section 1). A step
-/// that declares an exception which is not here does not build. Adding an entry takes a new amendment; the file is reviewed line by
-/// line, like <see cref="TargetPolicy"/>.
+/// The closed list of the exceptions to the mention rule and to the guard of the accounts (ADR 0015, amendment 15F, section 1, and
+/// amendment 15G, section 1). A step that declares an exception which is not here does not build. Adding an entry takes a new
+/// amendment; the file is reviewed line by line, like <see cref="TargetPolicy"/>.
 /// </summary>
 internal static class GuardExceptions
 {
@@ -37,6 +40,11 @@ internal static class GuardExceptions
         new("UR-163", "2", GuardExceptionKind.RealMentions),
         new("UR-163", "3.a", GuardExceptionKind.RealMentions),
         new("UR-163", "3.b", GuardExceptionKind.RealMentions),
+        new("UR-153", "1.b", GuardExceptionKind.SelfReply),
+        new("UR-153", "1.c", GuardExceptionKind.SelfReply),
+        new("UR-161", "1", GuardExceptionKind.SelfReply),
+        new("UR-161", "6.a", GuardExceptionKind.SelfReply),
+        new("UR-161", "7.a", GuardExceptionKind.SelfReply),
     ];
 
     /// <summary>Whether the step of the scenario may declare this exception.</summary>

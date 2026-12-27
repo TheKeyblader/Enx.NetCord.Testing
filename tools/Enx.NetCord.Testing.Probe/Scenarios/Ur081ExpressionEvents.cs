@@ -27,9 +27,12 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildEmojisAndStickers);
         var again = scenario.Gateway("again", GatewayIntents.Guilds | GatewayIntents.GuildEmojisAndStickers);
 
-        scenario.Costs(
+        scenario.CostsOf(Cost.Quota("role creates", 1, "250 roles per guild"), "1");
+        scenario.CostsOf(
             Cost.Quota("guild emoji creates", 1, "50 still slots per guild without boost, and a quota of its own per guild"),
-            Cost.Quota("role creates", 1, "250 roles per guild"),
+            "2"
+        );
+        scenario.Costs(
             Cost.Note(
                 "the bot needs Create Expressions, Manage Expressions and Manage Roles in $G1; the run deletes the role and the emoji it created. The sticker of step 7 is uploaded and deleted by hand (one free slot needed): if 7.d is skipped, delete it yourself. A partial rerun (--steps) must include 0, which connects the bot"
             )

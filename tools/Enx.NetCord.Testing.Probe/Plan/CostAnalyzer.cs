@@ -144,7 +144,7 @@ internal static class CostAnalyzer
             identify,
             gestures,
             effects,
-            [.. plan.DeclaredCosts, .. steps.SelectMany(s => s.Costs)]
+            Cost.Merge([.. plan.DeclaredCosts, .. steps.SelectMany(s => s.Costs)])
         )
         {
             RealMentions = RealMentions(steps),

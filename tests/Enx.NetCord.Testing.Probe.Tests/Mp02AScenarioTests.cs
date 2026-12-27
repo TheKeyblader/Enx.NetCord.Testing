@@ -109,7 +109,7 @@ public sealed partial class Mp02AScenarioTests
     {
         var plan = PlanOf(id);
 
-        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
+        Assert.Contains(plan.AllCosts(), c => c is DestructiveCost);
         Assert.True(CostAnalyzer.Analyze(plan).RequiresTypedConfirmation);
     }
 
@@ -347,7 +347,7 @@ public sealed partial class Mp02AScenarioTests
         var plan = PlanOf("UR-003");
 
         Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3.0", "3"], plan.Steps.Select(s => s.Number));
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("avatar", StringComparison.Ordinal));
+        Assert.Contains(plan.AllCosts(), c => c.Describe().Contains("avatar", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -496,7 +496,7 @@ public sealed partial class Mp02AScenarioTests
     {
         var (harness, _) = await RunAsync("UR-009", steps: ["0", "1", "3"]);
 
-        Assert.Contains("--steps 0,1,3", Assert.Single(PlanOf("UR-009").DeclaredCosts.OfType<DestructiveCost>()).Describe());
+        Assert.Contains("--steps 0,1,3", Assert.Single(PlanOf("UR-009").AllCosts().OfType<DestructiveCost>()).Describe());
         Assert.All(new[] { "3.a", "3.b", "3.c" }, step => Assert.Equal("match", harness.Verdicts()[step]));
     }
 
@@ -618,7 +618,7 @@ public sealed partial class Mp02AScenarioTests
             r.Method == HttpMethod.Post && r.Path.EndsWith("/channels", StringComparison.Ordinal)
         );
         Assert.Equal(9, creations);
-        Assert.Equal(9, PlanOf("UR-010").DeclaredCosts.OfType<QuotaCost>().Single().Amount);
+        Assert.Equal(9, CostAnalyzer.Analyze(PlanOf("UR-010")).Declared.OfType<QuotaCost>().Single().Amount);
     }
 
     [Theory]
@@ -763,7 +763,7 @@ public sealed partial class Mp02AScenarioTests
     [Fact]
     public void Ur001_TheCostSaysWhatTheRunWritesIfTheBotIsInTheGuild()
     {
-        var cost = Assert.Single(PlanOf("UR-001").DeclaredCosts).Describe();
+        var cost = Assert.Single(PlanOf("UR-001").AllCosts()).Describe();
 
         Assert.Contains("renames $G2", cost, StringComparison.Ordinal);
         Assert.DoesNotContain("nothing else is written", cost, StringComparison.Ordinal);

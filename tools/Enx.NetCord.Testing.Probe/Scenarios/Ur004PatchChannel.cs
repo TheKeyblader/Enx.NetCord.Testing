@@ -43,9 +43,29 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         // General substitution: the procedure's $CH1 is a temporary text channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur004", replaces: "CH1");
 
-        // Every POST that creates a channel, the setup included: most of them are expected to be refused.
-        scenario.Costs(
-            Cost.Quota("channels-create", 19, "no documented limit: Discord may rate-limit the creation of channels in a guild")
+        // Every POST that creates a channel: most of them are expected to be refused. The one of the preparation stands whatever the steps.
+        var created = Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild");
+        scenario.Costs(created);
+        scenario.CostsOf(
+            created,
+            "11.a",
+            "12.a",
+            "12.b",
+            "12.d",
+            "12.e",
+            "12.f",
+            "12.g",
+            "16.b",
+            "16.c",
+            "20.a",
+            "20.b",
+            "20.c",
+            "20.d",
+            "23",
+            "24.a",
+            "24.c",
+            "24.e",
+            "24.g"
         );
         scenario.Deviation(
             "14 to 24 are not in the procedure: they close the limits of the third run (MP-UR004E, MP-UR004D). Each group creates the channels it needs, so --steps 14,15,16,17,18,19,20,21,22,23,24 runs them alone"

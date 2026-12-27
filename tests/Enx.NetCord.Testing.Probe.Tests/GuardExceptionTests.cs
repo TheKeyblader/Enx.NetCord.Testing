@@ -15,10 +15,11 @@ using Microsoft.Extensions.Time.Testing;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// The named exceptions and the guard of the mentions (ADR 0015, amendment 15F; "Exceptions nommées et garde des mentions" of
-/// docs/technical/probe.md). Every refusal goes through the real <see cref="ProbeHttpHandler"/>: the stubbed network sees no request.
+/// The named exceptions and the guard of the mentions (ADR 0015, amendments 15F and 15G; "Exceptions nommées et garde des mentions"
+/// of docs/technical/probe.md). Every refusal goes through the real <see cref="ProbeHttpHandler"/>: the stubbed network sees no
+/// request.
 /// </summary>
-public sealed class GuardExceptionTests
+public sealed partial class GuardExceptionTests
 {
     private const string Temp = Ids.TempChannel;
     private const string Message = "700000000000000001";
@@ -64,7 +65,7 @@ public sealed class GuardExceptionTests
             Policy.TrustTemporaryChannel(Temp);
             Policy.AllowCaptured(Message);
             Policy.AllowCaptured(Outsider);
-            Stub = new StubHandler(_ => StubHandler.Reply(HttpStatusCode.OK, Reply));
+            Stub = new StubHandler(_ => StubHandler.Reply(Status, Reply));
             Transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(Stub, runtime, time)));
         }
 
@@ -76,6 +77,9 @@ public sealed class GuardExceptionTests
 
         /// <summary>The body every request that leaves is answered with.</summary>
         public string Reply { get; set; } = "{}";
+
+        /// <summary>The status of that answer.</summary>
+        public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
         public Task<ProbeRestResponse> SendAsync(
             HttpMethod method,
@@ -138,6 +142,11 @@ public sealed class GuardExceptionTests
                 new GuardExceptionEntry("UR-163", "2", GuardExceptionKind.RealMentions),
                 new GuardExceptionEntry("UR-163", "3.a", GuardExceptionKind.RealMentions),
                 new GuardExceptionEntry("UR-163", "3.b", GuardExceptionKind.RealMentions),
+                new GuardExceptionEntry("UR-153", "1.b", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-153", "1.c", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "1", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "6.a", GuardExceptionKind.SelfReply),
+                new GuardExceptionEntry("UR-161", "7.a", GuardExceptionKind.SelfReply),
             ],
             GuardExceptions.Table
         );
@@ -972,7 +981,12 @@ public sealed class GuardExceptionTests
             try
             {
                 policy.Check(request.Method, request.Path, payload, request.Exemption);
-                policy.Record(request.Method, request.Path, payload, request.Exemption, $$"""{"id":"{{responseId}}"}""");
+                // Discord names the author of a message it creates: the bot (amendment 15G).
+                var author =
+                    MessageRoutes.Classify(request.Method, request.Path)?.Kind == MessageRouteKind.ChannelCreate
+                        ? $$""","author":{"id":"{{Ids.Bot}}"}"""
+                        : string.Empty;
+                policy.Record(request.Method, request.Path, payload, request.Exemption, $$"""{"id":"{{responseId}}"{{author}}}""");
             }
             catch (ProbeGuardException refusal)
             {

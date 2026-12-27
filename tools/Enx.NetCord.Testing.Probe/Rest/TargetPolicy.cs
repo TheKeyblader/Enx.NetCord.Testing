@@ -7,11 +7,11 @@ using Enx.NetCord.Testing.Probe.Configuration;
 namespace Enx.NetCord.Testing.Probe.Rest;
 
 /// <summary>
-/// The guard of the targets (ADR 0015 section 7.3, 7.9 and amendment 15F): a request only names guilds of the whitelist, IDs that are
-/// configured, created by the run or captured from an authorized response, or the sentinel <c>1</c>; it bans and kicks nobody outside
-/// <c>Users:*</c>, never the operator nor the bot; it writes private messages to configured accounts only; it mentions nobody,
-/// unless a named exception (<see cref="GuardExceptions"/>) says so; and it never takes a route that does more than its name says
-/// (<see cref="SideEffectRoutes"/>).
+/// The guard of the targets (ADR 0015 section 7.3, 7.9 and amendments 15F and 15G): a request only names guilds of the whitelist, IDs
+/// that are configured, created by the run or captured from an authorized response, or the sentinel <c>1</c>; it bans and kicks nobody
+/// outside <c>Users:*</c>, never the operator nor the bot; it writes private messages to configured accounts only; it mentions nobody,
+/// unless a named exception (<see cref="GuardExceptions"/>) says so; it never edits, unless inertly, a reply to someone else
+/// (<see cref="ReplyReferences"/>); and it never takes a route that does more than its name says (<see cref="SideEffectRoutes"/>).
 /// <para>
 /// It lives as long as the launch, which may run several scenarios: what <b>allows</b> holds for one scenario
 /// (<see cref="BeginScenario"/> forgets it), what <b>refuses</b> holds for the whole launch.
@@ -34,6 +34,9 @@ internal sealed partial class TargetPolicy
     private readonly HashSet<string> _temporaryChannels = new(StringComparer.Ordinal);
     private readonly HashSet<string> _createdChannels = new(StringComparer.Ordinal);
     private readonly HashSet<string> _exemptedMessages = new(StringComparer.Ordinal);
+
+    // The messages a POST of the run showed as written by the bot, with their channel.
+    private readonly HashSet<(string Channel, string Message)> _botMessages = [];
 
     // Refuses: the whole launch. A token is never kept, only its SHA-256.
     private readonly HashSet<string> _mentionMessages = new(StringComparer.Ordinal);
@@ -82,6 +85,7 @@ internal sealed partial class TargetPolicy
         _temporaryChannels.Clear();
         _createdChannels.Clear();
         _exemptedMessages.Clear();
+        _botMessages.Clear();
     }
 
     /// <summary>Allows an ID of a resource this run created.</summary>
@@ -153,6 +157,8 @@ internal sealed partial class TargetPolicy
             }
         }
 
+        RecordReplies(route, segments, token, responseBody);
+
         // Under a retained token, @original has no ID: whatever a response under it names is a message with a mention.
         if (token is not null && _mentionTokens.Contains(token))
         {
@@ -173,9 +179,41 @@ internal sealed partial class TargetPolicy
         {
             _selfDirectMessages.Add(id);
         }
-        else if (route?.Kind == MessageRouteKind.ChannelCreate)
+        else if (exemption.Kind == GuardExceptionKind.RealMentions && route?.Kind == MessageRouteKind.ChannelCreate)
         {
             _exemptedMessages.Add(id);
+        }
+    }
+
+    // What the answer says about replies (amendment 15G): the message the run just created as the bot, then every message that
+    // replies to someone else, which counts as one with a mention for the whole launch.
+    private void RecordReplies(MessageRoute? route, string[] segments, string? token, string responseBody)
+    {
+        if (ReplyReferences.Read(responseBody) is not { } answer)
+        {
+            return;
+        }
+
+        if (
+            route is { Kind: MessageRouteKind.ChannelCreate, ChannelId: { } created }
+            && _bot is not null
+            && ReplyReferences.MessageOfTheBot(answer, _bot) is { } own
+        )
+        {
+            _botMessages.Add((created, own));
+        }
+
+        var channel = segments is ["channels", var segment, ..] ? segment : null;
+        var replies = ReplyReferences.RepliesToOthers(answer, channel, (c, m) => _botMessages.Contains((c, m)));
+        if (replies.Count == 0)
+        {
+            return;
+        }
+
+        _mentionMessages.UnionWith(replies);
+        if (token is not null)
+        {
+            _mentionTokens.Add(token);
         }
     }
 
@@ -226,6 +264,7 @@ internal sealed partial class TargetPolicy
             null => true,
             GuardExceptionKind.RealMentions => route?.Kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit,
             GuardExceptionKind.SelfDirectMessage => opensDirectMessage,
+            GuardExceptionKind.SelfReply => route?.Kind == MessageRouteKind.ChannelCreate,
             _ => false,
         };
         if (!fits)
@@ -460,12 +499,16 @@ internal sealed partial class TargetPolicy
             exemption?.Kind == GuardExceptionKind.RealMentions
                 ? exemption.AccountIds.Where(id => id == _operator || id == _second).ToHashSet(StringComparer.Ordinal)
                 : null;
+        var selfReply = exemption?.Kind == GuardExceptionKind.SelfReply;
         var facts = new MessageFacts(
             route.ChannelId is { } channel && _temporaryChannels.Contains(channel),
             route.MessageId is { } edited && _exemptedMessages.Contains(edited),
-            hasMention
+            hasMention,
+            selfReply
+                && route.ChannelId is { } cited
+                && MessageGuard.RepliesToItself(payload, cited, message => _botMessages.Contains((cited, message)))
         );
-        if (MessageGuard.Refusal(route, payload, mentionable, facts) is { } refusal)
+        if (MessageGuard.Refusal(route, payload, mentionable, facts, selfReply) is { } refusal)
         {
             throw new ProbeGuardException(refusal);
         }

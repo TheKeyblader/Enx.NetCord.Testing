@@ -28,8 +28,9 @@ le `plan_hash` est celui du plan entier (celui du journal). Détail des commande
 
 ## Règles de sûreté (à vérifier à chaque diff)
 
-Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015 et de son
-[amendement 15F](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions),
+Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015 et de ses amendements
+[15F](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions)
+et [15G](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15g--réponse-du-bot-à-son-propre-message),
 qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un scénario.
 
 1. **Jeton** : saisi sans écho par `run`/`sweep`/`doctor`, jamais stocké ; une clé `Token` dans
@@ -75,7 +76,8 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    `TrustTemporaryChannel`, `GatewayHostPolicy.Check`, `GatewayHostPolicy.AllowResumeUrl` ou au
    constructeur de `SendExemption` sont relus ligne à ligne, avec leurs tests : signale-les dans ton
    rapport (liste complète : `.opencode/agents/reviewer.md`, point 12).
-   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `SideEffectRoutes.cs`,
+   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `MessageGuard.SelfReply.cs`,
+   `ReplyReferences.cs`, `SideEffectRoutes.cs`,
    `GuardPayload.cs`, `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`,
    « Exceptions nommées et garde des mentions ».
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
@@ -176,7 +178,9 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
     Les `IDENTIFY` sont espacés de 5,5 s avant **tout** op 2, sur les deux voies, par le
     décorateur de connexion et `RawGatewayConnection` : n'ajoute pas une seconde attente ailleurs
     (`GatewaySession.ConnectAsync` n'attend plus elle-même), elle doublerait le délai.
-13. **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame
+13. **Cibles d'une frame** : `Gateways/FrameTargets.cs` est une garde, à relire ligne à ligne comme
+    `Rest/TargetPolicy.cs` ; aucun compte ni guilde hors configuration n'est visé par une frame.
+    **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame
     le décrit (`TokenKind.Bot`), le runner le met à l'envoi
     (`ProbeCredentials.BotTokenForGateway`), le journal le masque. `TokenKind.Invalid` est une
     constante de l'outil, plausible (base64 d'un ID + deux segments), **inscrite au registre
@@ -248,8 +252,11 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
 7. Coûts : déclare quotas (`Cost.Quota`) et actions destructrices (`Cost.Destructive`, réservé à ce qui
    peut faire perdre ou changer quelque chose que la run n'a pas créé) ; ce qui est à lire avant
    d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
-   reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
-   (confirmation typée).
+   reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", 1, "1000 per 24 h…")`
+   par étape (confirmation typée). Un quota ou une perte causés par des étapes se déclarent **sur elles**
+   (`scenario.CostsOf(coût, "1.a", "2")` : montant par étape, additionné ; perte écrite une fois ; nomme
+   **toute** étape qui peut la causer, dans le doute une de plus). `scenario.Costs(…)` reste à la
+   préparation, aux notes et à un effet qui couvre tout le plan.
    **Ce qu'un geste humain laisse derrière lui** (droit donné, bot invité, départ d'un compte,
    sticker déposé, autorisation) : déclare-le, le socle l'affiche à tout arrêt, avant le nettoyage,
    dans le résumé et avec `report` (jamais de `Cost.Note` ni d'étape « à défaire » pour cela).
@@ -336,7 +343,12 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Mentions et exceptions** : ne jamais écrire `@everyone`, `@here` ni `<@…>` à la main. La mention
   d'un compte s'écrit `{{a.Mention}}` dans une chaîne et demande `.RealMentions(a)` sur l'étape
   (`Users:Operator` et `Users:Second` seuls, salon temporaire de préparation, `flags` 4096 à la
-  création) ; le DM du bot avec lui-même demande `.SelfDirectMessage()`. Une étape hors de
+  création) ; le DM du bot avec lui-même demande `.SelfDirectMessage()` ; une réponse du bot à son
+  propre message qui le notifie demande `.SelfReply()` (amendement 15G : le message cité est créé
+  par la run, `TempMessage` ou `POST` d'une étape, dans un salon temporaire de préparation ; sans
+  mention dans le texte ; `allowed_mentions` absent avec `KeepAllowedMentions()`, ou
+  `{"parse": [], "replied_user": true}` ; pas de `flags` 4096). La modification d'un message qui
+  répond à autrui (lu dans n'importe quelle réponse de Discord) n'est envoyée qu'inerte. Une étape hors de
   `GuardExceptions.Table` est une erreur de plan : ne pas ajouter d'entrée sans amendement. Un
   attendu vide (« personne n'est mentionné ») a besoin d'un **témoin** `.Precondition()` qui prouve
   qu'une mention est lue (UR-163 `2.0`), et le corps « sans `allowed_mentions` » d'un point demande
@@ -407,7 +419,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Gateway** : `scenario.Gateway("bot", intents, shards)` **déclare** un client, `Step(…).Connect(bot)` le
   connecte (une seule fois : trois passes d'intents = trois handles) ; `ExpectDispatches(bot, w =>
   w.Scope(channel).InOrder(Dispatch.Named(…).Where("pinned", Json.Is(true))).Never(…).Or(…))` s'ajoute à
-  n'importe quelle étape ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
+  n'importe quelle étape ; `w.AnyOrder(a, b)` exige des events différents dans un ordre quelconque (ordre
+  non stable chez Discord : ne contrôle pas un seul des deux, et donne à chaque alternative tous les faits
+  attendus, sinon elle masque un dispatch manquant) ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
   la voie brute (`Frames.Identify(TokenKind.Bot, …)`, `ExpectOp`, `ExpectClose`, `Frame.Quiet`, `Collect`).
   Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;
@@ -417,6 +431,14 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   en message binaire (journal en texte,
   donc masqué). Un silence a des alternatives (`Frame.Quiet(d).Or("…", Frame.Op(9))`). Pendant un échange l'outil
   ne bat pas : pour observer plus longtemps que l'intervalle, une étape `Wait` puis un `Quiet` court.
+  `Quiet` saute les dispatchs : pour dire qu'un dispatch n'est pas venu sur la voie brute,
+  `Frame.NoDispatch("GUILD_MEMBERS_CHUNK", d)`.
+  **Une frame ne nomme un ID que par `Frames.Targeting(4 | 8, $$"""{"guild_id": {{guild}}}""")`** :
+  `guild_id` (liste blanche ou `scenario.Unknown`), `user_ids` (bot, `Users:*`, `Unknown`),
+  `channel_id` (une référence ou `null`). Jamais d'ID écrit en texte. Un attendu de dispatch se met
+  dans l'échange (`Expect(Frame.Dispatch(…))`), pas en `ExpectDispatches` sur une étape brute.
+  `.Needs(…)` retient aussi un échange. Un geste fait **sur** le bot (déplacé, déconnecté) se clôt
+  par `HumanCompletion.Event(…).AboutTheBot()`.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».
@@ -450,7 +472,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
   `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une
   étape d'un run sans `--steps` (quota long à revenir, UR-024 3.a et 3.b). `.Costs(Cost.…)` rattache un
-  coût à l'étape : il ne compte que si elle est retenue (un coût de `scenario` compte toujours).
+  coût à l'étape : il ne compte que si elle est retenue, comme `scenario.CostsOf(…)` (un coût de
+  `scenario.Costs(…)` compte toujours).
   Détail : `probe.md`, « Sélection ».
 - **Dates, positions, séries refusées** : `FromNow(TimeSpan)` dans un `Json(…)` écrit une date relative à
   l'envoi (timeout d'un membre) ; `CaptureRolePositions(guild, bot, out var p)` puis

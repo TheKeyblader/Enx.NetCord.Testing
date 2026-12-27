@@ -32,14 +32,29 @@ internal sealed class Ur027Bans : IProbeScenario
             GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildModeration | GatewayIntents.GuildMessages
         );
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "1.a BANS $Second from $G1 and purges the messages $Second wrote in the last hour in every channel of $G1, which are not restored: the cleanup lifts the ban, but the account is no longer a member and its roles are lost. Invite it again by hand; --steps 0,2,3,4,5,7,8,9 leaves steps 1 and 6 out"
             ),
+            "1.a"
+        );
+        scenario.CostsOf(
             Cost.Destructive("3 and 5 ban $OtherBot (not a member of $G1) and the cleanup lifts the ban"),
+            "3.a",
+            "3.b",
+            "5.a",
+            "5.b"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "2 and the cleanups of 1, 3 and 5 lift bans: 0.a and 0.b stop the run when $OtherBot or $Second is already banned, and are added to every selection"
-            )
+            ),
+            "1.a",
+            "2",
+            "3.a",
+            "3.b",
+            "5.a",
+            "5.b"
         );
         scenario.Deviation(
             "A of the point is Users:Second (a member of $G1) in step 1 and Users:OtherBot (not a member) in steps 3, 5 and 7; D, the user who is not banned, is Users:OtherBot before step 3"

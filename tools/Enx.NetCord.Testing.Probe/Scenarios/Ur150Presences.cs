@@ -60,14 +60,9 @@ internal sealed class Ur150Presences : IProbeScenario
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MEMBERS, GUILD_PRESENCES, GUILD_VOICE_STATES)").Connect(bot);
 
         var offlineIn = Updates(scenario, bot, guild, second, undos.CustomStatus);
-        GuildCreatePresences(scenario, bot, offline, online, guild, second, offlineIn);
+        var onlineIn = GuildCreatePresences(scenario, bot, offline, online, guild, second, offlineIn);
 
-        scenario
-            .Step("3", "op 8 with presences: true: read presences in GUILD_MEMBERS_CHUNK")
-            .NotAutomated(
-                "a plan cannot send an op 8 with a guild ID: a raw frame takes no reference; the intended result is the presences of the point's hypothesis"
-            );
-
+        ChunkPresences(scenario, guild, second, onlineIn);
         MembersWithoutPresences(scenario, bot, plain, guild, second, voice);
         DepartureAndArrival(scenario, bot, guild, second, undos.Departure, undos.Membership);
 
@@ -76,15 +71,18 @@ internal sealed class Ur150Presences : IProbeScenario
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
     {
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "151.3 asks $Second to LEAVE $G1: the roles and the nickname of $Second are lost and not given back; 151.1 rejoins with an invite link prepared BEFORE the run; if the run stops between them, rejoin by hand"
             ),
+            "151.3"
+        );
+        scenario.Costs(
             Cost.Note(
                 "before the run: $Operator AND $Second are Invisible, $Operator is in no voice channel; $Second has no custom status, runs no game and no music (activities go to the journal), is in no voice channel, does not own $G1 and has an invite link to it; Server Members and Presence intents enabled; bot has MANAGE_CHANNELS"
             ),
             Cost.Note(
-                "select 0 with 1, 4 or 151 (--steps 0,151): it holds the preconditions and the connection of the bot; step 2 also needs step 1 (--steps 0,1,2), as 2.a reads the state 1.c leaves"
+                "select 0 with 1, 4 or 151 (--steps 0,151): it holds the preconditions and the connection of the bot; step 2 also needs step 1 (--steps 0,1,2), as 2.a reads the state 1.c leaves, and step 3 needs step 2 (--steps 0,1,2,3)"
             )
         );
         scenario.Deviation(
@@ -94,6 +92,7 @@ internal sealed class Ur150Presences : IProbeScenario
             "151.2b and 151.3b expect 1 and 0 with no other member of $G1 online; else the analysis subtracts the presences left out of the GUILD_CREATE of 0.connect"
         );
         scenario.Deviation("1.b: the activity the point asks to start is a custom status with the text probe");
+        scenario.Deviation("3: the op 8 is sent on a raw connection of its own, with the guild_id read at the gesture 2.b");
         scenario.Deviation(
             "2: \"reconnect the bot\" is a second and a third connection (offline, online) while the first one stays, to read the gestures"
         );
@@ -199,7 +198,7 @@ internal sealed class Ur150Presences : IProbeScenario
     }
 
     /// <summary>Step 2: the presences of <c>GUILD_CREATE</c>, the member offline then online.</summary>
-    private static void GuildCreatePresences(
+    private static Ref GuildCreatePresences(
         ScenarioBuilder scenario,
         GatewayHandle bot,
         GatewayHandle offline,
@@ -260,6 +259,41 @@ internal sealed class Ur150Presences : IProbeScenario
 
         scenario.Step("2.d", "close the offline connection").Disconnect(offline);
         scenario.Step("2.e", "close the online connection").Disconnect(online);
+        return onlineIn;
+    }
+
+    /// <summary>Step 3: the <c>presences</c> of <c>GUILD_MEMBERS_CHUNK</c>, the member online. The guild is the one 2.b was read in.</summary>
+    private static void ChunkPresences(ScenarioBuilder scenario, Ref guild, Ref second, Ref onlineIn)
+    {
+        // GUILDS | GUILD_MEMBERS | GUILD_PRESENCES.
+        var members = scenario.RawGateway("members");
+        scenario
+            .Step("3", "UR-150 (3): op 8 with presences: true, $Second online: presences of GUILD_MEMBERS_CHUNK")
+            .Raw(members, e =>
+            {
+                var chunk = Frame.Dispatch("GUILD_MEMBERS_CHUNK");
+                var listed = chunk.Where("d.presences[0].user.id", Json.Is(second));
+                e.Open()
+                    .ExpectOp(10)
+                    .Send(Frames.Identify(TokenKind.Bot, 1 | 2 | 256))
+                    .ExpectDispatch("READY")
+                    .Send(Frames.Targeting(8, $$"""{"guild_id": {{onlineIn}}, "query": "", "limit": 0, "presences": true}"""))
+                    .Expect(
+                        listed
+                            .Where("d.presences[0].guild_id", Json.Absent)
+                            .Where("d.presences[0].user.username", Json.Absent)
+                            .Where("d.presences[0].client_status", Json.Present)
+                            .Where("d.presences[0].activities", Json.Present)
+                            .Where("d.presences[1]", Json.Absent)
+                            .Or("presences carry guild_id", listed.Where("d.presences[0].guild_id", Json.Present))
+                            .Or("the bot is listed first", chunk.Where("d.presences[0].user.id", Json.Is(scenario.Bot)))
+                            .Or("the bot is listed after", listed.Where("d.presences[1].user.id", Json.Is(scenario.Bot)))
+                            .Or("presences is absent", chunk.Where("d.presences", Json.Absent))
+                            .Or("$Second is not listed", chunk.Where("d.presences[0]", Json.Absent))
+                    )
+                    .CloseClient();
+            })
+            .Needs(onlineIn);
     }
 
     /// <summary>Step 4: the members of <c>GUILD_CREATE</c> without <c>GUILD_PRESENCES</c>, a member in voice.</summary>

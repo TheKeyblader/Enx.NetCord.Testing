@@ -5,9 +5,11 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// UR-153: replying to one's own message, and replying to a system message. REST only, and no gesture: the <c>mentions</c> are
-/// those of the response. A reply goes out with an inert <c>allowed_mentions</c> (ADR 0015, amendment 15F), which leaves
-/// <c>replied_user</c> false: the self-mention of a reply that pings cannot be asked. Discord refused the reply to the pin
-/// message on 2026-12-27; step 2.d (with <c>fail_if_not_exists</c>) and step 3 (a join message) have never been observed.
+/// those of the response. Step 1 replies to the bot's own message three times: without a ping (1.a, an inert
+/// <c>allowed_mentions</c>), with no <c>allowed_mentions</c> at all as the point writes it (1.b) and with
+/// <c>replied_user</c> true (1.c), the last two under the exception self-reply (ADR 0015, amendment 15G), which only notifies the
+/// bot. Discord refused the reply to the pin message on 2026-12-27; step 2.d (with <c>fail_if_not_exists</c>) and step 3 (a join
+/// message) have never been observed.
 /// </summary>
 internal sealed class Ur153Replies : IProbeScenario
 {
@@ -35,7 +37,7 @@ internal sealed class Ur153Replies : IProbeScenario
         );
         scenario.Deviation("1: $M1 is sent before step 1, so that --steps 1 and --steps 2 are each complete");
         scenario.Deviation(
-            "1.a: the reply carries allowed_mentions {\"parse\": []}, which the mention guard requires (ADR 0015, 15F) and which leaves replied_user false: the step shows whether the author is listed without the ping, not the case of the point's hypothesis (1.b)"
+            "1.a and 1.c are not in the procedure, whose reply is 1.b (no allowed_mentions): 1.a (allowed_mentions {\"parse\": []}) shows whether the author is listed without the ping, 1.c (replied_user true) tells \"Discord never lists the author who cites itself\" from \"an absent allowed_mentions does not ping\""
         );
         scenario.Deviation("1 and 2: the mentions are those of the REST response; the MESSAGE_CREATE of the replies is not read");
 
@@ -60,10 +62,23 @@ internal sealed class Ur153Replies : IProbeScenario
             .Observe("mentions of the self-reply", "mentions");
 
         scenario
-            .Step("1.b", "reply to the bot's own message with a ping (replied_user true)")
-            .NotAutomated(
-                "the mention guard refuses a reply whose allowed_mentions is not inert: waiting for the decision of task MP-ADR-15G; the hypothesis of the point is that the mentions of such a reply hold the bot"
-            );
+            .Step("1.b", "reply to the bot's own message $M1, without any allowed_mentions")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+            .Json($$$"""{"content": "probe ur153 b2", "message_reference": {"message_id": {{{first}}} } }""")
+            .KeepAllowedMentions()
+            .SelfReply()
+            .Expect(ListsItself(scenario, first))
+            .Observe("mentions of the self-reply without allowed_mentions", "mentions");
+
+        scenario
+            .Step("1.c", "reply to the bot's own message $M1 with replied_user true")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+            .Json(
+                $$$"""{"content": "probe ur153 b3", "message_reference": {"message_id": {{{first}}} }, "allowed_mentions": {"parse": [], "replied_user": true} }"""
+            )
+            .SelfReply()
+            .Expect(ListsItself(scenario, first))
+            .Observe("mentions of the self-reply with replied_user true", "mentions");
 
         scenario
             .Step("2.a", "pin $M1: Discord writes a system message")
@@ -149,6 +164,16 @@ internal sealed class Ur153Replies : IProbeScenario
             )
             .Observe("errors tree", "errors");
     }
+
+    // The hypothesis of the point, and the fake: the author who replies to itself is in its own mentions.
+    private static RestExpectation ListsItself(ScenarioBuilder scenario, Ref cited) =>
+        Expect
+            .Status(200)
+            .WithBody("type", Json.Is(19))
+            .WithBody("message_reference.message_id", Json.Is(cited))
+            .WithBody("mentions[0].id", Json.Is(scenario.Bot))
+            .Or("the author who cites itself is not listed", Expect.Status(200).WithBody("mentions[0]", Json.Absent))
+            .Or("the reply is refused", Expect.Status(400));
 
     // What Discord answered to a reply to the pin message on 2026-12-27.
     private static RestExpectation Refused() =>

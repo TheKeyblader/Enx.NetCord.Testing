@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
 using NetCord.Gateway;
@@ -12,6 +13,7 @@ internal sealed partial class ScenarioBuilder
     private readonly List<SetupResource> _setup = new();
     private readonly List<Substitution> _replaces = new();
     private readonly List<Cost> _costs = new();
+    private readonly List<(string Step, Cost Cost)> _stepCosts = new();
     private readonly List<string> _deviations = new();
     private readonly List<StepBuilder> _builders = new();
     private readonly Dictionary<string, int> _labelCounts = new(StringComparer.Ordinal);
@@ -309,10 +311,29 @@ internal sealed partial class ScenarioBuilder
         return undo;
     }
 
+    private IEnumerable<Cost> StepCosts(string number) => _stepCosts.Where(c => c.Step == number).Select(c => c.Cost);
+
     internal bool Declares(ManualUndo undo) => _undos.Any(declared => ReferenceEquals(declared, undo));
 
-    /// <summary>Declares what the tool cannot derive from the plan: quotas and destructive effects.</summary>
+    /// <summary>
+    /// Declares what the tool cannot derive from the plan and that stands whatever the selection of steps: what the preparation spends
+    /// or loses, and the notes.
+    /// </summary>
     public void Costs(params Cost[] costs) => _costs.AddRange(costs);
+
+    /// <summary>
+    /// What each of these steps costs, counted only in a run that includes it: the amounts of a quota add up, and a destructive effect
+    /// named by several steps is written once. Name every step that can cause the effect.
+    /// </summary>
+    public void CostsOf(Cost cost, params string[] steps)
+    {
+        if (steps.Length == 0)
+        {
+            throw new ScenarioException("CostsOf(…) names the steps that cause the cost.");
+        }
+
+        _stepCosts.AddRange(steps.Select(step => (step, cost)));
+    }
 
     /// <summary>Records how the scenario departs from the procedure of the point.</summary>
     public void Deviation(string note) => _deviations.Add(note);
@@ -338,7 +359,12 @@ internal sealed partial class ScenarioBuilder
     /// <summary>Builds the immutable plan.</summary>
     internal ProbePlan Build(string id, string title)
     {
-        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build())]);
+        var steps = GatewayScope.Validate([.. _builders.Select(b => b.Build(StepCosts(b.Number)))]);
+        if (_stepCosts.Find(c => _builders.All(b => b.Number != c.Step)) is { Step: { } unknown })
+        {
+            throw new ScenarioException($"A cost names step '{unknown}', which is not declared.");
+        }
+
         var requires = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var step in steps)
         {
@@ -465,7 +491,8 @@ internal sealed partial class ScenarioBuilder
             spec.Exemption?.Kind == GuardExceptionKind.RealMentions
                 ? spec.Exemption.Accounts.Select(PlanSnowflake).ToHashSet(StringComparer.Ordinal)
                 : null;
-        if (MessageGuard.Refusal(route, GuardPayload.Of(text), mentionable, null) is { } refusal)
+        var selfReply = spec.Exemption?.Kind == GuardExceptionKind.SelfReply;
+        if (MessageGuard.Refusal(route, GuardPayload.Of(text), mentionable, null, selfReply) is { } refusal)
         {
             throw new ScenarioException($"{where}: the guard would refuse this request: {refusal}.");
         }
@@ -526,6 +553,20 @@ internal sealed partial class ScenarioBuilder
             if (step.Dispatches is { } dispatches)
             {
                 foreach (var reference in dispatches.Expectation.References())
+                {
+                    yield return reference;
+                }
+            }
+
+            if (step.Exchange is { } exchange)
+            {
+                foreach (
+                    var reference in exchange
+                        .Actions.OfType<RawAction.Send>()
+                        .Select(send => send.Frame)
+                        .OfType<TargetingFrame>()
+                        .SelectMany(frame => frame.Data.References)
+                )
                 {
                     yield return reference;
                 }
@@ -875,14 +916,76 @@ internal sealed partial class StepBuilder
                 case RawAction.CaptureFromLast capture:
                     capturedHere.Add(capture.Target);
                     break;
-                case RawAction.Send { Frame: ResumeFrame resume } when !capturedHere.Contains(resume.Session):
-                    CheckDefined([resume.Session]);
+                case RawAction.Send send:
+                    CheckFrame(send.Frame, capturedHere);
                     break;
             }
         }
 
         _exchange = new RawExchange(connection, actions);
         return this;
+    }
+
+    // A frame names an ID only through the references of a TargetingFrame; what a scenario writes as text holds none.
+    private void CheckFrame(RawFrame frame, HashSet<Ref> capturedHere)
+    {
+        IEnumerable<string> written = [];
+        switch (frame)
+        {
+            case BinaryFrame binary:
+                CheckFrame(binary.Inner, capturedHere);
+                return;
+            case TargetingFrame target:
+                target.Data.ParseForPlan();
+                if (target.Data.Mentions.Any())
+                {
+                    throw new ScenarioException($"Step {Number}: a frame mentions nobody.");
+                }
+
+                CheckDefined(target.Data.References.Where(reference => !capturedHere.Contains(reference)));
+                CheckCitedFields(target);
+                break;
+            case ResumeFrame resume:
+                if (!capturedHere.Contains(resume.Session))
+                {
+                    CheckDefined([resume.Session]);
+                }
+
+                written = resume.Overrides.Select(o => o.Value);
+                break;
+            case IdentifyFrame identify:
+                written = identify.Overrides.Select(o => o.Value);
+                break;
+            case OpFrame op:
+                written = [op.DataJson];
+                break;
+            case TextFrame text:
+                written = [text.Text];
+                break;
+        }
+
+        if (written.Any(FrameTargets.HoldsLiteralId))
+        {
+            throw new ScenarioException(
+                $"Step {Number}: a frame has a literal ID (15 digits or more): cite a Ref with Frames.Targeting (op 4 and op 8)."
+            );
+        }
+    }
+
+    // The fields are judged at plan time on stand-ins, one ID per reference, so that a misplaced reference is a plan error.
+    private void CheckCitedFields(TargetingFrame target)
+    {
+        var standIns = new HashSet<string>(StringComparer.Ordinal);
+        var data = target.Data.Render(reference =>
+        {
+            var standIn = reference.Kind == RefKind.Unknown ? "1" : (100_000_000_000_000_000L + standIns.Count).ToString("D", null);
+            standIns.Add(standIn);
+            return standIn;
+        });
+        if (FrameTargets.Refusal(target.Op, data, standIns.Contains, standIns.Contains) is { } refusal)
+        {
+            throw new ScenarioException($"Step {Number}: {refusal}");
+        }
     }
 
     /// <summary>
@@ -1067,6 +1170,13 @@ internal sealed partial class StepBuilder
     /// </summary>
     public StepBuilder SelfDirectMessage() => Exempt(new GuardExemption(GuardExceptionKind.SelfDirectMessage, []));
 
+    /// <summary>
+    /// Declares the named exception that lets the reply of this step notify the author it cites, the bot itself (ADR 0015,
+    /// amendment 15G), on a step of the closed list. The guard sends it only if a <c>POST</c> of this scenario showed the cited
+    /// message as written by the bot.
+    /// </summary>
+    public StepBuilder SelfReply() => Exempt(new GuardExemption(GuardExceptionKind.SelfReply, []));
+
     private StepBuilder Exempt(GuardExemption exemption)
     {
         if (_exemption is not null)
@@ -1080,24 +1190,32 @@ internal sealed partial class StepBuilder
 
     private void CheckExemption()
     {
-        if (_trigger != StepTrigger.Rest || _netCord is not null || _times != 0 || _rawBody is not null)
+        if (_trigger != StepTrigger.Rest || _netCord is not null || _times != 0 || _rawBody is not null || _files.Count != 0)
         {
             throw new ScenarioException(
                 $"Step {Number}: a named exception belongs to a single Rest request with a JSON body, not a series."
             );
         }
 
-        var fits =
-            _exemption!.Kind == GuardExceptionKind.RealMentions
-                ? MessageRoutes.Classify(_method!, _route!.Template)?.Kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit
-                : _method == HttpMethod.Post && _route!.Template == "/users/@me/channels" && NamesTheBot();
+        var kind = MessageRoutes.Classify(_method!, _route!.Template)?.Kind;
+        var (fits, rule) = _exemption!.Kind switch
+        {
+            GuardExceptionKind.RealMentions => (
+                kind is MessageRouteKind.ChannelCreate or MessageRouteKind.ChannelEdit,
+                "real mentions go on POST /channels/{c}/messages or PATCH /channels/{c}/messages/{m} only."
+            ),
+            GuardExceptionKind.SelfReply => (
+                kind == MessageRouteKind.ChannelCreate,
+                "self-reply goes on POST /channels/{c}/messages only."
+            ),
+            _ => (
+                _method == HttpMethod.Post && _route!.Template == "/users/@me/channels" && NamesTheBot(),
+                "self-dm goes on POST /users/@me/channels with the bot as its recipient_id."
+            ),
+        };
         if (!fits)
         {
-            throw new ScenarioException(
-                _exemption.Kind == GuardExceptionKind.RealMentions
-                    ? $"Step {Number}: real mentions go on POST /channels/{{c}}/messages or PATCH /channels/{{c}}/messages/{{m}} only."
-                    : $"Step {Number}: self-dm goes on POST /users/@me/channels with the bot as its recipient_id."
-            );
+            throw new ScenarioException($"Step {Number}: {rule}");
         }
     }
 
@@ -1310,7 +1428,7 @@ internal sealed partial class StepBuilder
         return this;
     }
 
-    internal ProbeStep Build()
+    internal ProbeStep Build(IEnumerable<Cost> attributed)
     {
         if (_trigger is null)
         {
@@ -1405,7 +1523,7 @@ internal sealed partial class StepBuilder
             CheckExemption();
         }
 
-        if (_needs.Count > 0 && (_trigger != StepTrigger.Rest || _times > 0))
+        if (_needs.Count > 0 && (_trigger is not (StepTrigger.Rest or StepTrigger.Raw) || _times > 0))
         {
             throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request.");
         }
@@ -1513,7 +1631,7 @@ internal sealed partial class StepBuilder
         )
         {
             OnRequest = _onRequest,
-            Costs = [.. _costs],
+            Costs = [.. _costs, .. attributed],
             Guards = [.. _guards],
         };
     }

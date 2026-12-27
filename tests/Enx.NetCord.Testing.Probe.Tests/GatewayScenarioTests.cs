@@ -43,7 +43,7 @@ public sealed partial class GatewayScenarioTests
         Assert.True(cost.RequiresTypedConfirmation);
         // 27 spacings and the silence of 3 s of 4.c.
         Assert.Equal((27 * 5.5) + 3, cost.Waits.TotalSeconds, 0.01);
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("28", StringComparison.Ordinal));
+        Assert.Contains(plan.AllCosts(), c => c.Describe().Contains("28", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -145,15 +145,10 @@ public sealed partial class GatewayScenarioTests
             ["0.connect", "7.connect", "7.disconnect", "9.disconnect"],
             plan.Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect).Select(s => s.Number)
         );
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("messages-create", StringComparison.Ordinal));
+        Assert.Contains(plan.AllCosts(), c => c.Describe().Contains("messages-create", StringComparison.Ordinal));
         var pin = plan.Steps.Single(s => s.Number == "1.a").Dispatches!;
-        Assert.Equal(["MESSAGE_UPDATE", "MESSAGE_CREATE"], pin.Expectation.Ordered.Select(m => m.Name));
-        Assert.Equal(
-            ["the system message comes before MESSAGE_UPDATE", "no system message"],
-            pin.Expectation.Alternatives.Select(a => a.Label)
-        );
-        var otherFact = plan.Steps.Single(s => s.Number == "2.c").Dispatches!;
-        Assert.Equal(["CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"], otherFact.Expectation.Ordered.Select(m => m.Name));
+        Assert.Equal(["MESSAGE_UPDATE", "CHANNEL_PINS_UPDATE", "MESSAGE_CREATE"], pin.Expectation.Ordered.Select(m => m.Name));
+        Assert.Equal([(0, 2)], pin.Expectation.Unordered);
     }
 
     [Fact]
@@ -171,7 +166,7 @@ public sealed partial class GatewayScenarioTests
         var deletion = plan.Steps.Single(s => s.Number == "5.c").Dispatches!.Expectation;
         Assert.Equal(["MESSAGE_DELETE", "MESSAGE_DELETE_BULK"], deletion.Forbidden.Select(m => m.Name));
         Assert.True(CostAnalyzer.Analyze(plan).RequiresTypedConfirmation);
-        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
+        Assert.Contains(plan.AllCosts(), c => c is DestructiveCost);
         Assert.Equal(["Guilds:G1"], plan.Requires);
     }
 

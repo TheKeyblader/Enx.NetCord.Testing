@@ -111,8 +111,9 @@ internal sealed record NamedDispatchAlternative(string Label, DispatchExpectatio
 
 /// <summary>
 /// What a window of dispatches must hold (ADR 0015 section 3): the dispatches that must arrive, in this order (other
-/// dispatches of the scope may come between), and those that must not arrive. The window closes after
-/// <see cref="Quiet"/> without a dispatch of the scope, <see cref="Max"/> at the most.
+/// dispatches of the scope may come between), and those that must not arrive. A group of consecutive dispatches may be declared
+/// as arriving in any order between them. The window closes after <see cref="Quiet"/> without a dispatch of the scope,
+/// <see cref="Max"/> at the most.
 /// </summary>
 internal sealed record DispatchExpectation
 {
@@ -127,6 +128,28 @@ internal sealed record DispatchExpectation
 
     /// <summary>The dispatches that must arrive, in order.</summary>
     public ImmutableList<DispatchMatcher> Ordered { get; init; } = [];
+
+    /// <summary>The runs of <see cref="Ordered"/> whose dispatches arrive in any order between them.</summary>
+    public ImmutableList<(int Start, int Count)> Unordered { get; init; } = [];
+
+    /// <summary><see cref="Ordered"/> cut into its successive groups: one dispatch, or a run that arrives in any order.</summary>
+    public IEnumerable<IReadOnlyList<DispatchMatcher>> Groups()
+    {
+        for (var i = 0; i < Ordered.Count; )
+        {
+            var count = Unordered.FirstOrDefault(run => run.Start == i).Count;
+            count = Math.Max(count, 1);
+            yield return Ordered.GetRange(i, count);
+            i += count;
+        }
+    }
+
+    /// <summary>The groups as the plan and the journal write them.</summary>
+    public IEnumerable<string> GroupTexts() =>
+        Groups()
+            .Select(group =>
+                group.Count == 1 ? group[0].Describe() : $"({string.Join(" and ", group.Select(m => m.Describe()))}, in any order)"
+            );
 
     /// <summary>The dispatches that must not arrive in the window.</summary>
     public ImmutableList<DispatchMatcher> Forbidden { get; init; } = [];
@@ -163,6 +186,25 @@ internal sealed class DispatchWindowBuilder
     public DispatchWindowBuilder InOrder(params DispatchMatcher[] dispatches)
     {
         _value = _value with { Ordered = _value.Ordered.AddRange(dispatches) };
+        return this;
+    }
+
+    /// <summary>
+    /// These dispatches arrive, in any order between them: after those declared before, and before those declared after. Their
+    /// event names differ, so that none can take the frame of another.
+    /// </summary>
+    public DispatchWindowBuilder AnyOrder(params DispatchMatcher[] dispatches)
+    {
+        if (dispatches.Length < 2 || dispatches.Select(d => d.Name).Distinct().Count() != dispatches.Length)
+        {
+            throw new ScenarioException("AnyOrder(…) takes at least two dispatches of different events.");
+        }
+
+        _value = _value with
+        {
+            Unordered = _value.Unordered.Add((_value.Ordered.Count, dispatches.Length)),
+            Ordered = _value.Ordered.AddRange(dispatches),
+        };
         return this;
     }
 
@@ -362,6 +404,18 @@ internal sealed record OpFrame(int Op, string DataJson) : RawFrame
     public override string Describe() => $"op {Op} {DataJson}";
 }
 
+/// <summary>
+/// A frame of op 4 or op 8 whose <c>d</c> cites references (<c>{"guild_id": {{guild}}}</c>): the only way a frame names an ID.
+/// Its values are judged when it is sent (<c>FrameTargets</c>).
+/// </summary>
+/// <param name="Op">The opcode.</param>
+/// <param name="Data">The <c>d</c>.</param>
+internal sealed record TargetingFrame(int Op, ProbeJson Data) : RawFrame
+{
+    /// <inheritdoc />
+    public override string Describe() => $"op {Op} {Data.RenderForPlan()}";
+}
+
 /// <summary>A text sent as is (<c>{"d":null}</c>, <c>{"op":"x"}</c>): the point is a frame that is not a valid one.</summary>
 /// <param name="Text">The text.</param>
 internal sealed record TextFrame(string Text) : RawFrame
@@ -391,6 +445,9 @@ internal static class Frames
     /// <summary>A frame of any opcode with its JSON <c>d</c>.</summary>
     public static OpFrame Op(int op, string dataJson) => new(op, dataJson);
 
+    /// <summary>A frame of op 4 or op 8 whose <c>d</c> cites references.</summary>
+    public static TargetingFrame Targeting(int op, ProbeJson data) => new(op, data);
+
     /// <summary>A text sent as is.</summary>
     public static TextFrame Text(string text) => new(text);
 
@@ -399,7 +456,7 @@ internal static class Frames
     /// <c>RESUME</c> or a <c>HEARTBEAT</c> on the frame itself, not inside a wrapper.
     /// </summary>
     public static BinaryFrame Binary(RawFrame frame) =>
-        frame is ResumeFrame or HeartbeatFrame { Seq: SeqSpec.LastSeq } or BinaryFrame
+        frame is ResumeFrame or HeartbeatFrame { Seq: SeqSpec.LastSeq } or BinaryFrame or TargetingFrame
             ? throw new ScenarioException($"A binary message cannot carry {frame.Describe()}.")
             : new(frame);
 }
@@ -458,7 +515,7 @@ internal sealed record FrameExpectation(FrameKind Kind, int Code)
         {
             FrameKind.Close => $"close {Code}",
             FrameKind.Quiet =>
-                $"nothing for {Duration.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} s",
+                $"{(Type is null ? "nothing" : "no " + Type)} for {Duration.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} s",
             _ => Type is null ? $"op {Code}" : $"op {Code} {Type}",
         };
         var clauses = Conditions.Select(c => $"{c.Path} = {c.Value.Describe()}").ToList();
@@ -489,6 +546,13 @@ internal static class Frame
     /// which the analysis reads. It is the rule of every expectation of the raw route (ADR 0015, amendment 15C, section 3).
     /// </summary>
     public static FrameExpectation Quiet(TimeSpan duration) => new(FrameKind.Quiet, 0) { Duration = duration };
+
+    /// <summary>
+    /// No dispatch of this name for a duration. <see cref="Quiet"/> skips the dispatches like any exchange does, so it cannot say
+    /// that one did not come.
+    /// </summary>
+    public static FrameExpectation NoDispatch(string name, TimeSpan duration) =>
+        new(FrameKind.Quiet, 0) { Type = name, Duration = duration };
 }
 
 /// <summary>One thing an exchange does on its connection.</summary>

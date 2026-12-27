@@ -139,40 +139,50 @@ internal static class DispatchEvaluator
         var evidence = new List<long>();
         var observations = new List<(string, JsonNode?)>();
 
+        // Each dispatch of a group is looked for after the groups before it; the next group starts after the last one found.
         var position = 0;
-        foreach (var matcher in expectation.Ordered)
+        foreach (var group in expectation.Groups())
         {
-            var found = -1;
-            for (var i = position; i < scoped.Count; i++)
+            var next = position;
+            foreach (var matcher in group)
             {
-                if (Matches(matcher, scoped[i], resolve))
+                var found = -1;
+                for (var i = position; i < scoped.Count; i++)
                 {
-                    found = i;
-                    break;
+                    if (Matches(matcher, scoped[i], resolve))
+                    {
+                        found = i;
+                        break;
+                    }
                 }
+
+                if (found < 0)
+                {
+                    var anywhere = scoped.FindIndex(f => Matches(matcher, f, resolve));
+                    failures.Add(
+                        anywhere >= 0 && anywhere < position
+                            ? $"{matcher.Describe()} arrived before the dispatch it should follow (seq {scoped[anywhere].JournalSeq})"
+                            : $"{matcher.Describe()} was not received{(scoped.Any(f => f.Frame.Type == matcher.Name) ? " with these values" : string.Empty)}"
+                    );
+                    continue;
+                }
+
+                evidence.Add(scoped[found].JournalSeq);
+                var data = show is null ? scoped[found].Frame.Data : show(scoped[found].Frame.Data);
+                foreach (var path in matcher.ObservedPaths)
+                {
+                    observations.Add(
+                        (
+                            $"{matcher.Name}.{path}",
+                            JsonPath.TryGet(data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent")
+                        )
+                    );
+                }
+
+                next = Math.Max(next, found + 1);
             }
 
-            if (found < 0)
-            {
-                var anywhere = scoped.FindIndex(f => Matches(matcher, f, resolve));
-                failures.Add(
-                    anywhere >= 0 && anywhere < position
-                        ? $"{matcher.Describe()} arrived before the dispatch it should follow (seq {scoped[anywhere].JournalSeq})"
-                        : $"{matcher.Describe()} was not received{(scoped.Any(f => f.Frame.Type == matcher.Name) ? " with these values" : string.Empty)}"
-                );
-                continue;
-            }
-
-            evidence.Add(scoped[found].JournalSeq);
-            var data = show is null ? scoped[found].Frame.Data : show(scoped[found].Frame.Data);
-            foreach (var path in matcher.ObservedPaths)
-            {
-                observations.Add(
-                    ($"{matcher.Name}.{path}", JsonPath.TryGet(data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent"))
-                );
-            }
-
-            position = found + 1;
+            position = next;
         }
 
         foreach (var forbidden in expectation.Forbidden)
@@ -207,7 +217,7 @@ internal static class DispatchEvaluator
 
         if (expectation.Ordered.Count > 0)
         {
-            result["in_order"] = new JsonArray([.. expectation.Ordered.Select(m => (JsonNode?)JsonValue.Create(m.Describe()))]);
+            result["in_order"] = new JsonArray([.. expectation.GroupTexts().Select(t => (JsonNode?)JsonValue.Create(t))]);
         }
 
         if (expectation.Forbidden.Count > 0)
@@ -235,7 +245,7 @@ internal static class DispatchEvaluator
         var parts = new List<string>();
         if (expectation.Ordered.Count > 0)
         {
-            parts.Add("in order " + string.Join(", ", expectation.Ordered.Select(m => m.Describe())));
+            parts.Add("in order " + string.Join(", ", expectation.GroupTexts()));
         }
 
         if (expectation.Forbidden.Count > 0)

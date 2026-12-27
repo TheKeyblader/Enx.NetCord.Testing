@@ -351,6 +351,13 @@ public sealed class Mp04dScenarioTests
                     {
                         ["id"] = CommandId,
                         ["options"] = new JsonArray(new JsonObject { ["value"] = Ids.TempChannel }),
+                        ["resolved"] = new JsonObject
+                        {
+                            ["channels"] = new JsonObject
+                            {
+                                [Ids.TempChannel] = new JsonObject { ["type"] = 0, ["permissions"] = "8" },
+                            },
+                        },
                     },
                 },
                 2 => new JsonObject
@@ -375,7 +382,12 @@ public sealed class Mp04dScenarioTests
                     ["user"] = new JsonObject { ["id"] = Ids.Operator, ["username"] = "operator" },
                     ["channel_id"] = Ids.Dm,
                     ["app_permissions"] = "442368",
-                    ["data"] = new JsonObject { ["id"] = GlobalId, ["options"] = new JsonArray(new JsonObject { ["value"] = Ids.Dm }) },
+                    ["data"] = new JsonObject
+                    {
+                        ["id"] = GlobalId,
+                        ["options"] = new JsonArray(new JsonObject { ["value"] = Ids.Dm }),
+                        ["resolved"] = new JsonObject { ["channels"] = new JsonObject { [Ids.Dm] = new JsonObject { ["type"] = 1 } } },
+                    },
                 },
             };
             server!.Push(Interaction(played, extra));

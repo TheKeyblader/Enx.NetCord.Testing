@@ -25,13 +25,17 @@ internal sealed class Ur030SelfTimeout : IProbeScenario
         var second = scenario.User("Second");
         var channel = scenario.TempTextChannel(g1, "ur030");
 
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "1 asks to time the bot out in $G1 for five minutes, which Discord is expected to refuse; if it accepts, the bot may be unable to lift it (a member in timeout has no permission) and the deletion of the temporary channel then fails: it ends by itself within five minutes, after which sweep removes the channel. 0.a stops the run when the bot has a timeout date, a past one included, and is added to every selection"
             ),
+            "1"
+        );
+        scenario.CostsOf(
             Cost.Destructive(
                 "3.b puts $Second in timeout for five minutes and the cleanup lifts it: 3.a stops it when $Second has a timeout date, and is added to a selection of 3.b"
-            )
+            ),
+            "3.b"
         );
         scenario.Deviation(
             "the end of the timeout is the expires_at of a five-minute invite created on a temporary channel (0.b), not now plus one hour: a plan cannot write a date relative to the run; the invite goes with the channel"

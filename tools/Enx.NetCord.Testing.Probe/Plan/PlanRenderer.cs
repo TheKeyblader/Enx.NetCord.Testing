@@ -53,7 +53,7 @@ internal static partial class PlanRenderer
         {
             // What these steps add to the line above: their own declarations only, what the scenario declares being there already.
             var added = plan.Select(onRequest);
-            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = [.. added.SelectMany(s => s.Costs)], Undos = [] };
+            var asked = CostAnalyzer.Analyze(plan, added) with { Declared = Cost.Merge(added.SelectMany(s => s.Costs)), Undos = [] };
             lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked.Describe()}");
         }
 
@@ -270,9 +270,12 @@ internal static partial class PlanRenderer
     }
 
     private static string ExemptionText(GuardExemption exemption) =>
-        exemption.Kind == GuardExceptionKind.SelfDirectMessage
-            ? "self-dm"
-            : $"real-mentions ({string.Join(", ", exemption.Accounts.Select(account => account.Label))})";
+        exemption.Kind switch
+        {
+            GuardExceptionKind.SelfDirectMessage => "self-dm",
+            GuardExceptionKind.SelfReply => "self-reply",
+            _ => $"real-mentions ({string.Join(", ", exemption.Accounts.Select(account => account.Label))})",
+        };
 
     private static string HumanText(HumanSpec human) =>
         "ends on "
@@ -334,7 +337,7 @@ internal static partial class PlanRenderer
     {
         if (expectation.Ordered.Count > 0)
         {
-            lines.Add($"{Indent}{pad}in order {string.Join(", ", expectation.Ordered.Select(m => m.Describe()))}");
+            lines.Add($"{Indent}{pad}in order {string.Join(", ", expectation.GroupTexts())}");
             foreach (var observed in expectation.Ordered.Where(m => m.ObservedPaths.Count > 0))
             {
                 lines.Add($"{Indent}{pad}observe {observed.Name}: {string.Join(", ", observed.ObservedPaths)}");

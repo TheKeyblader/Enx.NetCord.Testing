@@ -37,13 +37,16 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
             "3 and 4 are one gesture of one temporary global command probe-ur033dm-… with an optional channel option, run in the DM with the bot"
         );
         scenario.Deviation(
-            "the resolved channels are keyed by ID: 1 and 3.run record data.resolved, which the analysis reads (parent_id, topic, last_message_id in 1, recipients in 3.run)"
+            "the resolved channels are keyed by ID: 1 and 3.run judge the entry of the chosen channel, and record data.resolved (parent_id, topic, last_message_id in 1, recipients in 3.run)"
         );
-        scenario.Costs(
+        scenario.CostsOf(
             Cost.Destructive(
                 "3.global creates a global command probe-ur033dm-…, visible everywhere until the cleanup deletes it; after a killed run, `sweep` removes it"
             ),
-            Cost.Quota("global application-command creates", 1, "200 per day"),
+            "3.global"
+        );
+        scenario.CostsOf(Cost.Quota("global application-command creates", 1, "200 per day"), "3.global");
+        scenario.Costs(
             Cost.Note(
                 "a partial rerun (--steps) takes 0,1 (channel fields) or 0,2 (subcommand) or 0,3 (DM: app_permissions and channel option)"
             )
@@ -62,14 +65,22 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
             .Observe("channel", "channel")
             .Observe("data.resolved", "data.resolved")
             .ExpectDispatches(bot, window =>
+            {
+                var omitted = chosen
+                    .Where("channel.parent_id", Json.Absent)
+                    .Where("channel.topic", Json.Absent)
+                    .Where("channel.last_message_id", Json.Absent);
+
+                // The resolved channel is the same partial channel, keyed by its ID, with the permissions of the invoker.
+                var resolved = omitted
+                    .Where("data.resolved.channels", Json.Entry(room, "type", Json.Is(0)))
+                    .Where("data.resolved.channels", Json.Entry(room, "parent_id", Json.Absent))
+                    .Where("data.resolved.channels", Json.Entry(room, "topic", Json.Absent))
+                    .Where("data.resolved.channels", Json.Entry(room, "last_message_id", Json.Absent))
+                    .Where("data.resolved.channels", Json.Entry(room, "permissions", Json.Present));
                 window
                     .Scope(room)
-                    .InOrder(
-                        chosen
-                            .Where("channel.parent_id", Json.Absent)
-                            .Where("channel.topic", Json.Absent)
-                            .Where("channel.last_message_id", Json.Absent)
-                    )
+                    .InOrder(resolved)
                     .Or("the three fields are written as null", other =>
                         other.InOrder(
                             chosen
@@ -78,8 +89,9 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
                                 .Where("channel.last_message_id", Json.Null)
                         )
                     )
-                    .Or("another form of those fields (see the observed channel)", other => other.InOrder(chosen))
-            );
+                    .Or("the resolved channel differs (see data.resolved)", other => other.InOrder(omitted))
+                    .Or("another form of those fields (see the observed channel)", other => other.InOrder(chosen));
+            });
 
         var list = Dispatch
             .Named("INTERACTION_CREATE")
@@ -127,17 +139,26 @@ internal sealed class Ur033InteractionPayload : IProbeScenario
             .Observe("channel", "channel")
             .Observe("data.resolved", "data.resolved")
             .ExpectDispatches(bot, window =>
+            {
+                // The DM is resolved without recipients nor permissions.
+                var resolved = inDm.Where("data.resolved.channels", Json.Entry(dm, "type", Json.Is(1)))
+                    .Where("data.resolved.channels", Json.Entry(dm, "recipients", Json.Absent))
+                    .Where("data.resolved.channels", Json.Entry(dm, "permissions", Json.Absent));
                 window
                     .Scope(dm)
-                    .InOrder(inDm.Where("app_permissions", Json.Is("442368")))
-                    .Or("app_permissions is another value", other => other.InOrder(inDm))
+                    .InOrder(resolved.Where("app_permissions", Json.Is("442368")))
+                    .Or("the resolved DM differs (see data.resolved)", other =>
+                        other.InOrder(inDm.Where("app_permissions", Json.Is("442368")))
+                    )
+                    .Or("app_permissions is another value", other => other.InOrder(resolved))
+                    .Or("app_permissions and the resolved DM differ", other => other.InOrder(inDm))
                     .Or("the DM was not chosen", other =>
                         other.InOrder(Dispatch.Named("INTERACTION_CREATE").Where("app_permissions", Json.Is("442368")))
                     )
                     .Or("the DM was not chosen and app_permissions is another value", other =>
                         other.InOrder(Dispatch.Named("INTERACTION_CREATE"))
-                    )
-            );
+                    );
+            });
 
         scenario
             .Step("4.list", "the channels the client offers in the DM")
