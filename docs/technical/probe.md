@@ -436,9 +436,10 @@ attendent 0 (`$Second` parti) puis 1 (revenu) si aucun autre membre n'est en lig
 retranche les présences écartées du `GUILD_CREATE` de `0.connect` (`filtered.presences`). L'écart
 entre les deux dit si un 1 compte `$Second` ou le bot.
 
-**Gestes et dépendances.** UR-145 : 2.b, 3, 4.a, 4.b, 5.a et 5.b demandent le geste 2.a ; 152.2b
-demande le mute de 2.b et le départ 152.2a (sans départ, rejoindre `$V1` est un déplacement, qui
-garde le mute). UR-150 : 2.a demande 1.c (`--steps 0,2` le laisse donc `inconclusive` : lancer
+**Gestes et dépendances.** UR-145 : 2.b, 2.c, 3, 4.a, 4.b, 5.a et 5.b demandent le geste 2.a ;
+152.2b demande le mute de 2.b, relu par 2.c, et le départ 152.2a (sans départ, rejoindre `$V1` est un
+déplacement, qui garde le mute). 2.c (`GET` du membre) ne garde `{muted}` que si la réponse porte
+`mute = true` (`CaptureIfMatched`) ; 2.b ne capture rien, pour que tout 2xx inscrive son nettoyage. UR-150 : 2.a demande 1.c (`--steps 0,2` le laisse donc `inconclusive` : lancer
 `0,1,2`), 2.c demande 2.b, 4.b demande 4.a ; 151.3, 151.3b, 151.1 et 151.2b demandent le contrôle
 151.w, 151.3b en plus le départ 151.3 et 151.2b le retour 151.1. 5.c et 151.1, qui remettent en
 état, sont demandés dans tous ces cas (`GestureDependencyTests`).
@@ -525,7 +526,8 @@ pour une référence sans valeur, et l'étape qui en dépend est `inconclusive`.
 
 Étape `Rest` : captures définies et nettoyage de l'étape inscrit dès la réponse (`OnSuccess` sur
 une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même pour chaque itération
-d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus.
+d'une série avec `CaptureEach` et `CleanupEach`. `CaptureIfCreated` ignore un refus ; `CaptureIfMatched` ne garde rien (sans échec) si la
+réponse n'est pas l'attendu principal de l'étape (`match`), qui doit exister.
 
 **Restes signalés.** Une requête qui a pu créer ou changer quelque chose sans que son nettoyage
 soit inscrit ajoute un `leftover` : création temporaire, étape à `Cleanup` ou itération à
@@ -664,6 +666,10 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
   reconnue reste un `mismatch`.
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
+- `match` d'un attendu principal qui porte un `Never`, avec une frame illisible (ni `op` ni `t`)
+  dans la fenêtre ⇒ `inconclusive`, la frame parmi les preuves (`EvaluateDispatchesAsync`). Une
+  alternative ou un `mismatch` ne sont pas rétrogradés ; le résumé compte les frames illisibles par
+  étape (`## Unreadable frames`, `SummaryWriter.AppendUnreadable`).
 - Entrée `expectation` de sujet `gateway`, avec `window_ms` ; `Observing` écrit une
   `observation` `NOM.chemin`.
 

@@ -91,6 +91,7 @@ internal static partial class SummaryWriter
         AppendGaps(builder, entries);
         AppendObservations(builder, entries);
         AppendThirdParties(builder, entries);
+        AppendUnreadable(builder, entries);
         AppendCleanup(builder, entries, end);
         return builder.ToString();
     }
@@ -218,6 +219,28 @@ internal static partial class SummaryWriter
         {
             var parts = step.GroupBy(c => c.What).Select(what => $"{what.Key} ×{what.Sum(c => c.Count)}");
             builder.AppendLine($"- **{step.Key}**: {string.Join(", ", parts)}");
+        }
+
+        builder.AppendLine();
+    }
+
+    // A frame that cannot be read says neither what it is nor whom it names: an absence in its step proves nothing.
+    private static void AppendUnreadable(StringBuilder builder, List<JsonObject> entries)
+    {
+        var steps = entries
+            .Where(e => Kind(e) == "gateway.frame" && Str(e, "dropped") == "unreadable")
+            .GroupBy(e => Str(e, "step") ?? "?")
+            .ToList();
+        if (steps.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine("## Unreadable frames");
+        builder.AppendLine();
+        foreach (var step in steps)
+        {
+            builder.AppendLine($"- **{step.Key}**: ×{step.Count()}");
         }
 
         builder.AppendLine();

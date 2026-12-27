@@ -619,6 +619,15 @@ internal sealed class ScenarioRunner(
             TrustDirectMessage(request, received);
             foreach (var capture in step.Captures)
             {
+                if (
+                    capture.OnlyIfMatched
+                    && ExpectationEvaluator.Evaluate(step.Expectation!, received, reference => state.TryResolve(reference)).Verdict
+                        != Verdict.Match
+                )
+                {
+                    continue;
+                }
+
                 if (Capture(capture, received, state, pending) is { } failure)
                 {
                     captureFailures.Add(failure);

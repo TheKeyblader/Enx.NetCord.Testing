@@ -345,6 +345,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
   est supprimée à la fin et l'étape est un `mismatch` qui nomme l'alternative « created ». Le plan
   affiche `capture id -> {created} (only if created)`. Pour une étape qui doit réussir, garder `Capture`.
+- **`CaptureIfMatched("user.id", out var muted)`** : la référence vaut preuve d'un état (le mute posé) ;
+  rien n'est gardé si la réponse n'est pas l'attendu principal. Ne pas faire dépendre d'une capture
+  l'inscription d'un `Cleanup` qui doit partir sur tout 2xx : la mettre dans une étape `GET` à part
+  (UR-145 2.b / 2.c).
 - **Séries** : `Times(251).CaptureEach("id", out var lot)` envoie la même requête 251 fois et garde chaque ID
   **créé** ; `.CleanupEach(HttpMethod.Delete, item => ProbeRoute.From("/channels/", item))` inscrit une
   suppression par élément ; `ForEach(HttpMethod.Put, lot, item => ProbeRoute.From(…, item))` envoie une

@@ -212,6 +212,17 @@ internal sealed class GatewaySession
                 $"a connection ended during the window ({string.Join(", ", closes.Select(c => "close " + (c.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code") + ", seq " + c.JournalSeq.ToString(CultureInfo.InvariantCulture)))}): {reason}";
         }
 
+        // An absence is proved only on frames that were read: one that cannot be read (no op, no t) may be the forbidden dispatch.
+        var unreadable = frames.Where(f => f.Frame.Root is null).Select(f => f.JournalSeq).ToList();
+        IEnumerable<long> evidence = result.Evidence;
+        if (verdict == Verdict.Match && spec.Expectation.Forbidden.Count > 0 && unreadable.Count > 0)
+        {
+            verdict = Verdict.Inconclusive;
+            reason =
+                $"an unreadable frame came in during the window (seq {string.Join(", ", unreadable)}): it may be a dispatch that must not be received";
+            evidence = evidence.Concat(unreadable);
+        }
+
         _journal.Write(
             "expectation",
             step.Number,
@@ -227,7 +238,7 @@ internal sealed class GatewaySession
                 ["alternative"] = result.Alternative,
                 ["reason"] = reason,
                 ["window_ms"] = DispatchEvaluator.Window(elapsed),
-                ["evidence"] = new JsonArray([.. result.Evidence.Distinct().Order().Select(seq => (JsonNode?)JsonValue.Create(seq))]),
+                ["evidence"] = new JsonArray([.. evidence.Distinct().Order().Select(seq => (JsonNode?)JsonValue.Create(seq))]),
             }
         );
         var verdicts = new List<Verdict> { verdict };

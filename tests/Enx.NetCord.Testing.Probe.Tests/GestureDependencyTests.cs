@@ -28,22 +28,81 @@ public sealed class GestureDependencyTests
     }
 
     [Theory]
-    [InlineData("2.a", "2.b,3,4.a,4.b,5.a,5.b,152.2b")]
-    [InlineData("152.2a", "152.2b")]
-    public async Task Run_Ur145_AGestureSkipped_WhatRestsOnItIsInconclusive(string skipped, string dependents)
+    [InlineData("2.a", "2.b,2.c,3,4.a,4.b,5.a,5.b,152.2b", false)]
+    [InlineData("152.2a", "152.2b", true)]
+    public async Task Run_Ur145_AGestureSkipped_WhatRestsOnItIsInconclusive(string skipped, string dependents, bool muteSent)
     {
         var run = await RunAsync(Voice, skipped);
 
         AssertInconclusive(run, dependents);
         Assert.Contains("5.c", run.Asked);
+        Assert.Equal(muteSent, LiftsTheMute(run));
+    }
+
+    [Fact]
+    public async Task Run_Ur145_TheMuteAnsweredWithoutTheMember_IsStillLifted()
+    {
+        var run = await RunAsync(Voice, replica =>
+        {
+            replica.Overrides["2.b"] = Replies.Json(200, "{}");
+            replica.Overrides["2.c"] = NotMuted();
+        });
+
+        Assert.True(LiftsTheMute(run));
+        Assert.Equal("mismatch", run.Verdicts["2.c"]);
+        AssertInconclusive(run, "152.2b");
+    }
+
+    // Step 3 only expects an absence besides the move: a frame nobody can read may be the dispatch that must not come.
+    [Theory]
+    [InlineData(false, "match")]
+    [InlineData(true, "inconclusive")]
+    public async Task Run_Ur145_AnUnreadableFrameInAWindowWithANever_ProvesNoAbsence(bool unreadable, string verdict)
+    {
+        var moveTo = string.Empty;
+
+        var run = await RunAsync(
+            Voice,
+            _ => { },
+            answered: (request, response, push) =>
+            {
+                if (request.Step == "0.c" && !request.IsCleanup)
+                {
+                    moveTo = response.Json!["id"]!.GetValue<string>();
+                }
+                else if (request.Step == "3" && !request.IsCleanup)
+                {
+                    if (unreadable)
+                    {
+                        push("""{"op":0,"t":"UNKNOWN","s":900,"d":{"a":1,"a":2}}""");
+                    }
+
+                    var moved = new JsonObject
+                    {
+                        ["guild_id"] = Ids.G1,
+                        ["user_id"] = Ids.Second,
+                        ["channel_id"] = moveTo,
+                    };
+                    push(Wire.Dispatch("VOICE_STATE_UPDATE", 901, moved.ToJsonString()));
+                }
+            }
+        );
+
+        var window = run.Fixture.Expectations("3").Single(e => e["subject"]!.GetValue<string>() == "gateway");
+        Assert.Equal(verdict, window["verdict"]!.GetValue<string>());
+        var summary = SummaryWriter.Build(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(unreadable, summary.Contains("## Unreadable frames", StringComparison.Ordinal));
+        Assert.Equal(unreadable, summary.Contains("- **3**: ×1", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task Run_Ur145_TheMuteRefused_TheReturnIsInconclusive()
     {
         var run = await RunAsync(Voice, replica =>
-            replica.Overrides["2.b"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
-        );
+        {
+            replica.Overrides["2.b"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
+            replica.Overrides["2.c"] = NotMuted();
+        });
 
         Assert.Equal("mismatch", run.Verdicts["2.b"]);
         AssertInconclusive(run, "152.2b");
@@ -105,7 +164,7 @@ public sealed class GestureDependencyTests
         {
             if (plan == Voice)
             {
-                replica.Overrides["2.b"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}"},"mute":true}""");
+                replica.Overrides["2.c"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}"},"mute":true}""");
             }
         });
         var labels = captures.Split(',');
@@ -148,6 +207,11 @@ public sealed class GestureDependencyTests
         Assert.Contains("Needs holds back a single Rest request", error.Message, StringComparison.Ordinal);
     }
 
+    private static Rest.ProbeRestResponse NotMuted() => Replies.Json(200, """{"mute":false}""");
+
+    private static bool LiftsTheMute(Run run) =>
+        run.Requests.Any(r => r.IsCleanup && r.Body is { } body && body.Contains("\"mute\"", StringComparison.Ordinal));
+
     // The REST verdict alone: the script plays the gestures, not what Discord dispatches after a request of the bot.
     private static void AssertEveryRequestMatches(ProbePlan plan, Run run) =>
         Assert.All(plan.Steps.Where(s => s.Trigger == StepTrigger.Rest), s =>
@@ -167,7 +231,12 @@ public sealed class GestureDependencyTests
     private static Task<Run> RunAsync(ProbePlan plan, string? skipped = null) => RunAsync(plan, _ => { }, skipped);
 
     // Plays the run with a user who makes every gesture, but types "skip" at the step named.
-    private static async Task<Run> RunAsync(ProbePlan plan, Action<PlanReplica> arrange, string? skipped = null)
+    private static async Task<Run> RunAsync(
+        ProbePlan plan,
+        Action<PlanReplica> arrange,
+        string? skipped = null,
+        Action<Rest.ProbeRestRequest, Rest.ProbeRestResponse, Action<string>>? answered = null
+    )
     {
         var fixture = new GatewayFixture();
         var replica = new PlanReplica(plan, fixture.Configuration);
@@ -214,6 +283,7 @@ public sealed class GestureDependencyTests
                 voiceChannel = response.Json!["id"]!.GetValue<string>();
             }
 
+            answered?.Invoke(request, response, text => connections[0].Push(text));
             return response;
         });
         var running = fixture.Runner(transport: transport).RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);

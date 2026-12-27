@@ -1037,6 +1037,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the string at <paramref name="path"/> of the response as an identifier, <b>only when the response is what the step
+    /// expects</b> (<c>match</c>): the reference stands for a state the response proves, and the steps that need it are
+    /// inconclusive otherwise. The step needs an expectation.
+    /// </summary>
+    public StepBuilder CaptureIfMatched(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    {
+        value = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec(path, value, null, OnlyIfMatched: true));
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(
         string path,
@@ -1208,6 +1220,11 @@ internal sealed partial class StepBuilder
         if (_precondition && _expectation is null)
         {
             throw new ScenarioException($"Step {Number}: a precondition is a Rest step with an expectation.");
+        }
+
+        if (_captures.Any(c => c.OnlyIfMatched) && _expectation is null)
+        {
+            throw new ScenarioException($"Step {Number}: a capture kept only as expected needs a Rest expectation.");
         }
 
         return new ProbeStep(

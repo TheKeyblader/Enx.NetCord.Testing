@@ -66,10 +66,18 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/members/{second}")
             .Needs(joinedIn)
             .Json($$"""{"mute": true}""")
-            .CaptureIfCreated("user.id", out var muted)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}/members/{second}", $$"""{"mute": false}""")
             .Expect(Expect.Status(200).WithBody("mute", Json.Is(true)).Or("refused", Expect.Status(403)))
             .ExpectDispatches(bot, window => MuteEvents(window.Scope(guild), second, true));
+
+        // A step of its own: a capture of 2.b that failed (a 2xx without the member) would have kept its cleanup from being
+        // registered, and left $Second muted without a word.
+        scenario
+            .Step("2.c", "GET $Second: server muted by 2.b (what 152.2b rests on)")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{second}")
+            .Needs(joinedIn)
+            .CaptureIfMatched("user.id", out var muted)
+            .Expect(Expect.Status(200).WithBody("mute", Json.Is(true)).Or("not server muted", Expect.Status(200)));
 
         scenario
             .Step("3", "PATCH channel_id $V2: move $Second")
@@ -207,7 +215,7 @@ internal sealed class Ur145VoiceByMemberPatch : IProbeScenario
             .Observe("errors tree", "errors");
     }
 
-    // 152.2b means something only after a mute that succeeded (2.b) and a departure (152.2a): without the departure, joining
+    // 152.2b means something only after a mute that succeeded (2.b, read back by 2.c) and a departure (152.2a): without the departure, joining
     // $V1 is a move, which keeps the mute anyway. Both references are in its scope, so that it is inconclusive without them.
     private static void MuteSurvivesDeparture(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, Ref voice, Ref muted)
     {
