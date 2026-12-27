@@ -15,12 +15,24 @@ internal sealed partial class ScenarioBuilder
     private readonly Dictionary<string, int> _labelCounts = new(StringComparer.Ordinal);
     private readonly List<GatewayHandle> _gateways = new();
     private readonly List<RawGatewayHandle> _rawGateways = new();
+    private readonly SortedSet<string> _guildsWithoutBot = new(StringComparer.Ordinal);
 
     /// <summary>Plain references the plan was given (kept to compute the requirements).</summary>
     private readonly Dictionary<string, Ref> _configured = new(StringComparer.Ordinal);
 
     /// <summary>A configured guild, by its alias (<c>G1</c>).</summary>
     public Ref Guild(string alias) => Configured("Guilds", alias, "$" + alias);
+
+    /// <summary>
+    /// A configured guild the bot must <b>not</b> be a member of when the run starts (<c>$G2</c>): <c>run</c> refuses the plan
+    /// otherwise. Every other guild a plan requires is one the bot must be a member of.
+    /// </summary>
+    public Ref GuildWithoutBot(string alias)
+    {
+        var reference = Guild(alias);
+        _guildsWithoutBot.Add(reference.ConfigurationKey!);
+        return reference;
+    }
 
     /// <summary>A configured channel, by its alias (<c>CH1</c>).</summary>
     public Ref Channel(string alias) => Configured("Channels", alias, "$" + alias);
@@ -224,7 +236,8 @@ internal sealed partial class ScenarioBuilder
             [.. _setup],
             steps,
             [.. _gateways],
-            [.. _rawGateways]
+            [.. _rawGateways],
+            [.. _guildsWithoutBot]
         );
     }
 
@@ -327,6 +340,7 @@ internal sealed partial class StepBuilder
     private TimeSpan _wait;
     private string? _reason;
     private bool _keepAllowedMentions;
+    private bool _precondition;
     private ProbeRequestSpec? _cleanup;
     private GatewayHandle? _handle;
     private RawExchange? _exchange;
@@ -691,6 +705,16 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Marks what the following steps assume (the member the run acts on exists): unless this step ends with <c>match</c>,
+    /// none of them is sent and each is <c>inconclusive</c>. The step needs an expectation.
+    /// </summary>
+    public StepBuilder Precondition()
+    {
+        _precondition = true;
+        return this;
+    }
+
     /// <summary>The expected result of the request.</summary>
     public StepBuilder Expect(RestExpectation expectation)
     {
@@ -785,6 +809,11 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: only a Rest step registers a cleanup.");
         }
 
+        if (_precondition && _expectation is null)
+        {
+            throw new ScenarioException($"Step {Number}: a precondition is a Rest step with an expectation.");
+        }
+
         return new ProbeStep(
             Number,
             Title,
@@ -799,7 +828,8 @@ internal sealed partial class StepBuilder
             _handle,
             _exchange,
             _dispatches,
-            series
+            series,
+            _precondition
         );
     }
 

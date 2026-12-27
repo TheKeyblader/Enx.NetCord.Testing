@@ -33,6 +33,12 @@ internal static partial class PlanRenderer
     {
         var lines = new List<string>();
         lines.Add("requires  " + (plan.Requires.Count == 0 ? "nothing" : string.Join("  ", plan.Requires)));
+        if (plan.GuildsWithoutBot.Count > 0)
+        {
+            var guilds = string.Join(", ", plan.GuildsWithoutBot.Select(k => "$" + k["Guilds:".Length..]));
+            lines.Add($"absent    the bot must not be a member of {guilds} when the run starts");
+        }
+
         if (plan.Replaces.Count > 0)
         {
             lines.Add("replaces  " + string.Join(", ", plan.Replaces.Select(r => $"${r.Placeholder} -> {r.Target.Label}")));
@@ -134,6 +140,11 @@ internal static partial class PlanRenderer
         }
 
         lines.Add($"{Indent}{step.Title}");
+        if (step.Precondition)
+        {
+            lines.Add($"{Indent}precondition: the steps after it are sent only if it matches");
+        }
+
         if (step.Dispatches is { } dispatches)
         {
             RenderDispatches(lines, step, dispatches);

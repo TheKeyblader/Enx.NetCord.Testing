@@ -93,7 +93,8 @@ internal sealed record ProbeStep(
     GatewayHandle? Handle = null,
     RawExchange? Exchange = null,
     DispatchSpec? Dispatches = null,
-    SeriesSpec? Series = null
+    SeriesSpec? Series = null,
+    bool Precondition = false
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
@@ -120,9 +121,17 @@ internal sealed record ProbePlan(
     IReadOnlyList<SetupResource> Setup,
     IReadOnlyList<ProbeStep> Steps,
     IReadOnlyList<GatewayHandle>? DeclaredGateways = null,
-    IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null
+    IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null,
+    IReadOnlyList<string>? DeclaredGuildsWithoutBot = null
 )
 {
+    /// <summary>The configured guilds (<c>Guilds:G2</c>) the bot must not be a member of when the run starts.</summary>
+    public IReadOnlyList<string> GuildsWithoutBot => DeclaredGuildsWithoutBot ?? [];
+
+    /// <summary>The configured guilds the plan requires and the bot must be a member of: all the others.</summary>
+    public IEnumerable<string> GuildsWithBot =>
+        Requires.Where(key => key.StartsWith("Guilds:", StringComparison.Ordinal) && !GuildsWithoutBot.Contains(key));
+
     /// <summary>The NetCord Gateway clients the scenario declares.</summary>
     public IReadOnlyList<GatewayHandle> Gateways => DeclaredGateways ?? [];
 

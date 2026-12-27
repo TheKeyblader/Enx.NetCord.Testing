@@ -62,6 +62,10 @@ s'assouplit pour les besoins d'un scénario.
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
    **Données personnelles des comptes** : le JSONL reste complet (il ne se copie pas), mais le résumé
    `.md` (`SummaryWriter`) et la console (`RunCommand.Say`) passent par `Journal/UserScrubber.cs`.
+   Une valeur scalaire de profil lue par un chemin (`avatar`, `username`, `global_name`,
+   `discriminator`, `email`, `nick`…) y devient `<profile …>` d'après le **dernier segment du
+   chemin** (`UserScrubber.ProfileMask`) : un attendu ou un `Observe` sur un champ de profil au nom
+   nouveau s'ajoute à cette liste.
    Un objet utilisateur, reconnu par sa forme (`id` et `username`, chaînes), où qu'il soit
    (`recipients[]`, `author`, `member.user`, `owner`, y compris cité dans le texte d'une raison ou
    d'un « observé »), y est remplacé par son **alias seul** (`$Operator`, `$Second`, `$BOT`) ou,
@@ -116,7 +120,13 @@ s'assouplit pour les besoins d'un scénario.
    **Un secret de route est inscrit avant la requête** : `RequestFactory` inscrit les jetons altérés,
    `ScenarioRunner` les secrets capturés, le handler les jetons `token`/`url` de webhook vus dans une
    réponse ; un jeton qui n'entre par aucune de ces trois portes arrête l'exécution par le fusible.
-8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
+   **La console passe par le même fusible** (`GuardedConsole`, posé par `ProbeServices.Console`) :
+   une commande écrit par `services.Console`, jamais par `System.Console`. Une ligne retenue arrête
+   la run (`StopOnConsoleLeak`).
+8. **Nettoyage** inscrit dès la réponse qui crée la ressource, **avant** son entrée au journal
+   (`ProbeRestRequest.OnSuccess`), et déroulé dans un `finally`. Un nouveau chemin qui envoie une
+   requête créatrice pose ce rappel et signale le doute (`SendTrace`, `RestFailure.Network`) :
+   `probe.md`, « Restes signalés ».
 9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
    quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
    du scénario. Aucune option ne la saute.
@@ -190,7 +200,9 @@ s'assouplit pour les besoins d'un scénario.
 3. Une étape par numéro de la procédure (`"1"`, `"1.a"`, `"1.b"`) ; `Connect`/`Disconnect`
    suffixés (`"2.connect"`, `"A.connect"`).
 4. `$CH1`/`$M` → salon et message temporaires de `$G1` (substitution générale, pas un écart).
-   `$G2`/`$CH2` ne se substituent pas. Tout autre écart à la procédure : `Deviation("…")`.
+   `$G2`/`$CH2` ne se substituent pas. Une guilde où le bot **ne doit pas** être se déclare par
+   `GuildWithoutBot("G2")`, jamais par `Guild` : `run` refuse sinon de démarrer sans le bot dans
+   chaque guilde requise. Tout autre écart à la procédure : `Deviation("…")`.
 5. Attendu **en données** : statut, `code`, chemins `errors.…`, valeurs par chemin ; dispatchs
    attendus et interdits dans une fenêtre ; alternatives nommées (`.Or("…", …)`) pour chaque
    « alternative » ou « fauxcord : … » du point ; `Observe(...)` pour les « noter / copier ».
@@ -278,6 +290,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   bot ») s'écrit en étapes `0.a`, `0.b`… avant l'étape 1, avec leurs `Capture`/`Cleanup` ; ce n'est pas un
   écart. **`--steps 3` ne les lance pas** : un relancement partiel les inclut (`--steps 0,3`, et
   `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
+  Quand **toute la suite** n'a de sens que si une étape apparie (le membre sur lequel la run agit,
+  UR-019 0.a), marque-la `.Precondition()` : sinon rien n'est envoyé après elle. Ne la pose pas sur
+  une étape dont un `mismatch` est attendu (UR-010, « guild without … ») ni sur une capture dont les
+  étapes dépendantes sont déjà `inconclusive`.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : pas de clé de configuration facultative (une clé de `requires` absente fait refuser tout le
   run), **sauf** quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
