@@ -221,14 +221,41 @@ public sealed class ChannelsConformanceTests
             .ResponseBody!.Value.GetProperty("errors")
             .GetProperty("parent_id")
             .GetProperty("_errors")[0];
-        Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", fieldError.GetProperty("code").GetString());
+        Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", fieldError.GetProperty("code").GetString()); // Observed, UR-008.
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("30052")]
-    public async Task ModifyGuildChannelAsync_BitrateAboveTheMaximum_Returns30052WithTheDiscordErrorEnvelope()
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_CategoryGivenAParent_Returns50035ParentInvalidParent()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 2).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var archive = guild.Category("Archive");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(archive.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct)
+        );
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
+        var fieldError = discord
+            .Recorded.Requests[^1]
+            .ResponseBody!.Value.GetProperty("errors")
+            .GetProperty("parent_id")
+            .GetProperty("_errors")[0];
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", fieldError.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_BitrateAboveTheMaximum_Returns50035WithTheDiscordErrorEnvelope()
+    {
+        // Observed on Discord, 2026-12-10 (UR-010, step 3).
         await using var discord = FakeDiscord.Create();
         var voice = discord.Seed.Guild("Test").VoiceChannel("voice");
         using var rest = discord.CreateRestClient();
@@ -237,7 +264,7 @@ public sealed class ChannelsConformanceTests
             rest.ModifyGuildChannelAsync(voice.Id, o => o.Bitrate = 96001, cancellationToken: Ct)
         );
 
-        Assert.Equal((HttpStatusCode.BadRequest, 30052), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
     }
 

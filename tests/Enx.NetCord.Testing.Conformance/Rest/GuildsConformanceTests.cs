@@ -281,6 +281,7 @@ public sealed class GuildsConformanceTests
             .ResponseBody!.Value.GetProperty("errors")
             .GetProperty("parent_id")
             .GetProperty("_errors")[0];
+        // Observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the creation.
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", fieldError.GetProperty("code").GetString());
     }
 
@@ -318,6 +319,7 @@ public sealed class GuildsConformanceTests
     [Parity("40009")]
     public async Task ModifyGuildChannelPositionsAsync_TwoParentChanges_Returns40009WithTheDiscordErrorEnvelope()
     {
+        // Observed on Discord, 2026-12-10 (UR-009, step 5).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var archive = guild.Category("Archive");
@@ -342,22 +344,20 @@ public sealed class GuildsConformanceTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/channels")]
-    [Parity("10003")]
-    public async Task ModifyGuildChannelPositionsAsync_UnknownChannel_Returns10003WithTheDiscordErrorEnvelope()
+    public async Task ModifyGuildChannelPositionsAsync_UnknownChannel_Returns204AndConforms()
     {
+        // Observed on Discord, 2026-12-10 (UR-009, step 5).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildChannelPositionsAsync(
-                guild.Id,
-                [new GuildChannelPositionProperties(123456789) { Position = 1 }],
-                cancellationToken: Ct
-            )
+        await rest.ModifyGuildChannelPositionsAsync(
+            guild.Id,
+            [new GuildChannelPositionProperties(123456789) { Position = 1 }],
+            cancellationToken: Ct
         );
 
-        Assert.Equal((HttpStatusCode.NotFound, 10003), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/channels");
     }
 }

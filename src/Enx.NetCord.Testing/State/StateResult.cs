@@ -52,13 +52,13 @@ internal enum StateFailureKind
     /// <summary>The requested parent does not exist, or belongs to another guild (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c>.</summary>
     InvalidChannelParent,
 
-    /// <summary>The requested parent exists but is not a category (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The requested parent exists but is not a category (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelParentNotCategory,
 
-    /// <summary>The channel is a category, which cannot have a parent (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The channel is a category, which cannot have a parent (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelCannotHaveParent,
 
-    /// <summary>The requested parent category already holds 50 channels (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (hypothesis).</summary>
+    /// <summary>The requested parent category already holds 50 channels (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c> (observed, UR-008).</summary>
     ChannelParentFull,
 
     /// <summary>The guild already has 500 channels (ADR 0013, § 1): 400 <c>30013</c> (status is a hypothesis).</summary>
@@ -67,16 +67,19 @@ internal enum StateFailureKind
     /// <summary>A guild channel name must be 1-100 code points: 400 <c>50035</c> on <c>name</c> (a DM accepts an empty one). Judged by the validator on REST (phase 1); the state keeps it for the seed.</summary>
     InvalidChannelName,
 
-    /// <summary>The topic is longer than the channel type allows, 1024 outside forum and media channels (ADR 0013, § 1): 400 <c>50035</c> on <c>topic</c> (form is a hypothesis).</summary>
+    /// <summary>The topic is longer than the channel type allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>topic</c>. Over REST the structural validator refuses it first.</summary>
     InvalidChannelTopic,
 
-    /// <summary>The bitrate exceeds what the voice or stage channel allows (ADR 0013, § 1): 400 <c>30052</c> (status is a hypothesis).</summary>
+    /// <summary>The bitrate exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>bitrate</c> (observed for a voice channel, UR-010).</summary>
     ChannelBitrateTooHigh,
 
-    /// <summary>The user limit exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>user_limit</c> (form is a hypothesis).</summary>
+    /// <summary>A non-empty topic given to a voice channel: 400 <c>50035</c> on <c>topic</c>, <c>CHANNEL_TOPIC_INVALID</c> (observed with one value, UR-010; hypothesis).</summary>
+    ChannelTopicNotAllowed,
+
+    /// <summary>The user limit exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>user_limit</c> (observed for a voice channel, UR-010).</summary>
     InvalidChannelUserLimit,
 
-    /// <summary>More than one channel of a <c>PATCH /guilds/{guild_id}/channels</c> would change its parent (ADR 0013, § 4): 400 <c>40009</c> (status documented, <c>guild.mdx:961</c>).</summary>
+    /// <summary>More than one entry of a <c>PATCH /guilds/{guild_id}/channels</c> carries a parent, whatever its value (observed, UR-009): 400 <c>40009</c> (status documented, <c>guild.mdx:961</c>).</summary>
     TooManyParentChanges,
 
     /// <summary>

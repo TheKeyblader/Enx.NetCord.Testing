@@ -82,14 +82,14 @@ internal sealed partial class FakeDiscordState
 
             if (traits.TopicMaxLength > 0 && input.Topic is { } newTopic && newTopic.EnumerateRunes().Count() > traits.TopicMaxLength)
             {
-                return new StateFailure(StateFailureKind.InvalidChannelTopic, guild.Id);
+                return new StateFailure(StateFailureKind.InvalidChannelTopic, guild.Id, traits.TopicMaxLength);
             }
 
             if (traits.Family == ChannelFamily.Voice && input.Voice is { } newVoice)
             {
                 if (newVoice.Bitrate > traits.BitrateMax)
                 {
-                    return new StateFailure(StateFailureKind.ChannelBitrateTooHigh, guild.Id);
+                    return new StateFailure(StateFailureKind.ChannelBitrateTooHigh, guild.Id, traits.BitrateMax);
                 }
 
                 if (newVoice.UserLimit > traits.UserLimitMax)
@@ -112,7 +112,7 @@ internal sealed partial class FakeDiscordState
                 Nsfw = traits.HasNsfw && input.Nsfw,
                 RateLimitPerUser = traits.HasSlowmode ? input.RateLimitPerUser : 0,
                 DefaultAutoArchiveDuration = traits.HasThreadDefaults ? input.DefaultAutoArchiveDuration : null,
-                DefaultThreadRateLimitPerUser = traits.HasThreadDefaults ? input.DefaultThreadRateLimitPerUser : 0,
+                DefaultThreadRateLimitPerUser = traits.HasThreadDefaults ? input.DefaultThreadRateLimitPerUser : null,
             };
             channel.Voice = traits.Family == ChannelFamily.Voice ? input.Voice ?? VoiceSettings.Default : null;
             channel.Forum = traits.Family == ChannelFamily.Forum ? input.Forum ?? ForumSettings.Default : null;
@@ -169,14 +169,15 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Applies a partial update to a guild channel (ADR 0013). A change is committed (and one <see cref="ChannelUpdated"/> published)
-    /// only when at least one value actually differs. A DM channel has nothing to update: it is returned as it is, with no change.
+    /// Applies a partial update to a guild channel (ADR 0013). Every accepted update of a guild channel publishes one
+    /// <see cref="ChannelUpdated"/>, even when no value differs (observed, UR-010); a group DM publishes one only when its name or icon
+    /// changes, and a DM channel has nothing to update: it is returned as it is, with no change.
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
     /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, which no guild of the fake
     /// has, UR-065; a channel that never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
-    /// not checked), the name (not empty), the topic, the bitrate, the user limit. The conversion applies first, so the other fields
-    /// are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
+    /// not checked), the name (not empty), the topic (its length, then a non-empty topic on a voice channel), the bitrate, the user
+    /// limit. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
     /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values the channel may take in
     /// <see cref="StateFailure.Choices"/> (its own type and the conversions the caller may make, ascending).
     /// </summary>
@@ -187,8 +188,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.InvalidChannelType"/>, <see cref="StateFailureKind.ChannelTypeNotChangeable"/>, <see cref="StateFailureKind.InvalidChannelParent"/>,
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
-    /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or
-    /// <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
+    /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelTopicNotAllowed"/>,
+    /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
     /// </returns>
     internal StateResult<ChannelSnapshot> UpdateChannel(StateCaller caller, UpdateChannelInput input)
     {
@@ -202,7 +203,7 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            var changed = false;
+            var publish = false;
             if (channel.GuildId is { } guildId)
             {
                 var guild = _guilds[guildId];
@@ -250,14 +251,20 @@ internal sealed partial class FakeDiscordState
                     && topic.EnumerateRunes().Count() > traits.TopicMaxLength
                 )
                 {
-                    return new StateFailure(StateFailureKind.InvalidChannelTopic, channel.Id);
+                    return new StateFailure(StateFailureKind.InvalidChannelTopic, channel.Id, traits.TopicMaxLength);
+                }
+
+                // A voice channel refuses a text as its topic, with the answer of a word filter (observed with one value only, UR-010).
+                if (kind == ChannelKind.GuildVoice && input.ChangeTopic && !string.IsNullOrEmpty(input.Topic))
+                {
+                    return new StateFailure(StateFailureKind.ChannelTopicNotAllowed, channel.Id);
                 }
 
                 if (traits.Family == ChannelFamily.Voice)
                 {
                     if (input.Bitrate > traits.BitrateMax)
                     {
-                        return new StateFailure(StateFailureKind.ChannelBitrateTooHigh, channel.Id);
+                        return new StateFailure(StateFailureKind.ChannelBitrateTooHigh, channel.Id, traits.BitrateMax);
                     }
 
                     if (input.UserLimit > traits.UserLimitMax)
@@ -266,91 +273,59 @@ internal sealed partial class FakeDiscordState
                     }
                 }
 
-                // Writes. A field the type has no use for is validated upstream and ignored here (ADR 0013, § 1).
-                if (kind != channel.Kind)
-                {
-                    channel.Kind = kind;
-                    if (!traits.HasSlowmode)
-                    {
-                        channel.RateLimitPerUser = 0; // announcement channels have no slowmode (hypothesis, ADR 0013 lot C)
-                    }
-
-                    changed = true;
-                }
-
+                // Writes. A field the type has no use for is validated upstream and ignored here (ADR 0013, § 1). The conversion keeps the
+                // slowmode (observed, UR-010).
+                channel.Kind = kind;
                 if (moveParent)
                 {
                     channel.ParentId = input.ParentId;
-                    changed = true;
                 }
 
-                if (input.Name is { } name && !string.Equals(channel.Name, name, StringComparison.Ordinal))
+                if (input.Name is { } name)
                 {
                     channel.Name = name;
-                    changed = true;
                 }
 
-                if (traits.TopicMaxLength > 0 && input.ChangeTopic && !string.Equals(channel.Topic, input.Topic, StringComparison.Ordinal))
+                if (traits.TopicMaxLength > 0 && input.ChangeTopic)
                 {
                     channel.Topic = input.Topic;
-                    changed = true;
                 }
 
-                if (traits.HasNsfw && input.Nsfw is { } nsfw && channel.Nsfw != nsfw)
+                if (traits.HasNsfw && input.Nsfw is { } nsfw)
                 {
                     channel.Nsfw = nsfw;
-                    changed = true;
                 }
 
-                if (traits.HasSlowmode && input.RateLimitPerUser is { } slowmode && channel.RateLimitPerUser != slowmode)
+                if (traits.HasSlowmode && input.RateLimitPerUser is { } slowmode)
                 {
                     channel.RateLimitPerUser = slowmode;
-                    changed = true;
                 }
 
-                if (input.Position is { } position && channel.Position != position)
+                if (input.Position is { } position)
                 {
                     channel.Position = position;
-                    changed = true;
                 }
 
                 if (traits.HasThreadDefaults)
                 {
-                    if (input.DefaultAutoArchiveDuration is { } archive && channel.DefaultAutoArchiveDuration != archive)
-                    {
-                        channel.DefaultAutoArchiveDuration = archive;
-                        changed = true;
-                    }
-
-                    if (
-                        input.DefaultThreadRateLimitPerUser is { } threadSlowmode
-                        && channel.DefaultThreadRateLimitPerUser != threadSlowmode
-                    )
-                    {
-                        channel.DefaultThreadRateLimitPerUser = threadSlowmode;
-                        changed = true;
-                    }
+                    channel.DefaultAutoArchiveDuration = input.DefaultAutoArchiveDuration ?? channel.DefaultAutoArchiveDuration;
+                    channel.DefaultThreadRateLimitPerUser = input.DefaultThreadRateLimitPerUser ?? channel.DefaultThreadRateLimitPerUser;
                 }
 
                 if (traits.Family == ChannelFamily.Voice && channel.Voice is { } voice)
                 {
-                    var updated = voice with
+                    channel.Voice = voice with
                     {
                         Bitrate = input.Bitrate ?? voice.Bitrate,
                         UserLimit = input.UserLimit ?? voice.UserLimit,
                         RtcRegion = input.ChangeRtcRegion ? input.RtcRegion : voice.RtcRegion,
                         VideoQualityMode = input.VideoQualityMode ?? voice.VideoQualityMode,
                     };
-                    if (updated != voice)
-                    {
-                        channel.Voice = updated;
-                        changed = true;
-                    }
                 }
 
                 if (traits.Family == ChannelFamily.Forum && channel.Forum is { } forum)
                 {
-                    var updated = forum with
+                    channel.Forum = forum with
                     {
                         DefaultSortOrder = input.ChangeDefaultSortOrder ? input.DefaultSortOrder : forum.DefaultSortOrder,
                         DefaultForumLayout =
@@ -358,12 +333,9 @@ internal sealed partial class FakeDiscordState
                                 ? input.DefaultForumLayout ?? forum.DefaultForumLayout
                                 : forum.DefaultForumLayout,
                     };
-                    if (updated != forum)
-                    {
-                        channel.Forum = updated;
-                        changed = true;
-                    }
                 }
+
+                publish = true; // every accepted update of a guild channel is announced, a change or not (observed, UR-010)
             }
             else if (channel.Kind == ChannelKind.GroupDm && channel.Group is { } group)
             {
@@ -375,19 +347,19 @@ internal sealed partial class FakeDiscordState
                     if (!string.Equals(channel.Name, newName, StringComparison.Ordinal))
                     {
                         channel.Name = newName;
-                        changed = true;
+                        publish = true;
                     }
                 }
 
                 if (input.ChangeIcon && !string.Equals(group.IconHash, input.IconHash, StringComparison.Ordinal))
                 {
                     channel.Group = group with { IconHash = input.IconHash };
-                    changed = true;
+                    publish = true;
                 }
             }
 
             var snapshot = channel.ToSnapshot();
-            if (changed)
+            if (publish)
             {
                 Publish(new ChannelUpdated(NextChangeNumber(), snapshot));
             }

@@ -627,7 +627,7 @@ fil et le seed. Un type non modélisé lève `ArgumentOutOfRangeException`.
 | Type | `Family` | `SortGroup` | `CanHaveParent` | `IsMessageable` | `TopicMaxLength` | `HasNsfw` | `HasSlowmode` | `BitrateMax` | `UserLimitMax` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | texte (0) | `Text` | `Textual` | oui | oui | 1024 | oui | oui | — | — |
-| annonces (5) | `Text` | `Textual` | oui | oui | 1024 | oui | non | — | — |
+| annonces (5) | `Text` | `Textual` | oui | oui | 1024 | oui | oui | — | — |
 | voix (2) | `Voice` | `Voice` | oui | oui | — | oui | oui | 96000 | 99 |
 | stage (13) | `Voice` | `Voice` | oui | oui | — | oui | oui | 64000 | 10000 |
 | catégorie (4) | `Category` | `Category` | non | non | — | non | non | — | — |
@@ -638,7 +638,8 @@ fil et le seed. Un type non modélisé lève `ArgumentOutOfRangeException`.
   familles `Text` et `Forum`, annonces comprises.
 - `ChannelTraits.DefaultBitrate` vaut 64000. Les paliers de boost ne sont pas modélisés : le
   plafond vocal est celui d'une guilde sans boost.
-- Les groupes de tri viennent du comportement des clients, pas des docs (hypothèse, lot B).
+- Les groupes de tri viennent du comportement des clients, pas des docs ; le défaut de position par
+  groupe qui les utilise a été observé (UR-009).
 
 ## Champs et blocs
 
@@ -654,10 +655,10 @@ seulement si le type en relève : `Voice` (`VoiceSettings`) pour la famille voix
 | `Flags` | toutes | `0` ; jamais écrit pour l'instant | — |
 | `Topic` | texte, forum | `null` | 1024 ; 4096 en forum |
 | `Nsfw` | texte, voix, forum | `false` | — |
-| `RateLimitPerUser` | texte (type 0 seulement), voix, forum | `0` | 0 à 21600 |
+| `RateLimitPerUser` | texte, annonces, voix, forum | `0` | 0 à 21600 |
 | `LastMessageId`, `LastPinTimestamp` | salons à messages | `null` | — |
 | `DefaultAutoArchiveDuration` | texte, forum | non défini | 60, 1440, 4320, 10080 |
-| `DefaultThreadRateLimitPerUser` | texte, forum | `0` | 0 à 21600 |
+| `DefaultThreadRateLimitPerUser` | texte, forum | non défini (absent du fil pour texte et annonces, `0` pour un forum) | 0 à 21600 |
 | `Voice.Bitrate` | voix | 64000 | 8000 à 96000 ; 64000 au plus en stage |
 | `Voice.UserLimit` | voix | `0` | 0 à 99 ; 0 à 10000 en stage |
 | `Voice.RtcRegion`, `Voice.VideoQualityMode` | voix | `null`, non défini | — ; 1 ou 2 |
@@ -694,9 +695,10 @@ Seule opération qui crée un salon de guilde ; le seed (`SeedChannels.Create`) 
 4. parent, par `CheckParent` (invariants plus bas) ;
 5. nom hors de 1 à 100 points de code : `InvalidChannelName` ;
 6. `topic` plus long que `TopicMaxLength` du type : `InvalidChannelTopic` ;
-7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit` (avec `Limit`).
+7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
 
-Puis l'ID est alloué (ou l'ID explicite retenu), le salon ajouté, et un `ChannelCreated` publié.
+`InvalidChannelTopic`, `ChannelBitrateTooHigh` et `InvalidChannelUserLimit` portent la borne du type
+dans `Limit`. Puis l'ID est alloué (ou l'ID explicite retenu), le salon ajouté, et un `ChannelCreated` publié.
 Un refus n'alloue aucun ID.
 
 ### `UpdateChannel(caller, input)`
@@ -711,15 +713,18 @@ Salon de guilde, ordre des refus :
 3. parent, si `ChangeParent` et que la valeur diffère du parent courant : `CheckParent` avec le
    type **après** conversion ;
 4. nom : `InvalidChannelName` ;
-5. `topic` : `InvalidChannelTopic` ;
+5. `topic` trop long : `InvalidChannelTopic` (par REST, le validateur l'a déjà refusé) ; puis `topic`
+   non vide sur un salon vocal : `ChannelTopicNotAllowed` (observé avec une seule valeur, UR-010 ;
+   que tout texte soit refusé est une hypothèse) ;
 6. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
 
 La conversion s'applique d'abord : les autres champs sont jugés et écrits contre le nouveau type.
-Passer à un type sans slowmode remet `RateLimitPerUser` à `0`. Un seul `ChannelUpdated` est publié,
-et seulement si une valeur a changé. Envoyer le type courant, le parent courant ou `null` à un
-salon sans parent ne change rien et ne publie rien.
+Elle garde `RateLimitPerUser` (observé, UR-010). Toute mise à jour acceptée d'un salon de guilde
+publie **un** `ChannelUpdated`, qu'une valeur change ou non (observé, UR-010) : type courant, parent
+courant, `null` sur un salon sans parent ou corps vide compris.
 
-Un DM est rendu tel quel. Un group DM ne prend que `name` (vide = effacé) et `icon` (ADR 0014).
+Un DM est rendu tel quel, sans fait. Un group DM ne prend que `name` (vide = effacé) et `icon`
+(ADR 0014), et ne publie un `ChannelUpdated` que si l'un d'eux change (non observé).
 
 ### Conversion de type : deux lectures
 
@@ -760,9 +765,13 @@ Le lot de `PATCH /guilds/{guild_id}/channels` : vérifié en entier, puis appliq
 l'ordre du tableau. Ordre des refus :
 
 1. guilde : `UnknownGuild`, `MissingAccess` ;
-2. un ID qui n'est pas un salon de cette guilde : `UnknownChannel` ;
-3. plus d'un salon dont le `parent_id` diffère du parent courant : `TooManyParentChanges` ;
-4. invariants de parent du salon qui se déplace ; le refus porte `Index`, l'indice de l'entrée.
+2. plus d'une entrée qui porte un parent : `TooManyParentChanges`. Chacune compte, que sa valeur soit
+   le parent courant ou `null`, qu'elle répète un salon ou nomme un ID inconnu (observé pour le parent
+   courant et le salon répété, UR-009 ; `null` et l'ID inconnu : extrapolation) ;
+3. invariants de parent du salon qui se déplace ; le refus porte `Index`, l'indice de l'entrée.
+
+Une entrée dont l'ID n'est pas un salon de cette guilde est ignorée (observé pour un ID inconnu,
+UR-009 ; salon d'une autre guilde : extrapolation).
 
 Un `ChannelUpdated` par salon dont la position ou le parent diffère réellement après le lot, dans
 l'ordre de première apparition ; un salon cité deux fois reçoit ses entrées dans l'ordre et un
@@ -770,7 +779,7 @@ seul fait. La valeur rendue est le nombre de salons changés.
 
 ### `ListGuildChannels(caller, guildId)` — `FakeDiscordState.cs`
 
-Par ID croissant, pas par position (hypothèse, lot B). `GUILD_CREATE.channels` suit le même ordre.
+Par ID croissant, pas par position (observé, UR-009). `GUILD_CREATE.channels` suit le même ordre.
 
 ## Invariants
 
@@ -793,7 +802,7 @@ Tenus pour tout appelant, seed compris.
 ## `position`
 
 - Une valeur stockée, propre au salon, non unique. Aucune opération ne renumérote un autre salon :
-  ni la création, ni le déplacement, ni la suppression (hypothèse, lot B).
+  ni la création, ni le déplacement, ni la suppression (observé pour le déplacement, UR-009).
 - Défaut à la création (`DefaultPosition`) : `1 + max(position)` parmi les salons de la guilde du
   **même groupe de tri**, toutes catégories confondues ; `0` s'il n'y en a pas.
 - Un déplacement (`parent_id`) ne change que `ParentId`.
@@ -818,7 +827,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | Mutation | Faits, dans l'ordre |
 | --- | --- |
 | création (seed ou `POST`) | `ChannelCreated` |
-| `UpdateChannel` | `ChannelUpdated` si une valeur change |
+| `UpdateChannel` | salon de guilde : toujours un `ChannelUpdated` ; group DM : si une valeur change ; DM : aucun |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
 | suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
@@ -835,7 +844,8 @@ Leur traduction en dispatchs : ADR 0013, § 7, et [`gateway.md`](gateway.md).
 
 `ResolveChannelScope(caller, channelId)` et `ResolveGuildScope(caller, guildId, profile)`
 (`State/RouteScopes.cs`) : lectures sous le verrou, par `GuildAccess`, qui n'écrivent ni ne
-publient rien. Elles rendent `ChannelScope(ChannelId, Schema)` ou l'ID de la guilde. Usage :
+publient rien. Elles rendent `ChannelScope(ChannelId, Schema, IsForumLike)` (faits immuables : un
+forum ou un media ne se convertit jamais) ou l'ID de la guilde. Usage :
 [`rest-pipeline.md`](rest-pipeline.md), « Portée ».
 
 ## Seed des salons
@@ -847,8 +857,9 @@ poignées (`SeededGuild`, `SeededCategory`) :
    `ArgumentOutOfRangeException` ;
 2. ID explicite nul : `ArgumentOutOfRangeException` (`SeedGuard.ValidateId`) ;
 3. options, d'après les traits du type : `Topic` sur un type sans topic, `Nsfw` vrai sur un type
-   sans `nsfw`, `Slowmode` non nul sur un type sans slowmode : `ArgumentException` ; `Topic` trop
-   long, `Slowmode` hors de 0 à 21600, `Position` négative : `ArgumentOutOfRangeException` ;
+   sans `nsfw`, `Slowmode` non nul sur un type sans slowmode ou sur un salon d'annonces (table de
+   l'ADR 0013, § 6, alors que `PATCH` l'applique) : `ArgumentException` ; `Topic` trop long,
+   `Slowmode` hors de 0 à 21600, `Position` négative : `ArgumentOutOfRangeException` ;
 4. `CreateGuildChannel(StateCaller.Fixture, …)` ; un refus d'état devient
    `InvalidOperationException` (`SeedGuard.Unwrap`) : guilde ou catégorie disparue, catégorie ou
    guilde pleine, ID déjà attribué.
@@ -2675,6 +2686,11 @@ Aucun ne change une décision.
   `GuildUpdated` ; l'ADR ne le décrit pas.
 - `default_auto_archive_duration` et `default_thread_rate_limit_per_user` sont acceptés à la
   création comme à la modification.
+- Trois règles de l'ADR 0013 démenties par UR-010 : la conversion vers les annonces garde le slowmode
+  (§ 5 dit remis à zéro) ; un salon d'annonces prend `rate_limit_per_user` (§ 1) ; `ChannelUpdated`
+  est publié même sans changement (§ 7).
+- Deux règles démenties par UR-009 (§ 4) : `40009` compte les entrées qui portent `parent_id` et non
+  les changements ; un ID inconnu du lot est ignoré et ne rend pas `10003`.
 
 ## Écarts entre le code et les ADR 0003, 0004 et 0014
 
@@ -2711,7 +2727,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
-| (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
+| M3-03C | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |

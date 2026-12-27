@@ -140,8 +140,10 @@ public sealed class GuildChannelPositionsTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/channels")]
-    public async Task ModifyGuildChannelPositionsAsync_ParentThatIsAlreadyTheCurrentOne_CountsAsNoParentChangeAndPublishesNothing()
+    [Parity("40009")]
+    public async Task ModifyGuildChannelPositionsAsync_CurrentParentBesideAMove_Returns40009AndChangesNothing()
     {
+        // Observed on Discord, 2026-12-10 (UR-009, step 5): an entry that names its current parent counts too.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");
@@ -151,17 +153,93 @@ public sealed class GuildChannelPositionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        // `inside` names its current parent (not a change), so `other` is the one channel that moves: the batch is accepted.
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [
+                    new GuildChannelPositionProperties(inside.Id) { ParentId = lobby.Id },
+                    new GuildChannelPositionProperties(other.Id) { ParentId = archive.Id },
+                ],
+                cancellationToken: Ct
+            )
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 40009);
+        Assert.Null((await ReadAsync(discord, other.Id)).ParentId);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    [Parity("40009")]
+    public async Task ModifyGuildChannelPositionsAsync_SameChannelTwiceWithTwoParents_Returns40009()
+    {
+        // Observed on Discord, 2026-12-10 (UR-009, step 6).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var archive = guild.Category("Archive");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [
+                    new GuildChannelPositionProperties(general.Id) { ParentId = lobby.Id },
+                    new GuildChannelPositionProperties(general.Id) { ParentId = archive.Id },
+                ],
+                cancellationToken: Ct
+            )
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 40009);
+        Assert.Null((await ReadAsync(discord, general.Id)).ParentId);
+    }
+
+    [Theory]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    [Parity("40009")]
+    [InlineData("""[{"id":"{a}","parent_id":null},{"id":"{b}","parent_id":null}]""")]
+    [InlineData("""[{"id":"{a}","parent_id":null},{"id":"1","parent_id":null}]""")]
+    public async Task SendRequest_PatchWithTwoEntriesCarryingAParent_Returns40009(string template)
+    {
+        // Observed (UR-009): an entry counts for carrying parent_id. That `null` and unknown IDs count too is extrapolated.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var a = guild.TextChannel("a");
+        var b = guild.TextChannel("b");
+        var guildId = discord.State.FindChannel(a.Id)!.GuildId;
+        using var rest = discord.CreateRestClient();
+        var body = template
+            .Replace("{a}", a.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{b}", b.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guildId}/channels", cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 40009);
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    public async Task ModifyGuildChannelPositionsAsync_OneEntryNamingItsCurrentParent_PublishesNothing()
+    {
+        await using var discord = FakeDiscord.Create();
+        var lobby = discord.Seed.Guild("Test").Category("Lobby");
+        var inside = lobby.TextChannel("inside");
+        var guildId = discord.State.FindChannel(inside.Id)!.GuildId!.Value;
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
         await rest.ModifyGuildChannelPositionsAsync(
-            guild.Id,
-            [
-                new GuildChannelPositionProperties(inside.Id) { ParentId = lobby.Id },
-                new GuildChannelPositionProperties(other.Id) { ParentId = archive.Id },
-            ],
+            guildId,
+            [new GuildChannelPositionProperties(inside.Id) { ParentId = lobby.Id }],
             cancellationToken: Ct
         );
 
-        Assert.Equal(other.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]
@@ -169,6 +247,7 @@ public sealed class GuildChannelPositionsTests
     [Parity("40009")]
     public async Task ModifyGuildChannelPositionsAsync_TwoChannelsChangingParent_Returns40009AndChangesNothing()
     {
+        // Observed on Discord, 2026-12-10 (UR-009, step 5).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var archive = guild.Category("Archive");
@@ -222,10 +301,35 @@ public sealed class GuildChannelPositionsTests
             )
         );
 
+        // The codes observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the positions batch.
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "0", "parent_id")).Code); // keyed by the entry's index
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "0", "parent_id")).Code);
         Assert.Equal(1, (await ReadAsync(discord, general.Id)).Position); // nothing of the refused batch was written
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelPositionsAsync_CategoryGivenAParent_Returns50035NoSubcategories()
+    {
+        // The code observed at PATCH /channels/{channel_id} (UR-008, step 2), extrapolated to the positions batch.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var archive = guild.Category("Archive");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [new GuildChannelPositionProperties(archive.Id) { ParentId = lobby.Id }],
+                cancellationToken: Ct
+            )
+        );
+
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", Assert.Single(FieldErrors(exception, "0", "parent_id")).Code);
+        Assert.Null((await ReadAsync(discord, archive.Id)).ParentId);
     }
 
     [Fact]
@@ -253,9 +357,9 @@ public sealed class GuildChannelPositionsTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/channels")]
-    [Parity("10003")]
-    public async Task ModifyGuildChannelPositionsAsync_ChannelOfAnotherGuildOrUnknown_Returns10003AndChangesNothing()
+    public async Task ModifyGuildChannelPositionsAsync_ChannelOfAnotherGuildOrUnknown_IgnoresTheEntry()
     {
+        // Observed on Discord, 2026-12-10 (UR-009, step 5): an unknown ID answers 204. A channel of another guild: extrapolated.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -263,28 +367,20 @@ public sealed class GuildChannelPositionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var otherGuild = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildChannelPositionsAsync(
-                guild.Id,
-                [
-                    new GuildChannelPositionProperties(general.Id) { Position = 9 },
-                    new GuildChannelPositionProperties(elsewhere.Id) { Position = 1 },
-                ],
-                cancellationToken: Ct
-            )
-        );
-        var unknown = await Assert.ThrowsAsync<RestException>(() =>
-            rest.ModifyGuildChannelPositionsAsync(
-                guild.Id,
-                [new GuildChannelPositionProperties(424242) { Position = 1 }],
-                cancellationToken: Ct
-            )
+        await rest.ModifyGuildChannelPositionsAsync(
+            guild.Id,
+            [
+                new GuildChannelPositionProperties(424242) { Position = 2 },
+                new GuildChannelPositionProperties(general.Id) { Position = 9 },
+                new GuildChannelPositionProperties(elsewhere.Id) { Position = 3 },
+            ],
+            cancellationToken: Ct
         );
 
-        AssertError(otherGuild, HttpStatusCode.NotFound, 10003);
-        AssertError(unknown, HttpStatusCode.NotFound, 10003);
-        Assert.Equal(0, (await ReadAsync(discord, general.Id)).Position);
-        Assert.Empty(Drain(subscription));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
+        Assert.Equal(9, (await ReadAsync(discord, general.Id)).Position);
+        Assert.Equal(0, (await ReadAsync(discord, elsewhere.Id)).Position);
+        Assert.Equal(general.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
     }
 
     [Fact]

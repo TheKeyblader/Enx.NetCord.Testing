@@ -98,8 +98,9 @@ public sealed class ModifyChannelTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_ValuesAlreadySet_CommitsNoChange()
+    public async Task ModifyGuildChannelAsync_ValuesAlreadySet_ChangesNothingAndStillAnnouncesEachPatch()
     {
+        // Observed on Discord, 2026-12-10 (UR-010): every accepted PATCH produces a CHANNEL_UPDATE (14 out of 14).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -118,7 +119,7 @@ public sealed class ModifyChannelTests
 
         Assert.Equal("general", Assert.IsType<TextGuildChannel>(unchanged).Name);
         Assert.Equal("general", Assert.IsType<TextGuildChannel>(empty).Name);
-        Assert.Empty(Drain(subscription));
+        Assert.Equal([general.Id, general.Id], Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id));
     }
 
     [Fact]
@@ -386,7 +387,7 @@ public sealed class ModifyChannelTests
     [Parity("50035")]
     [InlineData("""{"name":"%NAME101%"}""", "name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")]
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
-    [InlineData("""{"topic":"%TOPIC1025%"}""", "topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length.")]
+    [InlineData("""{"topic":"%TOPIC1025%"}""", "topic", "BASE_TYPE_MAX_LENGTH", "Must be 1024 or fewer in length.")] // Observed, UR-010.
     [InlineData("""{"topic":5}""", "topic", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
     [InlineData("""{"nsfw":"x"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Observed on Discord, 2026-12-03 (UR-004 § 1).
     [InlineData("""{"nsfw":"yes"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")]
@@ -699,17 +700,16 @@ public sealed class ModifyChannelTests
 
         Assert.Equal(16, json.RootElement.GetProperty("type").GetInt32());
         Assert.Equal("gallery", json.RootElement.GetProperty("name").GetString());
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_TopicAndNsfwOnACategoryOrAVoiceChannel_AreIgnoredWithoutAChange()
+    public async Task ModifyGuildChannelAsync_TopicAndNsfwOnACategory_AreIgnoredAndStillAnnounced()
     {
+        // Observed on Discord, 2026-12-10 (UR-010, step 6): `nsfw` on a category answers 200 and produces a CHANNEL_UPDATE.
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
-        var lobby = guild.Category("Lobby");
-        var voice = guild.VoiceChannel("Voice");
+        var lobby = discord.Seed.Guild("Test").Category("Lobby");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
@@ -723,11 +723,9 @@ public sealed class ModifyChannelTests
             },
             cancellationToken: Ct
         );
-        await rest.ModifyGuildChannelAsync(voice.Id, o => o.Topic = "x", cancellationToken: Ct);
 
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
         var storedCategory = discord.State.FindChannel(lobby.Id)!;
         Assert.Equal((null, false, 0), (storedCategory.Topic, storedCategory.Nsfw, storedCategory.RateLimitPerUser));
-        Assert.Null(discord.State.FindChannel(voice.Id)!.Topic);
     }
 }

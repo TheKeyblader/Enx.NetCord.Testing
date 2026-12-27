@@ -15,7 +15,12 @@ public sealed class RouteScopeStateTests
         var alice = discord.Seed.User("alice");
         var dm = discord.Seed.DMChannel(alice);
         var group = discord.Seed.GroupDMChannel([alice]);
+        var forum = discord.Seed.Guild("Third").ForumChannel("help");
 
+        Assert.Equal(
+            new ChannelScope(forum.Id, ChannelSchema.Guild, IsForumLike: true),
+            discord.State.ResolveChannelScope(StateCaller.Bot, forum.Id).Value
+        );
         Assert.Equal(
             new ChannelScope(general.Id, ChannelSchema.Guild),
             discord.State.ResolveChannelScope(StateCaller.Bot, general.Id).Value

@@ -79,7 +79,6 @@ internal static class ChannelWire
             ParentId = null,
             Position = channel.Position,
             PermissionOverwrites = [],
-            Nsfw = false,
         };
 
     public static ForumChannelResponse ToForum(ChannelSnapshot channel)
@@ -100,7 +99,7 @@ internal static class ChannelWire
             PermissionOverwrites = [],
             Nsfw = channel.Nsfw,
             DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
-            DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser,
+            DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser ?? 0,
             AvailableTags = [],
             DefaultReactionEmoji = null,
             DefaultSortOrder = forum.DefaultSortOrder,

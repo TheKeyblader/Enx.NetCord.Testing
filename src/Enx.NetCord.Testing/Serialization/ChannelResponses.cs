@@ -86,9 +86,10 @@ internal sealed class TextChannelResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DefaultAutoArchiveDuration { get; init; }
 
-    /// <summary>Gets the initial slowmode of new threads.</summary>
+    /// <summary>Gets the initial slowmode of new threads; omitted until it is set (observed, UR-010).</summary>
     [JsonPropertyName("default_thread_rate_limit_per_user")]
-    public required int DefaultThreadRateLimitPerUser { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required int? DefaultThreadRateLimitPerUser { get; init; }
 }
 
 /// <summary>A guild voice (<c>2</c>) or stage (<c>13</c>) channel.</summary>
@@ -161,7 +162,10 @@ internal sealed class VoiceChannelResponse
     public int? VideoQualityMode { get; init; }
 }
 
-/// <summary>A guild category (<c>4</c>).</summary>
+/// <summary>
+/// A guild category (<c>4</c>). It has no <c>nsfw</c>: Discord omits it from the answer to a <c>PATCH</c> (observed, UR-010); its
+/// absence everywhere else is extrapolated.
+/// </summary>
 internal sealed class CategoryChannelResponse
 {
     /// <summary>Gets the channel ID, a snowflake string.</summary>
@@ -195,10 +199,6 @@ internal sealed class CategoryChannelResponse
     /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05), so the list is empty.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
-
-    /// <summary>Gets the age restriction; always <see langword="false"/> for a category.</summary>
-    [JsonPropertyName("nsfw")]
-    public required bool Nsfw { get; init; }
 }
 
 /// <summary>The Discord <c>GuildChannelTagResponse</c>; no tag is modeled before M4-REST-01, so the list that carries it is empty.</summary>

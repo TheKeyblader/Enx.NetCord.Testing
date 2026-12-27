@@ -237,8 +237,9 @@ public sealed class GuildChannelsTests
 
     [Fact]
     [Parity("POST /guilds/{guild_id}/channels")]
-    public async Task CreateGuildChannelAsync_AnnouncementWithSlowmode_IgnoresTheSlowmode()
+    public async Task CreateGuildChannelAsync_AnnouncementWithSlowmode_AppliesTheSlowmode()
     {
+        // A PATCH applies it (observed, UR-010, step 6); the creation is extrapolated.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
@@ -249,7 +250,7 @@ public sealed class GuildChannelsTests
             cancellationToken: Ct
         );
 
-        Assert.Equal(0, Assert.IsType<AnnouncementGuildChannel>(created).Slowmode);
+        Assert.Equal(30, Assert.IsType<AnnouncementGuildChannel>(created).Slowmode);
     }
 
     [Fact]
@@ -308,10 +309,11 @@ public sealed class GuildChannelsTests
             rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = lobby.Id }, cancellationToken: Ct)
         );
 
+        // The codes observed at PATCH /channels/{channel_id} (UR-008), extrapolated to the creation under a parent.
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(otherGuild, "parent_id")).Code);
-        Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(categoryInCategory, "parent_id")).Code);
+        Assert.Equal("CHANNEL_PARENT_INVALID_PARENT", Assert.Single(FieldErrors(categoryInCategory, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_MAX_CHANNELS", Assert.Single(FieldErrors(full, "parent_id")).Code);
         Assert.Equal(before, discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id).Value.Length);
     }
@@ -349,7 +351,6 @@ public sealed class GuildChannelsTests
 
     [Fact]
     [Parity("POST /guilds/{guild_id}/channels")]
-    [Parity("30052")]
     [Parity("50035")]
     public async Task CreateGuildChannelAsync_BoundsOfTheType_AreRefusedWithTheCatalogErrors()
     {
@@ -374,13 +375,14 @@ public sealed class GuildChannelsTests
             )
         );
 
-        AssertError(bitrate, HttpStatusCode.BadRequest, 30052);
-        AssertError(stageBitrate, HttpStatusCode.BadRequest, 30052);
+        // Observed at the PATCH of a channel (UR-010), extrapolated to the creation.
+        Assert.Equal("int32 value should be less than or equal to 96000.", Assert.Single(FieldErrors(bitrate, "bitrate")).Message);
+        Assert.Equal("int32 value should be less than or equal to 64000.", Assert.Single(FieldErrors(stageBitrate, "bitrate")).Message);
         Assert.Equal("NUMBER_TYPE_MAX", Assert.Single(FieldErrors(voiceLimit, "user_limit")).Code);
-        Assert.Equal("Must be between 0 and 1024 in length.", Assert.Single(FieldErrors(topic, "topic")).Message);
+        Assert.Equal("Must be 1024 or fewer in length.", Assert.Single(FieldErrors(topic, "topic")).Message);
         Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
 
-        // The forum topic goes up to 4096; a 5000-character one is refused by the structural validator (the spec's widest bound).
+        // The forum topic goes up to 4096.
         await rest.CreateGuildChannelAsync(
             guild.Id,
             new("f", ChannelType.ForumGuildChannel) { Topic = new string('t', 4096) },
@@ -393,7 +395,7 @@ public sealed class GuildChannelsTests
                 cancellationToken: Ct
             )
         );
-        Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(forumTopic, "topic")).Code);
+        Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(forumTopic, "topic")).Code);
     }
 
     [Fact]

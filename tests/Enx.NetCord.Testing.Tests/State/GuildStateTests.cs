@@ -156,7 +156,7 @@ public sealed class GuildStateTests
             .Value;
 
         Assert.Equal((60, 9), (text.DefaultAutoArchiveDuration, text.DefaultThreadRateLimitPerUser));
-        Assert.Equal((null, 0), (voice.DefaultAutoArchiveDuration, voice.DefaultThreadRateLimitPerUser));
+        Assert.Equal((null, null), (voice.DefaultAutoArchiveDuration, voice.DefaultThreadRateLimitPerUser));
     }
 
     [Fact]
@@ -422,39 +422,42 @@ public sealed class GuildStateTests
     }
 
     [Fact]
-    public void UpdateChannelPositions_ParentChangeIsCountedPerChannelAgainstTheCurrentParent()
+    public void UpdateChannelPositions_EveryEntryCarryingAParentCounts()
     {
         var (state, guild, _) = NewGuildWithBot();
         var lobby = Channel(state, guild.Id, ChannelKind.GuildCategory, "lobby");
         var archive = Channel(state, guild.Id, ChannelKind.GuildCategory, "archive");
         var inside = Channel(state, guild.Id, ChannelKind.GuildText, "inside", lobby.Id);
         var other = Channel(state, guild.Id, ChannelKind.GuildText, "other");
-        var third = Channel(state, guild.Id, ChannelKind.GuildText, "third");
 
-        // One channel named twice with two parents is still one channel changing its parent.
-        var one = state.UpdateChannelPositions(
+        // Observed (UR-009): the same channel named twice, and an entry naming the current parent, each count.
+        var twice = state.UpdateChannelPositions(
             StateCaller.Bot,
             guild.Id,
             [
                 new ChannelPlacement(other.Id, null, Change<ulong?>.To(lobby.Id)),
                 new ChannelPlacement(other.Id, 4, Change<ulong?>.To(archive.Id)),
-                new ChannelPlacement(inside.Id, null, Change<ulong?>.To(lobby.Id)), // the current parent: no change
             ]
         );
-        var two = state.UpdateChannelPositions(
+        var current = state.UpdateChannelPositions(
             StateCaller.Bot,
             guild.Id,
             [
-                new ChannelPlacement(other.Id, null, Change<ulong?>.To(null)),
-                new ChannelPlacement(third.Id, null, Change<ulong?>.To(lobby.Id)),
+                new ChannelPlacement(inside.Id, null, Change<ulong?>.To(lobby.Id)),
+                new ChannelPlacement(other.Id, null, Change<ulong?>.To(archive.Id)),
             ]
         );
+        var one = state.UpdateChannelPositions(
+            StateCaller.Bot,
+            guild.Id,
+            [new ChannelPlacement(other.Id, 4, Change<ulong?>.To(archive.Id)), new ChannelPlacement(inside.Id, 2, default)]
+        );
 
-        Assert.Equal(1, one.Value);
+        Assert.Equal(StateFailureKind.TooManyParentChanges, twice.Failure.Kind);
+        Assert.Equal(StateFailureKind.TooManyParentChanges, current.Failure.Kind);
+        Assert.Equal(2, one.Value);
         var moved = state.FindChannel(other.Id)!;
         Assert.Equal((archive.Id, 4), (moved.ParentId, moved.Position));
-        Assert.Equal(StateFailureKind.TooManyParentChanges, two.Failure.Kind);
-        Assert.Null(state.FindChannel(third.Id)!.ParentId);
     }
 
     [Fact]

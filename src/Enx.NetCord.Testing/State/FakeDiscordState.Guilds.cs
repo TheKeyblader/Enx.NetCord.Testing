@@ -228,18 +228,19 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies the batch of <c>PATCH /guilds/{guild_id}/channels</c> (ADR 0013, § 4): the whole batch is checked before the first
-    /// write, then applied in the order of the array, in one commit. Checks, in order: every channel exists in this guild
-    /// (<see cref="StateFailureKind.UnknownChannel"/>, nothing is written), at most one channel changes its parent
-    /// (<see cref="StateFailureKind.TooManyParentChanges"/>; an entry that names the current parent changes nothing and does not count),
-    /// then the parent invariants of § 2 for the channel that moves. One <see cref="ChannelUpdated"/> is published per channel whose
-    /// position or parent really differs after the batch, by order of first appearance in the array; a channel named twice gets one.
+    /// write, then applied in the order of the array, in one commit. Checks, in order: at most one entry carries a parent
+    /// (<see cref="StateFailureKind.TooManyParentChanges"/>; every such entry counts, whether its value is the current parent,
+    /// <see langword="null"/>, repeated on the same channel or given to an unknown ID), then the parent invariants of § 2 for the
+    /// channel that moves. An entry whose ID is not a channel of this guild is ignored. One <see cref="ChannelUpdated"/> is published
+    /// per channel whose position or parent really differs after the batch, by order of first appearance in the array; a channel
+    /// named twice gets one.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="placements">The entries, in order.</param>
     /// <returns>
     /// The number of channels whose place changed, <see cref="StateFailureKind.UnknownGuild"/>/<see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.TooManyParentChanges"/>, or a parent refusal
+    /// <see cref="StateFailureKind.TooManyParentChanges"/>, or a parent refusal
     /// (<see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>).
     /// </returns>
@@ -256,20 +257,7 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            foreach (var entry in entries)
-            {
-                if (!_channels.TryGetValue(entry.ChannelId, out var channel) || channel.GuildId != guild.Id)
-                {
-                    return new StateFailure(StateFailureKind.UnknownChannel, entry.ChannelId);
-                }
-            }
-
-            var moved = entries
-                .Where(entry => entry.Parent.IsSet && entry.Parent.Value != _channels[entry.ChannelId].ParentId)
-                .Select(entry => entry.ChannelId)
-                .Distinct()
-                .ToList();
-            if (moved.Count > 1)
+            if (entries.Count(entry => entry.Parent.IsSet) > 1)
             {
                 return new StateFailure(StateFailureKind.TooManyParentChanges, guild.Id);
             }
@@ -277,9 +265,9 @@ internal sealed partial class FakeDiscordState
             for (var index = 0; index < entries.Length; index++)
             {
                 var entry = entries[index];
-                var channel = _channels[entry.ChannelId];
                 if (
-                    entry.Parent.IsSet
+                    FindGuildChannel(entry.ChannelId) is { } channel
+                    && entry.Parent.IsSet
                     && entry.Parent.Value != channel.ParentId
                     && entry.Parent.Value is { } parentId
                     && CheckParent(guild, channel.Kind, parentId) is { } parentFailure
@@ -293,7 +281,11 @@ internal sealed partial class FakeDiscordState
             var order = new List<ulong>();
             foreach (var entry in entries)
             {
-                var channel = _channels[entry.ChannelId];
+                if (FindGuildChannel(entry.ChannelId) is not { } channel)
+                {
+                    continue; // observed: an unknown ID is ignored (UR-009)
+                }
+
                 if (before.TryAdd(channel.Id, (channel.Position, channel.ParentId)))
                 {
                     order.Add(channel.Id);
@@ -322,6 +314,9 @@ internal sealed partial class FakeDiscordState
             }
 
             return changed;
+
+            ChannelEntity? FindGuildChannel(ulong channelId) =>
+                _channels.TryGetValue(channelId, out var channel) && channel.GuildId == guild.Id ? channel : null;
         }
     }
 }

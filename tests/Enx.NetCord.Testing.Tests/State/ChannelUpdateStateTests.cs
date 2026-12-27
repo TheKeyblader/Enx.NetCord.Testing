@@ -53,11 +53,11 @@ public sealed class ChannelUpdateStateTests
 
         state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(lobby.Id, ChangeParent: true));
 
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))); // announced without a change (UR-010)
     }
 
     [Fact]
-    public void UpdateChannel_FullCategoryAndSameParent_IsAcceptedWithoutAChange()
+    public void UpdateChannel_FullCategoryAndSameParent_IsAccepted()
     {
         var (state, guild) = NewGuild();
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
@@ -73,7 +73,7 @@ public sealed class ChannelUpdateStateTests
         );
 
         Assert.True(result.IsSuccess);
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
@@ -156,12 +156,11 @@ public sealed class ChannelUpdateStateTests
             .Value;
         using var subscription = state.SubscribeGateway();
 
-        var result = state
-            .UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, Type: 5, Name: "news", RateLimitPerUser: 10))
-            .Value;
+        var result = state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, Type: 5, Name: "news")).Value;
 
+        // The conversion keeps the slowmode (observed, UR-010, step 1).
         Assert.Equal(
-            (general.Id, ChannelKind.GuildAnnouncement, "news", "hi", 0),
+            (general.Id, ChannelKind.GuildAnnouncement, "news", "hi", 30),
             (result.Id, result.Kind, result.Name, result.Topic, result.RateLimitPerUser)
         );
         Assert.Equal(ChannelKind.GuildAnnouncement, state.FindChannel(general.Id)!.Kind);
@@ -332,7 +331,7 @@ public sealed class ChannelUpdateStateTests
     }
 
     [Fact]
-    public void UpdateChannel_SameVoiceValues_PublishNothing()
+    public void UpdateChannel_SameVoiceValues_StillPublishOneChannelUpdated()
     {
         var (state, guild) = NewGuild();
         var voice = Create(state, guild.Id, ChannelKind.GuildVoice, "voice");
@@ -340,7 +339,7 @@ public sealed class ChannelUpdateStateTests
 
         state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(voice.Id, Bitrate: 64000, UserLimit: 0, ChangeRtcRegion: true));
 
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
@@ -388,7 +387,7 @@ public sealed class ChannelUpdateStateTests
             .Value;
 
         Assert.Equal((4320, 15), (textResult.DefaultAutoArchiveDuration, textResult.DefaultThreadRateLimitPerUser));
-        Assert.Equal((null, 0), (voiceResult.DefaultAutoArchiveDuration, voiceResult.DefaultThreadRateLimitPerUser));
+        Assert.Equal((null, null), (voiceResult.DefaultAutoArchiveDuration, voiceResult.DefaultThreadRateLimitPerUser));
     }
 
     [Fact]

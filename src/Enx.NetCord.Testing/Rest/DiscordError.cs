@@ -237,8 +237,9 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 50034, "You can only bulk delete messages that are under 14 days old.");
 
     /// <summary>
-    /// 400 with code 30052: the bitrate of a voice or stage channel exceeds what the channel type allows. The code and message are
-    /// documented; the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 30052, "Bitrate is too high for channel of this type". The code and message are documented; the HTTP status is not.
+    /// No route of the fake produces it (a bitrate above the maximum is <see cref="InvalidChannelBitrate"/>, observed, UR-010): a test
+    /// can inject it.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError BitrateTooHigh() => new(HttpStatusCode.BadRequest, 30052, "Bitrate is too high for channel of this type");
@@ -252,9 +253,9 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 30013, "Maximum number of guild channels reached (500)");
 
     /// <summary>
-    /// 400 with code 40009: more than one channel of a <c>PATCH /guilds/{guild_id}/channels</c> changes its parent. The code, the message
-    /// and the status are documented (<c>guild.mdx</c>: "fails with a <c>400</c> response and error code <c>40009</c>"); only what counts as
-    /// "changing" the parent is a hypothesis (see <c>docs/parity/errors.md</c>).
+    /// 400 with code 40009: more than one entry of a <c>PATCH /guilds/{guild_id}/channels</c> carries a <c>parent_id</c>. The code, the
+    /// message and the status are documented (<c>guild.mdx</c>: "fails with a <c>400</c> response and error code <c>40009</c>"); that an
+    /// entry counts even when it names its current parent was observed on Discord (UR-009).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError OnlyOneParentChange() =>
@@ -314,8 +315,8 @@ internal sealed class DiscordError
 
     /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
-    /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; the same
-    /// rule is assumed at creation, E12 of ADR 0005, amendment 05C). The only writer of the second code.
+    /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5, and at
+    /// creation, UR-004, 12.a). The only writer of the second code.
     /// </summary>
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the name.</param>
@@ -344,25 +345,28 @@ internal sealed class DiscordError
         return InvalidFormBody(errors);
     }
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. The field code and message are hypotheses (the message is reported by a third party).</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. Observed on Discord for <c>PATCH /channels/{channel_id}</c>
+    /// (UR-004, UR-008); at the creation under a parent and in the positions batch, extrapolated.
+    /// </summary>
     /// <param name="index">The index of the offending entry of a batch (<c>PATCH /guilds/{guild_id}/channels</c>), or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidChannelParent(int? index = null) =>
         InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Category does not exist"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent exists but is not a category. The field code and message are hypotheses.</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent exists but is not a category. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelParentNotCategory(int? index = null) =>
         InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_TYPE", "Not a category"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the channel is a category, which cannot have a parent. The field code and message are hypotheses.</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the channel is a category, which cannot have a parent. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelCannotHaveParent(int? index = null) =>
-        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"));
+        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_PARENT", "Categories cannot have subcategories"));
 
-    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the category already holds 50 channels (documented limit; field code and message are hypotheses).</summary>
+    /// <summary>400 <c>50035</c> on <c>parent_id</c>: the category already holds 50 channels. Observed on Discord (UR-008).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
     public static DiscordError ChannelParentFull(int? index = null) =>
@@ -374,12 +378,42 @@ internal sealed class DiscordError
     private static string ParentPath(int? index) =>
         index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
 
-    /// <summary>400 <c>50035</c> on <c>topic</c>: longer than the 1024 characters of a channel that is not a forum or media channel. The form is a hypothesis.</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on <c>topic</c>: longer than the channel type allows, the answer the structural validator of a route gives first
+    /// (1024 outside forum and media channels: observed, UR-010).
+    /// </summary>
+    /// <param name="limit">The maximum of the channel type.</param>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelTopic() =>
-        InvalidFormBody(new FormErrors().Add("topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length."));
+    public static DiscordError InvalidChannelTopic(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "topic",
+                "BASE_TYPE_MAX_LENGTH",
+                $"Must be {limit.ToString(CultureInfo.InvariantCulture)} or fewer in length."
+            )
+        );
 
-    /// <summary>400 <c>50035</c> on <c>user_limit</c>: above what the voice (99) or stage (10000) channel allows. The form is a hypothesis.</summary>
+    /// <summary>400 <c>50035</c> on <c>topic</c>: a text given to a voice channel. Observed with one value (UR-010); the rule is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ChannelTopicNotAllowed() =>
+        InvalidFormBody(new FormErrors().Add("topic", "CHANNEL_TOPIC_INVALID", "Field contains at least one word that is not allowed."));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>bitrate</c>: above what the voice (96000) or stage (64000) channel allows. Observed on a voice channel
+    /// (UR-010); the stage channel and the creation are extrapolated.
+    /// </summary>
+    /// <param name="limit">The maximum of the channel type.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidChannelBitrate(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "bitrate",
+                "NUMBER_TYPE_MAX",
+                $"int32 value should be less than or equal to {limit.ToString(CultureInfo.InvariantCulture)}."
+            )
+        );
+
+    /// <summary>400 <c>50035</c> on <c>user_limit</c>: above what the voice (99) or stage (10000) channel allows. Observed on a voice channel (UR-010).</summary>
     /// <param name="limit">The maximum of the channel type.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidChannelUserLimit(int limit) =>
@@ -630,9 +664,10 @@ internal sealed class DiscordError
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),
             StateFailureKind.ChannelParentFull => ChannelParentFull(failure.Index),
             StateFailureKind.InvalidChannelName => InvalidFormBody(AddEmptyChannelName(new FormErrors(), "name")),
-            StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(),
+            StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(failure.Limit),
+            StateFailureKind.ChannelTopicNotAllowed => ChannelTopicNotAllowed(),
             StateFailureKind.InvalidChannelUserLimit => InvalidChannelUserLimit(failure.Limit),
-            StateFailureKind.ChannelBitrateTooHigh => BitrateTooHigh(),
+            StateFailureKind.ChannelBitrateTooHigh => InvalidChannelBitrate(failure.Limit),
             StateFailureKind.MaxGuildChannels => MaxGuildChannels(),
             StateFailureKind.TooManyParentChanges => OnlyOneParentChange(),
             StateFailureKind.InvalidGuildChannelReference => InvalidGuildChannelReference(

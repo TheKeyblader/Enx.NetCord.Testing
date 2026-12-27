@@ -129,7 +129,7 @@ public sealed class ModifyChannelParentTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_CurrentParentOrNullWithoutParent_ChangesNothingAndPublishesNothing()
+    public async Task ModifyGuildChannelAsync_CurrentParentOrNullWithoutParent_ChangesNothing()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -145,7 +145,7 @@ public sealed class ModifyChannelParentTests
             Ct
         );
 
-        Assert.Empty(Drain(subscription));
+        Assert.Equal([inside.Id, outside.Id], Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id));
         Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("parent_id").ValueKind);
         Assert.Equal(lobby.Id, await ReadParentAsync(rest, inside.Id));
         Assert.Null(await ReadParentAsync(rest, outside.Id));
@@ -163,7 +163,7 @@ public sealed class ModifyChannelParentTests
 
         await rest.ModifyGuildChannelAsync(children[0], o => o.ParentId = lobby.Id, cancellationToken: Ct);
 
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
@@ -197,6 +197,7 @@ public sealed class ModifyChannelParentTests
     [Parity("50035")]
     public async Task ModifyGuildChannelAsync_ParentThatDoesNotExist_Returns50035AndChangesNothing()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 1).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -243,6 +244,7 @@ public sealed class ModifyChannelParentTests
     [Parity("50035")]
     public async Task ModifyGuildChannelAsync_ParentThatIsNotACategory_Returns50035NotACategory()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 1).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -263,6 +265,7 @@ public sealed class ModifyChannelParentTests
     [Parity("50035")]
     public async Task ModifyGuildChannelAsync_CategoryGivenACategoryParent_Returns50035NoSubcategories()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 2), and again on 2026-12-27.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");
@@ -274,7 +277,7 @@ public sealed class ModifyChannelParentTests
         );
 
         var error = Assert.Single(FieldErrors(exception, "parent_id"));
-        Assert.Equal(("CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"), (error.Code, error.Message));
+        Assert.Equal(("CHANNEL_PARENT_INVALID_PARENT", "Categories cannot have subcategories"), (error.Code, error.Message));
         Assert.Null(discord.State.FindChannel(archive.Id)!.ParentId);
     }
 
@@ -302,6 +305,7 @@ public sealed class ModifyChannelParentTests
     [Parity("50035")]
     public async Task ModifyGuildChannelAsync_FullCategory_Returns50035MaximumReached()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 3).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");

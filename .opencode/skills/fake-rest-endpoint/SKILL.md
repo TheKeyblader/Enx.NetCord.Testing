@@ -48,7 +48,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   champ de famille déclaré dans le même fichier) qui prend un `StateCaller` : elle résout par `GuildAccess`,
   **vérifie tout avant la première écriture** (un refus ne consomme pas le générateur d'IDs), applique la
   mutation sous le verrou, publie un fait (`StateChange`) que la Gateway traduit. Une mutation effective
-  publie au moins un fait ; une mutation sans effet (valeur égale à l'état courant) n'en publie aucun. Un fait
+  publie au moins un fait ; une mutation sans effet (valeur égale à l'état courant) n'en publie aucun, **sauf
+  quand Discord annonce la requête elle-même** : tout `PATCH` accepté d'un salon de guilde publie son
+  `ChannelUpdated` (observé, UR-010), ce qui ne s'étend pas aux autres ressources sans observation. Un fait
   qui n'a de sens que pour une famille vit avec elle (`State/<Famille>.cs`), pas dans `StateChange.cs`.
 - **Salon privé sans le bot** (`ChannelEntity.BotAbsent`) : un **nouveau fait lié à un salon** s'ajoute à
   `IsBotAbsentChannelFactUnderLock` (`FakeDiscordState.GatewayContext.cs`), sinon la Gateway l'envoie au bot ; une
@@ -114,9 +116,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Une valeur que tout lecteur doit rendre pareil se résout **dans l'état**, jamais par un repli (`?? _botId`)
   dans un `*Wire` ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou.
 - **Lot validé en entier puis appliqué** (`PATCH …/channels`, `PATCH …/roles`) : contrôler tous les éléments
-  (existence), puis la règle de lot (`40009`…), puis les invariants par élément, **puis** écrire dans l'ordre du
-  tableau ; publier un fait par objet **réellement** différent après le lot (comparer avant/après), pas un par
-  entrée. Un refus d'état qui vise l'entrée N porte `StateFailure.Index` (`failure with { Index = i }`) et la
+  (existence, quand la route la refuse : `PATCH …/channels` **ignore** un ID inconnu), puis la règle de lot
+  (`40009`, comptée sur les entrées reçues et non sur les changements), puis les invariants par élément,
+  **puis** écrire dans l'ordre du tableau ; publier un fait par objet **réellement** différent après le lot
+  (comparer avant/après), pas un par entrée. Un refus d'état qui vise l'entrée N porte `StateFailure.Index` (`failure with { Index = i }`) et la
   fabrique prend `int? index` pour écrire `N.parent_id`.
 - Corps racine tableau : `request.Body.TryParseJson` (`50109`), racine non tableau ⇒ `AddBadType(errors, "",
   "array")`, puis une `errors.Scope("<indice>")` par élément (chemins `0.id`, `1.position`).

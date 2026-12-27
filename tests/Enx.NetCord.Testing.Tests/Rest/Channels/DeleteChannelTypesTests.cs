@@ -34,12 +34,16 @@ public sealed class DeleteChannelTypesTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("CHANNEL_DELETE")]
     public async Task DeleteChannelAsync_Category_PublishesAChannelUpdatedPerChildThenChannelDeleted()
     {
+        // Observed on Discord, 2026-12-06 (UR-008, step 4): the children first, without parent and at their position.
         await using var discord = FakeDiscord.Create();
         var lobby = discord.Seed.Guild("Test").Category("Lobby");
         var general = lobby.TextChannel("general");
         var forum = lobby.ForumChannel("Forum");
+        var positions = (discord.State.FindChannel(general.Id)!.Position, discord.State.FindChannel(forum.Id)!.Position);
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
@@ -50,15 +54,34 @@ public sealed class DeleteChannelTypesTests
             change =>
             {
                 var updated = Assert.IsType<ChannelUpdated>(change);
-                Assert.Equal((general.Id, null), (updated.Channel.Id, updated.Channel.ParentId));
+                Assert.Equal((general.Id, null, positions.Item1), (updated.Channel.Id, updated.Channel.ParentId, updated.Channel.Position));
             },
             change =>
             {
                 var updated = Assert.IsType<ChannelUpdated>(change);
-                Assert.Equal((forum.Id, null), (updated.Channel.Id, updated.Channel.ParentId));
+                Assert.Equal((forum.Id, null, positions.Item2), (updated.Channel.Id, updated.Channel.ParentId, updated.Channel.Position));
             },
             change => Assert.Equal(lobby.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id)
         );
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}")]
+    [Parity("CHANNEL_DELETE")]
+    public async Task DeleteChannelAsync_ChannelWithMessages_PublishesChannelDeletedAndNoMessageDeletion()
+    {
+        // Observed on Discord, 2026-12-06 (UR-008, step 5): neither MESSAGE_DELETE nor MESSAGE_DELETE_BULK.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var alice = discord.Seed.User("alice");
+        general.Message("one", alice);
+        general.Message("two", alice);
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.DeleteChannelAsync(general.Id, cancellationToken: Ct);
+
+        Assert.Equal(general.Id, Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription))).Channel.Id);
     }
 
     [Fact]
