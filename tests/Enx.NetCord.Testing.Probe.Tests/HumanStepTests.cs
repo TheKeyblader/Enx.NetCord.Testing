@@ -348,6 +348,41 @@ public sealed class HumanStepTests
     }
 
     [Fact]
+    public void WriterConsole_Discard_DecidesOnlyOnReadsWhoseThreadRuns()
+    {
+        // Many lines: without the wait for the thread, each read has its own chance to be judged before it runs.
+        const int Lines = 100;
+        var left = Lines;
+        using var nothingMore = new ManualResetEventSlim();
+        var statuses = new List<TaskStatus>();
+        var console = new WriterConsole(
+            TextWriter.Null,
+            () =>
+            {
+                if (Interlocked.Decrement(ref left) >= 0)
+                {
+                    return "typed";
+                }
+
+                nothingMore.Wait(TestWait.Guard);
+                return null;
+            },
+            read =>
+            {
+                statuses.Add(read.Status);
+                return statuses.Count <= Lines && read.Wait(TestWait.Guard);
+            }
+        );
+
+        console.DiscardTypedLines();
+        nothingMore.Set();
+
+        Assert.Null(console.ReadLine("confirm? "));
+        Assert.Equal(Lines + 1, statuses.Count);
+        Assert.DoesNotContain(statuses, status => status is TaskStatus.WaitingForActivation or TaskStatus.WaitingToRun);
+    }
+
+    [Fact]
     public void WriterConsole_DiscardAtTheEndOfTheInput_ReturnsAndTheEndStays()
     {
         var console = new WriterConsole(TextWriter.Null, () => null);
