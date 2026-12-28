@@ -289,6 +289,29 @@ public sealed class SeedMessageStickersTests
     }
 
     [Fact]
+    public async Task Message_RefusedStickerPinnedInAFullChannel_ReportsTheStickerAndWritesNothing()
+    {
+        var generator = new ScriptedGenerator(new DefaultSnowflakeGenerator().Next);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { SnowflakeGenerator = generator });
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        for (var i = 0; i < FakeDiscordState.MaxPinsPerChannel; i++)
+        {
+            general.Message($"pinned {i}", alice, options: new() { Pinned = true });
+        }
+
+        var (calls, change) = (generator.Calls, discord.State.TakeProjection().LastChangeNumber);
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            general.Message("one too many", alice, options: new() { Pinned = true, StickerIds = [4242] })
+        );
+
+        Assert.Equal(RefusedMessage(4242, general.Id), exception.Message);
+        Assert.Equal((calls, change), (generator.Calls, discord.State.TakeProjection().LastChangeNumber));
+    }
+
+    [Fact]
     [Parity(Route)]
     public async Task Message_StickersWithPinnedReplyAndComponentsOfTheBot_KeepsAll()
     {

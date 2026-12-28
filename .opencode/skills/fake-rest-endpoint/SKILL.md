@@ -131,9 +131,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   de repli sur `object` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Écrire »).
 - Réponse 201 : `RestResult.Json(HttpStatusCode.Created, dto, typeInfo)` (`RestResult.Ok` est 200).
 - Conformité stricte : une propriété **requise** nullable de la spec (`icon`, `description`…) s'écrit `null`
-  (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media) n'est pas dans
-  l'énumération de la spec : un scénario de conformité ne peut pas valider sa réponse, le couvrir dans les tests
-  du fake (salon semé).
+  (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media), documenté mais absent
+  de `ChannelTypes` dans la spec, n'a pas encore de scénario : un scénario qui le rend exige une entrée `EnumValue`
+  dans `ContractExceptions` (voir « Sondage, forward… ») ; en attendant, il est couvert par les tests du fake (salon
+  semé).
 - Pièges NetCord : `GetGuildAsync` écrit `?with_counts=True`/`False` (lire sans tenir compte de la casse) ; un
   JPEG part en `data:image/jpg;base64,` (`ImageData.TryGetHash` accepte les deux, ne rien normaliser dans un
   validateur) ; `GuildOptions`/`GuildChannelProperties` n'envoient jamais `null` ; `ForumLayoutType` :

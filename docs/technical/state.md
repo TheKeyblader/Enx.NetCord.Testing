@@ -2351,11 +2351,9 @@ dans l'ordre d'ajout, avec la même coupure par les erreurs de conversion que `R
 | NetCord lève à l'écriture | « The components could not be written by NetCord: {message}. » |
 | structure refusée | « The components are not a structure Discord accepts: {path}: {code} ({message}); … » (toutes les erreurs, dans l'ordre du lecteur ; pas de point final) |
 
-**`SeedGuard.CreateMessage`** : `content` nul, `ValidateId(id)`, `ReplyTo` nul (0), `SeedComponents.Read`
-(arguments), puis `ThrowIfDisposed`, puis `CreateMessageInput(…, Pinned, Flags: flags, Components: components)`
-(complété pour une réponse, ci-dessous) et `CreateMessage(StateCaller.Fixture, …)`. Les refus de l'état (salon ou
-auteur inconnu, cible d'une réponse, ID attribué, 250 pins, non participant) restent des `InvalidOperationException` et
-viennent **après** : des composants refusés dans un salon inconnu lèvent `ArgumentException`.
+**Dans `SeedGuard.CreateMessage`**, `SeedComponents.Read` passe avec les contrôles d'arguments, **avant** tout refus de
+l'état : des composants refusés dans un salon inconnu lèvent `ArgumentException`. L'ordre complet est dans « Stickers
+d'un message seedé ».
 
 **État** (aucun fait, aucun `StateFailureKind` de plus ; `CreateMessage` ne rejuge pas les composants, la route et le
 seed les ont lus avant) :
