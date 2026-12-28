@@ -2449,7 +2449,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. `PATCH /guilds/$G1/roles` avec `[{<inconnu>, 1}, {<rôle au-dessus du bot>, 2}]`, puis dans l'ordre inverse ;
   7. sans `MANAGE_ROLES` : le même lot avec un seul rôle connu ;
   8. `PATCH /guilds/$G1/channels` : `position` seule sur un salon que le bot ne voit pas, avec puis sans `MANAGE_CHANNELS` ; `lock_permissions` sans `MANAGE_ROLES` ;
-  9. ajouter à un rôle un bit que le bot n'a pas ; `PUT /channels/$CH1/permissions/<rôle>` avec `MANAGE_ROLES` dans `allow` ;
+  9. ajouter à un rôle un bit que le bot n'a pas ; `PUT /channels/$CH1/permissions/<rôle>` avec `MANAGE_ROLES` dans `allow` (le même `PUT` quand le bot a déjà un overwrite `MANAGE_ROLES` dans le salon : voir UR-209, étape 3) ;
   10. sans `CREATE_INSTANT_INVITE` : `PUT /guilds/$G1/members/<id>` avec un `access_token` invalide ;
   11. salon vocal vu sans `CONNECT` : `GET /guilds/$G1/channels`, `GET /channels/<vocal>`, `GET /channels/<vocal>/messages` ;
   12. sans `MANAGE_WEBHOOKS` : `PATCH`, `DELETE` puis `GET /webhooks/<webhook du bot>` ;
@@ -2707,6 +2707,39 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `thread_name` sans `applied_tags` dans un forum à `REQUIRE_TAG` ; puis avec un tag inconnu ; puis avec un tag `moderated`.
 - **Résultat attendu** : 1 ⇒ fil désarchivé ; 2 ⇒ 404 `10008` ; 3 ⇒ `owner_id` est l'ID du webhook ; 4 ⇒ 400 `40067`, 400 `10087`, puis 200 avec le tag appliqué.
 - **Si différent** : `ExecuteWebhook`, T27.
+- **Réponse** : _(à remplir)_
+
+### UR-209 — Permissions d'un salon : ce que le bot peut y accorder (`test-manuel`, complète UR-192 et UR-193)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-01)
+- **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 5 ; hypothèses HO1 à HO5 de [`rest-validation.md`](technical/rest-validation.md)
+- **Concerne** : `PUT /channels/{channel_id}/permissions/{overwrite_id}`, `PATCH /channels/{channel_id}` ; `50013` ; M4-REST-05C
+- **Hypothèse** : seuls les bits ajoutés à ce que l'overwrite porte déjà sont jugés ; le bot peut accorder ce qu'il a dans la guilde **ou** dans la catégorie parente ; un overwrite du salon qui lui donne `MANAGE_ROLES` lève toute limite (documenté), que cet overwrite vise le bot, un de ses rôles ou `@everyone` (supposé).
+- **Procédure** (bot non administrateur, avec `MANAGE_ROLES`) :
+  1. Sans `MANAGE_MESSAGES`, sur un overwrite existant qui le refuse déjà : `PUT` du même overwrite avec `SEND_MESSAGES` accordé en plus.
+  2. La catégorie refuse au bot un bit qu'il a dans la guilde : `PUT` qui accorde ce bit sur un salon enfant.
+  3. Un overwrite du salon accorde `MANAGE_ROLES` à un rôle du bot : `PUT` d'un bit que le bot n'a pas, puis du bit `MANAGE_ROLES`. Refaire le second à la **création** d'un salon.
+  4. `PATCH` qui déplace le salon vers une catégorie accordant un bit au bot, et pose ce bit dans le même corps.
+  5. `PATCH` d'une liste avec un bit interdit puis une cible inconnue ; puis d'une liste qui cite deux fois la même cible.
+- **Résultat attendu** : 1, 2 et 4 ⇒ accepté ; 3 ⇒ 204 deux fois, puis 403 `50013` à la création ; 5 ⇒ 403 `50013`, puis 200 avec la dernière entrée.
+- **Si différent** : « Overwrites (05C) » de [`state.md`](technical/state.md).
+- **Réponse** : _(à remplir)_
+
+### UR-210 — Mentions sans `MENTION_EVERYONE`, op 4 et events réservés (`test-manuel`)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-01)
+- **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 2 et § 7 ; HM1 à HM4, HG1 à HG4
+- **Concerne** : routes de messages, exécution d'un webhook, réponses d'interaction ; `op 4`, `GUILD_BAN_*`, `INVITE_*` ; M1-REST-03C, PAR-PERM-02, PAR-PERM-04, M4-REST-05E
+- **Hypothèse / décision** : sans `MENTION_EVERYONE`, le message part sans erreur, mais ne mentionne ni `@everyone` ni un rôle non mentionnable. La permission est celle du bot, du bot créateur pour un webhook entrant, et l'`app_permissions` pour une interaction (ce dernier cas ne vient que du changelog de 2022).
+- **Procédure** :
+  1. Bot sans `MENTION_EVERYONE` : envoyer `@everyone` et un rôle non mentionnable ; puis éditer un message pour les y ajouter.
+  2. Même contenu par un webhook créé par le bot, puis par un webhook créé par un utilisateur.
+  3. Même bot : réponse d'interaction avec `allowed_mentions.parse: ["everyone"]`.
+  4. Op 4 vers un salon vocal plein, sans puis avec `MOVE_MEMBERS` ; op 4 sans `CONNECT`.
+  5. Bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` pendant qu'un tiers bannit ; sans `MANAGE_CHANNELS` pendant qu'un tiers crée une invitation.
+  6. `PATCH` d'un membre vers un salon vocal plein, bot avec `MOVE_MEMBERS` et `CONNECT`.
+- **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ filtré, puis tout retenu ; 3 ⇒ `mention_everyone` faux ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
+- **Si différent** : « Permissions de mention » et « Gateway (05E) » de [`state.md`](technical/state.md).
 - **Réponse** : _(à remplir)_
 
 ## Traités
