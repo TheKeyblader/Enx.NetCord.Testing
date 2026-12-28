@@ -2738,7 +2738,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Membre en vocal : rendre muet quand `MUTE_MEMBERS` n'est refusé au bot que dans ce salon ; puis, avec `MUTE_MEMBERS` mais sans `CONNECT` dans ce salon.
   6. Déplacer un membre quand `MOVE_MEMBERS` n'est refusé au bot que dans le salon de départ.
   7. `PATCH /guilds/{guild_id}/channels` avec le `parent_id` actuel et `lock_permissions: true`, sans puis avec `MANAGE_ROLES`.
-- **Résultat attendu (fake)** : 1 ⇒ 204 deux fois ; 2 ⇒ liste vide, rien n'est copié ; 3 ⇒ 403 `50003` deux fois ; 4 ⇒ `app_permissions` reflète l'overwrite ; 5 ⇒ 403 `50013`, puis succès ; 6 ⇒ membre déplacé ; 7 ⇒ 403 `50013`, puis 204 avec une liste inchangée.
+- **Résultat attendu (fake)** : 1 ⇒ 204 deux fois ; 2 ⇒ liste vide, rien n'est copié ; 3 ⇒ 403 `50003` deux fois ; 4 ⇒ `app_permissions` reflète l'overwrite ; 5 ⇒ 403 `50013` deux fois (sans `CONNECT`, les autres permissions du salon vocal tombent, `permissions.mdx`) ; 6 ⇒ membre déplacé ; 7 ⇒ 403 `50013`, puis 204 avec une liste inchangée.
 - **Si différent** : `State/FakeDiscordState.Overwrites.cs`, `CheckMemberUpdateUnderLock` et leurs tests.
 - **Réponse** : _(à remplir)_
 
