@@ -761,7 +761,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `safety_signals.communication_disabled_until.range.gte` sur un membre en timeout ; les trois autres signaux.
   5. Lire la réponse brute ; noter `join_source_type` du bot et d'un humain.
   6. Envoyer des corps invalides (horodatage chaîne, `and_query: []`, curseur sans `user_id`).
-- **Résultat attendu** : celui des hypothèses 1 à 6.
+  7. (ajout M4-REST-05B) `{"limit":2}` avec un bot sans aucune permission. Le fake n'en exige pas, aucune source n'en documentant.
+- **Résultat attendu** : celui des hypothèses 1 à 6 ; 7 ⇒ 200.
 - **Si différent** : corriger `State/MemberSearch.cs`, `FakeDiscordState.Members.cs`,
   `MemberSearchValidators.cs`, `MemberWire.cs`, `rest.md`, `errors.md` et les tests.
 - **Réponse** : _(à remplir)_
@@ -2586,6 +2587,125 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Sans `VIEW_CHANNEL` sur le salon d'un webhook créé par le bot : `GET`, puis `PATCH /webhooks/{webhook_id}`.
 - **Résultat attendu (fake)** : 1 ⇒ 403 `50013` ; 2 et 3 ⇒ 403 `50013`, puis 204 ; 4 ⇒ 403 `50013` ; 5 ⇒ 400 `10014`, puis 204 ; 6 ⇒ 403 `50013`, avant `50024` ; 7 ⇒ à relever (le changelog du 2022 exige `VIEW_CHANNEL` : 403 attendu de Discord).
 - **Si différent** : `FakeDiscordState.Reactions.cs`, `FakeDiscordState.Webhooks.cs` et leurs tests.
+- **Réponse** : _(à remplir)_
+
+### UR-201 — Permissions sur les membres : champs du `PATCH`, hiérarchie, bans (`test-manuel`, complète UR-192)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-05B (`c248b6b`) ; ADR 0019 § 4 (H4, H13)
+- **Concerne** : `PATCH /guilds/{guild_id}/members/{user_id}`, `PUT`/`DELETE …/members/{user_id}/roles/{role_id}`, `PUT …/bans/{user_id}`, `POST …/bulk-ban`, `PATCH …/roles` ; `50013` ; `MemberPermissionTests`, `BanPermissionTests`, `RolePermissionTests`
+- **Hypothèse** : un champ envoyé sans changement exige sa permission ; le bot ne peut agir que sur un membre dont le plus haut rôle est sous le sien, administrateur ou non ; il ne se renomme pas par son propre ID ; à position égale, le rôle au plus petit ID est le plus haut.
+- **Procédure** : bot sans `ADMINISTRATOR`, avec les permissions voulues sauf celle qui est testée ; `$Haut` = membre qui porte un rôle au-dessus du bot. Pour 7, n'employer qu'un compte de test, car le ban réussirait si l'hypothèse est fausse.
+  1. Renvoyer le pseudo actuel d'un membre, sans `MANAGE_NICKNAMES`.
+  2. Membre en vocal : `{"channel_id":null}` sans `MOVE_MEMBERS` ; puis un déplacement avec `MOVE_MEMBERS`, vers un salon où le bot n'a pas `CONNECT`.
+  3. Changer le pseudo de `$Haut`, puis lever son timeout.
+  4. `PATCH …/members/{ID du bot}` `{"nick":"x"}`.
+  5. Donner, puis retirer à un membre un rôle au-dessus du bot ; donner un tel rôle à un membre qui l'a déjà.
+  6. `PATCH …/roles` `[{"id":"<rôle au-dessus>"}]`, sans `position`.
+  7. Bannir `$Haut`, puis `bulk-ban` de `$Haut` avec un compte ordinaire.
+- **Résultat attendu (fake)** : 403 `50013` partout, sauf 6 ⇒ 400 `50013`, et le `bulk-ban` de 7 ⇒ 200 avec `$Haut` dans `failed_users` (le compte ordinaire est banni).
+- **Si différent** : `CheckMemberUpdateUnderLock`, `UpdateRolePositions`, `FakeDiscordState.Bans.cs` et leurs tests.
+- **Réponse** : _(à remplir)_
+
+### UR-202 — Fils : API de seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-20, [ADR 0020](adr/0020-threads.md) « Proposée »
+- **Concerne** : API publique `SeededThread`, `SeededThreadOptions` ; gestes `Thread`, `PrivateThread`, `ThreadFromMessage`, `Tag`, `Post` ; `AddMember`, `RemoveMember`, `Archive`, `Unarchive(bool locked = false)` ; implémentation M4-REST-01A à 01D
+- **Décision** : noms et formes ci-dessus. Un geste sans effet lève `InvalidOperationException`, comme `RemoveReaction` ; `Unarchive()` déverrouille aussi ; `AddMember` et `RemoveMember` font entrer ou sortir le tiers de lui-même, sans message système, même dans un fil privé ; ni `RequireTag` ni emoji d'un tag dans le seed (le `PATCH` du forum y pourvoit).
+- **Réponse** : _(à remplir)_
+
+### UR-203 — Fils : écarts assumés du modèle (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-20, [ADR 0020](adr/0020-threads.md)
+- **Concerne** : M4-REST-01A à 01D ; `THREAD_UPDATE`, `160006`, `160007`, `50013`
+- **Décision** :
+  1. L'archivage automatique suit l'horloge du test, sans minuteur : le `THREAD_UPDATE` ne part qu'à l'opération suivante sur un fil. Un test qui veut l'event tout de suite appelle `thread.Archive()`. Alternative écartée : l'archiver depuis `Gateway.FlushAsync`.
+  2. Le message de départ d'un fil (type 21) est calculé, pas stocké : on ne peut ni y réagir ni l'épingler.
+  3. `archive_timestamp` est à la seconde et strictement croissant par salon parent, sinon NetCord perdrait des fils entre deux pages (comme `pinned_at`, UR-018). Discord garde les millisecondes.
+  4. Le `50013` d'une création de fil est jugé après le corps : une seule route sert les trois sortes de fils.
+  5. Une mention n'ajoute personne au fil ; pas de plafond de fils actifs ; la liste des membres n'est pas restreinte par l'intent privilégié ; `position` d'un message n'est pas modélisé.
+- **Réponse** : _(à remplir)_
+
+### UR-204 — Fils : création (`test-manuel`)
+
+- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Origine** : M4-ADR-20 ; hypothèses T1 à T8, T34 de [`rest-validation.md`](technical/rest-validation.md), « Fils »
+- **Concerne** : les deux `POST` de fils ; `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE` ; `160004`, `50068`, `50021`, `50013`
+- **Procédure** (`$CH1`, capture Gateway) :
+  1. Envoyer deux messages, puis `POST /channels/$CH1/messages/<premier>/threads`.
+  2. Même appel sur le dernier message du salon.
+  3. Répéter 1 sur le même message ; supprimer le fil et répéter encore.
+  4. `POST /channels/$CH1/threads` sans `type`, avec `type: 11`, avec `type: 10`.
+  5. Même appel que 1 sur un message système (pin).
+  6. `GET /channels/<fil>/messages`, puis pin, modification et réaction sur le message de départ.
+  7. Retirer `CREATE_PUBLIC_THREADS` au bot, puis créer un fil avec un `name` vide.
+- **Résultat attendu** : 1 ⇒ `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_UPDATE`, et un message 18 d'ID neuf dans `$CH1` ; 2 ⇒ pas de message 18 ; 3 ⇒ 400 `160004` les deux fois ; 4 ⇒ type 12, puis type 11 avec un message 18 portant l'ID du fil, puis 400 `50035` `BASE_TYPE_CHOICES` ; 5 ⇒ 400 `50068` ; 6 ⇒ le message 21 porte l'ID du fil, puis 400 `50021` aux trois ; 7 ⇒ 400 `50035`.
+- **Si différent** : T1 à T8 et T34, `CreateThread`.
+- **Réponse** : _(à remplir)_
+
+### UR-205 — Fils : membres (`test-manuel`)
+
+- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Origine** : M4-ADR-20 ; T9, T11 à T14, T22, T29, T31, T32
+- **Concerne** : les six routes `thread-members` ; `THREAD_MEMBERS_UPDATE`, `THREAD_CREATE` ; `10007`, `10013`, `30033`
+- **Procédure** :
+  1. Le bot envoie un message dans un fil qu'il n'a pas rejoint.
+  2. `PUT`, puis `DELETE …/thread-members/<membre>`, deux fois chacun ; lire les messages du fil.
+  3. Les mêmes sur un fil archivé.
+  4. `GET …/thread-members/<non-membre>` ; `PUT …/thread-members/<ID inconnu>`.
+  5. Un membre du fil quitte la guilde.
+  6. Ajouter le bot à un fil privé depuis un autre compte.
+  7. Le bot rejoint un fil ; lui retirer `VIEW_CHANNEL` sur le parent ; un modérateur le retire du fil.
+- **Résultat attendu** : 1 ⇒ le bot devient membre, avec un `THREAD_MEMBERS_UPDATE` ; 2 ⇒ 204 à chaque fois, un event par changement réel, puis un message de type 1 et un de type 2 (auteur le bot, `mentions` le membre), `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE`, `message_count` augmenté ; 3 ⇒ 204, le fil reste archivé ; 4 ⇒ 404 `10007`, puis 404 `10013` ; 5 ⇒ aucun `THREAD_MEMBERS_UPDATE` ; 6 ⇒ `THREAD_CREATE` sans `newly_created`, puis `THREAD_MEMBERS_UPDATE` ; 7 ⇒ aucun event à la perte d'accès, puis un `THREAD_MEMBERS_UPDATE` avec le bot dans `removed_member_ids` (documenté).
+- **Si différent** : « Fils » de [`state.md`](technical/state.md) et de [`gateway.md`](technical/gateway.md).
+- **Réponse** : _(à remplir)_
+
+### UR-206 — Fils : archivage, verrou et permissions (`test-manuel`)
+
+- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Origine** : M4-ADR-20 ; T15 à T20, T30, T33
+- **Concerne** : `PATCH /channels/{channel_id}` d'un fil, messages, réactions, pins ; `50083`, `160005`, `50013`
+- **Procédure** :
+  1. Archiver un fil, puis modifier un message, réagir, épingler, retirer une réaction, supprimer un message.
+  2. Envoyer un message dans le fil archivé ; relever l'ordre des events.
+  3. Archiver et verrouiller ; avec un bot sans `MANAGE_THREADS` : envoyer, supprimer son message, en supprimer un lot, retirer sa réaction. Refaire les trois derniers dans un fil verrouillé **actif**.
+  4. Renommer un fil archivé sans `archived: false` ; renommer un fil actif.
+  5. Sans `MANAGE_THREADS`, `PATCH` de `invitable`, `flags` et `applied_tags`, par le créateur puis par un autre.
+  6. Avec `SEND_MESSAGES_IN_THREADS` mais sans `SEND_MESSAGES` : envoyer dans un fil un message avec une pièce jointe et `@everyone`.
+  7. (long) Créer un fil avec `auto_archive_duration: 60` et le relire après 61 minutes sans activité.
+- **Résultat attendu** : 1 ⇒ 400 `50083` aux trois premiers, succès aux deux derniers ; 2 ⇒ `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE`, `MESSAGE_CREATE` ; 3 ⇒ 403 `160005` partout (code supposé), puis succès dans le fil actif ; 4 ⇒ 400 `50083`, puis `THREAD_UPDATE` et un message de type 4 ; 5 ⇒ `invitable` et `flags` 403 `50013` pour les deux, `applied_tags` accepté pour le créateur seul ; 6 ⇒ 200, pièce jointe gardée ; 7 ⇒ `archived: true`, `archive_timestamp` proche de la création plus 60 minutes, un `THREAD_UPDATE` reçu.
+- **Si différent** : table des refus de `rest-validation.md`, « Fils ».
+- **Réponse** : _(à remplir)_
+
+### UR-207 — Fils : suppression et forums (`test-manuel`)
+
+- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Origine** : M4-ADR-20 ; T21, T24 à T26
+- **Concerne** : `DELETE /channels/{channel_id}`, posts, `available_tags` ; `THREAD_DELETE` ; `10087`, `40061`, `40067`, `30047`, `30048`
+- **Procédure** :
+  1. Supprimer un fil créé d'un message, puis relire ce message.
+  2. Supprimer un salon qui a deux fils actifs ; relever les events.
+  3. `PATCH` d'un forum avec deux tags de même nom, puis un nom de 21 caractères, puis 21 tags.
+  4. Post avec un tag inconnu ; poser `REQUIRE_TAG`, puis poster sans tag.
+  5. Épingler deux posts ; supprimer le premier message d'un post.
+- **Résultat attendu** : 1 ⇒ `THREAD_DELETE` seul, le message garde `HAS_THREAD` et perd `thread` ; 2 ⇒ `CHANNEL_DELETE` sans `THREAD_DELETE` ; 3 ⇒ 400 `40061`, puis 400 `50035` deux fois (relever si 21 tags donnent plutôt `30048`) ; 4 ⇒ 400 `10087`, puis 400 `40067` ; 5 ⇒ 400 `30047` au second, puis le post reste.
+- **Si différent** : « Fils » de `state.md` et de `gateway.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-208 — Fils : webhooks (`test-manuel`, complète UR-186 et UR-187)
+
+- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Origine** : M4-ADR-20 ; T27, T28
+- **Concerne** : exécution et messages de webhook ; `10008`, `10087`, `40067`
+- **Procédure** :
+  1. Exécuter un webhook avec le `thread_id` d'un fil archivé et verrouillé.
+  2. Lire le message créé sans `thread_id`.
+  3. `thread_name` dans un forum, puis lire `owner_id` du post.
+  4. `thread_name` sans `applied_tags` dans un forum à `REQUIRE_TAG` ; puis avec un tag inconnu ; puis avec un tag `moderated`.
+- **Résultat attendu** : 1 ⇒ fil désarchivé ; 2 ⇒ 404 `10008` ; 3 ⇒ `owner_id` est l'ID du webhook ; 4 ⇒ 400 `40067`, 400 `10087`, puis 200 avec le tag appliqué.
+- **Si différent** : `ExecuteWebhook`, T27.
 - **Réponse** : _(à remplir)_
 
 ## Traités

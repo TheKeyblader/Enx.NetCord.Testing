@@ -252,6 +252,12 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   `caller == StateCaller.Bot &&` devant quand `held` se calcule à partir du membre bot.
 - **Un refus de permission à un autre statut** (400 du lot de positions de rôles) a son `StateFailureKind` et sa
   fabrique (`RolePositionForbidden`).
+- **Droit qui dépend de la cible** (créateur d'un emoji, première réaction) : la liaison déclare `None` (ou le seul
+  droit commun), l'opération cherche la cible (`Unknown *`) puis juge, avec une `RequiredPermissions` privée à son
+  fichier ; `Any` pour « l'une ou l'autre ». Une route **sans portée** (`/webhooks/{webhook_id}`) juge de même, par une
+  résolution commune à ses écritures (`ResolveManagedWebhookUnderLock`).
+- **Lecture qui masque un champ sans refuser** (`user` d'un emoji ou d'un sticker) : drapeau `…Hidden` sur le
+  snapshot, posé par l'opération, omis par le `*Wire` ; les faits et les objets imbriqués gardent leur rendu.
 - **Aucun handler de `Rest/` ne lit de bit** (garde : `NetCord.Permissions.X`, `AllPermissions`,
   `PermissionsUnderLock`).
 - L'accès au salon (`50001`) vient de `GuildAccess` : rien à écrire dans une nouvelle route de salon. Une liste qui
@@ -259,7 +265,10 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
 - **Tests** : une guilde seedée donne `Administrator` au bot. Pour prouver un refus : `Seed.Guild("Test",
   botPermissions: 0)` puis `guild.SetRolePermissions(guild.Id, …)` avec les seuls bits voulus
   (`Rest/RoutePermissionPipelineTests.cs`) ; `botPermissions: 0` aussi pour compter les rôles d'une guilde ou mettre
-  le bot en timeout par le seed. NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
+  le bot en timeout par le seed. Un fichier `<Famille>PermissionTests.cs` part de `PermissionTestSupport.Plain(…)`
+  (`Grant`, `Missing`, `NoAccess`). Un test d'**état** qui crée sa guilde par `CreateGuild(WithBot: true)` donne un
+  bot **sans** rôle géré : pour une opération jugée, lui accorder ses droits par `@everyone`
+  (`UpdateGuildRole(StateCaller.Fixture, …)`). NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
   `GetChannelPinsAsync(…, cancellationToken:)`.
 - **Tests de hiérarchie** : `Rest/HierarchyTestSupport.cs` (`Ranks` : bot sans `ADMINISTRATOR`, rôles `Low`, `Own` et
   `High`, `Target("lower"|"equal"|"higher"|"owner"|"bot")`). Un test qui fait agir le bot sur des rôles ou des membres

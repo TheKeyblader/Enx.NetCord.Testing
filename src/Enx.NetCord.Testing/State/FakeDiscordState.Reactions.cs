@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -7,6 +8,12 @@ internal sealed partial class FakeDiscordState
     /// <summary>The number of distinct emojis Discord allows on one message (<c>30010</c> beyond it).</summary>
     internal const int MaxDistinctReactions = 20;
 
+    // What only a first reaction with an emoji takes, on top of the permission of the route (message.mdx, "Create Reaction").
+    private static readonly RequiredPermissions NewReaction = RequiredPermissions.All(Permissions.AddReactions);
+
+    // A custom emoji of another guild than the channel's; an emoji of the application never takes it (emoji.mdx).
+    private static readonly RequiredPermissions ExternalEmoji = RequiredPermissions.All(Permissions.UseExternalEmojis);
+
     // ----- Reactions ------------------------------------------------------------------------
 
     /// <summary>
@@ -14,10 +21,12 @@ internal sealed partial class FakeDiscordState
     /// kind) changes nothing, commits nothing and still succeeds. A reaction that already has this emoji is joined without looking the emoji
     /// up, even one since deleted. A new one needs the custom emoji to exist in this fake
     /// (<see cref="StateFailureKind.UnknownEmoji"/>, <c>ResourceId</c> the emoji ID) and, for <see cref="StateCaller.Bot"/>, to be usable:
-    /// an emoji of its application, or an available emoji of a guild it is a member of (ADR 0017, § 4). It then carries the real name and
-    /// <c>animated</c> of the emoji, not the name given. A new emoji on a message that already has <see cref="MaxDistinctReactions"/> is
-    /// refused with <see cref="StateFailureKind.MaxReactions"/>. The permissions (<c>READ_MESSAGE_HISTORY</c>, <c>ADD_REACTIONS</c>,
-    /// <c>USE_EXTERNAL_EMOJIS</c>) and the emoji's role restriction are not checked yet (M4-REST-05D).
+    /// an emoji of its application, or an available emoji of a guild it is a member of, with one of the roles the emoji is restricted
+    /// to (ADR 0017, § 4). It then carries the real name and <c>animated</c> of the emoji, not the name given. In a channel of a guild the
+    /// <see cref="StateCaller.Bot"/> caller needs <see cref="RoutePermissions.AddReaction"/>, judged after its access and before the
+    /// message; a first reaction with the emoji also needs <c>ADD_REACTIONS</c> and, for a custom emoji of another guild,
+    /// <c>USE_EXTERNAL_EMOJIS</c> (<see cref="StateFailureKind.MissingPermissions"/>, after the emoji). A new emoji on a message that
+    /// already has <see cref="MaxDistinctReactions"/> is refused with <see cref="StateFailureKind.MaxReactions"/>.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -38,7 +47,17 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             if (
-                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+                !TryGetReactionTarget(
+                    caller,
+                    channelId,
+                    messageId,
+                    emoji,
+                    out var channel,
+                    out var message,
+                    out var named,
+                    out var failure,
+                    RoutePermissions.AddReaction
+                )
             )
             {
                 return failure;
@@ -57,17 +76,29 @@ internal sealed partial class FakeDiscordState
             var reaction = FindReaction(message, named);
             if (reaction is null)
             {
+                EmojiEntity? custom = null;
                 if (named.Id is { } emojiId)
                 {
-                    if (
-                        !_emojis.TryGetValue(emojiId, out var emojiEntity)
-                        || (caller == StateCaller.Bot && !IsUsableByBotUnderLock(emojiEntity))
-                    )
+                    if (!_emojis.TryGetValue(emojiId, out custom) || (caller == StateCaller.Bot && !IsUsableByBotUnderLock(custom)))
                     {
                         return new StateFailure(StateFailureKind.UnknownEmoji, emojiId);
                     }
 
-                    named = new ReactionEmoji(emojiEntity.Name, emojiId, emojiEntity.Animated);
+                    named = new ReactionEmoji(custom.Name, emojiId, custom.Animated);
+                }
+
+                if (CheckChannelPermissionsUnderLock(caller, channel, NewReaction) is { } noNewReaction)
+                {
+                    return noNewReaction;
+                }
+
+                if (
+                    custom?.GuildId is { } owner
+                    && owner != channel.GuildId
+                    && CheckChannelPermissionsUnderLock(caller, channel, ExternalEmoji) is { } noExternalEmoji
+                )
+                {
+                    return noExternalEmoji;
                 }
 
                 if (message.Reactions.Count >= MaxDistinctReactions)
@@ -107,7 +138,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Removes a user's reaction of one kind, normal unless <paramref name="burst"/> is set. Idempotent, as observed on Discord
     /// (UR-014): when the user has no such reaction nothing is written, nothing is committed and the operation still succeeds. The
-    /// user is not looked up, so an unknown one has no reaction either (hypothesis, <c>docs/parity/errors.md</c>).
+    /// user is not looked up, so an unknown one has no reaction either (hypothesis, <c>docs/parity/errors.md</c>). Removing the
+    /// reaction of another user than the bot takes <see cref="RoutePermissions.ModerateReactions"/> from the <see cref="StateCaller.Bot"/>
+    /// caller, judged after its access and before the message; its own reaction takes nothing, unless it is named like any user's
+    /// (<paramref name="byUserId"/>).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -115,6 +149,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
     /// <param name="burst">Whether to remove the super reaction (the REST routes only remove normal ones; the seed may remove both).</param>
+    /// <param name="byUserId">Whether the route names the user (<c>…/{user_id}</c>), the bot included, rather than <c>…/@me</c>.</param>
     /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none of that kind.</returns>
     internal StateResult<bool> RemoveReaction(
         StateCaller caller,
@@ -122,13 +157,25 @@ internal sealed partial class FakeDiscordState
         ulong messageId,
         ReactionEmoji? emoji,
         ulong userId,
-        bool burst = false
+        bool burst = false,
+        bool byUserId = false
     )
     {
         lock (_gate)
         {
+            var required = userId == _botId && !byUserId ? RoutePermissions.None : RoutePermissions.ModerateReactions;
             if (
-                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+                !TryGetReactionTarget(
+                    caller,
+                    channelId,
+                    messageId,
+                    emoji,
+                    out var channel,
+                    out var message,
+                    out var named,
+                    out var failure,
+                    required
+                )
             )
             {
                 return failure;
@@ -203,7 +250,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Removes every reaction of a message. A message without reactions succeeds and commits nothing (observed on Discord,
-    /// UR-014).
+    /// UR-014). The bot needs <see cref="RoutePermissions.ModerateReactions"/>, judged after its access and before the message.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -213,7 +260,17 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (
+                !TryGetMessage(
+                    caller,
+                    channelId,
+                    messageId,
+                    out var channel,
+                    out var message,
+                    out var failure,
+                    RoutePermissions.ModerateReactions
+                )
+            )
             {
                 return failure;
             }
@@ -231,7 +288,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Removes every reaction (normal and super) of one emoji from a message. When nobody reacted with it nothing is committed and the
-    /// operation still succeeds, as observed on Discord (UR-014).
+    /// operation still succeeds, as observed on Discord (UR-014). The bot needs <see cref="RoutePermissions.ModerateReactions"/>,
+    /// judged after its access and before the message.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -243,7 +301,17 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             if (
-                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+                !TryGetReactionTarget(
+                    caller,
+                    channelId,
+                    messageId,
+                    emoji,
+                    out var channel,
+                    out var message,
+                    out var named,
+                    out var failure,
+                    RoutePermissions.ModerateReactions
+                )
             )
             {
                 return failure;
@@ -260,8 +328,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The order of the refusals of a route that names an emoji: the channel and the access, the message, then the emoji itself (the message
-    // before the emoji is observed on the five routes, UR-014).
+    // The order of the refusals of a route that names an emoji: the channel and the access, the permission of the route, the message, then
+    // the emoji itself (the message before the emoji is observed on the five routes, UR-014).
     private bool TryGetReactionTarget(
         StateCaller caller,
         ulong channelId,
@@ -270,11 +338,12 @@ internal sealed partial class FakeDiscordState
         out ChannelEntity channel,
         out MessageEntity message,
         out ReactionEmoji named,
-        out StateFailure failure
+        out StateFailure failure,
+        RequiredPermissions required = default
     )
     {
         named = emoji.GetValueOrDefault();
-        if (!TryGetMessage(caller, channelId, messageId, out channel, out message, out failure))
+        if (!TryGetMessage(caller, channelId, messageId, out channel, out message, out failure, required))
         {
             return false;
         }

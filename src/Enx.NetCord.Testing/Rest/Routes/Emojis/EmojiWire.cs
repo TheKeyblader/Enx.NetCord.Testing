@@ -10,7 +10,10 @@ internal static class EmojiWire
 {
     /// <summary>Projects an emoji.</summary>
     /// <param name="emoji">The emoji.</param>
-    /// <param name="withUser">Whether to write <c>user</c>: the emoji routes do, the emojis a guild object carries do not.</param>
+    /// <param name="withUser">
+    /// Whether to write <c>user</c>: the emoji routes do, the emojis a guild object carries do not. It is left out too when the state
+    /// hides the creator from the bot (<see cref="EmojiSnapshot.CreatorHidden"/>).
+    /// </param>
     /// <returns>The DTO.</returns>
     public static EmojiResponse ToEmoji(EmojiSnapshot emoji, bool withUser) =>
         new()
@@ -22,6 +25,6 @@ internal static class EmojiWire
             Managed = false,
             Animated = emoji.Animated,
             Available = emoji.Available,
-            User = withUser ? UserWire.ToUser(emoji.Creator) : null,
+            User = withUser && !emoji.CreatorHidden ? UserWire.ToUser(emoji.Creator) : null,
         };
 }
