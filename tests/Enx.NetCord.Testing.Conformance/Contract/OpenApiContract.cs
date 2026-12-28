@@ -65,12 +65,13 @@ internal sealed class OpenApiContract
         return problems;
     }
 
-    /// <summary>Gets the exceptions that accepted at least one undeclared property so far.</summary>
+    /// <summary>Gets the exceptions that accepted at least one undeclared property or value so far.</summary>
     public IReadOnlyCollection<ContractException> UsedExceptions => _validator.UsedExceptions;
 
     /// <summary>
     /// Lists the dead exceptions: the success response of <see cref="ContractException.Operation"/> was validated in this run and
-    /// contained an object evaluated against <see cref="ContractException.Schema"/>, yet no response needed the exception.
+    /// contained a value (object, number or string) evaluated against <see cref="ContractException.Schema"/>, yet no response needed the
+    /// exception.
     /// </summary>
     /// <param name="exceptions">The registered exceptions.</param>
     /// <returns>The dead exceptions; an exception whose operation and schema no validated response reached (a filtered run) is not judged.</returns>

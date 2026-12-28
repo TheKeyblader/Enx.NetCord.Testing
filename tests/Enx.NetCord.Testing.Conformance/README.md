@@ -73,8 +73,8 @@ When the fake sends an undeclared property, decide:
 **Enumeration values.** The same rule applies to a value an enumeration does not list (a component with `enum`, or with
 `oneOf`/`anyOf` branches that are all `const`, the usual form in this spec). The entry has `Property: null` and
 `EnumValue: <integer>`, and `Schema` names the enumeration itself (`MessageReferenceType`), not the object holding it. It
-accepts that one value of that one component, wherever it is referenced; `type` and `format` still apply, and every other
-unlisted value stays rejected. Inline enumerations and string values are not covered.
+accepts that one value of that one component, wherever it is referenced: only the keyword listing the values is skipped,
+every other constraint (`type`, `format`, bounds, `allOf`) still applies, and every other unlisted value stays rejected. Inline enumerations and string values are not covered.
 
 `ContractExceptionsTests` keeps the list honest: it fails for a malformed entry, for a property the spec now declares or
 accepts through `additionalProperties`, for a value the spec now lists or a schema that is not (or no longer) an
@@ -83,6 +83,12 @@ one validated **success** response of its `Operation` contained a value (object,
 `Schema` (counted per (operation, schema) pair while validating); if that happened and no response needed the exception, it
 is dead. A filtered run that never reached the pair judges nothing. The collection runs after all the others
 (`ExceptionsLastCollectionOrderer`, also in sequential runs), so every scenario has recorded its use first.
+
+**A filtered run can fail wrongly.** A run that reaches the pair without playing the scenario that needs the exception
+reports it as dead although it is not. For example,
+`--filter "FullyQualifiedName~InteractionWebhookConformanceTests|FullyQualifiedName~ContractExceptionsTests"` reads back a
+message reference of type 0 without the forward, and reports `MessageReferenceType=1`. Run the whole project before
+removing an entry.
 An empty schema `{}` (annotations only) is the `true` schema and accepts any value; `{"type":"object","properties":{}}` stays closed.
 
 ## Limits

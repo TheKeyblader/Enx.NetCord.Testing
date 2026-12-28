@@ -41,6 +41,8 @@ public sealed class StrictContractTests
           "Rank": {"type":"integer","format":"int32","oneOf":[{"const":0,"title":"FIRST"}]},
           "AnyLevel": {"type":"integer","anyOf":[{"const":0}]},
           "Color": {"type":"string","enum":["red"]},
+          "Capped": {"type":"integer","oneOf":[{"const":0}],"allOf":[{"maximum":5}]},
+          "Digit": {"type":"integer","enum":[0],"maximum":5},
           "Levelled": {"type":"object","properties":{"level":{"$ref":"#/components/schemas/Level"},"levels":{"type":"array","items":{"$ref":"#/components/schemas/Level"}},"maybe":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/Level"}]},"rank":{"$ref":"#/components/schemas/Rank"},"inline":{"type":"integer","enum":[0]}}}
         }
         """;
@@ -303,10 +305,24 @@ public sealed class StrictContractTests
         Assert.Contains("does not fit in an int32", Assert.Single(errors), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Validate_ListedValueOfAnExceptedEnumeration_DoesNotUseTheException()
+    [Theory]
+    [InlineData("Capped")] // the list is a oneOf, the bound sits in an allOf
+    [InlineData("Digit")] // the list is an enum, the bound beside it
+    public void Validate_ExceptedValue_StillFacesTheOtherConstraintsOfTheEnumeration(string enumeration)
     {
-        var validator = Validator(RegisteredValue("Level", 1));
+        Assert.Empty(Validate(Validator(RegisteredValue(enumeration, 1)), enumeration, "1"));
+
+        var errors = Validate(Validator(RegisteredValue(enumeration, 10)), enumeration, "10");
+
+        Assert.Contains("above the maximum", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)] // no entry matches the value
+    [InlineData(0)] // an entry matches, but the enumeration already lists the value
+    public void Validate_ListedValueOfAnExceptedEnumeration_DoesNotUseTheException(long registered)
+    {
+        var validator = Validator(RegisteredValue("Level", registered));
 
         Assert.Empty(Validate(validator, "Level", "0"));
 

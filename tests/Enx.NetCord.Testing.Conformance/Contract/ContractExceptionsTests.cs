@@ -59,14 +59,16 @@ public sealed class ContractExceptionsTests
     [Fact]
     public void Default_Exceptions_AreAllExercisedByAScenario()
     {
-        // Judged only when a validated success response of the operation contained an object evaluated against the schema,
-        // so a filtered `dotnet test` stays green.
+        // Judged only when a validated success response of the operation contained a value (object, number or string) evaluated
+        // against the schema. A filtered `dotnet test` that never reaches that pair judges nothing, but one that reaches it
+        // without playing the scenario that needs the exception fails here although the exception is alive.
         var dead = OpenApiContract.Current.FindDeadExceptions(ContractExceptions.Default);
 
         Assert.True(
             dead.Count == 0,
             "The fake no longer sends these properties or values; remove the exceptions: "
                 + string.Join(", ", dead.Select(static e => e.Label))
+                + ". If this run is filtered, run the whole conformance project first: the scenario that needs them may not have run."
         );
     }
 
