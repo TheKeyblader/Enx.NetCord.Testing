@@ -63,8 +63,12 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
     champs et mêmes règles, avec `Property: null` et `EnumValue: <entier>` ; `Schema` est **l'énumération elle-même**
     (composant à `enum`, ou à `oneOf`/`anyOf` de `const`), pas l'objet qui la porte. Seule cette valeur de ce composant
     est acceptée : seul le mot-clé qui liste les valeurs est sauté, les autres contraintes restent jugées. L'audit échoue aussi si le schéma n'est pas une énumération ou si la
-    spec liste désormais la valeur. Les énumérations inline et les valeurs chaîne ne sont pas couvertes (à étendre au
-    besoin).
+    spec liste désormais la valeur.
+  - **`enum` inline d'une propriété** (le `type` de `GuildChannelResponse` restreint `ChannelTypes`) : entrée avec
+    `Property` **et** `EnumValue`, `Schema` = le composant dont les `properties` portent l'`enum`. Elle ne lève que cet
+    `enum` pour cette valeur ; l'énumération référencée est jugée à part : une valeur absente des deux listes demande
+    deux entrées (salon media, type 16 : `ChannelTypes` et `GuildChannelResponse.type`). Les énumérations imbriquées plus
+    profond et les valeurs chaîne ne sont pas couvertes (à étendre au besoin).
   - Régénération après `/parity/sync` (tâche `parity-auditor`/`test-engineer`) :
     `python3 -I tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py <chemin>/discord-api-spec/specs/openapi.json <sha-complet>`,
     relire le diff (= dérive de contrat), puis `dotnet test` ; voir `tests/Enx.NetCord.Testing.Conformance/README.md`.

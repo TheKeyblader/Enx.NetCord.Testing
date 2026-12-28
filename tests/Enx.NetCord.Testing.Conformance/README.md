@@ -78,11 +78,18 @@ When the fake sends an undeclared property, decide:
 `oneOf`/`anyOf` branches that are all `const`, the usual form in this spec). The entry has `Property: null` and
 `EnumValue: <integer>`, and `Schema` names the enumeration itself (`MessageReferenceType`), not the object holding it. It
 accepts that one value of that one component, wherever it is referenced: only the keyword listing the values is skipped,
-every other constraint (`type`, `format`, bounds, `allOf`) still applies, and every other unlisted value stays rejected. Inline enumerations and string values are not covered.
+every other constraint (`type`, `format`, bounds, `allOf`) still applies, and every other unlisted value stays rejected.
+
+**Inline enumerations.** A property of a component may narrow an enumeration with its own `enum` (the `type` of
+`GuildChannelResponse`). The entry then has **both** `Property` and `EnumValue`, and `Schema` names the component whose
+`properties` list it. It waives that `enum` for that one value only. The referenced enumeration component is checked on its
+own: a value missing from both lists needs two entries (media channel type 16: `ChannelTypes` and
+`GuildChannelResponse.type`). Enumerations nested deeper than a component's own `properties`, and string values, are not
+covered.
 
 `ContractExceptionsTests` keeps the list honest: it fails for a malformed entry, for a property the spec now declares or
-accepts through `additionalProperties`, for a value the spec now lists or a schema that is not (or no longer) an
-enumeration (after a `/parity/sync`), and for an **unused** exception. Dead rule: an exception is judged only if at least
+accepts through `additionalProperties`, for a value the spec now lists or a schema (or property) that is not (or no
+longer) an enumeration (after a `/parity/sync`), and for an **unused** exception. Dead rule: an exception is judged only if at least
 one validated **success** response of its `Operation` contained a value (object, number or string) evaluated against its
 `Schema` (counted per (operation, schema) pair while validating); if that happened and no response needed the exception, it
 is dead. A filtered run that never reached the pair judges nothing. The collection runs after all the others
