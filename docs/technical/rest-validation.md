@@ -1345,12 +1345,25 @@ Rangs du tableau « Ordre des refus d'une tentative », pour l'appelant `Bot` :
 
 | Rang | Ajout | Refus |
 | --- | --- | --- |
-| 4 ou 5 bis (portée) | après l'accès : vue du salon, puis permission déclarée par la liaison | 403 `50001` ; 403 `50013` |
-| 7 (opération d'état) | accès, vue et permission rejugés ; existence de la cible (`10007`, `10011`, `10008`…) ; permission conditionnelle et hiérarchie ; règles métier | 403 `50013` |
+| 4 ou 5 bis (portée) | après l'accès : vue du salon (05A, toutes les routes de salon), puis permission déclarée par la liaison (au lot de sa famille) | 403 `50001` ; 403 `50013` |
+| 7 (opération d'état) | accès, vue et permission rejugés ; existence de la cible (`10007`, `10011`, `10008`…) ; permission conditionnelle et hiérarchie ; règles métier | 403 `50013` ; **400** `50013` pour la hiérarchie du lot de positions de rôles |
 
 Sous `/channels/{channel_id}` et sur `/guilds/{guild_id}`, la permission déclarée précède donc le corps ; pour une
 sous-ressource de guilde, elle le suit (H1). Une cible inconnue répond son `Unknown *` avant un refus de hiérarchie, et
 après un refus de permission déclarée (H2).
+
+**Exception : les deux lots de positions** (`PATCH …/roles`, `PATCH /guilds/{guild_id}/channels`). Au rang 7, après
+l'accès et la permission déclarée, le lot est jugé **entrée par entrée, dans l'ordre du tableau** : existence de
+l'entrée, puis ses droits ; le premier refus est rendu, rien n'est écrit. Un rôle hors d'atteinte cité **avant** un ID
+inconnu répond donc `50013` et non `10011` : c'est l'observé (UR-024, 4 : `[{connu, position 2}, {inconnu, position
+1}]`, rôle du bot trop bas ⇒ 400 `50013`). L'entrée d'`@everyone` est ignorée avant tout contrôle, hiérarchie comprise
+(observé, UR-024, 1 : 200). À confirmer (UR-024, reste 4) : l'existence avant la hiérarchie **dans** une entrée, et la
+réponse à un ID inconnu cité avant un rôle hors d'atteinte (le fake : `10011`).
+
+**Statuts de `50013`.** 400 : la hiérarchie du lot de positions de rôles, seul refus de permission observé (UR-024, 4 ;
+`StateFailureKind.RolePositionForbidden`, fabrique `DiscordError.MissingPermissions(HttpStatusCode.BadRequest)`). 403 :
+tout le reste, permission déclarée de ce même lot (`MANAGE_ROLES` absent) comprise ; documenté pour le seul timeout du
+propriétaire ou d'un administrateur (`guild.mdx`, « Modify Guild Member »), supposé ailleurs (H4).
 
 ### Permission par route
 
@@ -1360,15 +1373,17 @@ des stickers, `preview`, `members/search`, `members-search`) : `RoutePermissions
 
 | Lot | Route | Déclarée | Dans l'opération |
 | --- | --- | --- | --- |
+| 05A | toute route sous `/channels/{channel_id}` d'un salon de guilde | — | vue du salon, avec l'accès ⇒ 403 `50001` ([`state.md`](state.md), règle de vue) |
 | 05A | `PUT`, `DELETE …/messages/pins/{message_id}` | `PIN_MESSAGES` | — |
 | 05A | `GET …/messages/pins` | — | sans `READ_MESSAGE_HISTORY` : page vide, 200 |
 | 05A | `POST …/typing` | `SEND_MESSAGES` (H3) | — |
 | 05B | `POST …/roles` | `MANAGE_ROLES` | bits accordés ⊆ ceux du bot |
 | 05B | `PATCH …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; bits ajoutés ⊆ ceux du bot |
 | 05B | `DELETE …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5) |
-| 05B | `PATCH …/roles` | `MANAGE_ROLES` | chaque rôle déplacé et sa position d'arrivée sous le bot ⇒ **400** `50013` (observé, UR-024) |
+| 05B | `PATCH …/roles` | `MANAGE_ROLES` (403) | par entrée, dans l'ordre : `@everyone` ignoré ; rôle inconnu ⇒ 404 `10011` ; rôle déplacé, puis position d'arrivée, sous le bot, sinon **400** `50013` (observé, UR-024, 4 ; « Exception » plus haut) |
 | 05B | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5) |
-| 05B | `PATCH …/members/{user_id}` | — | par champ envoyé : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` (et `CONNECT` dans le salon d'arrivée) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick`, `roles` et le timeout |
+| 05B | `PATCH …/members/{user_id}` | — | par champ envoyé : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` (et `CONNECT` dans le salon d'arrivée) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5) |
+| 05B | `PUT …/members/{user_id}` | `CREATE_INSTANT_INVITE` (H19) | permissions par champ (`nick`, `roles`, `mute`, `deaf`) **non jugées** : le fake n'accepte aucun jeton et la route s'arrête à 403 `50025` ; leur rang par rapport à ce refus n'est pas documenté |
 | 05B | `PATCH …/members/@me` | — | `nick` : `CHANGE_NICKNAME` |
 | 05B | `DELETE …/members/{user_id}` | `KICK_MEMBERS` | membre sous le bot |
 | 05B | `GET …/bans`, `GET …/bans/{user_id}` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` | — |
@@ -1378,11 +1393,11 @@ des stickers, `preview`, `members/search`, `members-search`) : `RoutePermissions
 | 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, règles des overwrites |
 | 05C | `PUT`, `DELETE /channels/{channel_id}/permissions/{overwrite_id}` | `MANAGE_ROLES` | règles des overwrites ([`state.md`](state.md)) |
 | 05C | `POST /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | bits des overwrites ⊆ ceux du bot ; `MANAGE_ROLES` dans un overwrite : `ADMINISTRATOR` |
-| 05C | `PATCH /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | `parent_id` : salon vu, `MANAGE_CHANNELS` sur le salon et la destination, sinon 403 `50001` (documenté) ; `lock_permissions` : `MANAGE_ROLES` |
+| 05C | `PATCH /guilds/{guild_id}/channels` | `RoutePermissions.None` | **par entrée** (`guild.mdx`, « Modify Guild Channel Positions ») : `position` seule ⇒ `MANAGE_CHANNELS` dans la guilde **ou** sur la catégorie parente actuelle, **sans** exiger de voir le salon (H18 pour le code) ; `parent_id` ⇒ salon vu et `MANAGE_CHANNELS` sur le salon et sur la destination, sinon 403 `50001` (documenté) ; `lock_permissions` ⇒ `MANAGE_ROLES` en plus (H18) |
 | 05C | `GET /guilds/{guild_id}/channels` | — | salons non vus omis |
-| 05C | `GET /channels/{channel_id}/invites` ; `POST` | `MANAGE_CHANNELS` ; `CREATE_INSTANT_INVITE` | reste : M4-REST-03C |
+| M4-REST-03C | `GET /channels/{channel_id}/invites` ; `POST` | `MANAGE_CHANNELS` ; `CREATE_INSTANT_INVITE` | `role_ids` et le reste : M4-REST-03C |
+| M4-REST-03C | `GET /guilds/{guild_id}/invites` | `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` | — |
 | 05D | `PATCH /guilds/{guild_id}` | `MANAGE_GUILD` | — |
-| 05D | `GET /guilds/{guild_id}/invites` | `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` | — |
 | 05D | `POST …/emojis`, `POST …/stickers` | `CREATE_GUILD_EXPRESSIONS` | — |
 | 05D | `PATCH`, `DELETE …/emojis/{emoji_id}`, `…/stickers/{sticker_id}` | — | créé par le bot : `CREATE_GUILD_EXPRESSIONS` ou `MANAGE_GUILD_EXPRESSIONS` ; sinon `MANAGE_GUILD_EXPRESSIONS` |
 | 05D | `GET` d'emojis et de stickers | — | `user` rendu selon les mêmes permissions (docs) |
@@ -1400,9 +1415,9 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | | Règle retenue |
 | --- | --- |
 | H1 | la permission déclarée suit l'accès et précède ou suit le corps comme lui (avant sous `/channels` et sur `/guilds/{guild_id}`, après pour une sous-ressource de guilde) |
-| H2 | permission déclarée avant l'existence de la cible ; hiérarchie après elle |
+| H2 | permission déclarée avant l'existence de la cible ; hiérarchie après elle. Exception : les lots de positions jugent entrée par entrée, existence puis droits (observé pour un rôle hors d'atteinte cité avant un ID inconnu ; le reste à confirmer, UR-024, reste 4) |
 | H3 | `POST …/typing` sans `SEND_MESSAGES` ⇒ 403 `50013` (les docs ne citent aucune permission) |
-| H4 | refus de hiérarchie : 403 `50013` (kick, ban, timeout, pseudo, don, modification et suppression d'un rôle), le bot lui-même et le propriétaire compris ; seul le lot de positions répond 400 (observé, UR-024). Reprend UR-019, UR-027, UR-030 |
+| H4 | refus de hiérarchie : 403 `50013` (kick, ban, timeout, pseudo, don, modification et suppression d'un rôle), le bot lui-même et le propriétaire compris ; seul le lot de positions de rôles répond 400 (observé, UR-024, 4), et rien ne dit que les autres ne font pas de même. La hiérarchie du timeout n'est pas dans la liste des docs (kick, ban, pseudo). Reprend UR-019, UR-027, UR-030 |
 | H5 | rôle géré : suppression, don et retrait ⇒ 403 `50013` |
 | H6 | overwrite dont la cible n'existe pas : rôle ⇒ 404 `10011`, utilisateur ⇒ 404 `10013` ; un utilisateur qui n'est pas membre est accepté |
 | H7 | `DELETE` d'un overwrite absent ⇒ 404 `10009` ; 1 001ᵉ overwrite ⇒ 400 `30060` (code documenté, statut supposé) |
@@ -1412,8 +1427,12 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H11 | `permissions` de `GET /users/@me/guilds` : toutes pour le propriétaire et un administrateur |
 | H12 | suppression d'un rôle : `CHANNEL_UPDATE` des salons qui perdent son overwrite, après les `GUILD_MEMBER_UPDATE` et avant `GUILD_ROLE_DELETE` |
 | H13 | à position égale, le rôle au plus petit ID est le plus haut (`permissions.mdx` : « sorted by id ») |
-| H14 | `@everyone` d'une guilde neuve : `DefaultEveryonePermissions`, sans `USE_EXTERNAL_APPS`, `SEND_POLLS`, `PIN_MESSAGES` ni `CREATE_GUILD_EXPRESSIONS` (valeur à relever sur une guilde créée aujourd'hui) |
+| H14 | `@everyone` d'une guilde neuve : `DefaultEveryonePermissions`, où 05A ajoute `USE_EXTERNAL_APPS` (documenté : « enabled for servers by default », `change-log.mdx` ; M2-13E en dépend) ; `SEND_POLLS`, `PIN_MESSAGES` et `CREATE_GUILD_EXPRESSIONS` restent absents tant que la valeur n'est pas relevée sur une guilde créée aujourd'hui |
 | H15 | le rôle géré d'un bot invité porte le nom du bot et `tags.bot_id` ; un bot invité sans permission n'en a pas |
+| H16 | « n'accorder que ce qu'on a » (bits ajoutés à un rôle, bits d'un overwrite) ⇒ 403 `50013` ; les docs énoncent la règle sans code |
+| H17 | `MANAGE_ROLES` dans un overwrite exige `ADMINISTRATOR` aussi au `PUT …/permissions/{overwrite_id}` et au `PATCH /channels/{channel_id}` : les docs ne l'écrivent que pour la création d'un salon (`guild.mdx`, « Create Guild Channel ») |
+| H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
+| H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
 
 ## Observé, extrapolé, à confirmer
 

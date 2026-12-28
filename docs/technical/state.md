@@ -2902,16 +2902,29 @@ juger la vue, sans le recopier. Tout s'appelle sous le verrou.
   synthétique (ou après celui de la guilde avec `OwnerId`), avant toute écriture ; le rôle (`Name` = nom d'utilisateur du
   bot, `Managed`, `BotId`, `Position = BotRolePosition`, les bits donnés, ni couleur ni `hoist`) entre dans `RoleIds`
   après `@everyone` et dans les `RoleIds` du membre bot. `GuildCreation` porte le rôle ; aucun fait de plus que ceux de
-  la guilde. `BotPermissions == 0` ou `WithBot` faux : chemin d'avant, aucune allocation.
+  la guilde. `BotPermissions == 0` ou `WithBot` faux : chemin d'avant, aucune allocation. Le rôle compte dans
+  `MaxRolesPerGuild` : 248 autres rôles au plus (observé, UR-024 : rôles gérés compris dans les 250).
+- **`DefaultEveryonePermissions`** : 05A y ajoute `USE_EXTERNAL_APPS` (bit 50 ; `change-log.mdx` : « enabled for servers
+  by default »), ce que M2-13E suppose. Les autres bits absents attendent l'observation de H14.
 - **Pile du seed** (`CreateRole`, appelant `Fixture`, sans `Position`) : `1 + max` des positions **inférieures à**
   `BotRolePosition`, que la guilde ait ou non un rôle du bot. Avec `CreateRoleInput.AboveBot` : `1 + max(BotRolePosition,
   max des positions)`. La route REST garde la position 1 (UR-024).
-- **Départ du bot** (`RemoveMember`, départ par `DELETE /users/@me/guilds/{guild_id}`) : le rôle géré sort de `RoleIds`,
-  de `_roles` et des overwrites dans le même commit, sans fait propre (le bot ne voit plus la guilde) ; `BotRoleId`
-  redevient nul. Un retour par `guild.Member(discord.ApplicationId, options)` est une adhésion ordinaire.
-- **Seed** : `DiscordSeed.Guild(…, botPermissions)` ; `SeededGuild.BotRoleId`, fixé à la création comme `OwnerId` ;
-  `SeededRoleOptions.AboveBot`. `SetRolePermissions(guild.BotRoleId.Value, …)` passe par `UpdateGuildRole` en `Fixture`,
-  rôle géré compris.
+- **Départ du bot** (`RemoveMember`, départ par `DELETE /users/@me/guilds/{guild_id}`) : le rôle géré sort de `RoleIds`
+  et de `_roles` dans le même commit (et des overwrites, à partir de 05C), sans fait propre (le bot ne voit plus la
+  guilde) ; `GuildEntity.BotRoleId` redevient nul. Un retour par `guild.Member(discord.ApplicationId, options)` est une
+  adhésion ordinaire, sans rôle géré.
+- **Seed** : `DiscordSeed.Guild(…, botPermissions)` ; `SeededRoleOptions.AboveBot`. `SeededGuild.BotRoleId` est une
+  valeur de la poignée, fixée à la création comme `OwnerId` et **jamais relue dans l'état** : après le départ du bot elle
+  nomme un rôle qui n'existe plus, comme toute poignée d'une ressource supprimée (seul `GuildEntity.BotRoleId` suit
+  l'état). `SetRolePermissions(guild.BotRoleId.Value, …)` passe par `UpdateGuildRole` en `Fixture`, rôle géré compris.
+- **Le rôle géré ne quitte pas le bot par le seed** : `UpdateGuildMember` en `Fixture` sur le bot ajoute
+  `GuildEntity.BotRoleId` à la liste reçue s'il n'y est pas, avant de comparer : `guild.SetMemberRoles(bot, [mods])`
+  donne `[rôle géré, mods]`, `SetMemberRoles(bot, [])` ne change rien et ne publie rien. Donné à un **autre** membre
+  (`SetMemberRoles`, `SeededMemberOptions.RoleIds`) : `InvalidOperationException`, rien d'écrit (« Role {id} is the
+  managed role of the bot. »). Aucun autre geste du seed ne porte une liste de rôles pour le bot : `guild.Member(bot,
+  options)` n'a lieu que sans rôle géré.
+- **`PATCH …/members/{bot}` par le bot** (05B) : `roles` qui omet le rôle géré le **retire**, donc `MissingPermissions`
+  (H5), rien d'écrit ; `roles` qui le contient ne l'ajoute ni ne le retire, il n'est pas jugé ; `roles` absent, rien.
 - **Migration des tests** (05A) : un test qui lit les permissions du bot, compte les rôles d'une guilde, attend le bot
   sans rôle, le met en timeout par le seed ou compare un ID alloué après une guilde passe `botPermissions: 0` s'il
   décrit l'ancien état, ou adapte son attendu. Les tests de 04P qui posent `@everyone` pour lire `AppPermissions` sont
@@ -2923,7 +2936,7 @@ juger la vue, sans le recopier. Tout s'appelle sous le verrou.
 
 | Contrôle | Fonction | Refus |
 | --- | --- | --- |
-| Vue | `GuildAccess`, après l'adhésion, pour un salon de guilde : valeur calculée sans `VIEW_CHANNEL`, ou sans `CONNECT` dans un salon vocal ou un stage | `MissingAccess` |
+| Vue (05A) | `GuildAccess`, après l'adhésion, pour un salon de guilde : `IsViewedUnderLock(guild, channel, bot)` faux | `MissingAccess` |
 | Permission de la route | `RequireUnderLock(caller, guild, channel, required)` : tous les bits de `required` dans la valeur appliquée | `MissingPermissions` |
 | Conditionnelle | même fonction, appelée par l'opération quand le champ est envoyé | `MissingPermissions` |
 | Hiérarchie | `IsBelowUnderLock` sur le rôle ou le membre visé | `MissingPermissions` |
@@ -2932,8 +2945,18 @@ juger la vue, sans le recopier. Tout s'appelle sous le verrou.
   l'opération d'état : une seule définition. Les lectures de portée (`ResolveChannelScope`, `ResolveGuildScope`)
   prennent ces bits et jugent accès, vue, permission ; l'opération rejuge sous son verrou, dans le même ordre, puis
   cherche sa cible, puis juge le conditionnel et la hiérarchie.
+- **Règle de vue, unique** (`IsViewedUnderLock`, lue par `GuildAccess` pour toute route de salon **et** par
+  `ListGuildChannels`) : la valeur calculée a `VIEW_CHANNEL`, et `CONNECT` dans un salon vocal ou un stage ; **ou** le
+  bot a un état vocal dans ce salon ; **ou** le salon est une catégorie dont un enfant est vu (`permissions.mdx`,
+  « Channel Visibility »). Les deux derniers cas ouvrent la vue sans élargir la valeur appliquée : `GET
+  /channels/{catégorie}` répond 200, une route qui exige une permission y répond `MissingPermissions`.
+- **05A livre la vue** pour toutes les routes de salon d'un coup (elle est dans `GuildAccess`, pas dans les liaisons),
+  sans overwrite : elle se teste par `guild.SetRolePermissions(guild.Id, …)` avec `botPermissions: 0`. 05C y ajoute les
+  overwrites et le filtre de `ListGuildChannels`.
 - La vue juge `CONNECT` pour toute route d'un salon vocal ou d'un stage, gestion comprise (`permissions.mdx` : son refus
   retire aussi `MANAGE_CHANNELS`) ; `SET_VOICE_CHANNEL_STATUS` d'un membre connecté fait exception, à traiter avec sa route.
+- **Transition** : une opération d'état ne juge sa permission qu'à partir du lot de sa famille ; d'ici là sa liaison
+  est dans la liste transitoire de la garde ([`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route »).
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des messages et celle des pins rendent une page vide
   (`message.mdx`) ; c'est une règle de l'opération, pas une permission de route.
 - **Règle provisoire retirée (05B)** : `IsProtectedMember` et la branche « le bot lui-même » du kick et du timeout
@@ -2941,8 +2964,15 @@ juger la vue, sans le recopier. Tout s'appelle sous le verrou.
   Restent pour tout appelant, en `MissingPermissions` : le propriétaire ne sort pas (kick, ban) ; ni lui ni un
   administrateur ne sont mis en timeout. `SeedGuard` garde ses traductions pour ces deux causes seulement.
 - **Rôle géré, appelant `Bot`** : suppression, don et retrait refusés (codes : H5) ; modification selon la hiérarchie.
+- **`UpdateRolePositions`, appelant `Bot` (05B)** : après l'accès et `MANAGE_ROLES`, le lot est jugé **entrée par
+  entrée, dans l'ordre du tableau**, et le premier refus est rendu, rien n'étant écrit : (1) l'entrée d'`@everyone` est
+  ignorée, avant tout autre contrôle (observé : 200, UR-024, 1) ; (2) rôle inconnu ⇒ `UnknownRole` ; (3) le rôle, puis
+  sa position d'arrivée, strictement sous le rang du bot, sinon `RolePositionForbidden`, traduit en **400** `50013`
+  (observé, UR-024, 4 : `[{connu, 2}, {inconnu, 1}]` ⇒ 400 `50013`, non `10011`). Un `StateFailureKind` propre, parce
+  que `MissingPermissions` se traduit en 403. À confirmer (UR-024, reste 4) : l'observation ne dit pas si l'existence de
+  l'entrée précède sa hiérarchie, ni ce que répond un ID inconnu cité **avant** un rôle hors d'atteinte.
 - **N'accorder que ce qu'on a** : `UpdateGuildRole` et `CreateRole` refusent les bits **ajoutés** absents de
-  `GuildPermissionsUnderLock(bot)` ; les overwrites, voir ci-dessous.
+  `GuildPermissionsUnderLock(bot)` (code : H16) ; les overwrites, voir ci-dessous.
 
 ### Overwrites (05C)
 
@@ -2963,11 +2993,18 @@ juger la vue, sans le recopier. Tout s'appelle sous le verrou.
   (hypothèse H12). Rien si la liste ne change pas.
 - **Contrôles de l'appelant `Bot`** (après la portée : accès, vue, `MANAGE_ROLES` appliqué au salon) : cible (H6) ;
   bits de `allow | deny` hors de ce que le bot a dans la guilde ou dans la catégorie parente, sauf si un overwrite du
-  salon lui accorde `MANAGE_ROLES` ⇒ `MissingPermissions` ; `MANAGE_ROLES` parmi ces bits sans `ADMINISTRATOR` ⇒
-  `MissingPermissions` ; 1 001ᵉ entrée ⇒ `MaxChannelOverwrites` (`30060`). Suppression d'une entrée absente ⇒
+  salon lui accorde `MANAGE_ROLES` ⇒ `MissingPermissions` (H16) ; `MANAGE_ROLES` parmi ces bits sans `ADMINISTRATOR` ⇒
+  `MissingPermissions` (H17) ; 1 001ᵉ entrée ⇒ `MaxChannelOverwrites` (`30060`). Suppression d'une entrée absente ⇒
   `UnknownOverwrite` (`10009`, H7).
-- **`ListGuildChannels(Bot)`** : omet un salon sans `VIEW_CHANNEL` calculé ; garde une catégorie non vue dont un enfant
-  est vu.
+- **`ListGuildChannels(Bot)`** : omet un salon que la règle de vue (« Application ») ne retient pas ; la catégorie d'un
+  enfant vu et le salon vocal du bot y sont donc.
+- **`UpdateChannelPositions`, appelant `Bot`** : aucune permission déclarée, les droits sont jugés **par entrée**, dans
+  l'ordre du tableau, après le contrôle `40009` (`guild.mdx`, « Modify Guild Channel Positions ») ; une entrée dont l'ID
+  n'est pas un salon de la guilde reste ignorée. `position` seule : `MANAGE_CHANNELS` dans la guilde **ou** sur la
+  catégorie parente actuelle du salon, sans exiger de voir le salon, sinon `MissingPermissions` (code : H18).
+  `parent_id` : le salon est vu, `MANAGE_CHANNELS` sur le salon **et** sur la destination (la nouvelle catégorie, ou la
+  guilde pour une sortie de catégorie), sinon `MissingAccess` (403 `50001`, documenté) ; avec `lock_permissions: true`,
+  `MANAGE_ROLES` en plus (code : H18). Rien n'est écrit si une entrée est refusée.
 - **Seed** : `SetPermissionOverwrite` et `RemovePermissionOverwrite` sur `SeededCategory`, `SeededTextChannel`,
   `SeededVoiceChannel`, `SeededForumChannel`, par `SeedGuard`, appelant `Fixture`. `Kind` déduit : rôle de la guilde du
   salon, sinon utilisateur du fake (membre ou non), sinon refus. `allow` et `deny` peuvent se recouvrir : gardés tels
@@ -3087,7 +3124,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-05A à 05E | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions — à implémenter » ; 05A calcul, rôle du bot, mécanisme ; 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, `VIEW_CHANNEL` refusé ⇒ `MissingAccess` ; 05D autres familles ; 05E Gateway |
+| M4-REST-05A à 05E | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions — à implémenter » ; 05A calcul, rôle du bot, mécanisme, vue du salon (`VIEW_CHANNEL` refusé ⇒ `MissingAccess`) ; 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, filtre de la liste des salons ; 05D autres familles ; 05E Gateway |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests

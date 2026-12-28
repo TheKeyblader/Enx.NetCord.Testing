@@ -265,8 +265,17 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Rien n'est
 - **Déclaration.** Un paramètre de plus sur la portée : `RouteScope.Channel(permissions: …)` et
   `RouteScope.Guild(profile, order, permissions: …)`, de type `RequiredPermissions` (`All` : tous les bits ; `Any` :
   l'un d'eux, pour « `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` »), dont la valeur est une constante nommée de
-  `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Il est **obligatoire** : une liaison qui n'exige rien
-  écrit `RoutePermissions.None`.
+  `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Une liaison qui n'exige rien écrit
+  `RoutePermissions.None` ; c'est aussi ce que déclare une liaison dont les droits se jugent par entrée (`PATCH
+  /guilds/{guild_id}/channels`).
+- **Transition (05A à 05D).** Le paramètre est facultatif tant que tous les lots ne sont pas livrés : une liaison qui
+  ne déclare rien ne fait juger **aucune** permission (son opération d'état non plus), et doit figurer dans
+  `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
+  (`M4-REST-05B`, `05C`, `05D`, `M1-REST-03C`, `M4-REST-03C`). 05A l'écrit avec toutes les liaisons à portée, sauf celles
+  qu'il livre (pins, saisie) et celles qui déclarent `None` ; chaque lot retire ses lignes. La garde échoue pour une
+  liaison qui ne déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la
+  supprime et rend le paramètre obligatoire. La **vue du salon** n'attend pas : elle est dans `GuildAccess`, donc
+  active dès 05A sur toute route de salon, déclarée ou non.
 - **Pas.** `ApplyScope` passe les bits à `ResolveChannelScope` et `ResolveGuildScope`, qui jugent sous le verrou, dans
   l'ordre : accès (`10003`, `10004`, `50001`), vue du salon (`50001`), permission (`50013`). Aucun pas nouveau : le
   refus sort au pas 2 bis c ou à l'étape 3 bis, selon l'ordre de la liaison, avec le traitement d'un refus de portée
@@ -276,12 +285,14 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Rien n'est
   rang 7. Une route sans portée (commandes de guilde, routes à jeton) n'a pas de permission de bot.
 - **Seconde résolution.** L'opération d'état rejuge accès, vue et permission sous son verrou : entre les deux, un rôle
   ou un overwrite peut changer (autre client, effet `Delay`).
-- **Gardes.** `RouteScopeArchitectureTests` : toute liaison à portée déclare ses permissions ; une table du test
-  associe chaque clé d'opération à la permission documentée (source : `permissions.mdx` et la page de la ressource), et
-  une ligne qui déroge cite son point UR. `RestIsolationTests` : aucun handler de `Rest/` ne lit de bits de permission.
-- **Preuve du mécanisme (05A)** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste ne déclare rien, elle rend une
-  page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération) et saisie (`SEND_MESSAGES`, hypothèse) ; tests dans `Rest/RoutePermissionPipelineTests.cs` (ordre par rapport au corps, règle
-  `Intercept` gardée, course avec `Delay`).
+- **Gardes.** `RouteScopeArchitectureTests` : toute liaison à portée déclare ses permissions ou figure dans la table
+  transitoire ; une autre table du test associe chaque clé d'opération déclarée à la permission documentée (source :
+  `permissions.mdx` et la page de la ressource), et une ligne qui déroge cite son point UR. `RestIsolationTests` : aucun
+  handler de `Rest/` ne lit de bits de permission.
+- **Preuve du mécanisme (05A)** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle rend une
+  page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération) et saisie (`SEND_MESSAGES`, hypothèse) ; vue du salon
+  (`50001`) sur une route de chaque famille de salon. Tests dans `Rest/RoutePermissionPipelineTests.cs` (ordre par
+  rapport au corps, règle `Intercept` gardée, course avec `Delay`).
 
 ## Interception
 
