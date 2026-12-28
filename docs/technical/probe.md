@@ -754,8 +754,13 @@ interaction (`InteractionCompletion`) : sans auteur, elle est `ignored`. `skip` 
 Entrée passe l'étape ; la ligne est lue par `IProbeConsole.WaitLineAsync`, et le fait l'emporte sur
 une ligne arrivée en même temps. Avant la consigne, `IProbeConsole.DiscardTypedLines` jette les
 lignes déjà complètes, pour qu'une Entrée tapée entre deux gestes ne réponde pas au suivant.
-`WriterConsole` lit tant qu'une ligne vient en moins de 100 ms (temps réel, sur la vraie entrée),
-garde la lecture qui attend et ne jette pas la fin de l'entrée. Passée, expirée ou sans handle
+`WriterConsole` lit tant qu'une ligne vient tout de suite, garde la lecture qui attend et ne jette
+pas la fin de l'entrée. Chaque lecture a son fil, et `WriterConsole.Read` ne rend la main qu'une fois
+ce fil démarré : un démarrage tardif (machine chargée) n'est pas pris pour une entrée vide. « Tout de
+suite » est jugé par une fonction injectable du constructeur (`returnsAtOnce`) : par défaut 100 ms
+de temps réel, seul moyen de savoir si une vraie entrée a une ligne ; les tests répondent d'après ce
+qu'ils ont tapé, sans horloge. Limite : un fil démarré puis suspendu plus de 100 ms avant de rendre
+une ligne déjà tapée laisse cette ligne à la prochaine consigne. Passée, expirée ou sans handle
 connecté : `inconclusive`, et les étapes qui citent ses captures le sont aussi. Ctrl+C interrompt la
 run, nettoyage fait.
 

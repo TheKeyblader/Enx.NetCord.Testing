@@ -318,11 +318,14 @@ public sealed class HumanStepTests
     public async Task WriterConsole_Discard_DropsTheCompleteLinesAndKeepsWhatIsTypedAfter(bool aReadIsInFlight)
     {
         using var input = new BlockingCollection<string>();
+        // The two lines typed before the discard are waited for, whatever the time their read takes; the read after them waits for
+        // more. No real delay decides (MP-TEST-13): a late reading thread used to leave "second" to the next gesture.
+        var typed = 2;
         var console = new GuardedConsole(
             new WriterConsole(
                 TextWriter.Null,
                 () => input.TryTake(out var line, Timeout.Infinite) ? line : null,
-                TimeSpan.FromMilliseconds(500)
+                read => typed-- > 0 && read.Wait(TestWait.Guard)
             ),
             () => null
         );
