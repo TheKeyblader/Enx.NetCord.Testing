@@ -19,8 +19,15 @@ public sealed class CommandRegistryValidationTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Fixture(FakeDiscord Discord, RestClient Rest, ulong Guild, ulong General, ulong Voice, ulong Alice, ulong Role)
-        : IAsyncDisposable
+    private sealed record Fixture(
+        FakeDiscord Discord,
+        RestClient Rest,
+        SeededGuild Guild,
+        ulong General,
+        ulong Voice,
+        ulong Alice,
+        ulong Role
+    ) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -35,14 +42,14 @@ public sealed class CommandRegistryValidationTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var voice = guild.VoiceChannel("voice");
-        return new Fixture(discord, discord.CreateRestClient(), guild.Id, general.Id, voice.Id, guild.Member("alice"), guild.Role("mods"));
+        return new Fixture(discord, discord.CreateRestClient(), guild, general.Id, voice.Id, guild.Member("alice"), guild.Role("mods"));
     }
 
     // A command that uses every rule of M2-11 on its leaf options.
     private static async Task<ApplicationCommand> RegisterRichCommandAsync(Fixture f) =>
         await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("settings", "Settings")
             {
                 Options =
@@ -104,7 +111,7 @@ public sealed class CommandRegistryValidationTests
     private static async Task<ApplicationCommand> RegisterTreeCommandAsync(Fixture f) =>
         await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("config", "Config")
             {
                 Options =
@@ -217,7 +224,7 @@ public sealed class CommandRegistryValidationTests
         await using var f = Seed();
         var local = await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("local", "Local"),
             cancellationToken: Ct
         );
@@ -231,7 +238,7 @@ public sealed class CommandRegistryValidationTests
         var globalData = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("global", f.Alice, f.General)).GetProperty("data");
 
         Assert.Equal(Id(local.Id), localData.GetProperty("id").GetString());
-        Assert.Equal(Id(f.Guild), localData.GetProperty("guild_id").GetString());
+        Assert.Equal(Id(f.Guild.Id), localData.GetProperty("guild_id").GetString());
         Assert.Equal(Id(global.Id), globalData.GetProperty("id").GetString());
         Assert.False(globalData.TryGetProperty("guild_id", out _));
     }
@@ -249,7 +256,7 @@ public sealed class CommandRegistryValidationTests
         );
         await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new UserCommandProperties("Inspect"),
             cancellationToken: Ct
         );
@@ -314,7 +321,7 @@ public sealed class CommandRegistryValidationTests
         var dm = f.Discord.Seed.DMChannel(f.Alice);
         await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("ping", "Ping"),
             cancellationToken: Ct
         );
@@ -354,7 +361,7 @@ public sealed class CommandRegistryValidationTests
         );
         var local = await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("ping", "Local"),
             cancellationToken: Ct
         );
@@ -363,7 +370,7 @@ public sealed class CommandRegistryValidationTests
         var data = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("ping", f.Alice, f.General)).GetProperty("data");
 
         Assert.Equal(local.Id, received.Data.Id);
-        Assert.Equal(Id(f.Guild), data.GetProperty("guild_id").GetString());
+        Assert.Equal(Id(f.Guild.Id), data.GetProperty("guild_id").GetString());
     }
 
     [Fact]
@@ -433,18 +440,13 @@ public sealed class CommandRegistryValidationTests
     public async Task Materialize_InAGuildOfTheBot_WritesTheInstallationsTheCommandAllows()
     {
         await using var f = Seed();
-        await f.Rest.ModifyGuildRoleAsync(
-            f.Guild,
-            f.Guild,
-            role => role.Permissions = Permissions.ViewChannel | Permissions.EmbedLinks,
-            cancellationToken: Ct
-        );
+        f.Guild.SetRolePermissions(f.Guild.Id, Permissions.ViewChannel | Permissions.EmbedLinks);
         await RegisterGlobalAsync(f, "guild", [ApplicationIntegrationType.GuildInstall]);
         await RegisterGlobalAsync(f, "user", [ApplicationIntegrationType.UserInstall]);
         await RegisterGlobalAsync(f, "both", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
         await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new SlashCommandProperties("local", "Local"),
             cancellationToken: Ct
         );
@@ -701,7 +703,7 @@ public sealed class CommandRegistryValidationTests
         var target = f.Discord.Seed.User("carol");
         var command = await f.Rest.CreateGuildApplicationCommandAsync(
             f.Discord.ApplicationId,
-            f.Guild,
+            f.Guild.Id,
             new UserCommandProperties("Inspect"),
             cancellationToken: Ct
         );
@@ -711,7 +713,7 @@ public sealed class CommandRegistryValidationTests
         var data = Materialize(f.Discord, f.Discord.Interactions.UserCommand("Inspect", f.Alice, f.General, target)).GetProperty("data");
 
         Assert.Equal(command.Id, received.Data.Id);
-        Assert.Equal(Id(f.Guild), data.GetProperty("guild_id").GetString());
+        Assert.Equal(Id(f.Guild.Id), data.GetProperty("guild_id").GetString());
         await RefusedAsync(f.Discord.Interactions.UserCommand("Inspekt", f.Alice, f.General, target));
     }
 
