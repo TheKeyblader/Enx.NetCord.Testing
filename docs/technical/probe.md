@@ -1243,7 +1243,14 @@ avancer l'horloge, et le test qui veut son expiration avance lui-même, une fois
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
 traité (le lecteur a demandé le suivant ou a fini de lire), ou le lecteur attend l'horloge
-(espacement d'un `IDENTIFY`). Après l'expiration du minuteur d'un shard, l'horloge continue
+(espacement d'un `IDENTIFY`). Elle avance par pas de 250 ms, avec une pause réelle entre deux, tant
+que l'outil se sert de l'horloge (`ObservedTimeProvider.Activity` : lecture, donc toute entrée de
+journal, ou minuteur créé, changé, déclenché, libéré) ; après 50 ms réelles sans aucun usage, elle
+saute à la prochaine échéance (`UntilNextTimer`), sans jamais dépasser un minuteur de plus d'un pas.
+Les pas seuls ne suffisent pas : `Task.Delay(1)` dure un tic du minuteur système, environ 15,6 ms sous
+Windows, et sept minutes virtuelles dépassaient les 25 s du garde-fou (MP-TEST-12). Un travail réel de
+plus de 50 ms qui ne touche pas à l'horloge peut donc être doublé par un délai d'expiration : un test
+qui en contient un avance l'horloge à la main. Après l'expiration du minuteur d'un shard, l'horloge continue
 d'avancer jusqu'à la reprise de son envoi (`Unpark`) : un test à plusieurs shards qui vérifie des
 horodatages avance donc l'horloge à la main. Le serveur répond dans l'envoi du client
 (`WhenSent`), pas sur un autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur

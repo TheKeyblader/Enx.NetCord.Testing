@@ -676,7 +676,8 @@ jq 'select(.kind=="run.end") | .identify'
   avancer : attends que le serveur simulé soit bloqué, puis `time.Advance`. Aucun garde-fou ne compte des tours :
   c'est une durée réelle (`Stopwatch`). Avec un socket scripté,
   `VirtualTimeTask.CompleteRealAsync(tâche, transports.World)` (ce que fait `GatewayFixture.RunAsync`) : l'horloge
-  n'avance que quand l'outil a traité tout ce que le serveur a dit. Le serveur scripté répond **dans l'envoi**
+  n'avance que quand l'outil a traité tout ce que le serveur a dit, et saute à la prochaine échéance après 50 ms
+  réelles sans usage de l'horloge (MP-TEST-12) : une longue attente virtuelle ne coûte presque rien. Le serveur scripté répond **dans l'envoi**
   du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
   le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.
   Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
