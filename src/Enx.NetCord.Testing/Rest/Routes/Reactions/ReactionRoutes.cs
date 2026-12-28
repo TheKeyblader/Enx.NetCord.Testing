@@ -76,7 +76,9 @@ internal static class ReactionRoutes
     private static RestResult RemoveUser(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionUserRoute>();
-        return NoContent(request.State.RemoveReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, route.UserId));
+        return NoContent(
+            request.State.RemoveReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, route.UserId, byUserId: true)
+        );
     }
 
     private static RestResult ClearAll(FakeRestRequest request)

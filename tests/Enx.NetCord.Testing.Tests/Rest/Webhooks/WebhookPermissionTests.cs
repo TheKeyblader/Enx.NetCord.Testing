@@ -36,7 +36,7 @@ public sealed class WebhookPermissionTests
 
         await Missing(() => CreateHook(f, f.General.Id));
         await Missing(() => CreateHook(f, f.General.Id, "")); // H1: before the body under a channel
-        await Missing(() => CreateHook(f, category.Id)); // before the type of the channel
+        await Missing(() => CreateHook(f, category.Id)); // before the type of the channel (UR-200)
         await Missing(() => f.Rest.GetChannelWebhooksAsync(f.General.Id, cancellationToken: Ct));
         await Missing(() => f.Rest.GetGuildWebhooksAsync(f.Guild.Id, cancellationToken: Ct));
 
@@ -77,6 +77,24 @@ public sealed class WebhookPermissionTests
         await Missing(() => f.Rest.ModifyWebhookAsync(webhook.Id, options => options.Name = "renamed", cancellationToken: Ct)); // H20
         await Missing(() => f.Rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct));
         await AssertRefusedAsync(HttpStatusCode.NotFound, 10015, () => f.Rest.DeleteWebhookAsync(1, cancellationToken: Ct));
+
+        Assert.Equal("hook", (await f.Rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct)).Name);
+    }
+
+    // The webhook routes that require MANAGE_WEBHOOKS require VIEW_CHANNEL too (change-log.mdx, 2022-07-13). The code of the refusal is
+    // that of a missing permission, and the owner of a webhook still reading it in a channel it does not see is a hypothesis (UR-200).
+    [Fact]
+    [Parity(Get)]
+    [Parity(Modify)]
+    [Parity(Delete)]
+    public async Task WebhookRoutes_ChannelTheBotDoesNotView_RefuseChangesAndStillRead()
+    {
+        await using var f = Plain(Manager);
+        var webhook = await CreateHook(f, f.General.Id);
+        f.Grant(Permissions.ManageWebhooks);
+
+        await Missing(() => f.Rest.ModifyWebhookAsync(webhook.Id, options => options.Name = "renamed", cancellationToken: Ct));
+        await Missing(() => f.Rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct));
 
         Assert.Equal("hook", (await f.Rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct)).Name);
     }

@@ -1522,7 +1522,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `GET …/reactions/{emoji_name}` | `RoutePermissions.None` | — |
 | 05D | `GET`, `POST /channels/{channel_id}/webhooks` ; `GET /guilds/{guild_id}/webhooks` | `MANAGE_WEBHOOKS` (dans le salon ; dans la guilde pour la liste de guilde) | — |
 | 05D | `PATCH`, `DELETE /webhooks/{webhook_id}` | sans portée | après `10015` et l'accès à la guilde du webhook : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013` (H20) ; `PATCH` avec `channel_id` : aussi dans le salon d'arrivée, après ses refus d'accès (H20) |
-| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake |
+| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
 Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
@@ -1554,10 +1554,10 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H17 | `MANAGE_ROLES` dans un overwrite exige `ADMINISTRATOR` aussi au `PUT …/permissions/{overwrite_id}` et au `PATCH /channels/{channel_id}` : les docs ne l'écrivent que pour la création d'un salon (`guild.mdx`, « Create Guild Channel ») |
 | H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
 | H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
-| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang) |
+| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang). `VIEW_CHANNEL` est exigé aussi (`change-log.mdx`, 2022-07-13, qui ne donne pas de code) : sans lui, aucune permission ne s'applique dans le salon et la réponse est le même `50013`, non `50001` (UR-200) |
 
-Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (points UR à attribuer par
-l'orchestrateur) :
+Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-200, avec les deux points de
+`VIEW_CHANNEL` des webhooks ci-dessus) :
 
 - une première réaction avec l'emoji d'une autre guilde sans `USE_EXTERNAL_EMOJIS` ⇒ 403 `50013` ; rejoindre une
   réaction externe n'exige rien ;
@@ -1623,5 +1623,5 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05B à 05D | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` ; 05D : webhooks compris |
+| M4-REST-05B, 05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

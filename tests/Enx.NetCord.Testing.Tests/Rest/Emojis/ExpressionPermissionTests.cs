@@ -56,12 +56,14 @@ public sealed class ExpressionPermissionTests
 
     [Fact]
     [Parity("POST /guilds/{guild_id}/emojis")]
-    public async Task CreateEmoji_InvalidBodyWithoutThePermission_Returns50035()
+    [Parity("POST /guilds/{guild_id}/stickers")]
+    public async Task Create_InvalidBodyWithoutThePermission_Returns50035()
     {
         await using var f = Plain(Permissions.ViewChannel);
 
         // H1: a sub-resource of a guild judges the body before the permission.
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () => CreateEmoji(f, "a"));
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () => CreateSticker(f, "a"));
     }
 
     [Fact]

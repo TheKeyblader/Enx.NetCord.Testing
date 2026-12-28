@@ -140,7 +140,8 @@ internal sealed partial class FakeDiscordState
     /// (UR-014): when the user has no such reaction nothing is written, nothing is committed and the operation still succeeds. The
     /// user is not looked up, so an unknown one has no reaction either (hypothesis, <c>docs/parity/errors.md</c>). Removing the
     /// reaction of another user than the bot takes <see cref="RoutePermissions.ModerateReactions"/> from the <see cref="StateCaller.Bot"/>
-    /// caller, judged after its access and before the message; its own reaction takes nothing.
+    /// caller, judged after its access and before the message; its own reaction takes nothing, unless it is named like any user's
+    /// (<paramref name="byUserId"/>).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -148,6 +149,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
     /// <param name="burst">Whether to remove the super reaction (the REST routes only remove normal ones; the seed may remove both).</param>
+    /// <param name="byUserId">Whether the route names the user (<c>…/{user_id}</c>), the bot included, rather than <c>…/@me</c>.</param>
     /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none of that kind.</returns>
     internal StateResult<bool> RemoveReaction(
         StateCaller caller,
@@ -155,12 +157,13 @@ internal sealed partial class FakeDiscordState
         ulong messageId,
         ReactionEmoji? emoji,
         ulong userId,
-        bool burst = false
+        bool burst = false,
+        bool byUserId = false
     )
     {
         lock (_gate)
         {
-            var required = userId == _botId ? RoutePermissions.None : RoutePermissions.ModerateReactions;
+            var required = userId == _botId && !byUserId ? RoutePermissions.None : RoutePermissions.ModerateReactions;
             if (
                 !TryGetReactionTarget(
                     caller,

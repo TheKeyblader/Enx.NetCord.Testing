@@ -8,7 +8,10 @@ using static Enx.NetCord.Testing.Tests.Rest.PermissionTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Reactions;
 
-/// <summary>The permissions of the reaction routes (M4-REST-05D, ADR 0019), through the real NetCord <see cref="RestClient"/>.</summary>
+/// <summary>
+/// The permissions of the reaction routes (M4-REST-05D, ADR 0019), through the real NetCord <see cref="RestClient"/>. The external emoji,
+/// the emoji restricted to roles and the bot named by its ID are hypotheses (UR-200).
+/// </summary>
 public sealed class ReactionPermissionTests
 {
     private const string Add = "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
@@ -119,6 +122,42 @@ public sealed class ReactionPermissionTests
         await React(f, message, new("own", own));
 
         Assert.Equal(2, ReactionCount(f, message));
+    }
+
+    [Fact]
+    [Parity(Add)]
+    [Parity("30010")]
+    public async Task AddReaction_TwentyFirstEmojiWithoutAddReactions_Returns50013NotTheLimit()
+    {
+        await using var f = Plain(Reader);
+        var alice = f.Guild.Member("alice");
+        var message = f.General.Message("hello", alice);
+        for (var i = 0; i < 20; i++)
+        {
+            f.General.Reaction(message, char.ConvertFromUtf32(0x1F600 + i), alice);
+        }
+
+        await Missing(() => React(f, message, "🎉"));
+
+        f.Grant(Reader | Permissions.AddReactions);
+        await AssertRefusedAsync(HttpStatusCode.Forbidden, 30010, () => React(f, message, "🎉"));
+    }
+
+    // The managed role of the bot opens a restricted emoji like any other role it has.
+    [Fact]
+    [Parity(Add)]
+    public async Task AddReaction_EmojiRestrictedToTheRoleOfTheBot_Succeeds()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var emoji = guild.Emoji("bots", options: new() { Roles = [guild.BotRoleId!.Value] });
+        var message = general.Message("hello", discord.ApplicationId);
+        using var rest = discord.CreateRestClient();
+
+        await rest.AddMessageReactionAsync(general.Id, message, new("bots", emoji), cancellationToken: Ct);
+
+        Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
     }
 
     [Fact]

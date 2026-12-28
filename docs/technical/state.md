@@ -1639,7 +1639,9 @@ comportement des messages de webhook (UR-187).
 - **Permissions** (appelant `Bot`) : `MANAGE_WEBHOOKS` dans le salon pour `ListChannelWebhooks` et `CreateWebhook`
   (`ResolveWebhookChannel` : accès, permission, type), dans la guilde pour `ListGuildWebhooks`, dans le salon du
   webhook pour `ModifyWebhook` et `DeleteWebhook` (`ResolveManagedWebhookUnderLock`), et aussi dans le salon d'arrivée
-  d'un déplacement. `GetWebhook` et les opérations à jeton ne jugent rien (« Permissions »).
+  d'un déplacement. `GetWebhook` et les opérations à jeton ne jugent rien (« Permissions »). Sans `VIEW_CHANNEL`,
+  aucune permission ne s'applique dans le salon : `ModifyWebhook` et `DeleteWebhook` rendent `MissingPermissions`,
+  `GetWebhook` lit toujours (UR-200).
 
 ## Messages, pins et réactions
 
@@ -2011,7 +2013,8 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
 
 Permissions de l'appelant `Bot`, jugées avec l'accès et avant le message : `AddReaction`
 (`READ_MESSAGE_HISTORY`), `ModerateReactions` (`MANAGE_MESSAGES`) pour `ClearReactions`, `ClearEmojiReactions` et
-`RemoveReaction` d'un autre utilisateur que le bot.
+`RemoveReaction` d'un autre utilisateur que le bot, ou du bot nommé par `{user_id}` (`byUserId`, que seul ce
+handler lève).
 
 1. salon, permission et message (`TryGetMessage`), `UnknownUser`, `NotChannelRecipient` ;
 2. **une réaction avec cet emoji existe sur le message** : même utilisateur et même type ⇒ rien ; sinon
@@ -3232,7 +3235,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-05B à 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, lot de positions de salons ; 05D autres familles, webhooks ; 05E Gateway |
+| M4-REST-05B, 05C, 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, lot de positions de salons ; 05E Gateway |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests
@@ -3243,6 +3246,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `EmojiStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
+`RoutePermissionStateTests` (rejugement des permissions sous le verrou),
 `VoiceStateStateTests`, `PresenceStateTests`, `ReplyEditStateTests`, `InteractionResponseReplyStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
