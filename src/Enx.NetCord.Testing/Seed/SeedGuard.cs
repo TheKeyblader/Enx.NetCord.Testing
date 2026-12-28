@@ -200,6 +200,44 @@ internal static class SeedGuard
         Unwrap(fake.State.UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guildId, roleId, Permissions: (ulong)permissions)));
     }
 
+    /// <summary>
+    /// Replaces the permission overwrite of a target in a channel through the state, as the fixture caller: the operation of
+    /// <c>PUT /channels/{channel_id}/permissions/{overwrite_id}</c>, with no REST request.
+    /// </summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="targetId">A role of the guild of the channel or a user of this fake.</param>
+    /// <param name="allow">The permissions granted.</param>
+    /// <param name="deny">The permissions refused.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel no longer exists, the target is unknown, or the channel already has 1000 overwrites.</exception>
+    public static void SetPermissionOverwrite(FakeDiscord fake, ulong channelId, ulong targetId, Permissions allow, Permissions deny)
+    {
+        fake.ThrowIfDisposed();
+        var input = new PermissionOverwriteInput(targetId, Kind: null, (ulong)allow, (ulong)deny);
+        var result = fake.State.SetChannelOverwrite(StateCaller.Fixture, channelId, input);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownUser)
+        {
+            throw new InvalidOperationException(
+                $"{targetId} is neither a role of the guild of channel {channelId} nor a user of this fake: a permission overwrite applies to one of them."
+            );
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Removes the permission overwrite of a target from a channel through the state, as the fixture caller; no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="targetId">The role or user of the overwrite.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel no longer exists, or it has no overwrite for the target.</exception>
+    public static void RemovePermissionOverwrite(FakeDiscord fake, ulong channelId, ulong targetId)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.DeleteChannelOverwrite(StateCaller.Fixture, channelId, targetId));
+    }
+
     /// <summary>Validates the arguments of a seeded guild emoji and creates it through the state, as the fixture caller.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -1047,6 +1085,9 @@ internal static class SeedGuard
             StateFailureKind.UnknownChannel => $"Channel {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownRole => $"Role {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.ManagedRole => $"Role {failure.ResourceId} is the managed role of the bot.",
+            StateFailureKind.UnknownOverwrite => $"The channel has no permission overwrite for {failure.ResourceId}.",
+            StateFailureKind.MaxChannelOverwrites =>
+                $"Channel {failure.ResourceId} already has {FakeDiscordState.MaxChannelOverwrites} permission overwrites.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.EmptyMessage =>

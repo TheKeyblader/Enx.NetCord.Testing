@@ -8,8 +8,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): the
 /// guild itself (<c>GET</c>, <c>PATCH</c>, <c>preview</c>) is <c>10004</c> when the bot is not a member, its channels are <c>50001</c>.
 /// The guild itself answers its access before anything about the body; its sub-resources judge the body first (ADR 0005, amendment 05I).
-/// The channel list omits the channels the bot does not see (ADR 0019, § 2). <c>PATCH</c> of the guild takes <c>MANAGE_GUILD</c>;
-/// <c>MANAGE_CHANNELS</c> is not required yet (M4-REST-05C).
+/// The channel list omits the channels the bot does not see (ADR 0019, § 2). <c>PATCH</c> of the guild takes <c>MANAGE_GUILD</c>,
+/// creating a channel <c>MANAGE_CHANNELS</c>; the position batch judges its rights entry by entry.
 /// </remarks>
 internal static class GuildRoutes
 {
@@ -24,7 +24,12 @@ internal static class GuildRoutes
     private static RouteScope ChannelList =>
         RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
 
-    private static RouteScope Channels => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+    private static RouteScope ChannelCreation =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.ManageChannels);
+
+    // The batch requires nothing when its scope is resolved: each entry has its own rights (ADR 0019, § 2).
+    private static RouteScope ChannelPositions =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
@@ -37,13 +42,13 @@ internal static class GuildRoutes
             "POST /guilds/{guild_id}/channels",
             CreateGuildChannel,
             GuildValidators.ValidateCreateGuildChannel,
-            scope: Channels
+            scope: ChannelCreation
         ),
         RouteBinding.Of(
             "PATCH /guilds/{guild_id}/channels",
             ModifyGuildChannelPositions,
             GuildValidators.ValidateChannelPositions,
-            scope: Channels
+            scope: ChannelPositions
         ),
     ];
 

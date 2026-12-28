@@ -113,6 +113,14 @@ public sealed class RouteScopeArchitectureTests
         ["DELETE /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
         // Hypothesis: the docs cite no permission for the typing indicator (ADR 0019).
         ["POST /channels/{channel_id}/typing"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
+        // MANAGE_ROLES for `permission_overwrites`, and the bits of each overwrite, are judged by the operation (channel.mdx, guild.mdx).
+        ["PATCH /channels/{channel_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
+        ["DELETE /channels/{channel_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
+        ["POST /guilds/{guild_id}/channels"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
+        // Each entry of the batch has its own rights, judged by the operation (guild.mdx, Modify Guild Channel Positions).
+        ["PATCH /guilds/{guild_id}/channels"] = RoutePermissions.None,
+        ["PUT /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["DELETE /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
     };
 
     /// <summary>
@@ -121,10 +129,6 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
     {
-        ["PATCH /channels/{channel_id}"] = "M4-REST-05C",
-        ["DELETE /channels/{channel_id}"] = "M4-REST-05C",
-        ["POST /guilds/{guild_id}/channels"] = "M4-REST-05C",
-        ["PATCH /guilds/{guild_id}/channels"] = "M4-REST-05C",
         ["GET /channels/{channel_id}/messages"] = "M1-REST-03C",
         ["POST /channels/{channel_id}/messages"] = "M1-REST-03C",
         ["POST /channels/{channel_id}/messages/bulk-delete"] = "M1-REST-03C",

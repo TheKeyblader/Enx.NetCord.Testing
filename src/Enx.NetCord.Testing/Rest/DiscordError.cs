@@ -678,6 +678,21 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError UnknownMember() => new(HttpStatusCode.NotFound, 10007, "Unknown Member");
 
+    /// <summary>
+    /// 404 with code 10009: the channel has no permission overwrite for the role or user. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); its use when a deleted overwrite is absent, and the status, are hypotheses.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownOverwrite() => new(HttpStatusCode.NotFound, 10009, "Unknown permission overwrite");
+
+    /// <summary>
+    /// 400 with code 30060: the channel already has 1000 permission overwrites. The code and message are documented; the status is a
+    /// hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxChannelOverwrites() =>
+        new(HttpStatusCode.BadRequest, 30060, "Maximum number of channel permission overwrites reached (1000)");
+
     /// <summary>404 with code 10011: the role does not exist in the guild, or the route does not know it (<c>@everyone</c> on a member's roles).</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownRole() => new(HttpStatusCode.NotFound, 10011, "Unknown Role");
@@ -797,6 +812,8 @@ internal sealed class DiscordError
             StateFailureKind.UnknownRole => UnknownRole(),
             StateFailureKind.InvalidRole => InvalidRole(),
             StateFailureKind.MaxGuildRoles => MaxGuildRoles(),
+            StateFailureKind.UnknownOverwrite => UnknownOverwrite(),
+            StateFailureKind.MaxChannelOverwrites => MaxChannelOverwrites(),
             StateFailureKind.UnknownBan => UnknownBan(),
             StateFailureKind.UserBanned => UserBanned(),
             StateFailureKind.BanFailed => BanFailed(),
@@ -896,6 +913,8 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 50001) => MissingAccess(),
             (HttpStatusCode.NotFound, 10006) => UnknownInvite(),
             (HttpStatusCode.NotFound, 10007) => UnknownMember(),
+            (HttpStatusCode.NotFound, 10009) => UnknownOverwrite(),
+            (HttpStatusCode.BadRequest, 30060) => MaxChannelOverwrites(),
             (HttpStatusCode.NotFound, 10011) => UnknownRole(),
             (HttpStatusCode.BadRequest, 50028) => InvalidRole(),
             (HttpStatusCode.BadRequest, 30005) => MaxGuildRoles(),

@@ -32,4 +32,5 @@ internal sealed record UpdateGuildInput(
 /// <param name="ChannelId">The channel.</param>
 /// <param name="Position">The new position, or <see langword="null"/> for unchanged.</param>
 /// <param name="Parent">The new parent: unset is unchanged, set to <see langword="null"/> leaves the category.</param>
-internal sealed record ChannelPlacement(ulong ChannelId, int? Position, Change<ulong?> Parent);
+/// <param name="LockPermissions">Whether a channel that moves into a category takes the overwrites of that category.</param>
+internal sealed record ChannelPlacement(ulong ChannelId, int? Position, Change<ulong?> Parent, bool LockPermissions = false);

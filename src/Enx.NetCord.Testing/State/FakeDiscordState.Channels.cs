@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Enx.NetCord.Testing.State;
 
 internal sealed partial class FakeDiscordState
@@ -43,6 +45,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageChannels) is { } missing)
+            {
+                return missing;
             }
 
             if (guild.ChannelIds.Count >= MaxChannelsPerGuild)
@@ -112,6 +119,18 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // The overwrites are judged last, against the permissions of the bot in the guild alone (ADR 0019, § 5); without them the channel
+            // copies those of its category, which nothing judges.
+            var overwrites = InheritedOverwritesUnderLock(input.ParentId);
+            if (input.Overwrites is { } sent)
+            {
+                var read = ReadOverwritesUnderLock(caller, guild, parent: null, stored: null, sent, guild.Id);
+                if (!read.TryGetValue(out overwrites))
+                {
+                    return read.Failure;
+                }
+            }
+
             var now = ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
@@ -130,6 +149,7 @@ internal sealed partial class FakeDiscordState
             };
             channel.Voice = traits.Family == ChannelFamily.Voice ? input.Voice ?? VoiceSettings.Default : null;
             channel.Forum = traits.Family == ChannelFamily.Forum ? input.Forum ?? ForumSettings.Default : null;
+            channel.Overwrites = overwrites;
             _channels.Add(id, channel);
             guild.ChannelIds.Add(id);
 
@@ -220,11 +240,25 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageChannels) is { } missing)
+            {
+                return missing;
+            }
+
             var publish = false;
             ChannelEntity? joinedCategory = null;
+            List<ChannelEntity> synced = [];
             if (channel.GuildId is { } guildId)
             {
                 var guild = _guilds[guildId];
+
+                if (
+                    input.Overwrites is not null
+                    && CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageRoles) is { } roles
+                )
+                {
+                    return roles;
+                }
 
                 // Every refusal comes before the first write: a refused update changes nothing. The kind the channel will have after
                 // the conversion decides what the other fields mean.
@@ -291,8 +325,30 @@ internal sealed partial class FakeDiscordState
                     }
                 }
 
+                // The overwrites are judged after the parent: with both sent, the category whose permissions count is the one the channel
+                // moves into (ADR 0019, § 5; hypothesis).
+                ImmutableArray<PermissionOverwriteValue>? overwrites = null;
+                if (input.Overwrites is { } sent)
+                {
+                    var parentAfter = input.ChangeParent ? input.ParentId : channel.ParentId;
+                    var parent = parentAfter is { } after ? _channels[after] : null;
+                    var read = ReadOverwritesUnderLock(caller, guild, parent, channel.Overwrites, sent, channel.Id);
+                    if (!read.TryGetValue(out var list))
+                    {
+                        return read.Failure;
+                    }
+
+                    overwrites = list;
+                }
+
                 // Writes. A field the type has no use for is validated upstream and ignored here (ADR 0013, § 1). The conversion keeps the
                 // slowmode (observed, UR-010).
+                if (overwrites is { } replacement)
+                {
+                    synced = SyncedChildrenUnderLock(guild, channel);
+                    channel.Overwrites = replacement;
+                }
+
                 channel.Kind = kind;
                 if (moveParent)
                 {
@@ -382,6 +438,8 @@ internal sealed partial class FakeDiscordState
             {
                 Publish(new ChannelUpdated(NextChangeNumber(), snapshot));
             }
+
+            PublishSyncedChildrenUnderLock(synced, channel.Overwrites);
 
             // Discord announces the category a channel moves into, after the channel (observed, UR-009).
             if (joinedCategory is not null)
@@ -476,6 +534,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageChannels) is { } missing)
+            {
+                return missing;
             }
 
             var snapshot = channel.ToSnapshot();

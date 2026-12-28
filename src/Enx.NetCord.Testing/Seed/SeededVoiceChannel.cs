@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing;
 
@@ -16,6 +17,13 @@ public sealed class SeededVoiceChannel
 
     /// <summary>Gets the channel ID.</summary>
     public ulong Id { get; }
+
+    /// <inheritdoc cref="SeededTextChannel.SetPermissionOverwrite"/>
+    public void SetPermissionOverwrite(ulong targetId, Permissions allow = default, Permissions deny = default) =>
+        SeedGuard.SetPermissionOverwrite(_fake, Id, targetId, allow, deny);
+
+    /// <inheritdoc cref="SeededTextChannel.RemovePermissionOverwrite"/>
+    public void RemovePermissionOverwrite(ulong targetId) => SeedGuard.RemovePermissionOverwrite(_fake, Id, targetId);
 
     /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
     /// <remarks>

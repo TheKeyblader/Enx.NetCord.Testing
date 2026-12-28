@@ -25,7 +25,6 @@ internal static class GuildValidators
     internal const int GuildNameMinLength = 2;
     internal const int GuildNameMaxLength = 100;
     internal const int DescriptionMaxLength = 300;
-    internal const int MaxPermissionOverwrites = 100;
     internal const int MaxFeatures = 1521;
 
     private static readonly int[] VerificationLevels = [0, 1, 2, 3, 4];
@@ -170,9 +169,9 @@ internal static class GuildValidators
     /// list of guild channel types (1, 3, 10 to 12) is <c>BASE_TYPE_CHOICES</c>, both in phase 1 (<see cref="ChannelValidators.ReadChannelType"/>); a
     /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The topic is at most
     /// 1024, 4096 for a forum or media channel (UR-010); the widest bounds of the spec are checked for the rest (bitrate at least 8000,
-    /// user limit at least 0); the voice ceilings, the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
-    /// type and size only (M4-REST-05C) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
-    /// validated and ignored (M4-REST-01).
+    /// user limit at least 0); the voice ceilings, the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is read by
+    /// <see cref="ChannelValidators.ReadPermissionOverwrites"/> and <c>available_tags</c>, <c>default_reaction_emoji</c> and
+    /// <c>default_tag_setting</c> are validated and ignored (M4-REST-01).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="CreateGuildChannelInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
@@ -239,10 +238,7 @@ internal static class GuildValidators
                 parentId = parsedParent;
             }
 
-            if (FormValidation.TryReadArray(root, "permission_overwrites", errors, out var overwrites))
-            {
-                FormValidation.CheckMaxCount(overwrites.GetArrayLength(), "permission_overwrites", MaxPermissionOverwrites, errors);
-            }
+            var overwrites = ChannelValidators.ReadPermissionOverwrites(root, errors);
 
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out _);
             var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", ChannelValidators.VideoQualityModes, errors);
@@ -279,7 +275,8 @@ internal static class GuildValidators
                         Voice: new VoiceSettings(bitrate ?? ChannelTraits.DefaultBitrate, userLimit ?? 0, rtcRegion, videoQualityMode),
                         Forum: new ForumSettings(sortOrder, forumLayout ?? 0),
                         DefaultAutoArchiveDuration: autoArchive,
-                        DefaultThreadRateLimitPerUser: threadRateLimit
+                        DefaultThreadRateLimitPerUser: threadRateLimit,
+                        Overwrites: overwrites
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);
@@ -290,7 +287,8 @@ internal static class GuildValidators
     /// Validates <c>PATCH /guilds/{guild_id}/channels</c>: a JSON array of <c>{id, position?, parent_id?, lock_permissions?}</c>. <c>id</c> is
     /// required (the spec marks nothing required, but an entry without a channel means nothing). <c>position</c> is at least 0 and
     /// <c>null</c> leaves it; <c>parent_id</c> distinguishes absent (unchanged), <c>null</c> (leave the category) and an ID;
-    /// <c>lock_permissions</c> is validated and has no effect before M4-REST-05C. Errors are keyed by array index (<c>0.id</c>).
+    /// <c>lock_permissions</c> copies the overwrites of the new category when the entry moves the channel. Errors are keyed by array index
+    /// (<c>0.id</c>).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ChannelPositionsRequest"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
@@ -340,8 +338,8 @@ internal static class GuildValidators
 
                 var position = FormValidation.ReadOptionalInteger(entry, "position", 0, int.MaxValue, scope);
                 var parent = ReadChannelReference(entry, "parent_id", scope);
-                _ = FormValidation.ReadOptionalBoolean(entry, "lock_permissions", scope);
-                placements.Add(new ChannelPlacement(channelId, position, parent));
+                var lockPermissions = FormValidation.ReadOptionalBoolean(entry, "lock_permissions", scope);
+                placements.Add(new ChannelPlacement(channelId, position, parent, lockPermissions ?? false));
             }
 
             return errors.IsEmpty

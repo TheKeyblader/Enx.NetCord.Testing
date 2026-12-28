@@ -428,25 +428,38 @@ internal sealed partial class FakeDiscordState
             }
         }
 
-        if (input.Mute is not null && Missing(Permissions.MuteUsers) is { } mute)
+        // Muting, deafening and disconnecting are judged in the voice channel the member is in, whose overwrites count, on the computed value:
+        // no implicit rule takes them from a bot that cannot connect there (hypotheses). In the guild for a member who is not in voice,
+        // refused afterwards anyway.
+        var current = _voiceStates.TryGetValue((guild.Id, member.UserId), out var state) ? _channels[state.ChannelId] : null;
+        StateFailure? MissingWhereTheMemberIs(Permissions permissions) =>
+            current is null ? Missing(permissions)
+            : (ChannelPermissionsUnderLock(guild, current, BotMemberUnderLock(guild)) & (ulong)permissions) == (ulong)permissions ? null
+            : new StateFailure(StateFailureKind.MissingPermissions, current.Id);
+
+        if (input.Mute is not null && MissingWhereTheMemberIs(Permissions.MuteUsers) is { } mute)
         {
             return mute;
         }
 
-        if (input.Deaf is not null && Missing(Permissions.DeafenUsers) is { } deaf)
+        if (input.Deaf is not null && MissingWhereTheMemberIs(Permissions.DeafenUsers) is { } deaf)
         {
             return deaf;
         }
 
         if (input.ChannelId.IsSet)
         {
-            // Moving takes CONNECT in the channel of arrival too. A channel that is not one of the guild's voice channels is refused later.
+            // A move is judged in the channel of arrival, where it takes CONNECT too; a disconnection where the member is. A channel that is
+            // not one of the guild's voice channels is refused later.
             var destination =
                 input.ChannelId.Value is { } channelId && ResolveVoiceChannelUnderLock(guild.Id, channelId).TryGetValue(out var voice)
                     ? voice
                     : null;
-            var required = destination is null ? Permissions.MoveUsers : Permissions.MoveUsers | Permissions.Connect;
-            if (Missing(required, destination) is { } move)
+            var move =
+                destination is not null ? Missing(Permissions.MoveUsers | Permissions.Connect, destination)
+                : input.ChannelId.Value is null ? MissingWhereTheMemberIs(Permissions.MoveUsers)
+                : Missing(Permissions.MoveUsers);
+            if (move is not null)
             {
                 return move;
             }

@@ -52,6 +52,7 @@ internal sealed partial class FakeDiscordState
         if (guild.BotRoleId is { } roleId)
         {
             RemoveRoleUnderLock(guild, roleId);
+            _ = RemoveRoleOverwritesUnderLock(guild, roleId);
         }
     }
 
@@ -334,6 +335,11 @@ internal sealed partial class FakeDiscordState
                 {
                     Publish(new MemberUpdated(NextChangeNumber(), member.ToSnapshot(), _users[userId].ToSnapshot()));
                 }
+            }
+
+            foreach (var channel in RemoveRoleOverwritesUnderLock(guild, role.Id))
+            {
+                Publish(new ChannelUpdated(NextChangeNumber(), channel.ToSnapshot()));
             }
 
             Publish(new RoleDeleted(NextChangeNumber(), snapshot));

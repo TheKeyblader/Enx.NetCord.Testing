@@ -367,6 +367,38 @@ internal static class FormValidation
         errors.Add(path, "BASE_TYPE_BAD_TYPE", $"Value must be of type {expectedType}.");
     }
 
+    /// <summary>
+    /// Reads an optional permission bitfield: a stringified integer (NetCord, the docs) or an integer (the spec). Anything that is not a
+    /// non-negative 64-bit integer is <c>NUMBER_TYPE_COERCE</c> "is not int." (observed for <c>"abc"</c> on the permissions of a role,
+    /// UR-024; a negative, too large or non-text value: same, extrapolated). Absent and <c>null</c> give <see langword="null"/>.
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="name">The property name, also the error path.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The bits, or <see langword="null"/> when absent, <c>null</c> or invalid (an error was then added).</returns>
+    public static ulong? ReadPermissionBits(JsonElement root, string name, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (!root.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        var raw = element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Number => element.GetRawText(),
+            _ => null,
+        };
+        if (raw is not null && long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+        {
+            return (ulong)value;
+        }
+
+        errors.Add(name, "NUMBER_TYPE_COERCE", $"Value \"{raw ?? element.GetRawText()}\" is not int.");
+        return null;
+    }
+
     /// <summary>Adds a <c>BASE_TYPE_REQUIRED</c> error.</summary>
     /// <param name="errors">The collector.</param>
     /// <param name="path">The error path.</param>
