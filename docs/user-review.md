@@ -2308,6 +2308,38 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ligne remise à ⬜, amendement de l'ADR 0007 et requête publique à concevoir.
 - **Réponse** : _(à remplir)_
 
+### UR-182 — API des permissions d'un rôle par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04P, ADR 0004, amendement 04P
+- **Concerne** : `SeededRoleOptions`, `SeededGuild.Role`, `SeededGuild.SetRolePermissions`
+- **Hypothèse / décision** : type d'options à quatre réglages (`Permissions`, `Color`, `Hoist`, `Mentionable`) plutôt qu'un paramètre `permissions` ; sans option, aucune permission, comme aujourd'hui ; geste `SetRolePermissions` valable pour `@everyone` (`guild.Id`), ce qui revient sur 04G ; ni bits ni hiérarchie contrôlés ; compatibilité de source seulement.
+- **Si différent** : garder `Permissions` seul, ou retirer le geste si la création suffit.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04P-ACC.
+
+### UR-183 — API des stickers d'un message seedé (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04Q, ADR 0004, amendement 04Q
+- **Concerne** : `SeededMessageOptions.StickerIds`
+- **Hypothèse / décision** : propriété plutôt que geste ; trois stickers au plus (`ArgumentException`) ; règle selon l'auteur : le bot suit la route REST, un tiers peut envoyer tout sticker disponible du fake, salon privé compris ; sticker refusé ⇒ `InvalidOperationException` ; incompatible avec `ComponentsV2`.
+- **Si différent** : règle de la route pour tous, sans changement d'état, mais sans aucun sticker en salon privé.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04P-ACC.
+
+### UR-184 — Sticker d'un tiers hors de la guilde du salon (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04Q, ADR 0004, amendement 04Q
+- **Concerne** : `gateway.md` `MESSAGE_CREATE` ; tests `SeedMessageStickersGatewayTests` (à venir, M1-06G)
+- **Hypothèse / décision** : un utilisateur peut envoyer un sticker d'une autre guilde, ou un sticker de guilde en DM, et le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde. Les docs de l'API n'en disent rien.
+- **Procédure** : manuelle (la sonde n'emploie jamais de jeton d'utilisateur), avec un compte abonné Nitro et un bot qui journalise ses dispatchs :
+  1. envoyer un sticker de la guilde A dans un salon de `$G1`, où se trouve le bot ;
+  2. envoyer le même sticker en DM au bot ;
+  3. relever les deux `MESSAGE_CREATE`.
+- **Résultat attendu** : `sticker_items` présent dans les deux cas, sans autre champ.
+- **Si différent** : règle « auteur tiers » de `ResolveMessageStickers`, ou projection du message.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
