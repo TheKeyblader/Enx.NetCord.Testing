@@ -2738,8 +2738,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Membre en vocal : rendre muet quand `MUTE_MEMBERS` n'est refusé au bot que dans ce salon ; puis, avec `MUTE_MEMBERS` mais sans `CONNECT` dans ce salon.
   6. Déplacer un membre quand `MOVE_MEMBERS` n'est refusé au bot que dans le salon de départ.
   7. `PATCH /guilds/{guild_id}/channels` avec le `parent_id` actuel et `lock_permissions: true`, sans puis avec `MANAGE_ROLES`.
-  8. Membre sans rôle administrateur, à qui un overwrite du salon accorde `ADMINISTRATOR` (si Discord l'accepte) : chercher dans ce salon une commande à `default_member_permissions: "0"`, puis une à `"8"`.
-- **Résultat attendu (fake)** : 1 ⇒ 204 deux fois ; 2 ⇒ liste vide, rien n'est copié ; 3 ⇒ 403 `50003` deux fois ; 4 ⇒ `app_permissions` reflète l'overwrite ; 5 ⇒ 403 `50013` deux fois (sans `CONNECT`, les autres permissions du salon vocal tombent, `permissions.mdx`) ; 6 ⇒ membre déplacé ; 7 ⇒ 403 `50013`, puis 204 avec une liste inchangée ; 8 ⇒ aucune des deux commandes.
+  8. Membre sans rôle administrateur, à qui un overwrite du salon accorde `ADMINISTRATOR` (si Discord l'accepte) : chercher dans ce salon une commande à `default_member_permissions: "0"`, puis une à `"8"` ; y invoquer aussi une commande sans restriction et relever `member.permissions`.
+- **Résultat attendu (fake)** : 1 ⇒ 204 deux fois ; 2 ⇒ liste vide, rien n'est copié ; 3 ⇒ 403 `50003` deux fois ; 4 ⇒ `app_permissions` reflète l'overwrite ; 5 ⇒ 403 `50013` deux fois (sans `CONNECT`, les autres permissions du salon vocal tombent, `permissions.mdx`) ; 6 ⇒ membre déplacé ; 7 ⇒ 403 `50013`, puis 204 avec une liste inchangée ; 8 ⇒ aucune des deux commandes ; `member.permissions` contient le bit 8, sans autre permission ajoutée.
 - **Si différent** : `State/FakeDiscordState.Overwrites.cs`, `CheckMemberUpdateUnderLock` et leurs tests.
 - **Réponse** : _(à remplir)_
 
