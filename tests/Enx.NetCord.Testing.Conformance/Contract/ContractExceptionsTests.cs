@@ -378,9 +378,9 @@ public sealed class ContractExceptionsTests
     }
 
     [Fact]
-    public void Audit_PropertyDeclaredThroughAComposedSchema_IsReported()
+    public void Audit_PropertyOfTheGuildChannelSchema_IsReported()
     {
-        // GuildChannelResponse is a oneOf of channel schemas: a property of one branch is declared by the union.
+        // GuildChannelResponse is one object schema that lists the properties of every guild channel type directly.
         var problems = ContractExceptions.Audit([Registered("GuildChannelResponse", "topic")], OpenApiContract.Current);
 
         Assert.Contains(problems, p => p.Contains("spec now declares this property", StringComparison.Ordinal));

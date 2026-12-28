@@ -19,7 +19,7 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 /// <param name="Reference">The official documentation that declares it: <c>discord-api-docs</c> path and line (<c>developers/…/resource.mdx:123</c>).</param>
 /// <param name="Operation">A route key (<c>METHOD /template</c>) whose 2xx response carries it in the fake; proves the exception is exercised.</param>
 /// <param name="Task">The roadmap task or <c>docs/user-review.md</c> point that tracks the gap (for example <c>PAR-SPEC-01</c>).</param>
-/// <param name="EnumValue">The integer value the enumeration does not list, or <see langword="null"/> for a property.</param>
+/// <param name="EnumValue">The integer value the enumeration does not list, or <see langword="null"/> for an undeclared property.</param>
 internal sealed record ContractException(
     string Schema,
     string? Property,

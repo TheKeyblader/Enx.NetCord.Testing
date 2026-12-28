@@ -43,7 +43,8 @@ public sealed class StrictContractTests
           "Color": {"type":"string","enum":["red"]},
           "Capped": {"type":"integer","oneOf":[{"const":0}],"allOf":[{"maximum":5}]},
           "Digit": {"type":"integer","enum":[0],"maximum":5},
-          "Levelled": {"type":"object","properties":{"level":{"$ref":"#/components/schemas/Level"},"levels":{"type":"array","items":{"$ref":"#/components/schemas/Level"}},"maybe":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/Level"}]},"rank":{"$ref":"#/components/schemas/Rank"},"inline":{"type":"integer","enum":[0]}}}
+          "Levelled": {"type":"object","properties":{"level":{"$ref":"#/components/schemas/Level"},"levels":{"type":"array","items":{"$ref":"#/components/schemas/Level"}},"maybe":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/Level"}]},"rank":{"$ref":"#/components/schemas/Rank"},"inline":{"type":"integer","enum":[0],"maximum":5},"other":{"type":"integer","enum":[0]}}},
+          "Tiered": {"type":"object","properties":{"inline":{"type":"integer","enum":[0]}}}
         }
         """;
 
@@ -276,7 +277,7 @@ public sealed class StrictContractTests
     [InlineData("Level", "\"1\"", "expected integer")] // the same digits, but not the value
     [InlineData("Levelled", """{"levels":[1,2]}""", "$.levels[1]: matches none of the oneOf branches")]
     [InlineData("Levelled", """{"rank":1}""", "$.rank: matches none of the oneOf branches")] // another enumeration
-    [InlineData("Levelled", """{"inline":1}""", "$.inline: 1 is not one of")] // an inline enumeration has no component to except
+    [InlineData("Levelled", """{"inline":1}""", "$.inline: 1 is not one of")] // an inline enumeration needs its own entry (Property and EnumValue)
     public void Validate_ValueTheExceptionDoesNotCover_IsRejected(string schema, string json, string expected)
     {
         var validator = Validator(RegisteredValue("Level", 1));
@@ -341,8 +342,62 @@ public sealed class StrictContractTests
         Assert.Equal(expected, Validator().IsEnumeration(schema));
     }
 
+    [Fact]
+    public void Validate_UnlistedInlineValueWithARegisteredException_IsAcceptedAndRecordedAsUsed()
+    {
+        var exception = RegisteredInlineValue("Levelled", "inline", 1);
+        var validator = Validator(exception);
+
+        var errors = Validate(validator, "Levelled", """{"inline":1}""");
+
+        Assert.Empty(errors);
+        Assert.Equal([exception], validator.UsedExceptions);
+    }
+
+    [Theory]
+    [InlineData("Levelled", """{"inline":2}""", "$.inline: 2 is not one of")] // another value of the same property
+    [InlineData("Levelled", """{"other":1}""", "$.other: 1 is not one of")] // another property of the same component
+    [InlineData("Tiered", """{"inline":1}""", "$.inline: 1 is not one of")] // the same property of another component
+    public void Validate_ValueTheInlineExceptionDoesNotCover_IsRejected(string schema, string json, string expected)
+    {
+        var validator = Validator(RegisteredInlineValue("Levelled", "inline", 1));
+
+        var errors = Validate(validator, schema, json);
+
+        Assert.Contains(expected, Assert.Single(errors), StringComparison.Ordinal);
+        Assert.Empty(validator.UsedExceptions);
+    }
+
+    [Fact]
+    public void Validate_ExceptedInlineValueAboveTheMaximum_IsStillRejected()
+    {
+        var validator = Validator(RegisteredInlineValue("Levelled", "inline", 10));
+
+        var errors = Validate(validator, "Levelled", """{"inline":10}""");
+
+        Assert.Contains("above the maximum", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)] // no entry matches the value
+    [InlineData(0)] // an entry matches, but the property already lists the value
+    public void Validate_ListedInlineValueOfAnExceptedProperty_DoesNotUseTheException(long registered)
+    {
+        var validator = Validator(RegisteredInlineValue("Levelled", "inline", registered));
+
+        Assert.Empty(Validate(validator, "Levelled", """{"inline":0}"""));
+
+        Assert.Empty(validator.UsedExceptions);
+    }
+
     private static ContractException RegisteredValue(string enumeration, long value) =>
         new(enumeration, null, "The spec forgot it.", "developers/resources/user.mdx:10", "GET /users/{user_id}", "PAR-SPEC-01", value);
+
+    private static ContractException RegisteredInlineValue(string schema, string property, long value) =>
+        Registered(schema, property) with
+        {
+            EnumValue = value,
+        };
 
     private static IReadOnlyList<string> Validate(string schema, string json) => Validate(Validator(), schema, json);
 
