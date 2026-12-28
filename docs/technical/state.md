@@ -1046,15 +1046,24 @@ Faits d'un envoi, dans l'ordre : `ThreadUpdated` (désarchivage), `ThreadMembers
 - **Passe d'archivage** `ArchiveDueThreadsUnderLock(guild, now)` : pour chaque fil actif de la guilde sans `PINNED` dont
   l'échéance `LastActivityAt + AutoArchiveDuration` est `≤ now`, par échéance puis par ID croissants : `Archived = true`,
   `ArchiveTimestamp = NextArchiveTime(parent, échéance)`, un `ThreadUpdated`. Aucune horloge n'est lue si la guilde n'a
-  pas de fil actif. Appelée, avant tout autre contrôle, par : toute opération qui résout un salon de famille `Thread`
-  (helper d'accès commun, **pas** `ResolveChannelScope`, qui ne publie rien), les trois listes de fils, la création
-  d'une interaction dans un fil, et les projections ci-dessous. Une lecture d'un fil lit donc l'horloge, une fois.
+  pas de fil actif. Appelée, avant tout autre contrôle, par : toute opération qui résout un salon de famille `Thread`,
+  les trois listes de fils, la création d'une interaction dans un fil, et les projections ci-dessous.
+- **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
+  passe n'y entre pas. Un helper nouveau de `FakeDiscordState`, `ResolveOperationChannelUnderLock(caller, channelId, ref
+  DateTimeOffset? now)`, la lance pour la guilde d'un fil puis appelle `_access.ResolveChannel` ; les **seules
+  opérations** l'appellent, à la place de `_access.ResolveChannel`. Il lit l'horloge au plus une fois et rend l'instant
+  lu : l'opération s'en sert pour ses propres écritures, un seul instant par opération. `ResolveChannelScope` garde
+  `_access.ResolveChannel` et juge donc l'accès et la permission d'un fil échu sans l'archiver, ce qui ne change aucun
+  refus de portée : ni l'un ni l'autre ne dépend de l'archivage.
 - **Un commit à part.** La passe écrit et publie **avant** l'opération qui l'appelle, et n'en dépend pas : une opération
   ensuite refusée laisse les archivages échus écrits et leurs faits publiés. Sans abonné, rien n'est mis en file, comme
   toujours ; l'état, lui, est écrit.
 - **Projections.** `ProjectUnderLock` lance la passe pour chaque guilde du bot **avant** de lire `_lastChangeNumber` :
-  sinon une session neuve recevrait un `THREAD_UPDATE` que sa projection reflète déjà. `AddMember` du bot la lance avant
-  de construire `BotJoinedGuild`. Conséquences à écrire dans leurs XML docs : `SubscribeGateway` et `TakeProjection`
+  sinon une session neuve recevrait un `THREAD_UPDATE` que sa projection reflète déjà. `AddMember` du bot la lance
+  après ses refus et **avant de publier le `MemberAdded` du bot** : ce fait ajoute déjà la guilde à `_botGuilds`, et un
+  `ThreadUpdated` publié entre lui et `BotJoinedGuild` donnerait un `THREAD_UPDATE` avant `GUILD_CREATE`. Publiés avant,
+  ils concernent une guilde qui n'est pas encore celle du bot : aucun dispatch, et `BotJoinedGuild` projette des fils
+  déjà archivés. Conséquences à écrire dans leurs XML docs : `SubscribeGateway` et `TakeProjection`
   **écrivent** dans l'état, et `ProjectInteractionGuild` n'est plus une lecture seule (elle peut publier des
   `ThreadUpdated`).
 - **`GuildProjection.Threads`** (livré par 01C, pour que 01E n'écrive pas dans `State/`) : les fils actifs de la
@@ -1092,16 +1101,26 @@ Faits d'un envoi, dans l'ordre : `ThreadUpdated` (désarchivage), `ThreadMembers
   `DuplicateTagName` ; un tag retiré sort de `AppliedTagIds` des fils du forum, sans fait pour eux (T24).
 - Tags d'un post ou d'un `PATCH` de fil : chaque ID est un tag du forum (`UnknownTag`) ; sous `REQUIRE_TAG`, un au moins
   (`TagRequired`) ; un tag `Moderated` ajouté par un bot sans `MANAGE_THREADS` : `MissingPermissions` (T25). `Fixture`
-  n'est soumis qu'au premier contrôle.
+  n'est soumis qu'au premier contrôle ; un webhook, aux deux premiers (T27).
 - `PINNED` : un seul fil épinglé par forum (`MaxPinnedThreads`), fils hors forum : bit ignoré (T26).
 
 ### Webhooks et interactions (01F)
 
 - `ExecuteWebhook` : `thread_id` désigne un fil dont `ParentId` est le salon du webhook, sinon `UnknownChannel` ; passe
   d'archivage, désarchivage même verrouillé (T27), puis le message, avec les compteurs d'un envoi, sans membre ajouté.
-  `thread_name` : `CreateThread` d'un post dont `OwnerId` est l'ID du webhook, sans membre ni `ThreadMembersUpdated`
-  (T27). `GetWebhookMessage`, `EditWebhookMessage` et `DeleteWebhookMessage` prennent le fil : un message d'un fil n'est
+  `thread_name` : un post dont `OwnerId` est l'ID du webhook, avec `applied_tags` du corps (`webhook.mdx`, « Execute
+  Webhook » ; `WebhookMessageProperties.AppliedTags`), sans membre ni `ThreadMembersUpdated` (T27).
+  `GetWebhookMessage`, `EditWebhookMessage` et `DeleteWebhookMessage` prennent le fil : un message d'un fil n'est
   trouvé qu'avec son `thread_id`, un message du salon qu'en son absence (`UnknownMessage`, T27).
+- **Voie du webhook dans `CreateThread`.** Ni `StateCaller.Bot` (une route à jeton ne juge aucune permission), ni
+  `StateCaller.Fixture` (qui sauterait `REQUIRE_TAG` sans le dire). `CreateThread` et `ExecuteWebhook` partagent un cœur
+  sous verrou, `CreatePostUnderLock(input, PostAuthor)`, où `PostAuthor` nomme qui crée et ce qui se juge :
+
+  | `PostAuthor` | Permissions (`SEND_MESSAGES`, tag `Moderated`) | `REQUIRE_TAG` | Tags du forum (`UnknownTag`) | Propriétaire, membre |
+  | --- | --- | --- | --- | --- |
+  | `Bot` | jugées | jugé | jugé | le bot, membre |
+  | `Fixture` (seed) | non | non | jugé | l'auteur donné, membre |
+  | `Webhook` | non | **jugé** (T27) | jugé | l'ID du webhook, aucun membre |
 - Interactions : un fil passe le contrôle « salon à messages d'une guilde » ; après la passe, un fil archivé lève
   `InvalidOperationException` à la création de l'interaction. Une réponse ou un followup dans un fil est un envoi sans
   membre ajouté ; si le fil a été archivé entre-temps, il est désarchivé (T28). Détail du payload :

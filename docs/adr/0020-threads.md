@@ -131,7 +131,8 @@ Rien de l'[ADR 0019](0019-permissions.md) n'est redécidé : un fil lit les over
 - **Archivage automatique, sans minuteur.** L'échéance d'un fil actif est sa dernière activité (création, message,
   désarchivage, changement de durée) plus `auto_archive_duration`, sur l'horloge de l'état. Elle est jugée
   **paresseusement** : toute opération d'état qui rend un fil ou en dépend, projection d'une session Gateway comprise,
-  archive d'abord les fils échus, à leur échéance, avec un `ThreadUpdated` chacun, même si elle est ensuite refusée.
+  archive d'abord les fils échus, à leur échéance (mise à la seconde et croissante par parent, comme tout archivage :
+  T35), avec un `ThreadUpdated` chacun, même si elle est ensuite refusée.
   Avec l'horloge par défaut, figée, rien ne s'archive seul ; un fil épinglé d'un forum non plus.
 - *Rejetés* : un minuteur sur `TimeProvider.CreateTimer` (inerte avec l'horloge par défaut, et un rappel sur le thread
   du test qui prendrait le verrou de l'état ; ADR 0009, § 4) ; une expiration sans fait, comme les invitations (NetCord
@@ -177,8 +178,8 @@ Rien de l'[ADR 0019](0019-permissions.md) n'est redécidé : un fil lit les over
 - **`thread_id`** d'une exécution de webhook : un fil dont le parent est le salon du webhook (sinon `10003`) ; le
   message y est créé, et un fil archivé est désarchivé d'abord. Sur la lecture, la modification et la suppression d'un
   message de webhook, il désigne le fil où le chercher. Routes à jeton : aucune permission (ADR 0019, § 2).
-- **`thread_name`** en forum ou media : crée un post (§ 7) dont le propriétaire est le webhook ; `NotSupportedException`
-  disparaît.
+- **`thread_name`** en forum ou media : crée un post (§ 7) dont le propriétaire est le webhook, avec `applied_tags` du
+  corps ; `REQUIRE_TAG` s'y applique, aucune permission n'y est jugée. `NotSupportedException` disparaît.
 - **Interaction dans un fil** : un fil est un lieu valide pour toute requête de `discord.Interactions` ; les réponses
   et followups sont des messages du fil. Dans un fil **archivé**, la requête lève `InvalidOperationException` : Discord
   n'y laisse pas utiliser une commande.
@@ -208,7 +209,8 @@ suppression de salon, portées de route, opérations de messages, de réactions,
 se suivent. 01E peut courir avec 01D, 01F avec 01E ou 01G : leurs fichiers ne se recouvrent pas.
 
 **Hypothèses à confirmer** : T1 à T35 dans [`rest-validation.md`](../technical/rest-validation.md), « Fils » (ordres
-d'events, codes et statuts des refus, permissions du `PATCH`). En corriger une change une ligne de table, pas le modèle.
+d'events, codes et statuts des refus, permissions de `invitable`, `flags` et `applied_tags` au `PATCH` : celles des
+autres champs sont documentées). En corriger une change une ligne de table, pas le modèle.
 
 ## API publique proposée
 
@@ -236,13 +238,14 @@ public sealed class SeededThread
     // Message, Reaction, Pin, Typing, EditMessage, DeleteMessage, RemoveReaction: the signatures of SeededTextChannel.
 
     /// <summary>Makes a member of the guild join the thread on their own: no "added to the thread" system message.</summary>
+    /// <remarks>A seed convenience in a private thread, which Discord only lets a member enter when invited, moderators aside.</remarks>
     public void AddMember(ulong userId);
     /// <summary>Makes a member leave the thread on their own: no "removed from the thread" system message.</summary>
     public void RemoveMember(ulong userId);
     /// <summary>Archives the thread now, as a moderator would or as Discord does after inactivity.</summary>
     /// <param name="locked">The lock of the thread afterwards: when locked, only a member with MANAGE_THREADS reopens it.</param>
     public void Archive(bool locked = false);
-    /// <summary>Reopens an archived thread.</summary>
+    /// <summary>Reopens an archived thread. Called without argument, it also unlocks a thread that is active and locked.</summary>
     /// <param name="locked">The lock of the thread afterwards; <see langword="true"/> also locks a thread that is active.</param>
     public void Unarchive(bool locked = false);
 }
@@ -271,7 +274,8 @@ public sealed class SeededThreadOptions
 ```
 
 Exceptions : `ArgumentException` et ses dérivées avant toute écriture, `InvalidOperationException` pour un refus de
-l'état ou un geste sans effet, rien d'écrit ; liste dans `state.md`, « Fils », « Seed ».
+l'état ou un geste sans effet : le geste n'écrit rien, mais la passe d'archivage qui le précède a pu archiver des fils
+échus (§ 5) ; liste dans `state.md`, « Fils », « Seed ».
 
 Exemple d'usage dans un test (pseudo-code) :
 
@@ -284,7 +288,7 @@ async Task ThreadsAndPosts_OpenedByOthers_AreReadAndReopenedByTheBot()    // nee
     var general = guild.TextChannel("general");
     var question = general.Message("How do I…?", alice);
     var staff = general.PrivateThread("staff", alice, options: new() { Invitable = false });
-    staff.AddMember(bob);
+    staff.AddMember(bob);                                                 // seed convenience: on Discord, bob is invited
     var old = general.Thread("old news", alice);
     old.Archive();                                                        // or options: new() { Archived = true }
     var forum = guild.ForumChannel("support");                            // the forum part needs M4-REST-01D
@@ -317,7 +321,10 @@ async Task ThreadsAndPosts_OpenedByOthers_AreReadAndReopenedByTheBot()    // nee
   n'ajoutent pas de membres, les fils actifs ne sont pas plafonnés, le `50013` d'une création de fil suit le corps, et
   jusqu'à 01G la Gateway montre au bot des fils qu'il ne voit pas. Beaucoup de codes et d'ordres sont des hypothèses.
 - **ADR antérieures.** Complète l'ADR 0013 (§ 1, fils reportés) et l'amendement 05C de l'ADR 0005 (un quatrième schéma
-  de salon) ; étend l'ADR 0019, § 2, d'une déclaration par schéma pour deux liaisons. Aucun texte ne change.
+  de salon) ; étend l'ADR 0019, § 2, d'une déclaration par schéma pour deux liaisons. **S'écarte de l'ADR 0003** sur
+  deux phrases (« un `GET` ou une opération sans changement n'en produit pas », « échec de validation : ni écriture
+  visible ni notification ») : la passe d'archivage est un commit à part, qui précède l'opération, lecture ou refus
+  compris. L'opération elle-même reste atomique, et un refus n'écrit toujours rien de son fait. Aucun texte ne change.
 - **AOT, déterminisme.** Des DTO de plus dans les contextes source-generated ; l'échéance se lit sur l'horloge de
   l'état, sous son verrou ; les ID de fils, de tags et de messages système viennent du générateur.
 - **Parité.** Prépare, sans les promouvoir : `rest.md`, les onze routes de fils (⬜), `PATCH` et `DELETE
