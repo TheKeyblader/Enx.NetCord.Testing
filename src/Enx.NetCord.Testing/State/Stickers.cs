@@ -66,7 +66,11 @@ internal sealed record StickerSnapshot(
     bool Available,
     UserSnapshot Creator,
     long Ordinal
-);
+)
+{
+    /// <summary>Gets whether the reader may not see <see cref="Creator"/>: a read of the bot without the permission for it.</summary>
+    internal bool CreatorHidden { get; init; }
+}
 
 /// <summary>
 /// The stickers of a guild changed (the Gateway turns it into <c>GUILD_STICKERS_UPDATE</c>): every sticker of the guild after

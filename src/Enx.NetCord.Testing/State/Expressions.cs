@@ -65,7 +65,11 @@ internal sealed record EmojiSnapshot(
     bool Animated,
     bool Available,
     long Ordinal
-);
+)
+{
+    /// <summary>Gets whether the reader may not see <see cref="Creator"/>: a read of the bot without the permission for it.</summary>
+    internal bool CreatorHidden { get; init; }
+}
 
 /// <summary>
 /// The emojis of a guild changed (the Gateway turns it into <c>GUILD_EMOJIS_UPDATE</c>): every emoji of the guild after

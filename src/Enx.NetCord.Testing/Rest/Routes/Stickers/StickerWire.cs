@@ -12,7 +12,10 @@ internal static class StickerWire
 
     /// <summary>Projects a sticker.</summary>
     /// <param name="sticker">The sticker.</param>
-    /// <param name="withUser">Whether to write <c>user</c>: the sticker routes do, the stickers a guild object carries do not.</param>
+    /// <param name="withUser">
+    /// Whether to write <c>user</c>: the sticker routes do, the stickers a guild object carries do not. It is left out too when the
+    /// state hides the creator from the bot (<see cref="StickerSnapshot.CreatorHidden"/>).
+    /// </param>
     /// <returns>The DTO.</returns>
     public static GuildStickerResponse ToSticker(StickerSnapshot sticker, bool withUser) =>
         new()
@@ -25,6 +28,6 @@ internal static class StickerWire
             Description = sticker.Description,
             Available = sticker.Available,
             GuildId = sticker.GuildId.ToString(CultureInfo.InvariantCulture),
-            User = withUser ? UserWire.ToUser(sticker.Creator) : null,
+            User = withUser && !sticker.CreatorHidden ? UserWire.ToUser(sticker.Creator) : null,
         };
 }

@@ -39,4 +39,19 @@ internal static class RoutePermissions
 
     /// <summary><c>POST /channels/{channel_id}/typing</c> (the docs cite none: a hypothesis, ADR 0019).</summary>
     public static readonly RequiredPermissions TriggerTyping = RequiredPermissions.All(Permissions.SendMessages);
+
+    /// <summary><c>PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me</c>.</summary>
+    public static readonly RequiredPermissions AddReaction = RequiredPermissions.All(Permissions.ReadMessageHistory);
+
+    /// <summary>Removing the reaction of another user, every reaction of a message or every reaction of one emoji.</summary>
+    public static readonly RequiredPermissions ModerateReactions = RequiredPermissions.All(Permissions.ManageMessages);
+
+    /// <summary><c>PATCH /guilds/{guild_id}</c>.</summary>
+    public static readonly RequiredPermissions ModifyGuild = RequiredPermissions.All(Permissions.ManageGuild);
+
+    /// <summary><c>POST /guilds/{guild_id}/emojis</c> and <c>/stickers</c>.</summary>
+    public static readonly RequiredPermissions CreateExpression = RequiredPermissions.All(Permissions.CreateGuildExpressions);
+
+    /// <summary>The webhook routes of the bot: in the channel, or in the guild for the list of a guild.</summary>
+    public static readonly RequiredPermissions ManageWebhooks = RequiredPermissions.All(Permissions.ManageWebhooks);
 }
