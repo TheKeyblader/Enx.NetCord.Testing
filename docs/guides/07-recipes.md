@@ -149,9 +149,10 @@ Ordre d'application, le dernier l'emportant :
 3. ceux des rôles du membre, réunis : une autorisation d'un rôle l'emporte sur le refus d'un autre ;
 4. celui du membre.
 
-Dans un même réglage, `allow` l'emporte sur `deny`. Un salon créé dans une catégorie en copie les
-réglages ; modifier la catégorie met à jour les salons restés **synchronisés** (mêmes réglages qu'elle).
-Un salon que le bot ne voit pas (`VIEW_CHANNEL` refusé) répond `50001` et non `50013`.
+Dans un même réglage, `allow` l'emporte sur `deny`. Un salon créé dans une catégorie sans réglages
+propres en copie ceux de la catégorie ; modifier la catégorie met à jour les salons restés **synchronisés**
+(mêmes réglages qu'elle). Un salon que le bot ne voit pas (`VIEW_CHANNEL` refusé) répond `50001` et non
+`50013`, de même qu'un salon vocal ou de stage sans `CONNECT`, sauf si le bot y est connecté.
 
 ```csharp
 await using var discord = FakeDiscord.Create();
@@ -182,9 +183,9 @@ Assert.Equal(50001, unseen.Error!.Code);
 | --- | --- |
 | `SEND_MESSAGES` | envoi refusé (`50013`) |
 | `READ_MESSAGE_HISTORY` | réponse à un message refusée (`160002`) ; la liste des messages est **vide**, sans erreur ; lire un message précis donne `50013` |
-| `MENTION_EVERYONE` | **pas d'erreur** : le message est créé, mais `@everyone` et les rôles non mentionnables ne mentionnent personne |
+| `MENTION_EVERYONE` | **pas d'erreur** : le message est créé, mais `@everyone`, `@here` et les rôles non mentionnables ne mentionnent personne |
 
-Plusieurs de ces règles restent en partie à confirmer sur Discord (UR-213).
+Plusieurs de ces règles restent en partie à confirmer sur Discord (UR-210, UR-213).
 
 ```csharp
 await using var discord = FakeDiscord.Create();

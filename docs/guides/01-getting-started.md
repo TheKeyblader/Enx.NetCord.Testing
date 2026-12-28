@@ -310,7 +310,7 @@ Une commande enregistrée que Discord **ne montrerait pas** à cet utilisateur, 
 
 | Cause | Remède |
 | --- | --- |
-| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde) |
+| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas dans le salon | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde), ou lever le réglage de salon ou le timeout que nomme le message |
 | permissions de la commande ou de l'application qui le refusent, lui, un de ses rôles ou le salon | les changer avec `guild.SetCommandPermissions` |
 | commande `nsfw` dans un salon de guilde qui ne l'est pas | un salon `nsfw` (`SeededChannelOptions.Nsfw`), ou enregistrer la commande sans `nsfw` |
 
