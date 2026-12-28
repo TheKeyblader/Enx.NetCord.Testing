@@ -1148,7 +1148,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   unitaire, **absent** de la réponse du `POST`. `GET /applications/1/emojis` ⇒ **404 `10002`**
   « Unknown Application » ; application d'un autre bot ⇒ **403 `20012`** « You are not authorized to
   perform this action on this application ». `DELETE` ⇒ 204, puis `GET` et `DELETE` ⇒ 404 `10014`.
-  `30008` au 2001ᵉ non testé, reste une hypothèse. Suites : M4-REST-04.
+  `30008` au 2001ᵉ non testé, reste une hypothèse. Suites : M4-REST-04. Facultatif (ajout MP-ALIGN-06) :
+  `run UR-079 --steps 1,4` relève si `user` figure dans la réponse d'un renommage accepté (étape 4.a2 ; le fake l'omet).
 
 ### UR-080 — Stickers de guilde (`test-manuel`)
 
