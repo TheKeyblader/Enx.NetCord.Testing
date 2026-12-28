@@ -11,9 +11,9 @@ du projet d'exemple, qui est compilé et exécuté par la CI :
 Les extraits de test sont repris et exécutés dans ces tests, notamment
 [`Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps que le guide).
 
-> **Ce guide est le premier d'une série.** Sont aussi rédigés : [Gateway](03-gateway.md) et
-> [harnais Services](05-services.md). Les autres sujets (REST, interactions, Hosting, recettes, parité
-> et limites) viendront plus tard ; leurs liens pointent vers la documentation existante.
+> **Ce guide est le premier d'une série.** Sont aussi rédigés : [Gateway](03-gateway.md),
+> [harnais Services](05-services.md) et [recettes](07-recipes.md). Les autres sujets (REST, interactions,
+> Hosting, parité et limites) viendront plus tard ; leurs liens pointent vers la documentation existante.
 
 ## Installation
 
@@ -310,8 +310,8 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   `JoinVoiceChannelAsync` de NetCord lève `TimeoutException`, sauf si le test envoie cet event par
   `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
   utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
-- **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
-  webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
+- **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, intégrations,
+  événements planifiés, auto-modération…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
   [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
@@ -328,5 +328,6 @@ La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadma
 | Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
 | Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
+| Guilde Community, emojis personnalisés | [recettes](07-recipes.md) |
 | Hosting | pas encore livré (M5) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |
