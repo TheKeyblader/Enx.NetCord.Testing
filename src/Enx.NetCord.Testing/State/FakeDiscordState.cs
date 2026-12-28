@@ -554,11 +554,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Lists the roles of a guild (<c>GET /guilds/{guild_id}/roles</c>). Profile <see cref="GuildAccessProfile.Hidden"/>: a guild the bot is
+    /// not in is an unknown guild (observed, UR-001).
+    /// </summary>
     internal StateResult<ImmutableArray<RoleSnapshot>> ListGuildRoles(StateCaller caller, ulong guildId)
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -573,8 +577,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Returns the bot's DM channel with a recipient, creating it if none exists, under one lock: a recipient can never
     /// end up with two DM channels with the bot. A DM between two users is not one of them. When the channel already exists nothing is allocated, committed or published,
-    /// and an explicit <see cref="CreateDmChannelInput.Id"/> is ignored. The other party is implicitly the bot, which is therefore never
-    /// the recipient (<see cref="StateFailureKind.CannotMessageUser"/>, after <see cref="StateFailureKind.UnknownUser"/>; ADR 0014, § 2).
+    /// and an explicit <see cref="CreateDmChannelInput.Id"/> is ignored. The other party is implicitly the bot: a recipient that is a bot,
+    /// the bot itself included, is refused (<see cref="StateFailureKind.CannotMessageUser"/>, after
+    /// <see cref="StateFailureKind.UnknownUser"/>; ADR 0014, § 2; observed for another bot, UR-003).
     /// </summary>
     internal StateResult<(ChannelSnapshot Channel, bool Created)> GetOrCreateDmChannel(CreateDmChannelInput input)
     {
@@ -583,13 +588,13 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (!_users.ContainsKey(input.RecipientId))
+            if (!_users.TryGetValue(input.RecipientId, out var recipient))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, input.RecipientId);
             }
 
-            // The bot is a known user: this refusal excludes UnknownUser (ADR 0014, § 2, invariant 3).
-            if (_botId == input.RecipientId)
+            // A bot, this one included, is a known user: this refusal excludes UnknownUser (ADR 0014, § 2, invariant 3).
+            if (recipient.IsBot)
             {
                 return new StateFailure(StateFailureKind.CannotMessageUser, input.RecipientId);
             }

@@ -150,15 +150,16 @@ public sealed class UsersConformanceTests
 
     [Fact]
     [Parity("POST /users/@me/channels")]
-    [Parity("10013")]
-    public async Task GetDMChannelAsync_UnknownRecipient_Returns10013WithTheDiscordErrorEnvelope()
+    [Parity("50033")]
+    public async Task GetDMChannelAsync_UnknownRecipient_Returns50033WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetDMChannelAsync(123456789, cancellationToken: Ct));
 
-        Assert.Equal(10013, exception.Error!.Code);
+        // Observed (UR-003).
+        Assert.Equal((HttpStatusCode.BadRequest, 50033), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /users/@me/channels");
     }
 
@@ -172,7 +173,8 @@ public sealed class UsersConformanceTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetDMChannelAsync(discord.ApplicationId, cancellationToken: Ct));
 
-        Assert.Equal((HttpStatusCode.Forbidden, 50007), (exception.StatusCode, exception.Error!.Code));
+        // The 400 is observed for another bot and applied to the bot itself by analogy (UR-003).
+        Assert.Equal((HttpStatusCode.BadRequest, 50007), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /users/@me/channels");
     }
 }

@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Bans;
 /// <summary>The handlers of <c>/guilds/{guild_id}/bans</c> and <c>/guilds/{guild_id}/bulk-ban</c> (M1-REST-09).</summary>
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): a
-/// guild the bot is not a member of is <c>50001</c>, as for any sub-resource of a guild. The state publishes the facts
+/// guild the bot is not a member of is <c>50001</c>, as for the sub-resources no probe observed. The state publishes the facts
 /// (<see cref="MemberRemoved"/>, <see cref="BanAdded"/>, <see cref="BanRemoved"/>, <see cref="MessageDeleted"/>); the Gateway translation is M3-03.
 /// The <c>BAN_MEMBERS</c> and <c>MANAGE_GUILD</c> permissions and the role hierarchy are not computed yet (M4-REST-05).
 /// </remarks>

@@ -616,7 +616,8 @@ accès et corps ; enfin interception et opération d'état.
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
 - Le profil (`Hidden`, `Denied`) ne dépend pas de l'ordre : il reste celui du tableau de visibilité
-  ([`state.md`](state.md), `GuildAccess` ; corrections d'UR-001 : PAR-ERR-02A).
+  ([`state.md`](state.md), `GuildAccess`), propre à chaque opération : les sous-ressources observées (UR-001, UR-019)
+  répondent `10004` comme la guilde, les autres `50001`.
 
 ## `PATCH /guilds/{guild_id}/channels`
 
@@ -647,8 +648,8 @@ qui diffère, pour un salon privé **dont le bot fait partie** (la première lig
 | Route | Sur un salon privé |
 | --- | --- |
 | toute route `/channels/{channel_id}…` d'un salon privé **sans le bot** (DM entre deux utilisateurs, group DM sans lui) | 403 `50001`, par la portée ou par l'accès au salon de l'opération : avant tout refus métier et avant `10008` ([`state.md`](state.md), « Salon privé sans le bot ») ; là où la route déclare sa portée, avant la forme du corps |
-| `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : `10013` (utilisateur inconnu), puis `50007` (le bot lui-même), sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
-| `POST /users/@me/channels` avec un `access_tokens` non vide | 403 `50025`, quels que soient les jetons ; un tableau vide vaut « absent » |
+| `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : utilisateur inconnu ⇒ 400 `50033` « Invalid Recipient(s) » (le handler traduit `UnknownUser` : cette route ne rend pas `10013`), puis bot destinataire, le bot lui-même compris ⇒ 400 `50007` sans créer de salon, sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
+| `POST /users/@me/channels` avec un `access_tokens` non vide | 400 `50033`, quels que soient les jetons (aucun n'est valide) ; un tableau vide vaut « absent » |
 | `GET /channels/{channel_id}` | 200 ; `PrivateGroupChannelResponse` pour le type 3 |
 | `PATCH /channels/{channel_id}` | `name` et `icon` seulement (phase 1 : voir ci-dessus) ; `ChannelUpdated` si une valeur change ; `name: ""` efface le nom, `name: null` ne change rien, `icon: null` retire l'icône ; NetCord n'envoie jamais ces `null` : le test de route construit la requête à la main. Le `PATCH` d'un DM 1:1 ne change rien |
 | `DELETE /channels/{channel_id}` | DM 1:1 : 200, le salon tel quel, rien d'écrit. Group DM : 200 avec le salon tel qu'il était, le bot le quitte (salon retiré avec ses messages, `ChannelDeleted`), ensuite 404 `10003` |
@@ -682,7 +683,8 @@ le succès n'est pas simulable (UR-021).
 ### Hypothèses des salons privés
 
 Le fake implémente la réponse indiquée ; les lignes de parité restent 🟡 « à confirmer (UR-022) » tant que
-le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` relève d'UR-003.
+le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` et `50033`
+relèvent d'UR-003.
 
 | Sujet | Réponse du fake | Statut | Point |
 | --- | --- | --- | --- |
@@ -691,10 +693,30 @@ le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteu
 | `icon`, `name` du `PATCH` | codes d'`icon` (`IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE`) et message de la borne du nom, déduit de la spec (0 à 100) | hypothèse | UR-022 |
 | `DELETE` du salon | le bot quitte ; 200 avec le salon ; accès ensuite : 404 `10003`, non 403 `50001` | hypothèse | UR-021, UR-022 |
 | routes de destinataires | corps absent du `PUT` ⇒ `50109` ; `50024` hors d'un group DM ; `10013` ; `50025` ; ordre ci-dessus ; `DELETE` d'un non-destinataire ⇒ 204 ; `DELETE` du bot = départ | hypothèse | UR-022 |
-| `POST /users/@me/channels` avec le bot | 403 `50007` ; statut et code | hypothèse | UR-003 |
+| `POST /users/@me/channels` : jetons invalides, `recipient_id` inconnu | 400 `50033` | observé le 2026-12-10 | UR-003 |
+| `POST /users/@me/channels` avec un autre bot | 400 `50007`, aucun salon | observé le 2026-12-10 | UR-003 |
+| `POST /users/@me/channels` avec le bot lui-même | 400 `50007`, par analogie avec un autre bot (2.b jamais observée) | hypothèse | UR-003 |
 | `50003` à la suppression d'un message d'autrui dans un group DM | comme un DM | hypothèse | UR-011, UR-022 |
 | Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
 | salon privé sans le bot, toute route de salon | 403 `50001`, et non 404 `10003`, extrapolé du salon d'une guilde sans le bot | hypothèse | UR-139 |
+
+## Réglages d'une guilde
+
+`PATCH /guilds/{guild_id}` : la forme est jugée par `GuildValidators` (`Rest/Routes/Guilds/GuildValidators.cs`),
+les réglages qui désignent un salon par `FakeDiscordState.UpdateGuild`, après l'accès.
+
+- Un réglage vise un salon **de la guilde** du bon type (`afk_channel_id` : voix ; `system_channel_id`,
+  `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id` : texte ou annonces), sinon 400
+  `50035` sur ce champ, code `INVALID_CHANNEL` « Channel is invalid. » (`DiscordError.InvalidGuildChannelReference`),
+  et rien n'est écrit.
+- **Un seul** refus, dans l'ordre `afk`, `system`, `rules`, `public_updates`, `safety_alerts`.
+- `region` est validé puis ignoré ; la réponse rend la constante `"us-east"` (`GuildWire`).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| code et message `INVALID_CHANNEL` | observé le 2026-12-10 pour `afk_channel_id` (salon texte) et `system_channel_id` (salon vocal) ; les trois autres réglages et un salon d'une autre guilde : extrapolés | UR-016 |
+| un seul refus quand deux réglages sont fautifs, sur `afk_channel_id` | observé ; que ce soit le premier refus ou l'ordre `afk` avant `system` n'est pas tranché, l'ordre des trois autres est celui du schéma | UR-016 |
+| `region` = `"us-east"` | observé sur une guilde ; valeur fixe ou propre à la guilde : non tranché | UR-016 |
 
 ## Membres de guilde
 
@@ -876,7 +898,7 @@ Validateurs : `CommandValidators` (`Rest/Routes/Commands/CommandValidators.cs`) 
 `FakeDiscordState.Commands.cs` et `CommandRules` (voir [`state.md`](state.md), « Commandes d'application »). Les
 routes globales (`/applications/{application_id}/commands…`) et de guilde (`…/guilds/{guild_id}/commands…`)
 partagent leurs validateurs : `guild_id` et `command_id` ne sont lus que si le chemin les contient. Ces routes
-**n'ont pas de portée** : la forme est jugée avant l'accès (E5), donc un `50035` précède `50001` et `10004`.
+**n'ont pas de portée** : la forme est jugée avant l'accès (E5), donc un `50035` précède `50001`.
 
 **Ordre de phase 1** de `POST` et de chaque entrée de `PUT` : ID du chemin (`NUMBER_TYPE_COERCE`, réunis) ; corps
 (`50109`, `MODEL_TYPE_CONVERT` à la racine) ; puis les champs, dans l'ordre :
@@ -943,7 +965,7 @@ route, et la liste avec `with_localizations=true`, écrit les dictionnaires et a
 (`CommandLocalization`).
 
 **Phase 2** : accès (`CheckCommandScope` : `MissingAccess` si l'application n'est pas celle du bot ; pour une
-guilde, `10004` ou `50001`), puis, par opération :
+guilde inconnue ou où l'application n'est pas installée, `50001`), puis, par opération :
 
 | Opération | Refus, dans l'ordre |
 | --- | --- |
@@ -1140,6 +1162,8 @@ contrôlée ensuite, sur le texte.
 | `crosspost` dans un DM | état | 403 `50003` |
 | `bulk-delete` dans un DM | état (le type du salon avant les messages) | 403 `50003` « Cannot execute action on a DM channel » |
 | `DELETE` dans un DM du message de l'autre partie | état | 403 `50003` |
+| `DELETE` d'un message système non supprimable (types 1 à 5 et 21) | état puis route (`MessageRoutes.DeleteMessage`), après le `50003` | 403 `50021` « Cannot execute action on a system message » (le pin et le forward gardent 400) |
+| `bulk-delete` qui cite un message système non supprimable | état | 204 ; il est conservé, les autres sont supprimés |
 | `PATCH` du contenu du message d'un autre auteur | état | 403 `50005` « Cannot edit a message authored by another user » |
 | envoi dans une catégorie, un forum ou un media | état | 400 `50008` « Cannot send messages in a non-text channel » (`40058` n'est plus produit) |
 | `GET …/messages` d'une catégorie, d'un forum ou d'un media | état | 200 `[]` |
@@ -1169,6 +1193,7 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | `nonce` | nombre rendu en nombre (8) ; chaîne rendue en chaîne, et `enforce_nonce` comparant le texte, `456` puis `"456"` rendant le premier message avec `"456"` (UR-129) | l'ordre inverse (`"456"` puis `456`) ; aucun dispatch au doublon |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
+| `50021` à la suppression | `DELETE` du message de départ d'un fil (type 21) : 403 ; `bulk-delete` : 204, il est conservé (UR-023, 1 et 3) | types 1 à 5 ; `bulk-delete` fait de seuls messages système ; `50003` avant `50021` (UR-023, 2) |
 | `crosspost` hors d'annonces | 403 `50001` sur un salon texte (3), le même bot crossposte dans un salon d'annonces (9.l) | les autres types à messages (voix, stage) ; ordre `10008` puis type ; `50003` en DM, non observé |
 | `50003`, `50005` | `bulk-delete` en DM, type jugé avant les messages (2.c) ; `DELETE` en DM du message de l'autre partie (6) ; édition en DM du message d'un autre (4.a) | group DM ; `50005` dans un salon de guilde |
 

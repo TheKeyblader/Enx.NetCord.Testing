@@ -276,7 +276,7 @@ public sealed class SeedMemberGesturesTests
     }
 
     [Fact]
-    public async Task Gestures_GuildWithoutTheBot_AreAcceptedAndRestStillReturns50001()
+    public async Task Gestures_GuildWithoutTheBot_AreAcceptedAndRestStillHidesTheGuild()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -291,7 +291,7 @@ public sealed class SeedMemberGesturesTests
         Assert.Equal([mods], member.RoleIds.AsEnumerable());
         Assert.Equal("C", member.Nick);
         using var rest = discord.CreateRestClient();
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, carol, cancellationToken: Ct));
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, carol, cancellationToken: Ct));
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
     }
 }

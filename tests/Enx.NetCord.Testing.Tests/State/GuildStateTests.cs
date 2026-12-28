@@ -418,7 +418,8 @@ public sealed class GuildStateTests
 
         var settings = state.FindGuild(guild.Id)!.Settings;
         Assert.Equal((null, null, other.Id), (settings.SystemChannelId, settings.RulesChannelId, settings.PublicUpdatesChannelId));
-        Assert.Equal([typeof(ChannelDeleted), typeof(GuildUpdated)], Drain(subscription).Select(change => change.GetType()));
+        // Observed (UR-016): GUILD_UPDATE, already without the reference, comes before CHANNEL_DELETE.
+        Assert.Equal([typeof(GuildUpdated), typeof(ChannelDeleted)], Drain(subscription).Select(change => change.GetType()));
     }
 
     [Fact]

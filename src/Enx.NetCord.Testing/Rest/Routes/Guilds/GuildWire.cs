@@ -12,8 +12,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 /// <summary>Projects detached guild values into the wire DTOs of the guild routes.</summary>
 internal static class GuildWire
 {
-    // The deprecated `region` field: Discord stopped using voice regions per guild and keeps the property as this constant.
-    private const string DeprecatedRegion = "deprecated";
+    // The deprecated `region` field: the value observed on a real guild (UR-016). The fake does not model it per guild.
+    private const string DeprecatedRegion = "us-east";
 
     // Limits of a guild without boosts (the fake models no premium tier).
     private const int MaxMembers = 500000;

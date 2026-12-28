@@ -32,6 +32,31 @@ public sealed class ChannelRemovalStateTests
                 cancellationToken: Ct
             );
 
+    // Only GUILD_UPDATE before CHANNEL_DELETE is observed (UR-016). The places of the invite and voice facts are hypotheses (UR-088,
+    // UR-144).
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}")]
+    public async Task DeleteChannel_AfkVoiceChannelWithAnInviteAndAMember_PublishesTheFactsInOrder()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var afk = guild.VoiceChannel("afk");
+        var alice = guild.Member("alice");
+        discord.State.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, AfkChannel: Change<ulong?>.To(afk.Id))).ValueOrThrow();
+        discord.State.CreateChannelInvite(StateCaller.Fixture, new CreateInviteInput(afk.Id, alice)).ValueOrThrow();
+        discord
+            .State.JoinVoiceChannel(StateCaller.Fixture, afk.Id, alice, new VoiceSelfFlags(SelfMute: false, SelfDeaf: false))
+            .ValueOrThrow();
+        using var subscription = discord.State.SubscribeGateway();
+
+        discord.State.DeleteChannel(StateCaller.Bot, afk.Id).ValueOrThrow();
+
+        Assert.Equal(
+            [typeof(InviteDeleted), typeof(GuildUpdated), typeof(ChannelDeleted), typeof(VoiceStateUpdated)],
+            Drain(subscription).Select(change => change.GetType())
+        );
+    }
+
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
     [Parity("rule:ephemeral")]

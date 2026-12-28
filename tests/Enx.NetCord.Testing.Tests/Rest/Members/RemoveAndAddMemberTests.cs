@@ -190,8 +190,7 @@ public sealed class RemoveAndAddMemberTests
     [Fact]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task AddGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task AddGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -201,12 +200,13 @@ public sealed class RemoveAndAddMemberTests
         var unknown = await Assert.ThrowsAsync<RestException>(() =>
             rest.AddGuildUserAsync(424242, stranger, new GuildUserProperties("token"), cancellationToken: Ct)
         );
-        var denied = await Assert.ThrowsAsync<RestException>(() =>
+        var hidden = await Assert.ThrowsAsync<RestException>(() =>
             rest.AddGuildUserAsync(elsewhere.Id, stranger, new GuildUserProperties("token"), cancellationToken: Ct)
         );
 
+        // Observed (UR-019): the guild without the bot is unknown to this route, before the access token.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
     }
 
     [Theory]

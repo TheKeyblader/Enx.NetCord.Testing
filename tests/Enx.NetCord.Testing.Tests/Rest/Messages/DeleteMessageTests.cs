@@ -83,7 +83,7 @@ public sealed class DeleteMessageTests
     [InlineData(21)]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
     [Parity("50021")]
-    public async Task DeleteMessageAsync_NonDeletableSystemMessage_Returns400CannotExecuteOnSystemMessageAndKeepsIt(int type)
+    public async Task DeleteMessageAsync_NonDeletableSystemMessage_Returns403CannotExecuteOnSystemMessageAndKeepsIt(int type)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -98,10 +98,11 @@ public sealed class DeleteMessageTests
             rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct)
         );
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50021);
+        // 403 observed for the starter message of a thread, type 21 (UR-023); the types 1 to 5 are extrapolated.
+        AssertError(exception, HttpStatusCode.Forbidden, 50021);
         Assert.Equal(type, discord.State.FindMessage(general.Id, system.Id)?.Type);
         Assert.Empty(Drain(subscription));
-        Assert.Equal(HttpStatusCode.BadRequest, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
     }
 
     // The system message a pin creates (type 6, CHANNEL_PINNED_MESSAGE) is Deletable = true in the same table: it is not refused.
@@ -187,7 +188,7 @@ public sealed class DeleteMessageTests
         var own = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(dm.Id, mine.Id, cancellationToken: Ct));
 
         AssertError(other, HttpStatusCode.Forbidden, 50003);
-        AssertError(own, HttpStatusCode.BadRequest, 50021);
+        AssertError(own, HttpStatusCode.Forbidden, 50021);
     }
 
     // Order of refusals: 10003/50001 and 10008 come before the message type.
@@ -288,6 +289,63 @@ public sealed class DeleteMessageTests
         Assert.Equal([ids[0], ids[2], ids[3]], change.MessageIds.AsEnumerable());
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages/bulk-delete");
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single(r => r.Method == "POST").StatusCode);
+    }
+
+    // UR-023: with an ordinary message and the starter message of a thread (type 21), 204 and only the ordinary one is deleted. The
+    // other non-deletable types are extrapolated.
+    [Theory]
+    [InlineData(21)]
+    [InlineData(1)]
+    [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
+    [Parity("50021")]
+    public async Task DeleteMessagesAsync_NonDeletableSystemMessage_IsKeptAndTheOthersAreDeleted(int type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: type))
+            .Value;
+        using var rest = discord.CreateRestClient();
+        var ordinary = await rest.SendMessageAsync(general.Id, "hello", cancellationToken: Ct);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.DeleteMessagesAsync(general.Id, [ordinary.Id, system.Id], cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
+        Assert.Null(discord.State.FindMessage(general.Id, ordinary.Id));
+        Assert.NotNull(discord.State.FindMessage(general.Id, system.Id));
+        var change = Assert.IsType<MessagesBulkDeleted>(Assert.Single(Drain(subscription)));
+        Assert.Equal([ordinary.Id], change.MessageIds.AsEnumerable());
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
+    public async Task DeleteMessagesAsync_OnlyNonDeletableSystemMessages_Returns204AndPublishesNothing()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        ulong[] ids =
+        [
+            .. Enumerable
+                .Range(0, 2)
+                .Select(_ =>
+                    discord
+                        .State.CreateMessage(
+                            StateCaller.Fixture,
+                            new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 21)
+                        )
+                        .Value.Id
+                ),
+        ];
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.DeleteMessagesAsync(general.Id, ids, cancellationToken: Ct);
+
+        // Extrapolated from UR-023: nothing is left to delete, and the request is not refused.
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
+        Assert.All(ids, id => Assert.NotNull(discord.State.FindMessage(general.Id, id)));
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]

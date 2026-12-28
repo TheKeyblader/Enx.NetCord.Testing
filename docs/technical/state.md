@@ -569,9 +569,10 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
 | Famille de routes | Guilde absente | Guilde existante, bot non membre |
 | --- | --- | --- |
 | La guilde elle-même : `/guilds/{guild_id}`, `…/preview`, départ `DELETE /users/@me/guilds/{guild_id}` (profil `Hidden`) | 404 `10004` | 404 `10004` |
-| Sous-ressources : `/guilds/{guild_id}/…` (salons, membres, rôles, bans…) (profil `Denied`) | 404 `10004` | 403 `50001` |
+| Sous-ressources observées comme la guilde (profil `Hidden`) : `GET`, `PATCH` et `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search`, `GET …/roles` (UR-001, UR-019) | 404 `10004` | 404 `10004` |
+| Autres sous-ressources : `/guilds/{guild_id}/…` (salons, liste des membres, `members-search`, `members/@me`, `DELETE` d'un membre ou de son rôle, un rôle, création et modification de rôles, bans…) (profil `Denied` ; `GET …/channels` observé, UR-001 ; les autres non observées) | 404 `10004` | 403 `50001` |
 | Salon de guilde et ce qui en dépend (messages, réactions, pins, typing) | salon absent : 404 `10003` | 403 `50001` |
-| Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` (profil `Installation`) | 404 `10004` | application non installée : 403 `50001` ; installée sans le bot : accès, comme une guilde du bot |
+| Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` (profil `Installation`) | 403 `50001` (observé sur la liste, UR-001 ; extrapolé aux autres routes) | application non installée : 403 `50001` ; installée sans le bot : accès, comme une guilde du bot |
 | `GET /users/@me/guilds` | — | la guilde n'est pas listée |
 | DM et group DM | salon absent : 404 `10003` | salon sans le bot (`BotAbsent`) : 403 `50001` ; sinon aucun contrôle |
 | `GET /users/{user_id}` | — | aucun contrôle d'adhésion |
@@ -764,7 +765,12 @@ crée un salon d'annonces dans toute guilde.
   enfants gardent position et messages.
 - Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
-  est effacée dans le même commit et un `GuildUpdated` suit le `ChannelDeleted` (hypothèse).
+  est effacée dans le même commit et un `GuildUpdated`, qui la porte déjà effacée, **précède** le
+  `ChannelDeleted` (observé pour le salon système, UR-016 ; les autres réglages extrapolés). Un réglage ne
+  désigne jamais une catégorie.
+- Ordre complet d'un salon vocal désigné, invité et occupé : `InviteDeleted`, `GuildUpdated`, `ChannelDeleted`,
+  `VoiceStateUpdated`. Seul `GuildUpdated` avant `ChannelDeleted` est observé : la place des `InviteDeleted` avant
+  eux et celle des `VoiceStateUpdated` après sont des hypothèses (UR-088 ; UR-144 pour le vocal).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
 
 ### `UpdateChannelPositions(caller, guildId, placements)` — `FakeDiscordState.Guilds.cs`
@@ -837,7 +843,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | création (seed ou `POST`) | `ChannelCreated` |
 | `UpdateChannel` | salon de guilde : toujours un `ChannelUpdated`, suivi de celui de la catégorie quand le salon y est déplacé ; group DM : si une valeur change ; DM : aucun |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
-| suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
+| suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `GuildUpdated` si un réglage le désignait, puis `ChannelDeleted`, puis un `VoiceStateUpdated` par membre en vocal (`GuildUpdated` avant `ChannelDeleted` observé, UR-016 ; les places d'`InviteDeleted` et de `VoiceStateUpdated` sont des hypothèses, UR-088) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
 | message créé dans le salon | `MessageCreated` seul : pas de `ChannelUpdated` pour `LastMessageId` |
 
@@ -926,21 +932,22 @@ Tenus pour tout appelant, seed compris.
 
 | Faute | Dans l'état | Par REST | Au seed |
 | --- | --- | --- | --- |
-| le bot comme destinataire d'un DM | `CannotMessageUser` | 403 `50007` | `ArgumentException`, levée par le seed sans passer par l'état |
+| un bot comme destinataire d'un DM du bot, le bot lui-même compris | `CannotMessageUser` | 400 `50007` | `ArgumentException` pour le bot lui-même, levée par le seed sans passer par l'état |
 | liste de group DM qui n'en décrit pas un (vide, plus de neuf — dix sans le bot —, doublon, le bot) | `ArgumentException` avant toute écriture | inatteignable | `ArgumentException` |
 | DM entre un utilisateur et lui-même, ou avec le bot (`GetOrCreateUserDmChannel`) | `ArgumentException` | inatteignable | `ArgumentException`, levée par le seed sans passer par l'état |
-| destinataire inconnu | `UnknownUser` | 404 `10013` (DM) | `InvalidOperationException` |
+| destinataire inconnu | `UnknownUser` | 400 `50033` (DM, traduit par le handler) | `InvalidOperationException` |
 | onzième group DM | `MaxGroupDms` | inatteignable | `InvalidOperationException` |
 | auteur ou utilisateur hors du salon | `NotChannelRecipient` | inatteignable | `InvalidOperationException` |
 
 `MaxGroupDms` et `NotChannelRecipient` n'ont pas de fabrique `DiscordError` (le fake ne produit ni `30011`
-ni ce refus par REST) ; `30004` et `50033` ne sont pas produits non plus.
+ni ce refus par REST) ; `30004` n'est pas produit non plus. `50033` n'a pas de `StateFailureKind` : c'est la
+traduction, propre à `POST /users/@me/channels`, de `UnknownUser` et des `access_tokens` (UR-003, observé).
 
 ### Opérations
 
 - **`GetOrCreateDmChannel(CreateDmChannelInput)`** (`FakeDiscordState.cs`). Ordre : `UnknownUser`, puis
-  `CannotMessageUser` (le bot lui-même : un utilisateur connu, donc exclusif de `UnknownUser` ; un autre
-  bot n'est pas concerné), puis le DM déjà ouvert (le plus ancien : rien n'est alloué ni publié, un ID
+  `CannotMessageUser` (un utilisateur `IsBot`, le bot lui-même compris : un utilisateur connu, donc exclusif de
+  `UnknownUser` ; observé pour un autre bot, par analogie pour lui-même, UR-003), puis le DM déjà ouvert (le plus ancien : rien n'est alloué ni publié, un ID
   explicite est ignoré), sinon création et `ChannelCreated`. Rend le salon et `Created`. Un utilisateur
   n'a jamais deux DM avec le bot.
 - **`GetOrCreateUserDmChannel(CreateUserDmChannelInput(UserId, OtherUserId, Id))`**
@@ -1151,8 +1158,8 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `GuildUpdated` est publié, et seulement si quelque chose a changé ; une valeur égale à l'état courant ne
   publie rien.
 - **Un réglage qui désigne un autre objet** (un salon) est effacé dans le **même commit** que la suppression
-  de l'objet : `DeleteChannel` appelle `ClearChannelReferences` et publie un `GuildUpdated` après le
-  `ChannelDeleted` (voir « `DeleteChannel` »).
+  de l'objet : `DeleteChannel` appelle `ClearChannelReferences` et publie un `GuildUpdated`, réglage déjà effacé,
+  **avant** le `ChannelDeleted` (observé pour le salon système, UR-016 ; voir « `DeleteChannel` »).
 - **Une valeur que plusieurs lecteurs rendent pareil se résout dans l'état**, jamais par un repli dans un
   `*Wire` : le propriétaire est `GuildEntity.OwnerId` (voir « Création »). Toute projection d'une guilde passe
   par `SnapshotOf(guild)`, sous le verrou ; `GuildDetails(Guild, Roles, MemberCount)` réunit la guilde, ses
@@ -1202,8 +1209,9 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
 
 - **`ResolveMember(caller, guildId, userId)`** (`FakeDiscordState.Members.cs`) est la **seule** résolution
   d'une adhésion : toute opération de membre l'appelle sous le verrou, jamais `_members` directement. Ordre :
-  `GuildAccess` (profil `Denied`), puis `UnknownUser` si l'utilisateur n'existe pas dans le fake, sinon
-  `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
+  `GuildAccess` (profil passé par l'opération, `Denied` par défaut ; `Hidden` pour la lecture, la modification par
+  `…/members/{user_id}` et le don d'un rôle, voir le tableau de visibilité), puis `UnknownUser` si l'utilisateur
+  n'existe pas dans le fake, sinon `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
   (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
   `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), administrateur avec un
@@ -1211,7 +1219,8 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `guild.Member(botId)` sur une guilde qui a déjà le bot échoue donc comme toute double adhésion. Contrôle et
   écriture communs avec `CreateUserAndMember` : « Rôles, pseudo et timeout d'un membre ».
 - **`UpdateGuildMember(caller, UpdateMemberInput)`** sert `PATCH …/members/{user_id}` **et**
-  `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée. Tout est vérifié
+  `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée, avec
+  `CurrentMember = true`, qui garde le profil `Denied` à cette route (non observée). Tout est vérifié
   avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (`@everyone` est
   ignoré et les doublons écartés ; un rôle inconnu ou d'une autre guilde est ignoré pour l'appelant `Bot`, et
   `UnknownRole` pour `Fixture`, « Rôles, pseudo et timeout d'un membre ») ; le timeout, **seulement s'il est dans
@@ -1233,7 +1242,7 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `ChangeMemberRole`) : `ResolveRole` (accès, puis `UnknownRole` pour un rôle inconnu ou d'une autre guilde),
   `@everyone` ⇒ `UnknownRole`, puis `ResolveMember` (observé pour le `PUT`, UR-019) ; idempotents (le membre a déjà
   le rôle, ou ne l'a pas : `false`, aucun fait) ; sinon un `MemberUpdated`.
-- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Denied`) puis
+- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Hidden`) puis
   `UserBanned` ; « déjà membre » n'est pas lu, le handler répondant `50025` avant (UR-019).
 - **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
   membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
@@ -1246,7 +1255,8 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   s'applique dès le commit ; les routes à jeton ne changent pas ; une nouvelle interaction dans la guilde est
   refusée à l'exécution.
 - Listes : `ListGuildMembersPage` par ID d'utilisateur croissant après `after` ; `SearchGuildMembers` par
-  préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembersPage` (route hors spec que NetCord
+  préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembers` a le profil `Hidden`, les deux autres
+  listes le profil `Denied` ; `SearchGuildMembersPage` (route hors spec que NetCord
   appelle) par `(joined_at en millisecondes, user_id)` décroissant, curseur `After`/`Before`.
   `MaxMemberTimeoutDays` = 28.
 
@@ -1319,20 +1329,21 @@ retrait d'un autre membre n'y touche pas.
 ```csharp
 /// <summary>
 /// The guild's application commands: what counts is the application's installation, not the bot's membership (ADR 0004, amendment 04L, § 2).
-/// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>).
+/// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>), and so does a guild that
+/// does not exist (observed, UR-001).
 /// </summary>
 Installation,
 ```
 
 | Profil `Installation`, appelant `Bot` | Résultat |
 | --- | --- |
-| guilde absente | `UnknownGuild` (404 `10004`) |
+| guilde absente | `MissingAccess` (403 `50001`, observé sur la liste des commandes : UR-001) |
 | guilde non installée | `MissingAccess` (403 `50001`, observé : UR-001) |
 | guilde installée, avec ou sans le bot | la guilde |
 
 `ResolveGuild` teste donc `profile == Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId)` ; `Fixture`
-n'est pas contrôlé. Un seul profil sert la famille des commandes de guilde : une règle qui lui est propre (réponse
-d'une guilde absente, PAR-ERR-02A) se pose sur `Installation`. Huit des neuf routes
+n'est pas contrôlé, et une guilde absente lui reste `UnknownGuild`. Un seul profil sert la famille des commandes de
+guilde : la réponse d'une guilde absente, propre à cette famille, se pose sur `Installation`. Huit des neuf routes
 `/applications/{application_id}/guilds/{guild_id}/commands…` passent par `CheckCommandScope` (directement, par
 `ResolveCommand` ou par `ResolvePermissionTarget`) : la règle est dans l'état seul, les handlers et les validateurs de
 `Rest/Routes/Commands/` n'en savent rien, et l'ordre est « forme, puis accès » (E5 de
@@ -1340,7 +1351,8 @@ d'une guilde absente, PAR-ERR-02A) se pose sur `Installation`. Huit des neuf rou
 le bot, ces huit routes répondent comme dans une guilde du bot (liste, création, `PUT` en bloc, lecture, `PATCH`,
 `DELETE`, limites `30032` et `30034`, les deux `GET …/permissions`). La neuvième, `PUT …/permissions`, rend 403 `20001`
 sans lire l'état, dans toute guilde, installée ou non. Toutes les autres opérations gardent leur profil :
-`GET /guilds/{guild_id}` y rend 404 `10004`, ses sous-ressources et ses salons 403 `50001`, `GET /users/@me/guilds` ne la
+`GET /guilds/{guild_id}` et les sous-ressources observées comme la guilde y rendent 404 `10004`, ses autres
+sous-ressources et ses salons 403 `50001` (tableau de visibilité, « `GuildAccess` »), `GET /users/@me/guilds` ne la
 liste pas. Une installation n'est pas une adhésion : `READY.guilds`, `GUILD_CREATE` et le filtre d'adhésion de la
 Gateway ne la voient pas.
 
@@ -1379,8 +1391,10 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
 « sorted by id » ; sens du départage : hypothèse). Le fake ne calcule aucune hiérarchie ni aucun droit
 (M4-REST-05) : quand il le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre.
 
-- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil `Denied`), puis `UnknownRole` si le rôle
+- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil passé par l'opération, `Denied` par défaut ;
+  `Hidden` pour le don d'un rôle à un membre), puis `UnknownRole` si le rôle
   n'existe pas **ou** appartient à une autre guilde. Toute opération de rôle y passe sous le verrou.
+  `ListGuildRoles` a le profil `Hidden` (observé, UR-001).
 - **`CreateRole(caller, CreateRoleInput)`** : accès ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
   `@everyone` compris) sinon `MaxGuildRoles`, donc un refus ne consomme pas le générateur d'IDs ; puis l'ID, la
   position, l'entité, et `RoleCreated`. Position : celle donnée ; sinon **1** pour le bot (route REST), sans
@@ -1783,7 +1797,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
-  `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm` ; l'âge de chaque ID est lu
+  `IsDeletableMessageType` ; la route de suppression le traduit en 403 `50021`, `DiscordError.CannotDeleteSystemMessage`,
+  observé pour le type 21, UR-023, là où le pin et le forward gardent 400). **`BulkDeleteMessages`** : un message de
+  type non supprimable est conservé sans refuser la requête (observé, UR-023 ; il n'est pas dans le
+  `MessagesBulkDeleted`) ; DM ⇒ `CannotExecuteInDm` ; l'âge de chaque ID est lu
   dans son Snowflake, existant ou non, et un seul ID de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout
   (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont ignorés, si bien qu'un salon sans discussion, qui n'en a
   aucun, accepte la requête sans rien supprimer ni publier (observé sur une catégorie, UR-011, 9.j ; extrapolé au
@@ -2870,9 +2887,11 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
-| sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
-| `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
+| `GET`, `PATCH /guilds/{guild_id}` et `preview` d'une guilde sans le bot ⇒ 404 `10004` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | observé (sonde, 2026-12-10) ; preview d'une guilde découvrable non observée | UR-001 |
+| `GET`, `PATCH`, `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search` et `GET …/roles` d'une guilde sans le bot ⇒ 404 `10004` | observé (sonde, 2026-12-10) | UR-001, UR-019 |
+| salons et `GET …/channels` d'une guilde sans le bot ⇒ 403 `50001` ; de même les sous-ressources que la ligne précédente ne cite pas | salons et liste : observé ; le reste : hypothèse | UR-001 |
+| commandes d'une guilde où l'application n'est pas installée, ou inexistante ⇒ 403 `50001` | observé sur la liste (sonde, 2026-12-10) ; autres routes extrapolées | UR-001 |
+| `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | observé sans le bot (sonde, 2026-12-10) ; guilde inconnue : hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
 | ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |
 | `READY.guilds` : les guildes dont le bot est membre, quel que soit l'intent, sous la forme `{id, unavailable: true}` | observé le 2026-12-06 (sonde, connexion avec `GUILDS` et `GUILD_MEMBERS`) | UR-002 |
@@ -2884,7 +2903,8 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
 | présence : rien à l'entrée ni au départ d'une guilde, `approximate_presence_count` = membres non hors ligne sans le bot | hypothèse | UR-151 |
-| `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
+| `400 50007` pour le DM avec un autre bot, `400 50033` pour un destinataire inconnu ou des jetons invalides | observé le 2026-12-10 | UR-003 |
+| `400 50007` pour le DM avec soi-même, par analogie avec un autre bot | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre entre `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au dépin | non stable chez Discord ; le fake garde un ordre fixe | UR-017 |
@@ -2925,7 +2945,8 @@ slowmode d'un salon d'annonces et crée des salons media (§ 6).
 
 ## Écarts entre le code et les ADR 0003, 0004 et 0014
 
-Aucun ne change une décision.
+Aucun ne change une décision de conception. Les réponses HTTP que les ADR 0004 et 0014 posaient en hypothèse et
+que l'observation du vrai Discord a démenties sont les deux dernières entrées.
 
 - **ADR 0003.** `ChangeSubscription` crée son canal avec `SingleReader = false` : la décision (un seul lecteur
   logique, qui redistribue hors verrou) tient, mais le canal tolère l'attente de la tâche de fond pendant que
@@ -2942,6 +2963,13 @@ Aucun ne change une décision.
   masqués) ; sa mise en œuvre est dans [`rest-pipeline.md`](rest-pipeline.md), « Journal REST ».
 - **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
   qui lisent l'état.
+- **ADR 0014, `POST /users/@me/channels`** (§§ 2 et 4, UR-003). La route rend 400 `50033` avec `access_tokens`
+  (ADR : 403 `50025`) et pour un destinataire inconnu (ADR : 404 `10013`), et 400 `50007` pour un destinataire bot,
+  autre bot compris (ADR : 403 `50007`, le bot lui seul). Le `PUT …/recipients/{user_id}` garde 403 `50025`.
+- **ADR 0004, amendement 04B, tableau de visibilité** (UR-001, UR-019). Le profil est propre à chaque opération : les
+  sous-ressources observées d'une guilde sans le bot rendent 404 `10004` (ADR : 403 `50001` pour toutes), et les
+  commandes d'une guilde inconnue rendent 403 `50001` (ADR : 404 `10004`). L'exemple de l'amendement, où
+  `GetGuildRolesAsync` attend `50001`, reçoit `10004`.
 
 ## Écarts entre le code et l'ADR 0007
 
@@ -2957,7 +2985,6 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M1-06G | amendement 04Q de l'ADR 0004 : `SeededMessageOptions.StickerIds`, règle des stickers par auteur ; consignes dans « Stickers d'un message seedé — à implémenter (M1-06G) » |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |

@@ -88,8 +88,7 @@ public sealed class ReadMembersTests
     [Fact]
     [Parity("GET /guilds/{guild_id}/members/{user_id}")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task GetGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task GetGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -97,11 +96,12 @@ public sealed class ReadMembersTests
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(424242, carol, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(elsewhere.Id, carol, cancellationToken: Ct));
+        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(elsewhere.Id, carol, cancellationToken: Ct));
         elsewhere.Member(discord.ApplicationId);
 
+        // Observed (UR-001, step 2): the guild without the bot is unknown to this route.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
         Assert.Equal("carol", (await rest.GetGuildUserAsync(elsewhere.Id, carol, cancellationToken: Ct)).Username);
     }
 
@@ -303,17 +303,17 @@ public sealed class ReadMembersTests
     [Fact]
     [Parity("GET /guilds/{guild_id}/members/search")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task FindGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task FindGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.FindGuildUserAsync(424242, "a", 5, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.FindGuildUserAsync(elsewhere.Id, "a", 5, cancellationToken: Ct));
+        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.FindGuildUserAsync(elsewhere.Id, "a", 5, cancellationToken: Ct));
 
+        // Observed (UR-019, step 8): the guild without the bot is unknown to the search.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
     }
 }

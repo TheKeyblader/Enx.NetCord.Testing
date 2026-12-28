@@ -239,11 +239,19 @@ internal sealed class DiscordError
     /// <summary>
     /// 400 with code 50021: the action does not apply to a system message. The code and message are documented
     /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is observed on the pin of the system message of a pin (UR-017), a
-    /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>).
+    /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>). Deleting one answers <see cref="CannotDeleteSystemMessage"/>.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotExecuteOnSystemMessage() =>
         new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");
+
+    /// <summary>
+    /// 403 with code 50021: a system message that cannot be deleted. The status was observed on the deletion of the starter message of a
+    /// thread (UR-023); the other non-deletable types are extrapolated.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotDeleteSystemMessage() =>
+        new(HttpStatusCode.Forbidden, 50021, "Cannot execute action on a system message");
 
     /// <summary>
     /// 403 with code 160014: an application without the <c>MESSAGE_CONTENT</c> intent forwards a message whose content it cannot read. The code
@@ -263,11 +271,25 @@ internal sealed class DiscordError
     public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token");
 
     /// <summary>
-    /// 403 with code 50007: the bot cannot send messages to this user, here the bot opening a DM with itself. The code and message are
-    /// documented; the HTTP status and the case are hypotheses (UR-003, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50007: the bot cannot open a DM with this user, here another bot (status, code and message observed, UR-003) or the
+    /// bot itself (by analogy, a hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotMessageUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
+    public static DiscordError CannotMessageUser() => new(HttpStatusCode.BadRequest, 50007, "Cannot send messages to this user");
+
+    /// <summary>
+    /// 403 with code 50007: a message to a user who does not accept it. No route of the fake produces it (the status is a hypothesis, unlike
+    /// the 400 of <see cref="CannotMessageUser"/> on the opening of a DM): a test can inject it.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotSendMessagesToUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
+
+    /// <summary>
+    /// 400 with code 50033: <c>POST /users/@me/channels</c> names a recipient Discord cannot use, an unknown <c>recipient_id</c> or access
+    /// tokens that are not valid (status, code and message observed, UR-003).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidRecipients() => new(HttpStatusCode.BadRequest, 50033, "Invalid Recipient(s)");
 
     /// <summary>403 with code 50003: the action is not available in a DM channel.</summary>
     /// <returns>The error.</returns>
@@ -357,13 +379,17 @@ internal sealed class DiscordError
     public static DiscordError OnlyOneParentChange() =>
         new(HttpStatusCode.BadRequest, 40009, "Only one channel can have a parent_id modified at a time");
 
-    /// <summary>400 <c>50035</c> on a guild setting that names a channel: it is not a channel of the guild, or of the wrong type. The field code and message are hypotheses.</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on a guild setting that names a channel: it is not a channel of the guild, or of the wrong type. The field code and
+    /// message were observed on Discord for a wrong type on the AFK and system channel settings (UR-016); the other settings and a channel of
+    /// another guild are extrapolated.
+    /// </summary>
     /// <param name="field">The wire field, such as <c>afk_channel_id</c>.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidGuildChannelReference(string field)
     {
         ArgumentException.ThrowIfNullOrEmpty(field);
-        return InvalidFormBody(new FormErrors().Add(field, "GUILD_CHANNEL_INVALID", "Invalid channel for this setting."));
+        return InvalidFormBody(new FormErrors().Add(field, "INVALID_CHANNEL", "Channel is invalid."));
     }
 
     /// <summary>
@@ -844,7 +870,9 @@ internal sealed class DiscordError
             (HttpStatusCode.InternalServerError, 500000) => BanFailed(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),
-            (HttpStatusCode.Forbidden, 50007) => CannotMessageUser(),
+            (HttpStatusCode.BadRequest, 50007) => CannotMessageUser(),
+            (HttpStatusCode.Forbidden, 50007) => CannotSendMessagesToUser(),
+            (HttpStatusCode.BadRequest, 50033) => InvalidRecipients(),
             (HttpStatusCode.Forbidden, 50005) => CannotEditOtherAuthor(),
             (HttpStatusCode.BadRequest, 50006) => EmptyMessage(),
             (HttpStatusCode.BadRequest, 50024) => CannotExecuteOnChannelType(),
@@ -869,6 +897,7 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
+            (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.NotFound, 10062) => UnknownInteraction(),
             (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),

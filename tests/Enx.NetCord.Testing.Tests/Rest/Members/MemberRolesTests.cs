@@ -156,8 +156,7 @@ public sealed class MemberRolesTests
     [Fact]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task AddGuildUserRoleAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task AddGuildUserRoleAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -166,12 +165,13 @@ public sealed class MemberRolesTests
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(424242, carol, role, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() =>
+        var hidden = await Assert.ThrowsAsync<RestException>(() =>
             rest.AddGuildUserRoleAsync(elsewhere.Id, carol, role, cancellationToken: Ct)
         );
 
+        // Observed (UR-019): the guild without the bot is unknown to this route, before the role and the member.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
         Assert.Empty(discord.State.FindMember(elsewhere.Id, carol)!.RoleIds);
     }
 

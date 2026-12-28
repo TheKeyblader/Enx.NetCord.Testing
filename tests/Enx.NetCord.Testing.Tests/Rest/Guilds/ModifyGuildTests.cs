@@ -342,12 +342,49 @@ public sealed class ModifyGuildTests
             rest.ModifyGuildAsync(guild.Id, o => o.SystemChannelId = voice.Id, cancellationToken: Ct)
         );
 
-        Assert.Equal("GUILD_CHANNEL_INVALID", Assert.Single(FieldErrors(unknown, "system_channel_id")).Code);
-        Assert.Single(FieldErrors(otherGuild, "rules_channel_id"));
-        Assert.Single(FieldErrors(textAsAfk, "afk_channel_id"));
-        Assert.Single(FieldErrors(voiceAsSystem, "system_channel_id"));
+        // Observed (UR-016) for a text channel as AFK channel and a voice channel as system channel; the rest is extrapolated.
+        (RestException Refusal, string Field)[] refusals =
+        [
+            (unknown, "system_channel_id"),
+            (otherGuild, "rules_channel_id"),
+            (textAsAfk, "afk_channel_id"),
+            (voiceAsSystem, "system_channel_id"),
+        ];
+        foreach (var (refusal, field) in refusals)
+        {
+            var error = Assert.Single(FieldErrors(refusal, field));
+            Assert.Equal(("INVALID_CHANNEL", "Channel is invalid."), (error.Code, error.Message));
+        }
         Assert.Equal("Test", discord.State.FindGuild(guild.Id)!.Name); // the whole update was refused
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildAsync_TwoWrongChannelSettings_ReportsTheAfkChannelAlone()
+    {
+        // Observed (UR-016): with both settings wrong, a single refusal is returned, on afk_channel_id.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var voice = guild.VoiceChannel("voice");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(
+                guild.Id,
+                o =>
+                {
+                    o.AfkChannelId = general.Id;
+                    o.SystemChannelId = voice.Id;
+                },
+                cancellationToken: Ct
+            )
+        );
+
+        var error = Assert.IsType<RestErrorGroup>(exception.Error!.Error);
+        Assert.Equal(["afk_channel_id"], error.Errors.Keys);
     }
 
     [Fact]
@@ -401,8 +438,10 @@ public sealed class ModifyGuildTests
         await rest.DeleteChannelAsync(system.Id, cancellationToken: Ct);
 
         Assert.Null((await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).SystemChannelId);
+        // Observed (UR-016): the guild update, already without the reference, comes before the channel deletion.
         var changes = Drain(subscription);
-        Assert.IsType<ChannelDeleted>(changes[0]);
-        Assert.Null(Assert.IsType<GuildUpdated>(Assert.Single(changes.Skip(1))).Guild.Settings.SystemChannelId);
+        Assert.Equal(2, changes.Count);
+        Assert.Null(Assert.IsType<GuildUpdated>(changes[0]).Guild.Settings.SystemChannelId);
+        Assert.IsType<ChannelDeleted>(changes[1]);
     }
 }

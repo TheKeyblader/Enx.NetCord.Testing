@@ -634,8 +634,9 @@ autres dispatchs).
   le fake n'a pas d'autre session. Documenté pour la création et la modification ; `MESSAGE_DELETE` d'un
   éphémère et le shard 0 sont des hypothèses, à confirmer (UR-044).
 - `MESSAGE_DELETE` : `id`, `channel_id`, `guild_id` (absent en DM et pour un éphémère). `MESSAGE_DELETE_BULK` :
-  `ids` (ordre de la requête, ceux réellement supprimés), `channel_id`, `guild_id`. La purge d'un ban suit le même
-  chemin (un `MessageDeleted` ou un `MessagesBulkDeleted` par salon).
+  `ids` (ordre de la requête, ceux réellement supprimés : ni ID inconnu, ni message système non supprimable, conservé
+  par `bulk-delete`, UR-023), `channel_id`, `guild_id`. La purge d'un ban produit les mêmes events (un
+  `MessageDeleted` ou un `MessagesBulkDeleted` par salon).
 - Pin et dépin publient `MessageEdited` (⇒ `MESSAGE_UPDATE` avec `pinned`) et `ChannelPinsUpdated` ; un pin publie
   aussi le message système (type 6, `MESSAGE_CREATE`), en dernier. Les dispatchs suivent l'ordre des faits :
   `MESSAGE_UPDATE` d'abord, sauf au dépin d'un message épinglé, où `CHANNEL_PINS_UPDATE` passe avant. **Discord n'a pas
@@ -706,9 +707,9 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   traitement et n'atteint ni le cache ni `GuildUpdate`. Discord l'envoie, égal à `id` (observé, UR-092).
   NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
 - Suppression d'un salon désigné par un réglage : l'état efface le réglage dans le même commit et publie
-  `ChannelDeleted` puis `GuildUpdated` ; Discord envoie `GUILD_UPDATE` **avant** `CHANNEL_DELETE` (observé le
-  2026-12-10, UR-016), et le `GUILD_UPDATE` porte déjà le réglage effacé. L'ordre des faits est corrigé par
-  PAR-REST-04A (état) ; la traduction suit l'ordre des faits et les tests ne figent pas l'ordre relatif.
+  `GuildUpdated` puis `ChannelDeleted` (`FakeDiscordState.DeleteChannel`) ; la traduction suit l'ordre des faits.
+  `GUILD_UPDATE`, qui porte déjà le réglage effacé, part donc **avant** `CHANNEL_DELETE` (observé pour le salon
+  système, UR-016 ; les autres réglages extrapolés).
 - **Départ du bot.** `MemberRemoved` dont l'utilisateur est le bot (`DELETE /users/@me/guilds/{guild_id}`,
   `guild.RemoveMember(discord.ApplicationId)`, sans cause distincte : amendement 04F § 2) produit, dans cet
   ordre, `GUILD_DELETE` avec le seul `id` (`GuildDeletePayload`, sans `unavailable` : amendement 04B § 3),
@@ -1180,7 +1181,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
 | départ du bot : `GUILD_DELETE` `{id}` sans `unavailable`, **puis** son `GUILD_MEMBER_REMOVE` (docs, `user.mdx`) ; expulsion par un tiers = mêmes dispatchs ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | implémenté selon les docs et les hypothèses ; à confirmer (étapes 1 et 2 d'UR-002 non jouées, UR-025 points 5 et 7 sans réponse) | UR-002, UR-025 |
 | `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | observé le 2026-12-27, conforme | UR-092 |
-| suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 ; l'état publie l'inverse, corrigé par PAR-REST-04A ; tests sans ordre figé | UR-016 |
+| suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 pour le salon système, conforme ; autres réglages : extrapolé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
 | suppression d'un rôle porté : un `GUILD_MEMBER_UPDATE` par porteur, puis `GUILD_ROLE_DELETE` | observé le 2026-12-27, conforme ; ordre entre plusieurs porteurs : extrapolé | UR-024 (5) |
@@ -1237,8 +1238,6 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-- **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
-  désigné (UR-016) ; la traduction n'a rien à changer.
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
@@ -1291,7 +1290,7 @@ gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lec
 `animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, et `BurstColors` nul d'une réaction normale),
 `ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
 le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
-(`GUILD_UPDATE` et cache, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
+(`GUILD_UPDATE` et cache, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
 `APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent, permissions posées par `guild.SetCommandPermissions`),
 `MemberDispatchTests` (ajout, mise à jour, retrait et cache,

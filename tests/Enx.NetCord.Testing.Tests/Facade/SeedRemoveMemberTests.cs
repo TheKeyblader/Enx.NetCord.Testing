@@ -206,7 +206,9 @@ public sealed class SeedRemoveMemberTests
         var channel = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(general.Id, cancellationToken: Ct));
         AssertError(channel, HttpStatusCode.Forbidden, 50001);
         var roles = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct));
-        AssertError(roles, HttpStatusCode.Forbidden, 50001);
+        AssertError(roles, HttpStatusCode.NotFound, 10004); // the role list hides the guild too (observed, UR-001)
+        var channels = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
+        AssertError(channels, HttpStatusCode.Forbidden, 50001);
         Assert.Empty(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
         var leave = await Assert.ThrowsAsync<RestException>(() => rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct));
         AssertError(leave, HttpStatusCode.NotFound, 10004);

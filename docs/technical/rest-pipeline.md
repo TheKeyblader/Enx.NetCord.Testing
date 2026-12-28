@@ -140,9 +140,10 @@ query.
 
 - **Déclaration.** `RouteScope.Channel(parameter = "channel_id")` ou
   `RouteScope.Guild(profile, parameter = "guild_id")`, passé à `RouteBinding.Of(…, scope: …)`. Le
-  profil d'une guilde est le `GuildAccessProfile` de sa famille : `Hidden` pour
-  `/guilds/{guild_id}` et `…/preview` (guilde hors du bot : 404 `10004`), `Denied` pour le reste
-  (403 `50001`). Une liaison sans portée saute l'étape.
+  profil d'une guilde est le `GuildAccessProfile` de son opération : `Hidden` pour
+  `/guilds/{guild_id}`, `…/preview` et les sous-ressources observées comme elles (guilde hors du bot : 404 `10004`),
+  `Denied` pour le reste (403 `50001`) ; liste : [`state.md`](state.md), `GuildAccess`. Une liaison sans portée saute
+  l'étape.
 - **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`) :
   1. chaque paramètre du template que `RouteInventory.IsSnowflakeParameter` dit Snowflake, dans l'ordre du
      chemin, est lu par `FormValidation.ReadRouteSnowflake` (portée et ID secondaires : `message_id`,
@@ -186,7 +187,9 @@ query.
   validation.
 - **Profil écrit deux fois** (liaison, opération d'état). Deux gardes : le test d'architecture
   compare le profil de chaque liaison au tableau de visibilité de l'amendement 04B de l'ADR 0004 ;
-  un test joue la course avec un effet `Delay`.
+  un test joue la course avec un effet `Delay`. Ce test (`RouteScopeArchitectureTests`) attend encore `Denied`
+  pour toute sous-ressource : PAR-ERR-03D l'aligne sur `Hidden` pour les sous-ressources observées (UR-001,
+  UR-019) en leur déclarant leur portée.
 
 État des liaisons :
 

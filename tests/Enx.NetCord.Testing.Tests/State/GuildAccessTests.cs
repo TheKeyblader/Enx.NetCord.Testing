@@ -179,7 +179,8 @@ public sealed class GuildAccessTests
         var denied = new StateFailure(StateFailureKind.MissingAccess, guild.Id);
         var unknown = new StateFailure(StateFailureKind.UnknownGuild, 999);
 
-        Assert.Equal(denied, state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
+        // The role list is one of the sub-resources observed to hide the guild like the guild itself (UR-001).
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, guild.Id), state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
         Assert.Equal(denied, state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure);
         Assert.Equal(denied, state.ListGuildMembers(StateCaller.Bot, guild.Id).Failure);
         Assert.Equal(unknown, state.ListGuildRoles(StateCaller.Bot, 999).Failure);
@@ -240,7 +241,7 @@ public sealed class GuildAccessTests
         var guild = CreateGuild(state, "g", withBot: false).Guild;
 
         Assert.Equal(StateFailureKind.UnknownGuild, state.GetGuild(StateCaller.Bot, guild.Id).Failure.Kind);
-        Assert.Equal(StateFailureKind.MissingAccess, state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure.Kind);
+        Assert.Equal(StateFailureKind.MissingAccess, state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure.Kind);
     }
 
     // ----- Installation of the application (amendment 04L) ------------------------------------
@@ -269,7 +270,8 @@ public sealed class GuildAccessTests
         );
         Assert.True(Commands(state, StateCaller.Bot, botId, installed.Id).IsSuccess);
         Assert.True(Commands(state, StateCaller.Bot, botId, home.Id).IsSuccess);
-        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, 999), Commands(state, StateCaller.Bot, botId, 999).Failure);
+        // A guild that does not exist answers like one without the application (observed, UR-001).
+        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, 999), Commands(state, StateCaller.Bot, botId, 999).Failure);
     }
 
     [Fact]
@@ -293,7 +295,7 @@ public sealed class GuildAccessTests
         state.InstallApplication(StateCaller.Fixture, guild.Id);
 
         Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, guild.Id), state.GetGuild(StateCaller.Bot, guild.Id).Failure);
-        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, guild.Id), state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, guild.Id), state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
         Assert.Equal(
             new StateFailure(StateFailureKind.MissingAccess, guild.Id),
             state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure

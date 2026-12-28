@@ -69,15 +69,17 @@ internal static class UserRoutes
         if (payload.RecipientId is not { } recipientId)
         {
             // Group DM: Discord needs OAuth2 access tokens (scope gdm.join) granted by the users. The fake has no OAuth2
-            // grants, so no token it could be given is valid.
-            return DiscordError.InvalidOAuth2AccessToken();
+            // grants, so no token it could be given is valid: the answer observed for invalid tokens (UR-003).
+            return DiscordError.InvalidRecipients();
         }
 
         var result = request.State.GetOrCreateDmChannel(new CreateDmChannelInput(recipientId));
         if (!result.TryGetValue(out var created))
         {
-            // 10013 for an unknown recipient, 50007 for the bot itself (ADR 0014, § 2, invariant 3).
-            return DiscordError.FromStateFailure(result.Failure);
+            // This route answers an unknown recipient with 50033, not 10013 (UR-003); a bot recipient is 50007.
+            return result.Failure.Kind == StateFailureKind.UnknownUser
+                ? DiscordError.InvalidRecipients()
+                : DiscordError.FromStateFailure(result.Failure);
         }
 
         var recipients = created.Channel.RecipientIds.Select(request.State.FindUser).OfType<UserSnapshot>().ToList();

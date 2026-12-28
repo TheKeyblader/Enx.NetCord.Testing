@@ -93,7 +93,15 @@ internal static class MessageRoutes
     {
         var route = request.GetPayload<MessageRoute>();
         var result = request.State.DeleteMessage(StateCaller.Bot, route.ChannelId, route.MessageId);
-        return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+        if (result.IsSuccess)
+        {
+            return RestResult.NoContent();
+        }
+
+        // Deleting a system message answers 403, unlike pinning or forwarding one (observed, UR-023).
+        return result.Failure.Kind == StateFailureKind.CannotExecuteOnSystemMessage
+            ? DiscordError.CannotDeleteSystemMessage()
+            : DiscordError.FromStateFailure(result.Failure);
     }
 
     private static RestResult BulkDelete(FakeRestRequest request)

@@ -249,5 +249,6 @@ public sealed class GetGuildTests
         Assert.Equal(Raw(guild.Id), body.GetProperty("roles")[0].GetProperty("id").GetString());
         Assert.Equal("1071698660929", body.GetProperty("roles")[0].GetProperty("permissions").GetString());
         Assert.False(body.TryGetProperty("approximate_member_count", out _));
+        Assert.Equal("us-east", body.GetProperty("region").GetString()); // observed on a real guild (UR-016)
     }
 }

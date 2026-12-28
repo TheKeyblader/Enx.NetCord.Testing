@@ -18,7 +18,9 @@ internal sealed partial class GuildAccessJsonContext : JsonSerializerContext;
 public sealed class GuildAccessRestTests
 {
     private const string GuildKey = "GET /guilds/{guild_id}";
-    private const string RolesKey = "GET /guilds/{guild_id}/roles";
+
+    // A sub-resource that answers 403 50001 without the bot (the roles answer 404 10004, UR-001: see the role tests).
+    private const string ChannelsKey = "GET /guilds/{guild_id}/channels";
     private const string ChannelKey = "GET /channels/{channel_id}";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -34,12 +36,12 @@ public sealed class GuildAccessRestTests
         RouteBinding[] bindings =
         [
             RouteBinding.Of(GuildKey, request => Answer(request.State.GetGuild(StateCaller.Bot, Id(request, "guild_id")))),
-            RouteBinding.Of(RolesKey, request =>
+            RouteBinding.Of(ChannelsKey, request =>
             {
-                var roles = request.State.ListGuildRoles(StateCaller.Bot, Id(request, "guild_id"));
-                return roles.IsSuccess
+                var channels = request.State.ListGuildChannels(StateCaller.Bot, Id(request, "guild_id"));
+                return channels.IsSuccess
                     ? RestResult.Ok<string[]>([], GuildAccessJsonContext.Default.StringArray)
-                    : DiscordError.FromStateFailure(roles.Failure);
+                    : DiscordError.FromStateFailure(channels.Failure);
             }),
             RouteBinding.Of(ChannelKey, request => Answer(request.State.GetChannel(StateCaller.Bot, Id(request, "channel_id")))),
         ];
@@ -85,13 +87,13 @@ public sealed class GuildAccessRestTests
     [Fact]
     [Parity("50001")]
     [Parity("http:403")]
-    public async Task GetGuildRoles_GuildWithoutBot_NetCordSees403With50001()
+    public async Task GetGuildChannels_GuildWithoutBot_NetCordSees403With50001()
     {
         await using var discord = CreateFake();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(elsewhere.Id, cancellationToken: Ct));
+        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(elsewhere.Id, cancellationToken: Ct));
 
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         Assert.Equal(50001, denied.Error!.Code);
@@ -100,12 +102,12 @@ public sealed class GuildAccessRestTests
 
     [Fact]
     [Parity("10004")]
-    public async Task GetGuildRoles_UnknownGuild_NetCordSees404With10004()
+    public async Task GetGuildChannels_UnknownGuild_NetCordSees404With10004()
     {
         await using var discord = CreateFake();
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(999, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(999, cancellationToken: Ct));
 
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         Assert.Equal(10004, unknown.Error!.Code);
@@ -136,7 +138,7 @@ public sealed class GuildAccessRestTests
         using var rest = discord.CreateRestClient();
 
         await AssertOkAsync(rest, $"/guilds/{guild.Id}");
-        Assert.Empty(await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct));
+        Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
         await AssertOkAsync(rest, $"/channels/{channel.Id}");
     }
 
@@ -156,7 +158,7 @@ public sealed class GuildAccessRestTests
 
         await AssertOkAsync(rest, $"/guilds/{elsewhere.Id}");
         await AssertOkAsync(rest, $"/channels/{channel.Id}");
-        Assert.Empty(await rest.GetGuildRolesAsync(elsewhere.Id, cancellationToken: Ct));
+        Assert.Empty(await rest.GetGuildChannelsAsync(elsewhere.Id, cancellationToken: Ct));
     }
 
     [Theory]
@@ -173,11 +175,11 @@ public sealed class GuildAccessRestTests
         await using var discord = CreateFake();
         var home = discord.Seed.Guild("Home");
         using var rest = discord.CreateRestClient();
-        using var registration = discord.Rest.Intercept(RolesKey, RestEffect.Error(status, code));
+        using var registration = discord.Rest.Intercept(ChannelsKey, RestEffect.Error(status, code));
 
-        var injected = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(home.Id, cancellationToken: Ct));
+        var injected = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(home.Id, cancellationToken: Ct));
 
         Assert.Equal((status, code, message), (injected.StatusCode, injected.Error!.Code, injected.Error.Message));
-        Assert.Empty(await rest.GetGuildRolesAsync(home.Id, cancellationToken: Ct)); // one-shot
+        Assert.Empty(await rest.GetGuildChannelsAsync(home.Id, cancellationToken: Ct)); // one-shot
     }
 }

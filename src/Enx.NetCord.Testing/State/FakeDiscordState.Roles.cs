@@ -222,10 +222,18 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Resolves the guild for a caller (the bot must be in it) then one of its roles. Call only under the lock.</summary>
-    private StateResult<RoleEntity> ResolveRole(StateCaller caller, ulong guildId, ulong roleId)
+    /// <summary>
+    /// Resolves the guild for a caller (the bot must be in it) then one of its roles; <paramref name="profile"/> is what the operation
+    /// answers without the bot. Call only under the lock.
+    /// </summary>
+    private StateResult<RoleEntity> ResolveRole(
+        StateCaller caller,
+        ulong guildId,
+        ulong roleId,
+        GuildAccessProfile profile = GuildAccessProfile.Denied
+    )
     {
-        var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+        var access = _access.ResolveGuild(caller, guildId, profile);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;

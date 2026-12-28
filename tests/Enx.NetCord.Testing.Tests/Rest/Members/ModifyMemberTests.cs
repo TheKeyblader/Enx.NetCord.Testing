@@ -306,8 +306,7 @@ public sealed class ModifyMemberTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task ModifyGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task ModifyGuildUserAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
@@ -317,12 +316,13 @@ public sealed class ModifyMemberTests
         var unknown = await Assert.ThrowsAsync<RestException>(() =>
             rest.ModifyGuildUserAsync(424242, carol, o => o.Nickname = "x", cancellationToken: Ct)
         );
-        var denied = await Assert.ThrowsAsync<RestException>(() =>
+        var hidden = await Assert.ThrowsAsync<RestException>(() =>
             rest.ModifyGuildUserAsync(elsewhere.Id, carol, o => o.Nickname = "x", cancellationToken: Ct)
         );
 
+        // Observed (UR-019): the guild without the bot is unknown to this route.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
         Assert.Null(discord.State.FindMember(elsewhere.Id, carol)!.Nick);
     }
 

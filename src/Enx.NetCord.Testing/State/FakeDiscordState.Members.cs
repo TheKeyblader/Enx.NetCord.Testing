@@ -50,14 +50,16 @@ internal sealed partial class FakeDiscordState
     /// <param name="guildId">The guild ID.</param>
     /// <param name="query">The prefix.</param>
     /// <param name="limit">The maximum number of members.</param>
-    /// <returns>The members, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <returns>
+    /// The members, or <see cref="StateFailureKind.UnknownGuild"/>, which is also the answer of a guild the bot is not in (observed, UR-019).
+    /// </returns>
     internal StateResult<ImmutableArray<MemberDetails>> SearchGuildMembers(StateCaller caller, ulong guildId, string query, int limit)
     {
         ArgumentNullException.ThrowIfNull(query);
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -142,12 +144,15 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>Success, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).</returns>
+    /// <returns>
+    /// Success, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-019) or
+    /// <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).
+    /// </returns>
     internal StateResult<bool> CheckGuildMemberAdd(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.IsSuccess)
             {
                 return access.Failure;
@@ -161,12 +166,15 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>The member, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownMember"/>.</returns>
+    /// <returns>
+    /// The member, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-001),
+    /// <see cref="StateFailureKind.UnknownUser"/> or <see cref="StateFailureKind.UnknownMember"/>.
+    /// </returns>
     internal StateResult<MemberDetails> GetGuildMember(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
         {
-            var resolved = ResolveMember(caller, guildId, userId);
+            var resolved = ResolveMember(caller, guildId, userId, GuildAccessProfile.Hidden);
             return resolved.TryGetValue(out var member) ? DetailsOf(member) : resolved.Failure;
         }
     }
@@ -192,7 +200,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var resolved = ResolveMember(caller, input.GuildId, input.UserId);
+            var profile = input.CurrentMember ? GuildAccessProfile.Denied : GuildAccessProfile.Hidden;
+            var resolved = ResolveMember(caller, input.GuildId, input.UserId, profile);
             if (!resolved.TryGetValue(out var member))
             {
                 return resolved.Failure;
@@ -354,7 +363,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Gives a role to a member (<c>PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}</c>): the guild, the role, then the member
     /// (observed, UR-019). <see cref="StateFailureKind.UnknownRole"/> answers a role of another guild or none, and <c>@everyone</c>, which
-    /// these routes do not know. Idempotent: a member that already has the role changes nothing and publishes nothing.
+    /// these routes do not know. Idempotent: a member that already has the role changes nothing and publishes nothing. A guild the bot is
+    /// not in answers <see cref="StateFailureKind.UnknownGuild"/> (observed, UR-019), where the removal, not observed, answers
+    /// <see cref="StateFailureKind.MissingAccess"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -380,7 +391,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var found = ResolveRole(caller, guildId, roleId);
+            var profile = give ? GuildAccessProfile.Hidden : GuildAccessProfile.Denied;
+            var found = ResolveRole(caller, guildId, roleId, profile);
             if (!found.TryGetValue(out var role))
             {
                 return found.Failure;
@@ -391,7 +403,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownRole, roleId);
             }
 
-            var resolved = ResolveMember(caller, guildId, userId);
+            var resolved = ResolveMember(caller, guildId, userId, profile);
             if (!resolved.TryGetValue(out var member))
             {
                 return resolved.Failure;
@@ -464,11 +476,17 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Resolves the guild for a caller (the bot must be in it) then one of its members: <see cref="StateFailureKind.UnknownUser"/> when the
-    /// user does not exist, <see cref="StateFailureKind.UnknownMember"/> when they exist without being a member. Call only under the lock.
+    /// user does not exist, <see cref="StateFailureKind.UnknownMember"/> when they exist without being a member. <paramref name="profile"/>
+    /// is what the operation answers without the bot. Call only under the lock.
     /// </summary>
-    private StateResult<MemberEntity> ResolveMember(StateCaller caller, ulong guildId, ulong userId)
+    private StateResult<MemberEntity> ResolveMember(
+        StateCaller caller,
+        ulong guildId,
+        ulong userId,
+        GuildAccessProfile profile = GuildAccessProfile.Denied
+    )
     {
-        var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+        var access = _access.ResolveGuild(caller, guildId, profile);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;
