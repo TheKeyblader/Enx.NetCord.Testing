@@ -8,7 +8,7 @@ namespace Enx.NetCord.Testing.Rest;
 internal static partial class RouteInventory
 {
     /// <summary>The discord-api-spec commit the inventory was derived from.</summary>
-    internal const string SpecificationCommit = "654230017d4f5ee3e6a59a769ffc40cf61001e3f";
+    internal const string SpecificationCommit = "1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf";
 
     /// <summary>Operations documented by the pinned Discord OpenAPI specification.</summary>
     internal static readonly RouteOperation[] Specification =
