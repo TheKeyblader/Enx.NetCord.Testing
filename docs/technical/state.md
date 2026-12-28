@@ -3101,7 +3101,7 @@ membre, celui d'`@everyone` sans rôle.
 ### Gateway (05E)
 
 Consignes dans [`gateway.md`](gateway.md), par ce lot : obfuscation d'un salon non vu (`IsViewedUnderLock`, pas
-`IsAccessibleUnderLock` : un salon vocal verrouillé reste en clair ; projection de `GUILD_CREATE`,
+`IsAccessibleToBotUnderLock` : un salon vocal verrouillé reste en clair ; projection de `GUILD_CREATE`,
 `CHANNEL_CREATE`, `CHANNEL_UPDATE`), `CHANNEL_UPDATE` complet quand la vue revient ou se perd (à recalculer après tout
 fait de rôle, de membre bot ou d'overwrite), silence des events de contenu d'un salon non vu, `CONNECT` de l'op 4. 05C
 note l'écart dans `gateway.md` tant que 05E n'est pas livré.

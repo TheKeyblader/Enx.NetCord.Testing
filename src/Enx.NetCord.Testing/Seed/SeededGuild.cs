@@ -144,8 +144,10 @@ public sealed class SeededGuild
 
     /// <summary>Creates a guild role and returns the role ID.</summary>
     /// <remarks>
-    /// Seeded roles stack: each one takes the highest position of the guild plus one, so the last one seeded is the highest. A role created by the bot
-    /// through <c>POST /guilds/{guild_id}/roles</c> takes position 1 instead, as on Discord. A guild has at most 250 roles, <c>@everyone</c> included.
+    /// Seeded roles stack below the rank of the bot's managed role, position 249: each one takes the highest position under that rank plus one,
+    /// so the last one seeded is the highest of them and the bot's role stays above. <see cref="SeededRoleOptions.AboveBot"/> places a role
+    /// above it instead. A role created by the bot through <c>POST /guilds/{guild_id}/roles</c> takes position 1, as on Discord. A guild has at
+    /// most 250 roles, <c>@everyone</c> and the bot's managed role included.
     /// The role is born with the settings of <paramref name="options"/>; without them it grants no permission (the route of the bot copies those of
     /// <c>@everyone</c> instead). No REST request is recorded.
     /// </remarks>
@@ -248,8 +250,8 @@ public sealed class SeededGuild
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The guild no longer exists, a role is not a role of the guild, a timed out member would have the <c>ADMINISTRATOR</c>
-    /// permission, or the ID was already assigned in this fake. Nothing is created.
+    /// The guild no longer exists, a role is not a role of the guild or is the managed role of the bot (<see cref="BotRoleId"/>), a timed
+    /// out member would have the <c>ADMINISTRATOR</c> permission, or the ID was already assigned in this fake. Nothing is created.
     /// </exception>
     public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null) =>
         SeedGuard.CreateUserAndMember(_fake, Id, username, id, options);
@@ -269,7 +271,8 @@ public sealed class SeededGuild
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The guild or the user does not exist in this fake, the user is already a member or is banned, a role is not a role of the
-    /// guild, or a timed out member would have the <c>ADMINISTRATOR</c> permission. Nothing is written.
+    /// guild or is the managed role of the bot (<see cref="BotRoleId"/>), or a timed out member would have the <c>ADMINISTRATOR</c>
+    /// permission. Nothing is written.
     /// </exception>
     public ulong Member(ulong userId, SeededMemberOptions? options = null) => SeedGuard.AddMember(_fake, Id, userId, options);
 
@@ -278,14 +281,20 @@ public sealed class SeededGuild
     /// Any member, the bot and the owner included, in a guild the bot belongs to or not. No permission nor role hierarchy is
     /// checked. The state publishes the same change as <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, which the Gateway sends as
     /// <c>GUILD_MEMBER_UPDATE</c>, only if the set of roles changes; no REST request is recorded and no ID is allocated. The roles of
-    /// the bot count at once in its computed permissions.
+    /// the bot count at once in its computed permissions. The bot always keeps its managed role (<see cref="BotRoleId"/>), whatever the
+    /// list: an empty list leaves it that role and what it grants, <c>ADMINISTRATOR</c> by default. To give the bot fewer permissions, seed
+    /// the guild with the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>, or call <see cref="SetRolePermissions"/> on
+    /// <see cref="BotRoleId"/>.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild.</param>
     /// <param name="roleIds">The complete list of the roles of the member, other than <c>@everyone</c>; duplicates count once. Read and copied at the call.</param>
     /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="roleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member. Nothing is written.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild, the user or a role does not exist, the user is not a member, or the list gives the managed role of the bot to another
+    /// member. Nothing is written.
+    /// </exception>
     public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds) => SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds);
 
     /// <summary>Sets the guild nickname of a member; <see langword="null"/> or empty removes it. What a moderator other than the bot does.</summary>
@@ -303,8 +312,9 @@ public sealed class SeededGuild
 
     /// <summary>Times a member out for a duration counted from the fake's clock; <see langword="null"/> lifts the timeout. What a moderator other than the bot does.</summary>
     /// <remarks>
-    /// Any member can be timed out, the bot included, except the guild owner and a member who has the <c>ADMINISTRATOR</c>
-    /// permission; lifting a timeout is allowed on anyone. Nothing expires: once the instant is passed it is still returned, and
+    /// Any member can be timed out, except the guild owner and a member who has the <c>ADMINISTRATOR</c> permission; lifting a timeout is
+    /// allowed on anyone. The bot has that permission by default: timing it out takes a guild seeded with <c>botPermissions</c> without it
+    /// (see <c>DiscordSeed.Guild</c>). Nothing expires: once the instant is passed it is still returned, and
     /// means "no longer timed out", as with Discord; advance the clock to get a passed timeout. The Gateway sends
     /// <c>GUILD_MEMBER_UPDATE</c> only if the instant changes; no REST request is recorded and no ID is allocated.
     /// </remarks>

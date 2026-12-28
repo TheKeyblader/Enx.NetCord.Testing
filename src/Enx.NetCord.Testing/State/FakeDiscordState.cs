@@ -307,8 +307,9 @@ internal sealed partial class FakeDiscordState
     /// Creates a user and its membership of an existing guild in one commit (two ordered changes,
     /// <see cref="UserCreated"/> then <see cref="MemberAdded"/>). The member is born with what <paramref name="fixture"/> says:
     /// no <see cref="MemberUpdated"/> follows. An unknown guild, a role that is not of the guild
-    /// (<see cref="StateFailureKind.UnknownRole"/>) and a timed out administrator (<see cref="StateFailureKind.MissingPermissions"/>)
-    /// fail before anything is allocated or written; an unavailable ID throws before any write.
+    /// (<see cref="StateFailureKind.UnknownRole"/>), the managed role of the bot (<see cref="StateFailureKind.ManagedRole"/>) and a timed out
+    /// administrator (<see cref="StateFailureKind.MissingPermissions"/>) fail before anything is allocated or written; an unavailable ID
+    /// throws before any write.
     /// </summary>
     internal StateResult<MemberSnapshot> CreateUserAndMember(
         StateCaller caller,
@@ -513,8 +514,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Reads a channel for a caller: <see cref="StateFailureKind.UnknownChannel"/> if it does not exist,
-    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of, or is a private channel the bot
-    /// is not part of.
+    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of, is a channel of its guild that the
+    /// bot cannot access (not viewed, or a voice or stage channel without <c>CONNECT</c>), or is a private channel the bot is not part of.
     /// </summary>
     internal StateResult<ChannelSnapshot> GetChannel(StateCaller caller, ulong channelId)
     {
@@ -695,8 +696,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Makes an existing user join a guild. Every refusal comes before the first write, in this order: the guild, the user, a ban,
-    /// an existing membership, the first role that is not of the guild, then a timeout of an administrator. A single
-    /// <see cref="MemberAdded"/> carries the member as born (followed by <see cref="BotJoinedGuild"/> for the bot).
+    /// an existing membership, the first role that is not of the guild, the managed role of the bot
+    /// (<see cref="StateFailureKind.ManagedRole"/>), then a timeout of an administrator. A single <see cref="MemberAdded"/> carries the member
+    /// as born (followed by <see cref="BotJoinedGuild"/> for the bot).
     /// </summary>
     internal StateResult<MemberSnapshot> AddMember(StateCaller caller, AddMemberInput input)
     {

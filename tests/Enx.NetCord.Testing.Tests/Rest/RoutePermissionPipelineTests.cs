@@ -171,6 +171,33 @@ public sealed class RoutePermissionPipelineTests
         await call.WaitAsync(Guard, Ct);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Parity("PUT /channels/{channel_id}/messages/pins/{message_id}")]
+    [Parity("DELETE /channels/{channel_id}/messages/pins/{message_id}")]
+    public async Task PinOrUnpin_PermissionRemovedDuringADelay_IsJudgedAgainByTheOperationAndChangesNothing(bool pin)
+    {
+        var clock = new FakeTimeProvider(RestTestHarness.Start);
+        var armed = new TimerProbe(clock);
+        await using var f = Plain(Permissions.ViewChannel | Permissions.PinMessages, new FakeDiscordOptions { TimeProvider = armed });
+        var message = f.General.Message("hello", f.Discord.ApplicationId, options: new() { Pinned = !pin });
+        var key = $"{(pin ? "PUT" : "DELETE")} /channels/{{channel_id}}/messages/pins/{{message_id}}";
+        using var rule = f.Discord.Rest.Intercept(key, RestEffect.Delay(TimeSpan.FromSeconds(1)));
+
+        var call = Missing(() =>
+            pin
+                ? f.Rest.PinMessageAsync(f.General.Id, message, cancellationToken: Ct)
+                : f.Rest.UnpinMessageAsync(f.General.Id, message, cancellationToken: Ct)
+        );
+        await armed.Armed.WaitAsync(Guard, Ct);
+        f.Guild.SetRolePermissions(f.Guild.Id, Permissions.ViewChannel);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await call.WaitAsync(Guard, Ct);
+        Assert.Equal(!pin, IsPinned(f, message));
+    }
+
     [Fact]
     public async Task ChannelRoutes_WithoutViewChannel_Return50001()
     {

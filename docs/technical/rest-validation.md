@@ -688,7 +688,7 @@ Validateur : `GuildValidators.ValidateChannelPositions`. Opération :
 
 - Phase 1 : le corps est un tableau (`BASE_TYPE_BAD_TYPE` à la racine sinon) d'objets
   (`MODEL_TYPE_CONVERT` à l'indice sinon) ; `id` requis ; `position` ≥ 0, `null` = inchangé ;
-  `parent_id` à trois états ; `lock_permissions` validé, sans effet avant M4-REST-05. Erreurs à
+  `parent_id` à trois états ; `lock_permissions` validé, sans effet avant M4-REST-05C. Erreurs à
   `N.champ`.
 - Phase 2, dans l'ordre : accès à la guilde ; plus d'une entrée qui porte `parent_id` (parent courant
   ou salon répété compris : observé, UR-009 ; `null` et ID inconnu comptés : extrapolation) ⇒ 400

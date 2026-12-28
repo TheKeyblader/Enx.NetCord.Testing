@@ -11,7 +11,8 @@ public sealed class SeededMemberOptions
     /// <summary>Gets the roles of the member, other than <c>@everyone</c>, which every member has.</summary>
     /// <remarks>
     /// Each one is a role of the guild; duplicates count once. The ID of the guild (<c>@everyone</c>) is refused with an
-    /// <see cref="ArgumentException"/>. The sequence is read once.
+    /// <see cref="ArgumentException"/>, and the managed role of the bot (<see cref="SeededGuild.BotRoleId"/>) with an
+    /// <see cref="InvalidOperationException"/>. The sequence is read once.
     /// </remarks>
     public IEnumerable<ulong>? RoleIds { get; init; }
 

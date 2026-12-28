@@ -171,7 +171,7 @@ internal static class GuildValidators
     /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The topic is at most
     /// 1024, 4096 for a forum or media channel (UR-010); the widest bounds of the spec are checked for the rest (bitrate at least 8000,
     /// user limit at least 0); the voice ceilings, the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
-    /// type and size only (M4-REST-05) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
+    /// type and size only (M4-REST-05C) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
     /// validated and ignored (M4-REST-01).
     /// </summary>
     /// <param name="request">The request.</param>
