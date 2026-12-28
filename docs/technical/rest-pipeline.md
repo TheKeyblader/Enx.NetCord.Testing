@@ -296,8 +296,8 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Rien n'est
   handler de `Rest/` ne lit de bits de permission.
 - **Preuve du mécanisme (05A)** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle rend une
   page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération) et saisie (`SEND_MESSAGES`, hypothèse) ; accès au salon
-  (`50001`) sur une route de chaque famille de salon, et filtre de `GET /guilds/{guild_id}/channels`. Tests dans `Rest/RoutePermissionPipelineTests.cs` (ordre par
-  rapport au corps, règle `Intercept` gardée, course avec `Delay`).
+  (`50001`) sur une route de chaque famille de salon, et filtre de `GET /guilds/{guild_id}/channels`. Tests dans
+  `Rest/RoutePermissionPipelineTests.cs` (ordre par rapport au corps, règle `Intercept` gardée, course avec `Delay`).
 
 ## Interception
 

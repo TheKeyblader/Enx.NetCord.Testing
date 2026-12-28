@@ -3064,11 +3064,11 @@ juger l'accès au salon, sans le recopier. Tout s'appelle sous le verrou.
 - **Faits**, dans l'ordre : `ChannelUpdated` du salon visé, puis ceux des enfants synchronisés par ordre de création ;
   pour un rôle supprimé, les `ChannelUpdated` par ordre de création, après les `MemberUpdated` et avant `RoleDeleted`
   (hypothèse H12). Rien si la liste ne change pas.
-- **Contrôles de l'appelant `Bot`** (après la portée : accès à la guilde, accès au salon, `MANAGE_ROLES` appliqué au salon) : cible (H6) ;
-  bits de `allow | deny` hors de ce que le bot a dans la guilde ou dans la catégorie parente, sauf si un overwrite du
-  salon lui accorde `MANAGE_ROLES` ⇒ `MissingPermissions` (H16) ; `MANAGE_ROLES` parmi ces bits sans `ADMINISTRATOR` ⇒
-  `MissingPermissions` (H17) ; 1 001ᵉ entrée ⇒ `MaxChannelOverwrites` (`30060`). Suppression d'une entrée absente ⇒
-  `UnknownOverwrite` (`10009`, H7).
+- **Contrôles de l'appelant `Bot`** (après la portée : accès à la guilde, accès au salon, `MANAGE_ROLES` appliqué au
+  salon) : cible (H6) ; bits de `allow | deny` hors de ce que le bot a dans la guilde ou dans la catégorie parente, sauf
+  si un overwrite du salon lui accorde `MANAGE_ROLES` ⇒ `MissingPermissions` (H16) ; `MANAGE_ROLES` parmi ces bits sans
+  `ADMINISTRATOR` ⇒ `MissingPermissions` (H17) ; 1 001ᵉ entrée ⇒ `MaxChannelOverwrites` (`30060`). Suppression d'une
+  entrée absente ⇒ `UnknownOverwrite` (`10009`, H7).
 - **`ListGuildChannels(Bot)`** : rien à changer, le filtre est livré par 05A (« Application ») et suit le calcul ; à
   tester ici : un overwrite qui retire `VIEW_CHANNEL` sort le salon de la liste, un overwrite qui ne retire que `CONNECT`
   l'y laisse.
