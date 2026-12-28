@@ -2336,7 +2336,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M1-ADR-04Q, ADR 0004, amendement 04Q
-- **Concerne** : `gateway.md` `MESSAGE_CREATE` ; tests `SeedMessageStickersGatewayTests` (à venir, M1-06G)
+- **Concerne** : `gateway.md` `MESSAGE_CREATE` ; tests `SeedMessageStickersGatewayTests` (M1-06G)
 - **Hypothèse / décision** : un utilisateur peut envoyer un sticker d'une autre guilde, ou un sticker de guilde en DM, et le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde. Les docs de l'API n'en disent rien.
 - **Procédure** : manuelle (la sonde n'emploie jamais de jeton d'utilisateur), avec un compte abonné Nitro et un bot qui journalise ses dispatchs :
   1. envoyer un sticker de la guilde A dans un salon de `$G1`, où se trouve le bot ;
