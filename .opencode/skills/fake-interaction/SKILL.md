@@ -89,11 +89,16 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   `id`, d'où `ComponentInteractionData.ComponentId` en `int` (ne jamais réintroduire un `id` facultatif ni
   un message « non contrôlé »). Détail : `interactions.md`, « Composants d'un message ».
 - **Composant que la spec a et que NetCord n'a pas** (24, 25, 26, 28) : ne pas l'ajouter aux listes de
-  positions (`ComponentValidation` pour un message, `ModalComponentTypes` pour un modal) ; il est alors
+  positions (`ComponentValidation` pour un message, `ComponentValidation.Modals` pour un modal) ; il est alors
   refusé `50035` à son `type`. Ligne ➖ propre dans `interactions.md`, sans rétrograder le composant qui le
   contiendrait ; test par corps brut (`ComponentsUnknownToNetCordTests`). Quand NetCord l'expose, le test
   sur `ComponentType` échoue : l'ajouter à la liste, à la normalisation et, pour un modal, à
-  `ModalSubmissions`. Un modal écrit à la main dans un test doit donner un `type` à chaque composant.
+  `ModalSubmissions`. Un composant de modal que NetCord gagne fait aussi échouer
+  `ModalComponentValidationTests.EveryComponent_Covers…` : l'ajouter à `EveryComponent`.
+- **Piège de test (PAR-INT-05B)** : le callback 9 juge toute la structure d'un modal (`rest-validation.md`, « Composants
+  d'un modal ») ; un modal écrit dans un test doit être complet : `type`, `label` d'un `Label`, `custom_id` uniques,
+  `style`, 2 options pour un `RadioGroup`, `required: false` avec `min_values: 0`. Corriger les données, pas la règle. Un refus
+  nouveau s'ajoute à `ModalComponentValidationTests.Refusals`, joué en voie directe et par dispatch.
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
