@@ -880,7 +880,7 @@ Validateurs : `WebhookResourceValidators` (ressource et champs propres à un web
 (routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations : `FakeDiscordState.Webhooks.cs`
 ([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent `RouteScope.Channel()` (accès avant
 le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations ; les routes `/webhooks/…` n'en
-ont pas.
+ont pas. Les refus du tableau sont à confirmer (UR-186) là où aucune source ne les établit.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
@@ -891,7 +891,7 @@ ont pas.
 | `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; salon visé : `10003` (inconnu ou d'une autre guilde), `50001`, `50003`, `50024`, `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
-| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` |
+| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media ⇒ `NotSupportedException` (aucun fil avant M4-REST-01) |
 | `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` ⇒ `10003` ; `10008` ; puis, à l'édition, pièce inconnue, composants, `50006` |
 
 - **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
@@ -900,8 +900,10 @@ ont pas.
   pseudo ne sont pas contrôlées.
 - **Champs d'une exécution** (`ReadExecution`) : `avatar_url` ≤ 2048, URL absolue `http` ou `https`
   (`URL_TYPE_INVALID_URL` « Not a well formed URL. »), vide ignorée ; `thread_name` 1-100 ; `applied_tags` ≤ 5 ; `poll`
-  par `PollValidation`. `attachments`, `embeds`, `allowed_mentions`, `components`, `flags` suivent les lecteurs des
-  messages.
+  par `PollValidation`, seule à le juger (`ReadMessage` n'en note alors que la présence, pour la règle du message vide :
+  un `poll` qui n'est pas un objet n'est signalé qu'une fois). `attachments`, `embeds`, `allowed_mentions`, `components`,
+  `flags` suivent les lecteurs des messages.
+- **`channel_id: null`** au `PATCH` (nullable dans la spec) : comme absent, rien ne bouge.
 - **Une seule clé, deux lecteurs.** `WebhookValidators.ValidateExecute` demande à l'état
   `IsApplicationWebhook(webhook_id)`, seul fait qu'il lit, immuable : pour l'application (followup), `username`,
   `avatar_url`, `thread_name` et `applied_tags` sont lus par leur type seulement, puis ignorés ; pour un webhook entrant

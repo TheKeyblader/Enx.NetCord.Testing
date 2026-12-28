@@ -1588,7 +1588,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 Un webhook entrant (type 1) est une ligne de `_webhooks` (clé : son Snowflake), qui appartient à un salon de guilde et
 vit avec lui. Fichiers : `State/Webhooks.cs` (`WebhookEntity`, `WebhookSnapshot`, `WebhookDetails`,
 `MessageWebhookValue`, `CreateWebhookInput`, `ModifyWebhookInput`, `ExecuteWebhookInput`) et
-`State/FakeDiscordState.Webhooks.cs`.
+`State/FakeDiscordState.Webhooks.cs`. Les hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186),
+comportement des messages de webhook (UR-187).
 
 - **`WebhookEntity`** : `Id`, `GuildId`, `ApplicationId`, `CreatorId`, `Token`, `Ordinal` fixés à la création ;
   `ChannelId`, `Name`, `AvatarHash` modifiables. Seul le bot en crée : `ApplicationId` est toujours le sien. Types 2
@@ -1670,7 +1671,9 @@ vit avec lui. Fichiers : `State/Webhooks.cs` (`WebhookEntity`, `WebhookSnapshot`
   l'ordre) et l'`expiry` (`now` de la mutation + `DurationHours`, sur le `TimeProvider`) : `MessageEntity.Poll` est un
   `PollValue`, fixé à la création, jamais édité. Aucun vote : `MessageWire` écrit `results` à
   `{answer_counts: [], is_finalized: false}` (votes, fin anticipée et `MESSAGE_POLL_VOTE_*` : M4-REST-06). Un message
-  à sondage n'est jamais vide à l'édition (`50006`) ; seuls ses autres champs s'éditent.
+  à sondage n'est jamais vide à l'édition (pas de `50006`, même avec `content: ""` et `components: []`), par la route de
+  salon comme par un jeton (`WouldBeEmpty`) ou un callback 7 (`WouldUpdateBeEmpty`) ; seuls ses autres champs
+  s'éditent.
 - **`attachment://`** (`AttachmentLinks`, `State/AttachmentLinks.cs`). À l'écriture des embeds (création, édition),
   `AttachmentLinks.Rewrite` remplace l'URL `attachment://nom` de l'image, de la miniature, de l'icône du pied et de
   l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
