@@ -1792,7 +1792,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
-  `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm` ; l'âge de chaque ID est lu
+  `IsDeletableMessageType` ; la route de suppression le traduit en 403 `50021`, `DiscordError.CannotDeleteSystemMessage`,
+  observé pour le type 21, UR-023, là où le pin et le forward gardent 400). **`BulkDeleteMessages`** : un message de
+  type non supprimable est conservé sans refuser la requête (observé, UR-023 ; il n'est pas dans le
+  `MessagesBulkDeleted`) ; DM ⇒ `CannotExecuteInDm` ; l'âge de chaque ID est lu
   dans son Snowflake, existant ou non, et un seul ID de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout
   (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont ignorés, si bien qu'un salon sans discussion, qui n'en a
   aucun, accepte la requête sans rien supprimer ni publier (observé sur une catégorie, UR-011, 9.j ; extrapolé au

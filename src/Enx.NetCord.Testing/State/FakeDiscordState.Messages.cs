@@ -648,8 +648,8 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotExecuteInDm, message.Id);
             }
 
-            // A system message the docs mark non-deletable is refused after the caller-based refusal above (hypothesis: the order and the
-            // 400 status are not documented, docs/parity/errors.md); nothing is committed or published.
+            // A system message the docs mark non-deletable is refused after the caller-based refusal above (hypothesis: the order is not
+            // documented, docs/parity/errors.md; the route answers 403, UR-023); nothing is committed or published.
             if (!IsDeletableMessageType(message.Type))
             {
                 return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, message.Id);
@@ -667,7 +667,9 @@ internal sealed partial class FakeDiscordState
     /// Deletes several messages of a guild channel in one commit. The age of each requested ID is read from its snowflake, whether or not
     /// the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted.
     /// IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
-    /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others).
+    /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that
+    /// cannot be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter message of a
+    /// thread, UR-023; the other types are extrapolated).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)
@@ -698,7 +700,9 @@ internal sealed partial class FakeDiscordState
 
             var deleted = messageIds
                 .Distinct()
-                .Where(id => _messages.TryGetValue(id, out var message) && message.ChannelId == channel.Id)
+                .Where(id =>
+                    _messages.TryGetValue(id, out var message) && message.ChannelId == channel.Id && IsDeletableMessageType(message.Type)
+                )
                 .ToImmutableArray();
             foreach (var id in deleted)
             {

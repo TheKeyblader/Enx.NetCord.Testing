@@ -1162,6 +1162,8 @@ contrôlée ensuite, sur le texte.
 | `crosspost` dans un DM | état | 403 `50003` |
 | `bulk-delete` dans un DM | état (le type du salon avant les messages) | 403 `50003` « Cannot execute action on a DM channel » |
 | `DELETE` dans un DM du message de l'autre partie | état | 403 `50003` |
+| `DELETE` d'un message système non supprimable (types 1 à 5 et 21) | état puis route (`MessageRoutes.DeleteMessage`), après le `50003` | 403 `50021` « Cannot execute action on a system message » (le pin et le forward gardent 400) |
+| `bulk-delete` qui cite un message système non supprimable | état | 204 ; il est conservé, les autres sont supprimés |
 | `PATCH` du contenu du message d'un autre auteur | état | 403 `50005` « Cannot edit a message authored by another user » |
 | envoi dans une catégorie, un forum ou un media | état | 400 `50008` « Cannot send messages in a non-text channel » (`40058` n'est plus produit) |
 | `GET …/messages` d'une catégorie, d'un forum ou d'un media | état | 200 `[]` |
@@ -1191,6 +1193,7 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | `nonce` | nombre rendu en nombre (8) ; chaîne rendue en chaîne, et `enforce_nonce` comparant le texte, `456` puis `"456"` rendant le premier message avec `"456"` (UR-129) | l'ordre inverse (`"456"` puis `456`) ; aucun dispatch au doublon |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
+| `50021` à la suppression | `DELETE` du message de départ d'un fil (type 21) : 403 ; `bulk-delete` : 204, il est conservé (UR-023, 1 et 3) | types 1 à 5 ; `bulk-delete` fait de seuls messages système ; `50003` avant `50021` (UR-023, 2) |
 | `crosspost` hors d'annonces | 403 `50001` sur un salon texte (3), le même bot crossposte dans un salon d'annonces (9.l) | les autres types à messages (voix, stage) ; ordre `10008` puis type ; `50003` en DM, non observé |
 | `50003`, `50005` | `bulk-delete` en DM, type jugé avant les messages (2.c) ; `DELETE` en DM du message de l'autre partie (6) ; édition en DM du message d'un autre (4.a) | group DM ; `50005` dans un salon de guilde |
 

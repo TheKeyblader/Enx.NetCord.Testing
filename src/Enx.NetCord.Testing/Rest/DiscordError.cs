@@ -239,11 +239,19 @@ internal sealed class DiscordError
     /// <summary>
     /// 400 with code 50021: the action does not apply to a system message. The code and message are documented
     /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is observed on the pin of the system message of a pin (UR-017), a
-    /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>).
+    /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>). Deleting one answers <see cref="CannotDeleteSystemMessage"/>.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotExecuteOnSystemMessage() =>
         new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");
+
+    /// <summary>
+    /// 403 with code 50021: a system message that cannot be deleted. The status was observed on the deletion of the starter message of a
+    /// thread (UR-023); the other non-deletable types are extrapolated.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotDeleteSystemMessage() =>
+        new(HttpStatusCode.Forbidden, 50021, "Cannot execute action on a system message");
 
     /// <summary>
     /// 403 with code 160014: an application without the <c>MESSAGE_CONTENT</c> intent forwards a message whose content it cannot read. The code
@@ -889,6 +897,7 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
+            (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.NotFound, 10062) => UnknownInteraction(),
             (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),
