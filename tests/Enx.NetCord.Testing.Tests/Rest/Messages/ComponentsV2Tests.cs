@@ -390,6 +390,70 @@ public sealed class ComponentsV2Tests
     }
 
     [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendMessageAsync_MinValuesWithoutMaxValuesOrABadDefaultValueItem_Is50035()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        // max_values defaults to 1 (PAR-INT-09). NetCord writes neither bound unless the bot sets it.
+        foreach (
+            IMessageComponentProperties menu in new IMessageComponentProperties[]
+            {
+                new StringMenuProperties("string", [new("A", "a"), new("B", "b")]) { MinValues = 2 },
+                new UserMenuProperties("user") { MinValues = 2 },
+                new RoleMenuProperties("role") { MinValues = 2 },
+                new MentionableMenuProperties("mentionable") { MinValues = 2 },
+                new ChannelMenuProperties("channel") { MinValues = 2 },
+            }
+        )
+        {
+            var exception = await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendMessageAsync(general.Id, new MessageProperties { Components = [menu] }, cancellationToken: Ct)
+            );
+
+            Assert.Equal(
+                "SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES",
+                Assert.Single(FieldErrors(exception, "components", "0", "components", "0", "min_values")).Code
+            );
+        }
+
+        // NetCord writes the type of a default value itself: only a raw request can send a wrong one (PAR-INT-07).
+        var bad = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"components":[{"type":1,"components":[{"type":5,"custom_id":"m","default_values":[{"id":"1","type":"role"}]}]}]}"""
+        );
+
+        Assert.Equal(
+            "BASE_TYPE_CHOICES",
+            Assert.Single(FieldErrors(bad, "components", "0", "components", "0", "default_values", "0", "type")).Code
+        );
+
+        var accepted = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Components =
+                [
+                    new MentionableMenuProperties("mentionable")
+                    {
+                        MaxValues = 2,
+                        DefaultValues = [new(1, MentionableValueType.User), new(2, MentionableValueType.Role)],
+                    },
+                ],
+            },
+            cancellationToken: Ct
+        );
+
+        Assert.Single(accepted.Components);
+    }
+
+    [Fact]
     [Parity(EditRoute)]
     [Parity("component:validation")]
     [Parity("50035")]

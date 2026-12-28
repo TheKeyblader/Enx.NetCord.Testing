@@ -298,8 +298,8 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   composant qu'un message n'a pas est donc toujours refusé. Le callback 7 et
   les éditions par jeton jugent le premier niveau avec le drapeau stocké et les champs hérités d'un message V2
   (`MessageComponents.CheckEdited`, avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et
-  réactions »). Les éléments médias des composants V2 (miniature, galerie, fichier) sont complétés **à l'écriture**
-  par `FakeDiscordState.ResolveComponentMedia` (voir « Médias des composants V2 »). Détail :
+  réactions »). Les éléments médias des composants V2 (miniature, galerie, fichier) et les emojis désignés par leur seul
+  `id` sont complétés **à l'écriture** par `FakeDiscordState.CompleteComponents` (voir « Médias des composants V2 »). Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
 - **Champs d'interaction du message** (M2-15) : `MessageEntity.Interaction` /
   `MessageSnapshot.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), `null` pour
@@ -622,7 +622,7 @@ Une seule entité (`ChannelEntity`, `State/Entities.cs`) et un seul instantané 
 | `GuildStageVoice` | 13 | oui |
 | `GuildForum` | 15 | oui, sans tags |
 | `GuildMedia` | 16 | oui, sans tags ; créé par le seed seulement, REST le refuse au bot (« Fonctionnalités de la guilde ») |
-| — | 10, 11, 12 (threads) | à implémenter (M4-REST-01) : une ligne de traits et un bloc `Thread` |
+| — | 10, 11, 12 (threads) | à implémenter (M4-REST-01A, [ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » |
 | — | 14 (annuaire), 6, 21 | non modélisés |
 
 `ChannelTraits.Of(kind)` est la source unique de « ce qui s'applique à un type », pour l'état, le
@@ -888,6 +888,275 @@ poignées (`SeededGuild`, `SeededCategory`) :
 
 Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables par REST.
 
+## Fils — à implémenter (M4-REST-01A à 01G)
+
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). Rien n'est livré. Chaque lot récrit ici ce qu'il livre, au
+présent, et met à jour les tableaux des sections « Salons » (types, traits, blocs, faits). Refus REST, messages et
+hypothèses T1 à T35 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
+« Fils ». Les permissions citées sont celles de la section « Permissions » (M4-REST-05A) : rien n'y est redéfini.
+
+**Ordre des lots.** 01A passe après M4-REST-05B, 05C, 05D et M1-REST-03C, qui écrivent dans les mêmes fichiers :
+`Routes/Channels/`, `RouteScopes.cs` et `DeleteChannel` (05C) ; les opérations et les routes de messages (M1-REST-03C) ;
+celles de réactions et de webhooks (05D) ; la purge d'un ban et le retrait d'un membre (05B). 01B, 01C et 01D le suivent
+dans cet ordre. 01E (`Gateway/**`) peut courir avec 01D ; 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`,
+`Interactions/`) avec 01E ou 01G. Aucun lot Gateway n'écrit dans `State/` : `GuildProjection.Threads` est livré par 01C.
+
+### Modèle (01A)
+
+- **`ChannelKind`** : `AnnouncementThread = 10`, `PublicThread = 11`, `PrivateThread = 12`. **`ChannelFamily.Thread`**.
+
+  | Type | `Family` | `SortGroup` | `CanHaveParent` | `IsMessageable` | `TopicMaxLength` | `HasNsfw` | `HasSlowmode` |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | fils (10, 11, 12) | `Thread` | `None` | non (son `ParentId` est un salon, pas une catégorie) | oui | — | non | oui |
+
+  `HasThreadDefaults` reste faux pour un fil. `ConvertibleTo` est vide : un fil ne change jamais de type.
+- **`ChannelEntity.Thread`** (`ThreadSettings`), non nul si et seulement si la famille est `Thread` (invariant des
+  blocs) : `OwnerId`, `Archived`, `ArchiveTimestamp`, `AutoArchiveDuration` (minutes), `Locked`, `Invitable` (type 12
+  seulement), `CreateTimestamp`, `LastActivityAt`, `MessageCount`, `TotalMessageSent`, `StartedFromMessage` (le fil a un
+  message de départ projeté), `AppliedTagIds` (posts), `Members` (dictionnaire `UserId` → `(JoinedAt, Flags)`, énuméré
+  par ID d'utilisateur croissant). `ParentId` est le salon parent ; `Flags` porte `PINNED` (`1 << 1`).
+- **Rangement.** Le fil est dans `_channels`, comme tout salon. `GuildEntity.ThreadIds` (`SortedSet`) et
+  `ChannelEntity.ThreadIds` du parent le référencent ; `GuildEntity.ChannelIds` **ne contient jamais un fil**. Un test
+  d'état vérifie l'invariant après chaque création et chaque retrait. Les énumérations de `guild.ChannelIds`, une à une :
+
+  | Énumération | Fils |
+  | --- | --- |
+  | les 500 salons (`CreateGuildChannel`), les 50 enfants d'une catégorie (`CheckParent`), `DefaultPosition`, les enfants d'une catégorie supprimée, le lot de positions | non : inchangés, sans code |
+  | `ListGuildChannels`, `channels` de `ProjectGuildUnderLock` | non ; les fils ont leurs listes (`ListActiveThreads`, `GuildProjection.Threads`) |
+  | catégorie vue si un enfant est vu (`IsViewedUnderLock`) | non : le parent d'un fil n'est jamais une catégorie |
+  | `FindRecentMessagesOf` (purge d'un ban) | **oui** : elle parcourt aussi `guild.ThreadIds`, fils archivés compris (supprimer y reste permis) ; un `MessagesBulkDeleted` ou `MessageDeleted` par fil, comme par salon, et les compteurs du fil baissent (01A) |
+
+  Les réglages de guilde et `CheckParent` refusent un fil comme cible : il n'est pas dans `ChannelIds`.
+- **Hors des fils** : invitations (`ResolveInvitableChannel`), webhooks (`ResolveWebhookChannel`), overwrites, états
+  vocaux et création de fil refusent la famille `Thread` par `CannotExecuteOnChannelType` (50024).
+- **`ChannelSnapshot.Thread`** (`ThreadSnapshot`) : les champs du bloc, `MemberCount` (plafonné à 50 à la sérialisation,
+  pas dans l'état) et `BotMember` (`ThreadMemberSnapshot?`, l'adhésion du bot au fil au moment de l'instantané).
+- **Portée** : `ChannelSchema.Thread`. La portée ne rend toujours rien de mutable ; le type d'un fil et son parent ne
+  changent pas.
+- **`StateFailureKind`** nouveaux : `ThreadAlreadyCreated` (160004), `ThreadArchived` (50083), `ThreadLocked` (160005),
+  `MaxThreadMembers` (30033), `InvalidThreadType` (`Choices` : les types permis dans ce parent), `InvalidMessageType`
+  (50068), `UnknownTag` (10087), `TagRequired` (40067), `DuplicateTagName` (40061), `MaxPinnedThreads` (30047).
+  `UnknownMember` sert au membre de fil absent.
+
+### Fil vu (01A)
+
+`IsViewedUnderLock(guild, channel, member)` (signature de 05A) reçoit le fil comme `channel` : le parent est vu par ce
+membre, et, pour un fil privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Un fil n'est jamais
+vocal : vu et accessible se confondent (`IsAccessibleToBotUnderLock`). Le helper d'accès des routes de salon rend
+`MissingAccess` pour un fil non vu ; les listes l'omettent. `Fixture` n'est jamais jugé.
+
+Permissions dans un fil, par les fonctions de 05A, qui reçoivent le fil et lisent son parent :
+
+- **Valeur calculée** (`ChannelPermissionsUnderLock`, celle qui est **rendue** : `app_permissions`,
+  `member.permissions`, salons résolus) : celle du parent, telle quelle, bit `SEND_MESSAGES` compris. Rien ne change dans
+  ce qui est rendu.
+- **Valeur effective** (`EffectivePermissionsUnderLock`, celle qui est **appliquée**) : sur la valeur du parent, le bit
+  `SEND_MESSAGES` prend la valeur de `SEND_MESSAGES_IN_THREADS`, **avant** le retrait des permissions implicites.
+  `MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES` et `EMBED_LINKS` dépendent donc, dans un fil, de
+  `SEND_MESSAGES_IN_THREADS` et non de `SEND_MESSAGES` (T33). Une liaison qui déclare `SEND_MESSAGES` n'a rien à changer.
+
+### Création (01A ; forums : 01D)
+
+`CreateThread(caller, CreateThreadInput)` (`FakeDiscordState.Threads.cs`), seule opération qui crée un fil ; le seed,
+les deux routes et `thread_name` d'un webhook (01F) l'appellent. Ordre des refus :
+
+1. parent : `UnknownChannel`, `MissingAccess` ;
+2. famille du parent : `Text` pour un fil d'un message ou sans message, `Forum` pour un post, sinon
+   `CannotExecuteOnChannelType` ;
+3. appelant `Bot` : permission selon le fil demandé : `CREATE_PRIVATE_THREADS` pour le type 12, `CREATE_PUBLIC_THREADS`
+   pour 10 et 11, `SEND_MESSAGES` (la vraie, dans le forum) pour un post : `MissingPermissions`. La liaison `POST
+   /channels/{channel_id}/threads` est unique et déclare `RoutePermissions.None` : ce refus suit donc le corps (T34) ;
+4. fil d'un message : message absent du parent, `UnknownMessage` ; type hors de 0, 19, 20 et 23, `InvalidMessageType`
+   (T8) ; drapeau `HAS_THREAD` déjà posé, que le fil existe encore ou non, `ThreadAlreadyCreated` (T4) ;
+5. `type` (fil sans message) : absent, 12 en texte et 10 en annonces ; 11 ou 12 en texte, 10 en annonces, sinon
+   `InvalidThreadType` (T6) ;
+6. nom hors de 1 à 100 points de code : `InvalidChannelName` (le validateur REST l'a déjà refusé ; gardé pour le seed) ;
+7. post : tags (voir « Forums »).
+
+Puis, en un commit : l'ID (celui du message pour un fil d'un message, sinon `ResolveNewId`), le fil (`ArchiveTimestamp`,
+`CreateTimestamp` et `LastActivityAt` à l'instant lu ; durée et slowmode par défaut du parent, sinon 1440 et 0, T7), son
+propriétaire comme premier membre, et :
+
+- fil d'un message : `HAS_THREAD` (`1 << 5`) sur le message ; si le message n'est pas `LastMessageId` du parent, un
+  message de type 18 dans le parent, ID neuf (T3) ;
+- fil public sans message : un message de type 18 dans le parent, **ID du fil**, `HAS_THREAD` (T3) ;
+- post : le premier message, type 0, **ID du fil**, dans le fil ; `LastMessageId` du forum devient cet ID.
+
+Le message 18 a pour auteur le propriétaire, pour contenu le nom du fil et une référence `(guild_id, channel_id du fil)`
+sans `message_id`. Faits, dans l'ordre : `ThreadCreated`, `ThreadMembersUpdated` (le propriétaire), `MessageEdited` (message
+d'origine), `MessageCreated` (message 18 ou premier message) (T5). Un refus n'alloue aucun ID.
+
+**`thread` d'un message.** Non stocké : `MessageSnapshot.Thread` est rempli à la lecture quand un fil de même ID que le
+message existe (fil d'un message, message 18 de même ID). Le premier message d'un post ne le porte pas.
+
+**Message de départ (type 21).** Jamais dans `_messages` : `_messages` a une clé par ID, et ce message porte l'ID du
+message d'origine. `StarterMessageOfUnderLock(thread)` le projette pour un fil dont `StartedFromMessage` est vrai : ID du
+fil, `ChannelId` du fil, auteur et instant du message d'origine (propriétaire du fil et `CreateTimestamp` si l'origine a
+disparu), contenu vide, référence `(guild_id, channel_id du parent, message_id)`, message d'origine en
+`ReferencedMessage` ou `null` (T1). `ListMessages` l'ajoute comme le plus ancien message du fil, `GetMessage` le rend
+pour l'ID du fil ; il ne compte ni dans `MessageCount` ni dans `LastMessageId`. Toute écriture qui le vise rend
+`CannotExecuteOnSystemMessage`, que les routes traduisent comme pour tout message système : 403 à la suppression
+(observé, UR-023), 400 au pin (observé pour un message système, UR-017), à la modification et à la réaction (T2) ; un
+lot de suppression l'ignore (observé).
+
+### Messages d'un fil (01A, complété par 01B et 01C)
+
+Les opérations de messages, de pins, de réactions et de saisie résolvent un fil comme un salon. S'y ajoutent, dans
+l'opération, après l'accès :
+
+| Opération | Règle | Lot |
+| --- | --- | --- |
+| toute opération sur un fil | passe d'archivage d'abord (voir « Archivage ») | 01C |
+| envoi | fil archivé : `Locked` et bot sans `MANAGE_THREADS`, `ThreadLocked` ; sinon le fil est désarchivé dans le commit (T16). Fil actif verrouillé, bot sans `MANAGE_THREADS` : `ThreadLocked` (T17) | 01C |
+| envoi accepté | `MessageCount` et `TotalMessageSent` + 1, `LastMessageId`, `LastActivityAt` ; l'auteur, s'il est un utilisateur et que le fil a moins de 1 000 membres, devient membre (T9) | 01A ; membre : 01B |
+| modification, pin, ajout de réaction | fil archivé : `ThreadArchived`, pour tout appelant (T15) ; verrouillé sans `MANAGE_THREADS` : `ThreadLocked` pour la modification | 01C |
+| suppression, lot de suppression | `MessageCount` − 1 par message **compté** retiré : le premier message d'un post ne l'est pas (T10), sa suppression ne retire rien ; permis dans un fil archivé, sauf la dernière ligne | 01A |
+| retrait de réaction, saisie | permis dans un fil archivé, sans le désarchiver (T15) | 01C |
+| suppression, lot de suppression, retrait de réaction dans un fil **archivé et verrouillé** | bot sans `MANAGE_THREADS` : `ThreadLocked`, rien d'écrit, le lot refusé en entier (`threads.mdx`, « Locked Threads » ; code : T30). Dans un fil verrouillé **actif**, ces trois gestes restent permis | 01C |
+
+Faits d'un envoi, dans l'ordre : `ThreadUpdated` (désarchivage), `ThreadMembersUpdated` (auteur arrivé), `MessageCreated`
+(T16). Le slowmode n'est pas appliqué, comme ailleurs ; `position` d'un message n'est pas modélisé.
+
+### Membres (01B)
+
+- `JoinThread(caller, threadId, userId)` et `LeaveThread` (un utilisateur entre ou sort **de lui-même** : le bot par
+  `…/@me`, un tiers par le seed), `AddThreadMember(caller, threadId, userId)` et `RemoveThreadMember` (le bot ajoute ou
+  retire **quelqu'un d'autre**), `GetThreadMember`, `ListThreadMembers(after, limit)`.
+- **Messages système 1 et 2** (`RECIPIENT_ADD`, `RECIPIENT_REMOVE` ; `threads.mdx`, « New Message Types » : « when a
+  user is added to or removed from a thread by someone else »). `AddThreadMember` et `RemoveThreadMember` qui changent
+  réellement l'adhésion créent, dans le fil, un message de type 1 ou 2 : auteur l'appelant, contenu vide, `mentions`
+  l'utilisateur visé. `JoinThread`, `LeaveThread`, l'arrivée du créateur et celle de l'auteur d'un message n'en créent
+  pas. Là où les docs sont muettes (T31) : le fait `MessageCreated` suit `ThreadMembersUpdated` ; le message compte dans
+  `MessageCount` et `TotalMessageSent` (T10) et devient `LastMessageId` ; dans un fil actif il vaut activité
+  (`LastActivityAt`) ; dans un fil archivé il est créé sans désarchiver (T11) ; son auteur n'en devient pas membre ; il
+  ne se supprime pas (types 1 et 2 : `IsDeletableMessageType`).
+- Ordre des refus d'un ajout : fil (`UnknownChannel`, `MissingAccess`), utilisateur (`UnknownUser`, puis `UnknownMember`
+  s'il n'est pas membre de la guilde), permission de l'appelant `Bot` (table de `rest-validation.md`), 1 000 membres
+  (`MaxThreadMembers`). Déjà membre : succès sans fait. Retrait d'un absent : succès sans fait (T12).
+- Un fil archivé prend et perd des membres sans être désarchivé (T11).
+- `MemberRemoved` d'une guilde (départ, expulsion, ban) retire l'utilisateur de tous les fils de la guilde, dans le
+  commit, **sans fait** (T22). Le propriétaire qui part reste `OwnerId`.
+- Fait : `ThreadMembersUpdated(Number, Thread, Added, RemovedIds, IsCreation)`, où `Thread` est l'instantané après la
+  mutation et `Added` porte, par membre, l'adhésion au fil et l'adhésion de guilde avec son utilisateur
+  (`MemberDetails`). `IsCreation` distingue l'arrivée du propriétaire à la création.
+
+### Archivage et verrou (01C)
+
+- `UpdateThread(caller, UpdateThreadInput)` : ordre des refus et permissions par champ dans `rest-validation.md`. À
+  l'écriture : `LastActivityAt` prend l'instant lu quand `Archived` ou `AutoArchiveDuration` change ; `ArchiveTimestamp`
+  aussi, par `NextArchiveTime` pour un archivage ; archiver retire `PINNED` ; un nom qui change crée un message de type 4
+  dans le fil (auteur : l'appelant ; contenu : le nouveau nom ; T19). Toujours un `ThreadUpdated`, suivi du
+  `MessageCreated` du type 4.
+- **Passe d'archivage** `ArchiveDueThreadsUnderLock(guild, now)` : pour chaque fil actif de la guilde sans `PINNED` dont
+  l'échéance `LastActivityAt + AutoArchiveDuration` est `≤ now`, par échéance puis par ID croissants : `Archived = true`,
+  `ArchiveTimestamp = NextArchiveTime(parent, échéance)`, un `ThreadUpdated`. Aucune horloge n'est lue si la guilde n'a
+  pas de fil actif. Appelée, avant tout autre contrôle, par : toute opération qui résout un salon de famille `Thread`,
+  les trois listes de fils, la création d'une interaction dans un fil, et les projections ci-dessous.
+- **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
+  passe n'y entre pas. Un helper nouveau de `FakeDiscordState`, `ResolveOperationChannelUnderLock(caller, channelId, ref
+  DateTimeOffset? now)`, la lance pour la guilde d'un fil puis appelle `_access.ResolveChannel` ; les **seules
+  opérations** l'appellent, à la place de `_access.ResolveChannel`. Il lit l'horloge au plus une fois et rend l'instant
+  lu : l'opération s'en sert pour ses propres écritures, un seul instant par opération. `ResolveChannelScope` garde
+  `_access.ResolveChannel` et juge donc l'accès et la permission d'un fil échu sans l'archiver, ce qui ne change aucun
+  refus de portée : ni l'un ni l'autre ne dépend de l'archivage.
+- **Un commit à part.** La passe écrit et publie **avant** l'opération qui l'appelle, et n'en dépend pas : une opération
+  ensuite refusée laisse les archivages échus écrits et leurs faits publiés. Sans abonné, rien n'est mis en file, comme
+  toujours ; l'état, lui, est écrit.
+- **Projections.** `ProjectUnderLock` lance la passe pour chaque guilde du bot **avant** de lire `_lastChangeNumber` :
+  sinon une session neuve recevrait un `THREAD_UPDATE` que sa projection reflète déjà. `AddMember` du bot la lance
+  après ses refus et **avant de publier le `MemberAdded` du bot** : ce fait ajoute déjà la guilde à `_botGuilds`, et un
+  `ThreadUpdated` publié entre lui et `BotJoinedGuild` donnerait un `THREAD_UPDATE` avant `GUILD_CREATE`. Publiés avant,
+  ils concernent une guilde qui n'est pas encore celle du bot : aucun dispatch, et `BotJoinedGuild` projette des fils
+  déjà archivés. Conséquences à écrire dans leurs XML docs : `SubscribeGateway` et `TakeProjection`
+  **écrivent** dans l'état, et `ProjectInteractionGuild` n'est plus une lecture seule (elle peut publier des
+  `ThreadUpdated`).
+- **`GuildProjection.Threads`** (livré par 01C, pour que 01E n'écrive pas dans `State/`) : les fils actifs de la
+  guilde, par ID croissant, chacun avec `BotMember`. 01C ne change pas le `GUILD_CREATE` écrit : `threads` reste vide
+  jusqu'à 01E.
+- **`NextArchiveTime(parent, instant)`**, pour tout archivage (passe, `PATCH`, seed) : l'instant tronqué à la seconde, et
+  au moins une seconde après le dernier archivage d'un fil de ce parent (`ChannelEntity.LastThreadArchiveTimestamp`) :
+  strictement croissant par parent, comme `pinned_at` (`NextPinTime`, UR-018). Raison : NetCord pagine les listes
+  archivées par `before`, écrit `ToString("s")`, donc à la seconde et sans fuseau ; deux fils archivés au même instant
+  se perdraient entre deux pages, ce qu'une horloge figée rend courant (T35). Les autres changements
+  d'`ArchiveTimestamp` (création, désarchivage, durée) prennent l'instant lu, tel quel.
+- `ThreadUpdated(Number, Thread, Unarchived)` : `Thread.BotMember` sert au `THREAD_MEMBER_UPDATE` d'un désarchivage.
+- Listes : `ListActiveThreads(caller, guildId)` (profil d'accès de `ListGuildChannels` ; fils actifs **vus**, par ID
+  décroissant) ; `ListArchivedThreads(caller, channelId, isPrivate, before, limit)` (parent de famille `Text` ou `Forum`,
+  sinon `CannotExecuteOnChannelType` ; fils archivés du parent, 10 et 11 ou 12 selon la route ; `ArchiveTimestamp`
+  décroissant, unique par parent ; `before` strict ; rend `HasMore`). Les deux rendent l'adhésion du bot aux fils
+  rendus (T23).
+
+### Suppression (01A)
+
+- `DeleteChannel` d'un fil : accès, `MANAGE_THREADS` (déclarée par la liaison pour le schéma `Thread`, mécanisme ajouté
+  par 01A : `rest-validation.md`, « Permission par schéma » ; l'opération relit la même constante), puis
+  `RemoveChannelUnderLock` (messages des deux dictionnaires, réveil des interactions, retrait de `ThreadIds` de la
+  guilde et du parent) et `ThreadDeleted(Number, Thread)`. Le message d'origine garde `HAS_THREAD`, sans fait (T21).
+- `DeleteChannel` d'un parent : avant `RemoveChannelUnderLock` du parent, chacun de ses fils, par ID croissant, passe par
+  `RemoveChannelUnderLock`, **sans fait** (T21). Place dans l'ordre existant : après `DeleteInvitesOfChannelUnderLock`.
+- Message d'origine supprimé : rien pour le fil. Premier message d'un post supprimé : le post reste (T25).
+
+### Forums (01D)
+
+- `ForumSettings` gagne `AvailableTags` (liste ordonnée de `ForumTag(Id, Name, Moderated, EmojiId, EmojiName)`, 20 au
+  plus) et `DefaultReactionEmoji` ; `Flags` du salon porte `REQUIRE_TAG` (`1 << 4`). `CreateGuildChannel` et
+  `UpdateChannel` cessent de les écarter. Le `PATCH` remplace la liste : une entrée dont l'ID est connu garde son ID,
+  une entrée sans ID en reçoit un (`ResolveNewId`), un ID inconnu est `UnknownTag` ; deux noms égaux,
+  `DuplicateTagName` ; un tag retiré sort de `AppliedTagIds` des fils du forum, sans fait pour eux (T24).
+- Tags d'un post ou d'un `PATCH` de fil : chaque ID est un tag du forum (`UnknownTag`) ; sous `REQUIRE_TAG`, un au moins
+  (`TagRequired`) ; un tag `Moderated` ajouté par un bot sans `MANAGE_THREADS` : `MissingPermissions` (T25). `Fixture`
+  n'est soumis qu'au premier contrôle ; un webhook, aux deux premiers (T27).
+- `PINNED` : un seul fil épinglé par forum (`MaxPinnedThreads`), fils hors forum : bit ignoré (T26).
+
+### Webhooks et interactions (01F)
+
+- `ExecuteWebhook` : `thread_id` désigne un fil dont `ParentId` est le salon du webhook, sinon `UnknownChannel` ; passe
+  d'archivage, désarchivage même verrouillé (T27), puis le message, avec les compteurs d'un envoi, sans membre ajouté.
+  `thread_name` : un post dont `OwnerId` est l'ID du webhook, avec `applied_tags` du corps (`webhook.mdx`, « Execute
+  Webhook » ; `WebhookMessageProperties.AppliedTags`), sans membre ni `ThreadMembersUpdated` (T27).
+  `GetWebhookMessage`, `EditWebhookMessage` et `DeleteWebhookMessage` prennent le fil : un message d'un fil n'est
+  trouvé qu'avec son `thread_id`, un message du salon qu'en son absence (`UnknownMessage`, T27).
+- **Voie du webhook dans `CreateThread`.** Ni `StateCaller.Bot` (une route à jeton ne juge aucune permission), ni
+  `StateCaller.Fixture` (qui sauterait `REQUIRE_TAG` sans le dire). `CreateThread` et `ExecuteWebhook` partagent un cœur
+  sous verrou, `CreatePostUnderLock(input, PostAuthor)`, où `PostAuthor` nomme qui crée et ce qui se juge :
+
+  | `PostAuthor` | Permissions (`SEND_MESSAGES`, tag `Moderated`) | `REQUIRE_TAG` | Tags du forum (`UnknownTag`) | Propriétaire, membre |
+  | --- | --- | --- | --- | --- |
+  | `Bot` | jugées | jugé | jugé | le bot, membre |
+  | `Fixture` (seed) | non | non | jugé | l'auteur donné, membre |
+  | `Webhook` | non | **jugé** (T27) | jugé | l'ID du webhook, aucun membre |
+- Interactions : un fil passe le contrôle « salon à messages d'une guilde » ; après la passe, un fil archivé lève
+  `InvalidOperationException` à la création de l'interaction. Une réponse ou un followup dans un fil est un envoi sans
+  membre ajouté ; si le fil a été archivé entre-temps, il est désarchivé (T28). Détail du payload :
+  [`interactions.md`](interactions.md), par ce lot.
+
+### Seed (01A à 01D)
+
+`Seed/SeedThreads.cs` sert `SeededTextChannel`, `SeededForumChannel` et `SeededThread`, sur le modèle de `SeedChannels` :
+
+1. `name` nul : `ArgumentNullException` ; hors de 1 à 100 points de code : `ArgumentOutOfRangeException` ; ID explicite
+   nul : `ArgumentOutOfRangeException` ;
+2. options : `AutoArchiveDuration` hors de 60, 1440, 4320, 10080 et `Slowmode` hors de 0 à 21600 :
+   `ArgumentOutOfRangeException` ; `Invitable` faux hors d'un fil privé, `AppliedTagIds` hors d'un post :
+   `ArgumentException`. `AutoArchiveDuration` et `Slowmode` sont des `int?` : `null` prend la valeur par défaut du
+   parent (T7), `0` est un slowmode nul demandé ;
+3. l'opération d'état en `Fixture` ; un refus devient `InvalidOperationException` (`SeedGuard.Unwrap`).
+
+- `Archived` ou `Locked` à la création : le fil est créé puis archivé ou verrouillé dans le même commit, avec ses deux
+  faits (`ThreadCreated`, `ThreadUpdated`).
+- `Archive(locked)` et `Unarchive(locked)` **fixent les deux métadonnées** : `Archived` par le nom du geste, `Locked` par
+  le paramètre, faux par défaut. `Unarchive(locked: true)` rouvre donc un fil en le gardant verrouillé, et verrouille un
+  fil actif ; `Archive()` sur un fil archivé et verrouillé le déverrouille. `InvalidOperationException` quand rien ne
+  change (déjà archivé, ou déjà actif, avec ce verrou). `AddMember` d'un membre du fil et `RemoveMember` d'un absent
+  lèvent aussi : un geste du seed sans effet est une erreur du test (amendement 04G de l'ADR 0004).
+- `AddMember` et `RemoveMember` : un tiers entre ou sort **de lui-même** (`JoinThread`, `LeaveThread` en `Fixture`) :
+  `ThreadMembersUpdated`, sans message système 1 ou 2, que seul un ajout ou un retrait par le bot produit.
+- `Message` dans un fil archivé le désarchive, comme l'envoi d'un utilisateur ; `EditMessage`, `Pin` et `Reaction` y
+  lèvent (`ThreadArchived`).
+- `Tag` : nom de 1 à 20 points de code (T24), 21ᵉ tag et nom déjà pris : `InvalidOperationException` ; publie le
+  `ChannelUpdated` du forum. `Post` : contenu de 1 à 2000 points de code, auteur membre de la guilde.
+- Le propriétaire d'un fil et tout membre ajouté sont des membres de la guilde, bot compris.
+
 ## Salons privés
 
 Décision : [ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md). Les refus REST de ces routes
@@ -1129,15 +1398,13 @@ faux dans l'état et vrai par défaut seulement dans `DiscordSeed.Guild`. Ordre 
 | `owner` de `GET /users/@me/guilds` | vrai si le propriétaire est le bot |
 | `LeaveGuild(caller, guildId)` | profil `Hidden`. Bot non membre (même pour `Fixture`) : `UnknownGuild`. Bot propriétaire : `CannotLeaveOwnedGuild` (400 `50055`). Sinon l'adhésion du bot part (`MemberRemoved`) ; la guilde, ses salons, ses rôles et ses autres membres restent |
 | `RemoveGuildMember` (expulsion) | voir ci-dessous |
-| `BanGuildUser`, `BulkBanGuildUsers` | le bot lui-même et le propriétaire sont protégés, pour tout appelant (`IsProtectedMember`) |
-| timeout (`UpdateGuildMember`) | `MissingPermissions` pour le propriétaire et un membre `ADMINISTRATOR` (tout appelant, `IsOwnerOrAdministrator`), et pour le bot lui-même (appelant `Bot` seulement) |
+| `BanGuildUser`, `BulkBanGuildUsers` | le propriétaire et le bot ne sont bannis par aucun appelant (`CannotBeBanned`) |
+| timeout (`UpdateGuildMember`) | `MissingPermissions` pour le propriétaire et un membre `ADMINISTRATOR` (tout appelant, `IsOwnerOrAdministrator`) |
 | listes de membres, `member_count` | comptent le propriétaire et le bot |
 
-La règle « le bot lui-même ou le propriétaire » (`IsProtectedMember`) tient lieu de hiérarchie des rôles
-pour le ban et le `bulk-ban` ; l'expulsion et le timeout séparent le refus du propriétaire (tout appelant) de
-celui du bot (appelant `Bot`). **À implémenter (M4-REST-05B)** : ces règles sont remplacées par le calcul
-des permissions et de la hiérarchie ; le propriétaire stocké est alors celui du `is_owner` de Discord, et
-`Fixture` n'est toujours pas soumis aux permissions.
+Pour l'appelant `Bot`, la hiérarchie des rôles s'ajoute à ces règles (« Permissions ») : elle refuse le bot lui-même
+et le propriétaire à l'expulsion et au timeout. Le propriétaire stocké est celui du `is_owner` de Discord ; `Fixture`
+n'est soumis ni aux permissions ni à la hiérarchie.
 
 `CreateGuildInput` porte aussi `BotPermissions` (le rôle géré du bot, « Permissions », « Rôle du bot »).
 
@@ -1154,7 +1421,7 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `splash`, `banner`, `discovery_splash` et `home_header`. `features` n'en fait pas partie (« Fonctionnalités de
   la guilde »). `GuildSettings.Default` est le bloc d'une guilde neuve.
 - **`UpdateGuild(caller, UpdateGuildInput)`** (profil `Hidden`, comme la lecture). Ordre : accès
-  (`UnknownGuild`), puis chaque référence de salon, dans l'ordre du schéma de la spec (`afk_channel_id`,
+  (`UnknownGuild`), `MANAGE_GUILD` pour le bot (`MissingPermissions`), puis chaque référence de salon, dans l'ordre du schéma de la spec (`afk_channel_id`,
   `system_channel_id`, `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id`), par
   `CheckGuildChannelReference` ; **aucune écriture avant les contrôles**. Une référence vise un salon **de cette
   guilde** du bon type (AFK : voix ; les quatre autres : texte ou annonces) sinon
@@ -1213,10 +1480,11 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
 
 ### Adhésion et retrait d'un membre
 
-- **`ResolveMember(caller, guildId, userId)`** (`FakeDiscordState.Members.cs`) est la **seule** résolution
-  d'une adhésion : toute opération de membre l'appelle sous le verrou, jamais `_members` directement. Ordre :
+- **`ResolveMember(caller, guildId, userId, profile, required)`** (`FakeDiscordState.Members.cs`) est la **seule**
+  résolution d'une adhésion visée par une opération de membre : elle l'appelle sous le verrou. Ordre :
   `GuildAccess` (profil passé par l'opération, `Denied` par défaut ; `Hidden` pour la lecture, la modification par
-  `…/members/{user_id}` et le don d'un rôle, voir le tableau de visibilité), puis `UnknownUser` si l'utilisateur
+  `…/members/{user_id}` et le don d'un rôle, voir le tableau de visibilité), puis la permission `required` (aucune par
+  défaut), puis `UnknownUser` si l'utilisateur
   n'existe pas dans le fake, sinon `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
   (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
@@ -1229,10 +1497,11 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `CurrentMember = true`, qui garde le profil `Denied` à cette route (non observée). Tout est vérifié
   avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (`@everyone` est
   ignoré et les doublons écartés ; un rôle inconnu ou d'une autre guilde est ignoré pour l'appelant `Bot`, et
-  `UnknownRole` pour `Fixture`, « Rôles, pseudo et timeout d'un membre ») ; le timeout, **seulement s'il est dans
-  le futur** (un `TimeoutDuration` est d'abord converti en instant) : au-delà de `MaxMemberTimeoutDays` (28,
+  `UnknownRole` pour `Fixture`, « Rôles, pseudo et timeout d'un membre ») ; le rôle géré ; les permissions et la
+  hiérarchie des champs envoyés, pour l'appelant `Bot` (`CheckMemberUpdateUnderLock`, « Permissions ») ; le timeout,
+  **seulement s'il est dans le futur** (un `TimeoutDuration` est d'abord converti en instant) : au-delà de `MaxMemberTimeoutDays` (28,
   `IsTimeoutTooFar`, que le validateur de la route appelle aussi) `InvalidMemberTimeout`, puis le propriétaire et
-  un membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`), et le bot lui-même pour l'appelant `Bot`, en
+  un membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`), en
   `MissingPermissions` (un timeout à effacer ou déjà passé n'est donc jamais refusé) ; la voix : membre absent de
   `_voiceStates` avec `ChannelId`, `Mute` ou `Deaf` renseigné (tout appelant : une règle de la cible, que le seed
   rencontre aussi) ⇒ `UserNotConnectedToVoice` ; enfin le salon de destination (`ResolveVoiceChannelUnderLock`,
@@ -1245,16 +1514,17 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   pour un membre en vocal. Un déplacement seul ne publie pas de `MemberUpdated`. Ordre et absence : hypothèses.
   Une mise à jour qui ne change rien ne publie rien et rend le membre.
 - **`AddMemberRole` / `RemoveMemberRole`** (`PUT`/`DELETE …/members/{user_id}/roles/{role_id}`,
-  `ChangeMemberRole`) : `ResolveRole` (accès, puis `UnknownRole` pour un rôle inconnu ou d'une autre guilde),
-  `@everyone` ⇒ `UnknownRole`, puis `ResolveMember` (observé pour le `PUT`, UR-019) ; idempotents (le membre a déjà
+  `ChangeMemberRole`) : `ResolveRole` (accès, `MANAGE_ROLES`, puis `UnknownRole` pour un rôle inconnu ou d'une autre
+  guilde), `@everyone` ⇒ `UnknownRole`, puis `ResolveMember` (observé pour le `PUT`, UR-019), le rôle géré, le rôle sous
+  le bot, que la requête change quelque chose ou non ; idempotents (le membre a déjà
   le rôle, ou ne l'a pas : `false`, aucun fait) ; sinon un `MemberUpdated`.
-- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Hidden`) puis
-  `UserBanned` ; « déjà membre » n'est pas lu, le handler répondant `50025` avant (UR-019).
-- **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
+- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Hidden`),
+  `CREATE_INSTANT_INVITE`, puis `UserBanned` ; « déjà membre » n'est pas lu, le handler répondant `50025` avant (UR-019).
+- **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, `KICK_MEMBERS`, puis le
   membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
-  puis `MissingPermissions` pour le propriétaire (**tout** appelant) et pour le bot lui-même
-  (**appelant `Bot` seulement** : un bot ne s'expulse pas ; avec `Fixture` celui qui agit n'est pas le bot et
-  son adhésion sort comme une autre). Un seul `MemberRemoved`, qui porte l'adhésion telle qu'elle était
+  puis la hiérarchie pour l'appelant `Bot` (le bot lui-même n'est pas sous lui-même : il quitte une guilde par
+  `LeaveGuild`), puis `MissingPermissions` pour le propriétaire (**tout** appelant). Avec `Fixture` celui qui agit n'est
+  pas le bot et l'adhésion du bot sort comme une autre. Un seul `MemberRemoved`, qui porte l'adhésion telle qu'elle était
   (rôles, pseudo, timeout). L'utilisateur, ses messages, ses réactions et ses DM restent ; aucun ban n'est
   posé ; `guild.Member(userId)` le fait revenir avec une adhésion neuve.
 - **Bot retiré** (`LeaveGuild`, expulsion, `guild.RemoveMember(botId)`) : le tableau de visibilité
@@ -1326,7 +1596,7 @@ Aucun ID n'est alloué et l'horloge n'est pas lue.
 
 **Départ du bot.** `LeaveGuild` (`FakeDiscordState.Users.cs`) et `RemoveGuildMember` quand `userId == _botId`
 (`FakeDiscordState.Members.cs`) écrivent `guild.ApplicationAuthorized = false` entre le retrait de l'adhésion et le
-`Publish` du `MemberRemoved`. Ce sont les deux seuls chemins : un ban ne retire jamais le bot (`IsProtectedMember`). Le
+`Publish` du `MemberRemoved`. Ce sont les deux seuls chemins : un ban ne retire jamais le bot (`CannotBeBanned`). Le
 retrait d'un autre membre n'y touche pas.
 
 **Visibilité : un troisième profil.** `GuildAccessProfile.Installation` (`State/GuildAccess.cs`), que seul
@@ -1394,15 +1664,15 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
 
 **Positions et hiérarchie.** Plusieurs rôles peuvent partager une position (tous ceux que le bot crée sont en
 1). Discord les départage par ID, le plus petit ID (le plus ancien) étant le plus haut (`permissions.mdx`,
-« sorted by id » ; sens du départage : hypothèse). Le fake ne calcule aucune hiérarchie (M4-REST-05B) : quand il
-le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre. Le rôle géré du bot est en position 249
-(« Permissions », « Rôle du bot »).
+« sorted by id » ; sens du départage : hypothèse). Le calcul suit cet ordre `(position, puis ID inversé)`
+(« Permissions », « Hiérarchie »). Le rôle géré du bot est en position 249 (« Permissions », « Rôle du bot »).
 
-- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil passé par l'opération, `Denied` par défaut ;
-  `Hidden` pour le don d'un rôle à un membre), puis `UnknownRole` si le rôle
-  n'existe pas **ou** appartient à une autre guilde. Toute opération de rôle y passe sous le verrou.
-  `ListGuildRoles` a le profil `Hidden` (observé, UR-001).
-- **`CreateRole(caller, CreateRoleInput)`** : accès ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
+- **`ResolveRole(caller, guildId, roleId, profile, required)`** : `GuildAccess` (profil passé par l'opération, `Denied`
+  par défaut ; `Hidden` pour le don d'un rôle à un membre), puis la permission `required` (aucune par défaut), puis
+  `UnknownRole` si le rôle n'existe pas **ou** appartient à une autre guilde. Les lectures, modifications et
+  suppressions d'un rôle y passent sous le verrou. `ListGuildRoles` a le profil `Hidden` (observé, UR-001).
+- **`CreateRole(caller, CreateRoleInput)`** : accès ; `MANAGE_ROLES` ; les bits demandés absents de ceux du bot (pas
+  les permissions héritées d'`@everyone`) ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
   `@everyone` compris) sinon `MaxGuildRoles`, donc un refus ne consomme pas le générateur d'IDs ; puis l'ID, la
   position, l'entité, et `RoleCreated`. Position : celle donnée ; sinon **1** pour le bot (route REST), sans
   renumérotation ni `RoleUpdated` des autres rôles (observé, UR-024) ; sinon, pour le seed (`Fixture`),
@@ -1417,12 +1687,14 @@ le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre. Le r
   sur `color` (déprécié, qui ne change que la couleur principale) ; une principale `null` garde l'actuelle.
   L'entité porte `Color`, `SecondaryColor` et `TertiaryColor` ; la projection écrit `color` et
   `colors.primary_color` de la même valeur.
-- **`UpdateGuildRole(caller, UpdateRoleInput)`** : `ResolveRole`, puis les champs un à un ; `@everyone` se modifie
+- **`UpdateGuildRole(caller, UpdateRoleInput)`** : `ResolveRole` (`MANAGE_ROLES`), rôle sous le bot, bits **ajoutés**
+  (`demandés & ~actuels`) absents de ceux du bot, puis les champs un à un ; `@everyone` se modifie
   comme un autre rôle. `RoleUpdated` n'est publié que si une valeur change. `UpdateRoleInput` : un champ à
   `null` est inchangé, sauf `Icon` et `UnicodeEmoji`, des `Change<string>` où `To(null)` efface.
 - **`UpdateRolePositions(caller, guildId, placements)`** — lot de `PATCH …/roles`, validé en entier puis appliqué
   en un commit, dans l'ordre du tableau, comme `UpdateChannelPositions`. Ordre des refus : accès à la guilde ;
-  **par entrée, dans l'ordre**, rôle inexistant dans la guilde (`UnknownRole`, **le premier** est rendu). Une
+  `MANAGE_ROLES` ; **par entrée, dans l'ordre**, rôle inexistant dans la guilde (`UnknownRole`) puis hiérarchie
+  (`RolePositionForbidden`), **le premier** refus étant rendu (« Permissions », « Hiérarchie »). Une
   entrée qui déplace `@everyone` est acceptée et **ignorée** : il reste en 0 (observé : 200, UR-024) ; les
   autres entrées du lot s'appliquent (extrapolation). Discord a alors aussi renuméroté les autres rôles de
   façon contiguë, ordre conservé, avec un `GUILD_ROLE_UPDATE` chacun : vu une fois, **non modélisé**. Les
@@ -1431,12 +1703,10 @@ le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre. Le r
   **diffère réellement** après le lot, dans l'ordre de première apparition (un rôle cité deux fois en reçoit
   un, avec la dernière valeur), pas un par entrée. La valeur rendue est la liste de **tous** les rôles de la
   guilde, par ordre de création.
-- **`DeleteGuildRole(caller, guildId, roleId)`** : `ResolveRole`, puis `@everyone` ⇒ `InvalidRole`. Dans le même
-  commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
+- **`DeleteGuildRole(caller, guildId, roleId)`** : `ResolveRole` (`MANAGE_ROLES`), rôle géré (`ManagedRole`), rôle sous
+  le bot, puis `@everyone` ⇒ `InvalidRole`. Dans le même commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
   guilde ; un `MemberUpdated` par membre qui l'avait, **puis** `RoleDeleted` (ordre observé, UR-024 ; l'ordre
   entre plusieurs membres n'a pas été observé).
-- La hiérarchie des rôles et `MANAGE_ROLES` ne sont pas jugés (M4-REST-05B) ; seul le rôle géré du bot est
-  protégé (`ManagedRole`, « Permissions »).
 
 ### États vocaux
 
@@ -1523,8 +1793,9 @@ Ce que la Gateway en écrit (`PRESENCE_UPDATE`, `presences`) : [`gateway.md`](ga
 Un ban est une ligne de `_bans` (clé `(guildId, userId)`) qui survit à l'adhésion : un banni n'est jamais
 membre (`AddMember` et `CheckGuildMemberAdd` refusent avec `UserBanned`), ce que l'état tient pour tout appelant.
 
-- **`BanGuildUser(caller, BanUserInput(GuildId, UserId, Reason, DeleteMessageSeconds))`** : accès, utilisateur
-  inconnu (`UnknownUser`), le bot ou le propriétaire (`MissingPermissions`), puis `ApplyBan`. Tout utilisateur
+- **`BanGuildUser(caller, BanUserInput(GuildId, UserId, Reason, DeleteMessageSeconds))`** : accès, `BAN_MEMBERS`,
+  utilisateur inconnu (`UnknownUser`), hiérarchie d'un membre, le propriétaire ou le bot (`CannotBeBanned`,
+  `MissingPermissions`), puis `ApplyBan`. Tout utilisateur
   du fake peut être banni, membre ou non. `ApplyBan` décide d'abord de la purge (les messages que l'utilisateur
   a écrits dans la guilde depuis `maintenant − DeleteMessageSeconds` : l'instant d'un message est lu dans son
   ID (`Snowflake.CreatedAt`), comparé à l'horloge du fake, voir `FindRecentMessagesOf` ; salon par salon par
@@ -1634,9 +1905,14 @@ comportement des messages de webhook (UR-187).
   `RemoveChannelUnderLock` (`RemoveWebhooksOfChannelUnderLock`), **sans fait** (hypothèse) ; leurs messages partent
   avec le salon. Le départ du bot ne supprime rien (hypothèse).
 - **Fait** : `WebhooksUpdated(Number, GuildId, ChannelId)`, pour une création, une modification et une suppression ;
-  un déplacement en publie deux, l'ancien salon d'abord. La pompe n'en tire aucun dispatch (`WEBHOOKS_UPDATE` à
-  implémenter, [`gateway.md`](gateway.md)).
-- `MANAGE_WEBHOOKS` n'est pas jugé (M4-REST-05D).
+  un déplacement en publie deux, l'ancien salon d'abord. La pompe en tire `WEBHOOKS_UPDATE`
+  ([`gateway.md`](gateway.md)).
+- **Permissions** (appelant `Bot`) : `MANAGE_WEBHOOKS` dans le salon pour `ListChannelWebhooks` et `CreateWebhook`
+  (`ResolveWebhookChannel` : accès, permission, type), dans la guilde pour `ListGuildWebhooks`, dans le salon du
+  webhook pour `ModifyWebhook` et `DeleteWebhook` (`ResolveManagedWebhookUnderLock`), et aussi dans le salon d'arrivée
+  d'un déplacement. `GetWebhook` et les opérations à jeton ne jugent rien (« Permissions »). Sans `VIEW_CHANNEL`,
+  aucune permission ne s'applique dans le salon : `ModifyWebhook` et `DeleteWebhook` rendent `MissingPermissions`,
+  `GetWebhook` lit toujours (UR-200).
 
 ## Messages, pins et réactions
 
@@ -1656,7 +1932,7 @@ comportement des messages de webhook (UR-187).
   `last_message_id` (le plus grand ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
   vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
-  stocké après `ResolveComponentMedia` : la route et le seed envoient le tableau normalisé ; une entrée sans composants
+  stocké après `CompleteComponents` : la route et le seed envoient le tableau normalisé ; une entrée sans composants
   (`null`, comme celle du message système d'un pin) stocke `MessageComponents.Empty`. Les entrées d'**édition**
   (`EditMessageInput`, `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, « inchangés ».
 - **Forward** (`message_reference.type` 1, `FakeDiscordState.ForwardReferenceType`). À la place de la
@@ -1884,9 +2160,11 @@ comportement des messages de webhook (UR-187).
   élément de galerie, fichier) que son `url` et pose les défauts que les schémas de réponse exigent (séparateur :
   `divider` vrai et `spacing` 1 ; conteneur : `accent_color` `null`, `spoiler` faux ; miniature, galerie :
   `description` `null`, `spoiler` faux ; fichier : `name` et `size` `null`). Une miniature n'écrit pas `size` (le
-  schéma de réponse ne l'a pas). `FakeDiscordState.ResolveComponentMedia` — appelée par les **six** sites qui
+  schéma de réponse ne l'a pas). `FakeDiscordState.CompleteComponents` — appelée par les sites qui
   écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
-  le followup, `ApplyInteractionEditUnderLock`), **après** le règlement des pièces jointes — appelle
+  le followup, `ApplyInteractionEditUnderLock`, l'exécution d'un webhook), **après** le règlement des pièces jointes —
+  complète d'abord les emojis personnalisés (`MessageComponents.HasCustomEmoji`, `CompleteEmojis`, voir le
+  point suivant), puis appelle
   `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
   un seul appel par média, aucun pour des composants sans média : la suite d'IDs d'un test sans V2 ne change pas),
   `proxy_url`, `width`/`height` `null`, `flags` 0 ; une URL `attachment://nom` qui désigne une pièce du message
@@ -1895,6 +2173,14 @@ comportement des messages de webhook (UR-187).
   désigne aucune pièce reste tel qu'envoyé (hypothèse, comme les embeds, UR-107) ; pour un lien externe,
   `proxy_url` vaut l'URL (hypothèse : Discord passe par `images-ext-N.discordapp.net`). Les composants sont
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
+- **Emojis et Snowflakes des composants** (PAR-INT-10, UR-196) : `MessageComponents.Normalize` ne garde d'un
+  `emoji` (bouton, option de menu) que son `id` et son `name` non `null` ; il écrit en **chaîne** tous les Snowflakes d'un
+  composant (`emoji.id`, `sku_id`, `default_values.K.id` ; NetCord les envoie en nombre) et omet un `sku_id` `null`. À
+  l'écriture, `CompleteEmojis` complète chaque emoji qui a un `id` : `name` absent, celui de l'`EmojiEntity` du fake, ou
+  `""` pour un `id` inconnu (hypothèse) ; `animated` écrit s'il est vrai pour un emoji du fake, jamais repris de la
+  requête. Ni le propriétaire de l'emoji ni le droit du bot à l'utiliser ne sont contrôlés. Le nom est lu à l'écriture :
+  un renommage ne réécrit pas le message. Règles et hypothèses : [`rest-validation.md`](rest-validation.md), « Emoji
+  d'un composant ».
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType` ; la route de suppression le traduit en 403 `50021`, `DiscordError.CannotDeleteSystemMessage`,
@@ -1986,7 +2272,8 @@ Fichiers : `State/Expressions.cs` (emojis : entité, snapshot, `EmojiRules`, ent
 - **Aucune image** : ni octets ni hash dans l'état. Ce que l'image décide (`Animated`, `Format`) est passé dans
   l'entrée.
 - **Snapshots** : `EmojiSnapshot` et `StickerSnapshot` portent le créateur **détaché** (`UserSnapshot`) : un
-  fait doit suffire au dispatch. `GuildSnapshot.Emojis` et `GuildSnapshot.Stickers` sont remplis par
+  fait doit suffire au dispatch. `CreatorHidden` n'est vrai que sur le snapshot qu'une lecture rend à un bot qui
+  n'a pas la permission de voir le créateur. `GuildSnapshot.Emojis` et `GuildSnapshot.Stickers` sont remplis par
   `SnapshotOf`, seule projection d'une guilde : les lectures REST, `GuildProjection` (`GUILD_CREATE`,
   `Interaction.Guild`) et `GuildUpdated` (`GUILD_UPDATE`) les rendent sans étape de plus.
 - **`ReactionEmoji`** porte `Animated`, hors de l'égalité (« même ID » pour un emoji personnalisé).
@@ -1998,7 +2285,12 @@ Fichiers : `State/Expressions.cs` (emojis : entité, snapshot, `EmojiRules`, ent
 ### Opérations
 
 Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire, puis, pour une mutation, publie
-**un** fait qui porte la liste complète après le commit. « accès » : la guilde, profil `Denied`.
+**un** fait qui porte la liste complète après le commit. « accès » : la guilde, profil `Denied`. Les permissions des
+routes de guilde (appelant `Bot`) se jugent sous le même verrou : `CREATE_GUILD_EXPRESSIONS` à la création, après
+l'accès ; à la modification et à la suppression, après l'emoji ou le sticker, selon son créateur
+(`ExpressionPermissionFor` : l'une des deux permissions d'expressions s'il est le bot, `MANAGE_GUILD_EXPRESSIONS`
+sinon) ; les lectures ne refusent rien et marquent `CreatorHidden` sur les snapshots (tableau par route :
+[`rest-validation.md`](rest-validation.md), « Permissions »).
 
 | Opération | Ordre des contrôles | Fait |
 | --- | --- | --- |
@@ -2030,23 +2322,30 @@ Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire,
   (`EmojiResponse`, `GuildStickerResponse` ; [ADR 0006](../adr/0006-wire-serialization.md)).
 - **`user`.** Absent des listes **imbriquées** (`emojis` et `stickers` de `GET /guilds/{guild_id}`, de sa
   preview, du `GUILD_CREATE` et des events) et des réponses de `POST` et `PATCH` d'un emoji ; présent au `GET`
-  unitaire et aux listes, et sur toutes les routes de stickers. Les DTO ont un `user` facultatif, omis quand il
-  est nul, et c'est l'appelant d'`EmojiWire` ou de `StickerWire` qui le demande (`withUser`).
-  `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05D, qui se servira de
-  `CreatorId`.
+  unitaire et aux listes, et sur toutes les routes de stickers, sauf `CreatorHidden`. Les DTO ont un `user`
+  facultatif, omis quand il est nul, et c'est l'appelant d'`EmojiWire` ou de `StickerWire` qui le demande
+  (`withUser`).
 
 ### Réactions avec un emoji personnalisé
 
 Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et la liste ne le font pas.
 
-1. salon et message (`TryGetMessage`), `UnknownUser`, `NotChannelRecipient` : inchangés ;
+Permissions de l'appelant `Bot`, jugées avec l'accès et avant le message : `AddReaction`
+(`READ_MESSAGE_HISTORY`), `ModerateReactions` (`MANAGE_MESSAGES`) pour `ClearReactions`, `ClearEmojiReactions` et
+`RemoveReaction` d'un autre utilisateur que le bot, ou du bot nommé par `{user_id}` (`byUserId`, que seul ce
+handler lève).
+
+1. salon, permission et message (`TryGetMessage`), `UnknownUser`, `NotChannelRecipient` ;
 2. **une réaction avec cet emoji existe sur le message** : même utilisateur et même type ⇒ rien ; sinon
    l'utilisateur s'ajoute, **sans résoudre l'emoji** ;
 3. sinon, pour un emoji personnalisé : absent de `_emojis` ⇒ `UnknownEmoji`, **pour tout appelant** ; pour
    `Bot`, `UnknownEmoji` aussi si l'emoji n'est pas utilisable : il l'est s'il appartient à l'application du
-   bot, ou à une guilde dont le bot est membre **et** que `Available` est vrai ;
-4. `MaxReactions` (21ᵉ emoji) ;
-5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
+   bot, ou à une guilde dont le bot est membre, que `Available` est vrai **et** que le bot a l'un de ses rôles
+   quand `RoleIds` n'est pas vide (`@everyone` compris ; `ADMINISTRATOR` ne les remplace pas, hypothèse) ;
+4. pour `Bot` dans un salon de guilde : `ADD_REACTIONS`, puis, pour l'emoji d'une autre guilde,
+   `USE_EXTERNAL_EMOJIS` (`MissingPermissions`) ;
+5. `MaxReactions` (21ᵉ emoji) ;
+6. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
 - **REST** : `UnknownEmoji` d'une route de réactions ⇒ 400 `10014`, par `DiscordError.UnknownReactionEmoji()`,
@@ -2242,8 +2541,8 @@ guilde sans le bot, rien n'est dispatché).
 **Ce que l'état ne fait pas** : retirer un overwrite quand son rôle ou son salon est supprimé, ou quand son utilisateur
 quitte la guilde (non documenté ; l'overwrite reste et se relit par `GET`) ; retirer les permissions quand
 l'installation de l'application finit au départ du bot (elles restent au registre et se relisent à l'installation
-suivante : « Application installée sans utilisateur bot ») ; masquer une commande à un invocateur (M2-11B, qui lira ces overwrites
-et ignorera celui dont la cible n'existe plus).
+suivante : « Application installée sans utilisateur bot »). Leur effet sur l'invocateur d'une commande est décrit dans
+[`interactions.md`](interactions.md), « Visibilité pour l'invocateur » (un overwrite dont la cible n'existe plus est sans effet).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -2459,10 +2758,10 @@ seed les ont lus avant) :
 - Les listes de composants ne sont jamais `null` : `MessageEntity.Components`, `MessageSnapshot.Components` et
   `ForwardedMessageValue.Components` sont des `JsonElement` non nuls (`MessageComponents.Empty` par défaut). Un message
   seedé sans option et le message système d'un pin ont `[]`, rendu `components: []`. `CreateMessage` stocke
-  `ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
+  `CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
   médias, « Médias des composants V2 », vaut pour le seed comme pour une route : un message seedé V2 qui a une miniature,
   une galerie ou un fichier **consomme des IDs du générateur**, un par média après l'ID du message, dans l'ordre du
-  document ; sans média, aucun ; un refus n'en consomme aucun). `ResolveComponentMedia` a deux surcharges, `JsonElement?`
+  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` a deux surcharges, `JsonElement?`
   (entrée d'une création) et `JsonElement` (liste déjà connue, écrite par une édition).
 - `FindMessageComponentUnderLock` rend toujours le composant ou lève : un clic sur un composant que le message n'a pas
   est refusé pour **tout** message, seedé compris (`InvalidOperationException`, « it has no component » quand la liste est
@@ -2685,8 +2984,7 @@ Deux règles dépendent de l'appelant :
 
 1. **Le refus du timeout est en deux parties**, comme l'expulsion (04F). Pour **tout** appelant : le propriétaire et un
    membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`, règle documentée de la cible). Pour l'appelant **`Bot` seulement** :
-   le bot lui-même (règle de la route, hypothèse d'UR-030), testé au point d'appel. Le ban et le `bulk-ban` gardent
-   `IsProtectedMember`.
+   `MODERATE_MEMBERS` et la hiérarchie, qui refuse aussi le bot lui-même (hypothèse d'UR-030).
 2. **Un rôle inconnu est `UnknownRole` pour `Fixture`**, alors que le `PATCH` du bot l'ignore (200, observé, UR-019) :
    nommer un rôle absent est une erreur du test ;
    `UpdateGuildMember_UnknownRoleForTheFixtureCaller_FailsWithUnknownRole` (`State/MemberUpdateStateTests`) la fixe.
@@ -2866,8 +3164,8 @@ Les deux méthodes délèguent à `SeedGuard` (`CreateRole`, `SetRolePermissions
 - Un membre en timeout dont un rôle **devient** `ADMINISTRATOR` garde son timeout : l'opération ne juge le timeout que
   lorsqu'on le pose (« Rôles, pseudo et timeout d'un membre »).
 - Ni permission ni hiérarchie pour `Fixture` : le seed donne `ADMINISTRATOR`, modifie un rôle placé au-dessus de ceux du
-  bot, le rôle géré et `@everyone`. L'appelant `Bot` est jugé sur ces mêmes bits ; les overwrites de salon sont à
-  implémenter (M4-REST-05C).
+  bot, le rôle géré et `@everyone`. L'appelant `Bot` est jugé sur ces mêmes bits, hiérarchie comprise ; les overwrites
+  de salon sont à implémenter (M4-REST-05C).
 
 **Gateway** : `RoleDispatches` rend `RoleCreated` et `RoleUpdated` (`GUILD_ROLE_CREATE`, `GUILD_ROLE_UPDATE`, sous
 `GUILDS`) avec l'objet rôle de la route, et `GuildProjection` porte les rôles dans `GUILD_CREATE`. Rien n'est dispatché
@@ -2954,9 +3252,11 @@ auteur et par appelant).
 
 ## Permissions
 
-Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré (M4-REST-05A)** : le calcul, le rôle géré du bot
-et sa protection, l'accès au salon, le filtre de la liste des salons et les permissions des pins et de la saisie. Le
-reste est marqué du lot qui le livrera (05B hiérarchie, 05C overwrites, 05D autres familles, 05E Gateway). Réponses
+Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré** : le calcul, le rôle géré du bot
+et sa protection, l'accès au salon, le filtre de la liste des salons et les permissions des pins et de la saisie
+(M4-REST-05A) ; la hiérarchie, « n'accorder que ce qu'on a » et les permissions des rôles, des membres et des bans
+(M4-REST-05B) ; les permissions des réactions, des réglages de guilde, des emojis, des stickers et des webhooks
+(M4-REST-05D). Le reste est marqué du lot qui le livrera (05C overwrites, 05E Gateway). Réponses
 REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions » ; déclaration par liaison :
 [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route ».
 
@@ -2972,9 +3272,6 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 | `BotChannelPermissionsUnderLock(guild, channel)` | la valeur calculée du bot, `null` s'il n'est pas membre |
 | `EffectivePermissionsUnderLock(guild, channel, member)` | valeur **appliquée** : la calculée, puis les implicites (tableau suivant) ; `channel` nul = `GuildPermissionsUnderLock` |
 
-**À implémenter (05B)** : `HighestRoleUnderLock(guild, member)`, le rang `(Position, Id)` le plus haut des rôles du
-membre, celui d'`@everyone` sans rôle.
-
 - **Timeout** : `MemberEntity.CommunicationDisabledUntil` strictement après `ReadClock()`, et le membre n'est ni
   propriétaire ni administrateur ⇒ `& (VIEW_CHANNEL | READ_MESSAGE_HISTORY)`. Appliqué à la valeur calculée, donc rendu
   (hypothèse H8). L'horloge n'est lue que si le membre a une échéance.
@@ -2986,9 +3283,6 @@ membre, celui d'`@everyone` sans rôle.
   | salon vocal ou stage, `CONNECT` absent | il ne reste que `VIEW_CHANNEL` |
   | `SEND_MESSAGES` absent | retire `MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES`, `EMBED_LINKS` |
 
-- **Rang (à implémenter, 05B)** : `(Position, Id)` ; plus grande position d'abord, puis plus petit ID.
-  `IsBelowUnderLock(guild, actor, rank)` : vrai si l'acteur est le propriétaire, sinon si `rank` est strictement sous
-  `HighestRoleUnderLock(actor)`. Un membre propriétaire n'est sous personne. `ADMINISTRATOR` ne joue pas.
 - **Lecteurs** : `InvocationPermissionsUnderLock` (`User`, `App`, `ChannelApp`) et les membres et salons résolus
   prennent la valeur calculée du salon de l'interaction, ou du salon résolu ; `CurrentUserGuildOf` prend
   `GuildPermissionsUnderLock`. `BotDmPermissions`, `PrivateChannelPermissions`, `ResponsePermissions` et
@@ -3033,7 +3327,8 @@ membre, celui d'`@everyone` sans rôle.
   …/members/{user_id}/roles/{role_id}`, même quand rien ne changerait ; un `roles` de `PATCH …/members/{user_id}` qui
   l'ajoute à un membre ou le retire au bot. Pour `PATCH …/members/{bot}` : `roles` qui omet le rôle géré le **retire**,
   donc refus ; `roles` qui le contient ne l'ajoute ni ne le retire, il n'est pas jugé ; `roles` absent, rien. Ces refus
-  ne dépendent d'aucune permission calculée. **À implémenter (05B)** : sa modification selon la hiérarchie.
+  ne dépendent d'aucune permission calculée. Sa **modification** suit la hiérarchie comme celle d'un autre rôle : le bot
+  ne modifie pas son propre rôle le plus haut.
 - **Tests** : un test qui décrit un bot sans permissions (il lit ses permissions, compte les rôles d'une guilde, le met
   en timeout par le seed) crée la guilde avec `botPermissions: 0` ; le rôle du bot occupe une place dans la limite de
   250 rôles et consomme un ID après celui du propriétaire.
@@ -3046,11 +3341,14 @@ membre, celui d'`@everyone` sans rôle.
 | --- | --- | --- |
 | Accès au salon | `GuildAccess`, après l'adhésion, pour un salon de guilde : `IsAccessibleToBotUnderLock(channel)` faux | `MissingAccess` |
 | Permission de la route | `CheckPermissionsUnderLock(caller, guild, channel, required)` : `required` (`All` ou `Any`) satisfait par la valeur appliquée ; `CheckChannelPermissionsUnderLock` pour un salon résolu (un salon privé n'a aucune permission) | `MissingPermissions` |
-| Conditionnelle (à implémenter, 05B à 05D) | même fonction, appelée par l'opération quand le champ est envoyé | `MissingPermissions` |
-| Hiérarchie (à implémenter, 05B) | `IsBelowUnderLock` sur le rôle ou le membre visé | `MissingPermissions` |
+| Conditionnelle | même fonction, appelée par l'opération quand le champ est envoyé ou que la cible la demande (`CheckMemberUpdateUnderLock`, familles de 05D ; 05C à implémenter) | `MissingPermissions` |
+| Hiérarchie | `CheckRoleBelowBotUnderLock`, `CheckMemberBelowBotUnderLock` | `MissingPermissions` (`RolePositionForbidden` pour le lot de positions de rôles) |
+| N'accorder que ce qu'on a | `CheckGrantedBits` | `MissingPermissions` |
 
 - Les bits exigés par route sont des constantes `RequiredPermissions` de `State/RoutePermissions.cs` (`None`,
-  `ReadHistory`, `PinMessage`, `TriggerTyping`), lues par la liaison **et** par l'opération d'état : une seule
+  `ReadHistory`, `PinMessage`, `TriggerTyping`, `ManageRoles`, `AddMember`, `KickMember`, `ReadBans`, `BanMember`,
+  `BulkBan`, `AddReaction`, `ModerateReactions`, `ModifyGuild`, `CreateExpression`, `ManageWebhooks` ; les
+  conditionnelles sont privées à leur opération), lues par la liaison **et** par l'opération d'état : une seule
   définition. Les lectures de portée (`ResolveChannelScope`, `ResolveGuildScope`) prennent ces bits et jugent accès à la
   guilde, accès au salon, permission ; l'opération rejuge sous son verrou, dans le même ordre, puis cherche sa cible.
   `TryGetMessage` prend les bits (pin et dépin) et les juge après l'accès et avant le message.
@@ -3076,27 +3374,49 @@ membre, celui d'`@everyone` sans rôle.
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des pins rend une page vide (`message.mdx`) ; c'est
   une règle de l'opération, pas une permission de route. **À implémenter (M1-REST-03C)** : la même pour la liste des
   messages.
-- **Règle provisoire retirée (05B)** : `IsProtectedMember` et la branche « le bot lui-même » du kick et du timeout
-  disparaissent ; la hiérarchie les refuse (le bot n'est pas sous lui-même, le propriétaire n'est sous personne).
-  Restent pour tout appelant, en `MissingPermissions` : le propriétaire ne sort pas (kick, ban) ; ni lui ni un
-  administrateur ne sont mis en timeout. `SeedGuard` garde ses traductions pour ces deux causes seulement.
+- **Règles de tout appelant**, en `MissingPermissions`, à côté de la hiérarchie : le propriétaire ne sort pas (kick,
+  ban), le bot n'est pas banni (`CannotBeBanned` : le ban laisserait derrière lui son rôle géré et l'installation), ni le
+  propriétaire ni un administrateur ne sont mis en timeout. `SeedGuard` traduit les refus du propriétaire ; l'appelant
+  `Fixture` n'en rencontre pas d'autre.
 - **Rôle géré, appelant `Bot`** : suppression, don et retrait refusés (« Rôle du bot ») ; modification selon la
-  hiérarchie (05B).
-- **`UpdateRolePositions`, appelant `Bot` (05B)** : après l'accès et `MANAGE_ROLES`, le lot est jugé **entrée par
+  hiérarchie.
+
+#### Hiérarchie
+
+- **Rang** (`RankOf(guild, role, position?)`) : `(Position, IsRole, ulong.MaxValue - Id)`, comparé comme un tuple : la
+  plus grande position, puis le plus petit ID ; `IsRole`, faux pour le seul `@everyone`, le met sous tout autre rôle
+  quelle que soit sa position. `HighestRoleUnderLock(guild, member)` est le rang le plus haut de ses rôles, celui
+  d'`@everyone` sans rôle.
+- **`IsBelowUnderLock(guild, actor, rank)`** : vrai si l'acteur est le propriétaire, sinon si `rank` est strictement sous
+  `HighestRoleUnderLock(actor)`. `ADMINISTRATOR` ne joue pas, et le timeout ne change rien au rang.
+- **`CheckRoleBelowBotUnderLock(caller, guild, role, position?)`** et **`CheckMemberBelowBotUnderLock(caller, guild,
+  member)`** : `null` pour `Fixture` ; la seconde refuse aussi le propriétaire, qui n'est sous personne, et le bot
+  lui-même, propriétaire ou non. Un administrateur sous un rôle `AboveBot` ne touche ni à ce rôle ni à son porteur.
+- **Seuls les rôles donnés ou retirés** sont jugés par `roles` d'un `PATCH` de membre et par les routes `…/roles/{role_id}`,
+  pas le rang du membre qui les reçoit.
+- **Permissions d'un `PATCH` de membre** (`CheckMemberUpdateUnderLock`), après le membre et les rôles, avant le timeout et
+  la voix : table de [`rest-validation.md`](rest-validation.md), « Permission par route ».
+
+- **`UpdateRolePositions`, appelant `Bot`** : après l'accès et `MANAGE_ROLES`, le lot est jugé **entrée par
   entrée, dans l'ordre du tableau**, et le premier refus est rendu, rien n'étant écrit : (1) l'entrée d'`@everyone` est
   ignorée, avant tout autre contrôle (observé : 200, UR-024, 1) ; (2) rôle inconnu ⇒ `UnknownRole` ; (3) le rôle, puis
   sa position d'arrivée, strictement sous le rang du bot, sinon `RolePositionForbidden`, traduit en **400** `50013`
   (observé, UR-024, 4 : `[{connu, 2}, {inconnu, 1}]` ⇒ 400 `50013`, non `10011`). Un `StateFailureKind` propre, parce
   que `MissingPermissions` se traduit en 403. À confirmer (UR-024, reste 4) : l'observation ne dit pas si l'existence de
   l'entrée précède sa hiérarchie, ni ce que répond un ID inconnu cité **avant** un rôle hors d'atteinte.
-- **N'accorder que ce qu'on a** : `UpdateGuildRole` et `CreateRole` refusent les bits **ajoutés** absents de
-  `GuildPermissionsUnderLock(bot)` (code : H16) ; les overwrites, voir ci-dessous.
-- **Webhooks (05D)** : `ListChannelWebhooks`, `CreateWebhook` et `ListGuildWebhooks` reçoivent `MANAGE_WEBHOOKS` de
-  leur liaison (salon, ou guilde pour la liste de guilde). `ModifyWebhook` et `DeleteWebhook`, sans portée, la jugent
-  eux-mêmes par `CheckPermissionsUnderLock` dans le salon du webhook, après `UnknownWebhook` et l'accès à la guilde (H20) ;
-  `ModifyWebhook` qui déplace la juge aussi dans le salon d'arrivée, après `ResolveWebhookChannel` (H20). `GetWebhook`
-  ne la juge pas : l'application qui possède le webhook en est dispensée (`webhook.mdx`), et tout webhook du fake est
-  celui de son application. Les opérations `…ByToken` et d'exécution ne jugent rien.
+- **N'accorder que ce qu'on a** : `CheckGrantedBits(caller, granted, held, resourceId)` refuse les bits de `granted`
+  absents de `held`, sauf pour `Fixture` et pour une base qui a `ADMINISTRATOR` (code : H16). `UpdateGuildRole` lui passe
+  les bits **ajoutés**, `CreateRole` les bits demandés (pas les permissions héritées d'`@everyone`), avec pour base
+  `GuildPermissionsUnderLock(bot)`. L'appelant choisit la base : 05C passera celle des overwrites, voir ci-dessous.
+- **Webhooks** : `ListChannelWebhooks`, `CreateWebhook` et `ListGuildWebhooks` jugent `MANAGE_WEBHOOKS`, la constante
+  que déclare leur liaison (salon, ou guilde pour la liste de guilde). `ModifyWebhook` et `DeleteWebhook`, sans portée,
+  la jugent dans le salon du webhook, après `UnknownWebhook` et l'accès à la guilde (H20) ;
+  `ModifyWebhook` qui déplace la juge aussi dans le salon d'arrivée (`ResolveWebhookChannel`, après son accès et avant
+  son type, H20). `GetWebhook` ne la juge pas : l'application qui possède le webhook en est dispensée
+  (`webhook.mdx`), et tout webhook du fake est celui de son application. Les opérations `…ByToken` et d'exécution ne
+  jugent rien.
+- **Réglages, emojis, stickers, réactions** : `UpdateGuild` juge `ModifyGuild` après l'accès ; les autres familles
+  sont décrites avec leurs opérations (« Réactions avec un emoji personnalisé », « Emojis et stickers »).
 
 ### Overwrites (05C)
 
@@ -3230,6 +3550,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | un bot expulsé reçoit les mêmes events qu'un bot qui part | hypothèse | UR-025 |
 | `50055` au départ d'un propriétaire ; `owner` de `GET /users/@me/guilds` | hypothèse | UR-025, UR-026 |
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
+| permissions et hiérarchie des membres : champ sans changement jugé, déconnexion et `CONNECT`, levée d'un timeout, pseudo et ban d'un membre supérieur, rôle trop haut sans changement, position d'arrivée et entrée sans `position` d'un lot de rôles ([`rest-validation.md`](rest-validation.md), « Permissions », « Hypothèses ») | hypothèse | UR-201 |
 | un modérateur (le seed) peut mettre le bot en timeout | hypothèse | UR-123 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
@@ -3316,8 +3637,9 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-05B à 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, lot de positions de salons ; 05D autres familles, webhooks ; 05E Gateway |
+| M4-REST-05C, 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05C overwrites, lot de positions de salons ; 05E Gateway |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
+| M4-REST-01A à 01G | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01A modèle, création en texte et annonces, messages, suppression, fil vu ; 01B membres ; 01C archivage, verrou, listes ; 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
 
 ## Tests
 
@@ -3327,6 +3649,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `EmojiStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
+`RoutePermissionStateTests` (rejugement des permissions sous le verrou),
 `VoiceStateStateTests`, `PresenceStateTests`, `ReplyEditStateTests`, `InteractionResponseReplyStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;

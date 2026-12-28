@@ -601,6 +601,41 @@ public sealed class ApplicationCommandHarnessTests
         );
     }
 
+    [Theory]
+    [Parity("services:application-commands")]
+    [Parity("interaction:2/chat_input")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_CommandHiddenFromTheUser_IsRefusedBeforeTheService(bool connected)
+    {
+        // M2-11B: what the attributes of the module register decides who sees the command, with or without a connected client.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general").Id;
+        var adults = guild.TextChannel("adults", options: new() { Nsfw = true }).Id;
+        var moderators = guild.Role("moderators", options: new() { Permissions = Permissions.BanUsers });
+        var alice = guild.Member("alice");
+        var mona = guild.Member("mona", options: new() { RoleIds = [moderators] });
+        var commands = new ApplicationCommandService<SlashCommandContext>();
+        commands.AddModule<RestrictedSlashModule>();
+        var builder = discord.Services().AddApplicationCommands(commands);
+        await using var bot = await (connected ? builder.ConnectGateway() : builder).BuildAsync(Ct);
+
+        var ban = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("ban", alice, general), Ct)
+        );
+        var spicy = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("spicy", alice, general), Ct)
+        );
+
+        Assert.Contains("the user lacks BanUsers", ban.Message, StringComparison.Ordinal);
+        Assert.Contains("is age-restricted", spicy.Message, StringComparison.Ordinal);
+        var banned = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ban", mona, general), Ct);
+        var spiced = await bot.ExecuteAsync(discord.Interactions.SlashCommand("spicy", alice, adults), Ct);
+        Assert.Equal("banned", banned.Interaction.Response!.Content);
+        Assert.Equal("spicy", spiced.Interaction.Response!.Content);
+    }
+
     [Fact]
     public async Task Builder_InvalidArguments_Throw()
     {

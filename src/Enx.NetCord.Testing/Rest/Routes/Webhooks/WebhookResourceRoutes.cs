@@ -12,7 +12,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
 /// The routes of the bot go through the state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): under a channel or a
 /// guild they resolve it, access included (amendments 05C and 05I of ADR 0005), and <c>/webhooks/{webhook_id}</c> needs the bot to be a
 /// member of the guild of the webhook. The routes of the token take no <see cref="StateCaller"/> and omit <c>user</c>. The state publishes
-/// <see cref="WebhooksUpdated"/>. <c>MANAGE_WEBHOOKS</c> is not required yet (M4-REST-05D). An application ID has no webhook resource here,
+/// <see cref="WebhooksUpdated"/>. The routes of the bot take <c>MANAGE_WEBHOOKS</c>, except the read of one webhook, which the application
+/// that owns it is excused from (<c>webhook.mdx</c>): every webhook of the fake is its own. An application ID has no webhook resource here,
 /// so these routes answer it <c>10015</c>, an interaction token included (hypothesis).
 /// </remarks>
 internal static class WebhookResourceRoutes
@@ -23,17 +24,25 @@ internal static class WebhookResourceRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /channels/{channel_id}/webhooks", ListChannelWebhooks, scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/webhooks",
+            ListChannelWebhooks,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageWebhooks)
+        ),
         RouteBinding.Of(
             "POST /channels/{channel_id}/webhooks",
             CreateWebhook,
             WebhookResourceValidators.ValidateCreate,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageWebhooks)
         ),
         RouteBinding.Of(
             "GET /guilds/{guild_id}/webhooks",
             ListGuildWebhooks,
-            scope: RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation)
+            scope: RouteScope.Guild(
+                GuildAccessProfile.Denied,
+                RouteScopeOrder.AfterValidation,
+                permissions: RoutePermissions.ManageWebhooks
+            )
         ),
         RouteBinding.Of("GET " + IdTemplate, GetWebhook, WebhookResourceValidators.ValidateWebhookId),
         RouteBinding.Of("PATCH " + IdTemplate, ModifyWebhook, WebhookResourceValidators.ValidateModify),

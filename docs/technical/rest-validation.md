@@ -237,12 +237,13 @@ chemin.
 | chaque composant | `type` absent ou `null` ; pas un entier ; hors des types permis à cette position | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `UNION_TYPE_CHOICES` « Value of field "type" must be one of (1,). » à `….type` (la liste est celle de la position) |
 | tout composant lu | `id` : entier ≥ 0 | `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN` |
 | rangée (1) | `components` requis, 1 à 5 éléments ; enfants permis : 2, 3, 5, 6, 7, 8 ; largeur : un bouton vaut 1, un menu 5, total 5 au plus | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » ; `UNION_TYPE_CHOICES` (rangée, texte et champ de modal dans une rangée) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` « The specified component exceeds the maximum width » à `components.N.components.M` sur le premier enfant qui dépasse |
-| bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (`name` requis ≤ 32, `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
+| bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (« Emoji d'un composant », plus bas : `name` ≤ 32, requis seulement sans `id` ; `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
 | bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
 | `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
-| menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
+| menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values`, chaque borne valant 1 quand elle est absente ou `null` (une borne refusée n'est pas rejugée ; `{"min_values":3}` seul est donc refusé) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
 | menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique ; nombre d'options `default: true` ≤ `max_values` (1 si absent ou `null` ; non jugé si `max_values` est refusé) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default options cannot be greater than max_values » à `options` |
 | menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
+| `default_values.K` (5 à 8), dans un message comme dans un modal | objet ; `id` requis, Snowflake (chaîne ou nombre) ; `type` requis : 5 `user`, 6 `role`, 7 `user` ou `role`, 8 `channel` ; non lus quand le tableau dépasse 25 ; l'existence de l'entité n'est pas contrôlée | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_CHOICES` « Value must be one of ('user',). » |
 | menu de salons (8) | `channel_types` : tableau (`TryReadArray`) de types de l'énumération `ChannelTypes` (`FormValidation.ChannelTypeEnumeration` : 0-6, 10-17, 20 et 21, **l'énumération observée pour le `type` d'un salon**, 6, 17, 20 et 21 compris, UR-004 3ᵉ et 4ᵉ exécutions ; le même `$ref`, donc la même liste, extrapolation), lus comme un `int32` d'un `$ref` d'énumération (`ReadEnumerationValue` : `"2"` accepté, rendu `2`), sans doublon (`uniqueItems`, jugé quand chaque valeur est valide) | `BASE_TYPE_BAD_TYPE` à `channel_types` ; `NUMBER_TYPE_COERCE` « Value "x" is not int32. » puis `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » à `channel_types.I` ; `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » à `channel_types` |
 | message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) ; `id` non nul unique dans tout le message (`0` = « aucun », Discord le génère) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant ; `COMPONENT_ID_DUPLICATED` « Component id cannot be duplicated » à `id` du **second** |
 | section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
@@ -253,6 +254,20 @@ chemin.
 | séparateur (14) | `divider` booléen ; `spacing` 1 ou 2 | `BOOLEAN_TYPE_CONVERT` ; `ENUM_TYPE_COERCE` |
 | conteneur (17) | `components` 1 à 40 ; enfants permis : 1, 9, 10, 12, 13, 14 (pas de conteneur dans un conteneur) ; `accent_color` 0 à 16777215 ; `spoiler` booléen | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | média (`media`, `file`) | objet ; `url` requis, ≤ 2048, URL absolue **avec schéma écrit** (celle du bouton lien) | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `BASE_TYPE_MAX_LENGTH` ; `URL_TYPE_INVALID_URL` « Not a well formed URL. » à `….media.url` |
+
+### Emoji d'un composant
+
+L'`emoji` d'un bouton ou d'une option de menu de chaînes (`ReadEmoji`, messages et modals) doit avoir un `id` ou un `name`.
+`{"id":…}` seul est ce qu'écrit `EmojiProperties.Custom(id)` de NetCord : il est accepté, bien que la spec
+(`ComponentEmojiForRequest`) exige `name` (UR-196). Sans `id` ni `name` (`{}`, `{"id":null}`) : `BASE_TYPE_REQUIRED` à
+`….emoji.name`.
+
+La réponse (`ComponentEmojiResponse`) exige un `name` et veut l'`id` en chaîne : `MessageComponents.Normalize` écrit les
+Snowflakes en chaîne, puis l'état complète les messages **à l'écriture** (`MessageComponents.CompleteEmojis`, voir
+[`state.md`](state.md), « Emojis et Snowflakes des composants ») avec le nom (s'il n'a pas été envoyé) et
+`animated` de l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). L'`animated` de la
+requête n'est ni jugé ni repris. Un `id` inconnu n'est pas refusé, qu'un `name` l'accompagne ou non. Les composants d'un
+modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés.
 
 ### Total des textes d'un message V2
 
@@ -323,7 +338,8 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `custom_id` dupliqué | `COMPONENT_CUSTOM_ID_DUPLICATED` sur le second `custom_id` |
 | champ interdit selon le style | `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` au champ ; champ requis absent : `BASE_TYPE_REQUIRED` |
 | schéma d'un lien | `http`, `https`, `discord` ; `BUTTON_COMPONENT_INVALID_URL` |
-| `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` |
+| `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` ; de même quand `max_values` est absent ou `null` et que `min_values` dépasse 1, son défaut documenté (`components/reference.mdx` ; que Discord refuse la paire est supposé, UR-098). NetCord n'écrit aucune des deux bornes si le bot ne la pose pas |
+| éléments de `default_values` | règles de la référence (« default value objects ») ; codes supposés (UR-098) |
 | plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
@@ -340,7 +356,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
-| emoji d'un composant sans `name` (`{"id":…}`, ce qu'écrit `EmojiProperties.Custom(id)`), messages et modals | refusé `BASE_TYPE_REQUIRED` à `….emoji.name`, parce que la spec (`ComponentEmojiForRequest`) exige `name` ; à corriger (PAR-INT-10, UR-196) |
+| emoji d'un composant désigné par son seul `id`, messages et modals | accepté malgré le `required: ["name"]` de la spec (NetCord l'écrit ainsi) ; rendu avec le nom et `animated` (écrit seulement s'il est vrai) de l'emoji connu, lus à l'écriture et non réécrits par un renommage ; `id` inconnu : accepté, `name` `""`. Un `name` envoyé avec l'`id` est gardé même s'il diffère du vrai nom (UR-196, étape 7). **Hypothèses** (UR-196) : Discord refuse peut-être un `id` inconnu, ou rend le vrai nom |
 
 ## Composants d'un modal
 
@@ -371,9 +387,8 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 | rangée (1) | `components` requis, 1 à 5 champs de texte, sans règle de largeur | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » |
 | champ de texte (4) | `style` requis, 1 ou 2 ; `value` ≤ 4000 ; `placeholder` ≤ 100 ; `min_length` 0 à 4000 ; `max_length` 1 à 4000 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `ENUM_TYPE_COERCE` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | champ de texte, `label` | dans une rangée : `null` ou 1 à 45 ; dans un label : `null` seulement | `BASE_TYPE_BAD_LENGTH` ; `TEXT_INPUT_COMPONENT_LABEL_NOT_ALLOWED` « This field is not allowed for a text input inside a label » |
-| menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25, options du type 3, `channel_types`, nombre de `default_values`) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
+| menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25 et leurs défauts, options du type 3, `channel_types`, `default_values` et leurs éléments) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
 | menus, 19, 22 | `min_values` ≥ 1 si `required` est absent, `null` ou vrai (un `required` illisible n'a que son erreur) | `NUMBER_TYPE_MIN` « int value should be greater than or equal to 1. » à `min_values` |
-| `default_values.K` (5 à 8) | objet ; `id` requis, Snowflake (chaîne ou nombre) ; `type` requis : 5 `user`, 6 `role`, 7 `user` ou `role`, 8 `channel` | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_CHOICES` « Value must be one of ('user',). » |
 | téléversement (19) | `min_values` 0 à 10, `max_values` 1 à 10, `required` booléen | `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | `file_types` (19) | ≤ 10 (au-delà, les éléments ne sont pas lus) ; chacun 1 à 16, `image`, `video`, `audio` ou `.extension` ; uniques sans tenir compte de la casse (jugé quand chaque élément est valide) | `BASE_TYPE_MAX_LENGTH` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` ; `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » ; `BASE_TYPE_ARRAY_UNIQUE` à `file_types` |
 | groupe de boutons radio (21) | `options` requis, 2 à 10 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` |
@@ -383,7 +398,7 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 
 Acceptés faute de source qui les refuse : `min_length` > `max_length` ; plusieurs `default` d'un groupe de boutons radio ;
 `min_values` > `max_values` d'un téléversement ou d'un groupe de cases ; `max_values` ou nombre de `default` d'un groupe de
-cases supérieur au nombre d'options. Le contenu de `default_values` d'un **message** n'est pas jugé (PAR-INT-07).
+cases supérieur au nombre d'options.
 
 ### Hypothèses des composants d'un modal
 
@@ -796,11 +811,12 @@ l'emporte.
 | --- | --- | --- |
 | `GET …/members` | `limit` : entier de 1 à 1000, 1 par défaut (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) ; `after` : Snowflake | accès à la guilde |
 | `GET …/members/search` | `query` requis (`BASE_TYPE_REQUIRED`), 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `limit` 1 à 1000, 1 par défaut | accès à la guilde |
-| `GET`, `DELETE …/members/{user_id}` | les deux ID | `ResolveMember` ; pour `DELETE`, ensuite `MissingPermissions` (voir plus bas) |
-| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, `MissingPermissions` (timeout), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
-| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; le membre est l'appelant (`request.Caller.UserId`) |
-| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
-| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), puis `UnknownUser` / `UnknownMember` |
+| `GET …/members/{user_id}` | les deux ID | `ResolveMember` |
+| `DELETE …/members/{user_id}` | les deux ID | accès, `KICK_MEMBERS`, `ResolveMember`, hiérarchie, propriétaire |
+| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, rôle géré, permissions et hiérarchie des champs envoyés (« Permission par route »), timeout (`InvalidMemberTimeout`, puis `MissingPermissions`), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
+| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; `CHANGE_NICKNAME` si `nick` est envoyé ; le membre est l'appelant (`request.Caller.UserId`) |
+| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `CREATE_INSTANT_INVITE`, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
+| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `MANAGE_ROLES`, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), `UnknownUser` / `UnknownMember`, rôle géré, hiérarchie du rôle |
 
 Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 
@@ -824,7 +840,7 @@ Refus d'état des membres :
 | `UserNotConnectedToVoice` | 400 `40032` « Target user is not connected to voice. » : `mute`, `deaf` ou `channel_id` (`null` compris) pour un membre qui n'est pas en vocal (observé pour `mute`, UR-019, 7). Règle de l'état pour tout appelant, seed compris (`guild.SetMemberMute`, `SetMemberDeaf`) |
 | `UnknownChannel` | 404 `10003` : `channel_id` inconnu ou d'une autre guilde (hypothèse) |
 | `CannotExecuteOnChannelType` | 400 `50024` : `channel_id` d'un salon qui n'est ni vocal ni stage (hypothèse) |
-| `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire ou un membre `ADMINISTRATOR` (tout appelant) ou le bot lui-même (appelant `Bot` seulement), **seulement** pour un timeout futur |
+| `MissingPermissions` | 403 `50013` « Missing Permissions » : pour l'appelant `Bot`, permission absente ou cible hors d'atteinte (« Permissions ») ; pour tout appelant, expulser le propriétaire, et mettre en timeout (timeout futur seulement) le propriétaire ou un membre `ADMINISTRATOR` |
 | `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant le jeton (hypothèse) |
 
 Observé (UR-019) : `10013` pour un utilisateur inexistant et `10007` pour un non-membre ; le rôle avant le membre sur
@@ -833,7 +849,7 @@ inconnus et `@everyone` ignorés dans `roles` ; `40032` pour `mute`. Hypothèses
 suit le `PUT` ; un rôle d'une autre guilde vaut « inconnu » ; `10011` avant `10013` ; `40007` avant `50025` ; 28 jours
 juste acceptés. Hypothèses d'UR-145 : hors vocal, `mute: false`, `deaf` (quelle que soit sa valeur) et `channel_id`
 suivent `mute: true` ; `40032` vient après le membre, le timeout et `50013` ; les codes d'un salon refusé. Le timeout
-du bot par lui-même refusé relève d'UR-030.
+du bot par lui-même refusé relève d'UR-030 : c'est la hiérarchie qui le refuse (le bot n'est pas sous lui-même).
 
 ## Rôles de guilde
 
@@ -865,15 +881,16 @@ be of type array. » sinon), puis une `errors.Scope("<indice>")` par élément (
 | Route | Phase 2, dans l'ordre |
 | --- | --- |
 | `GET …/roles` | accès à la guilde |
-| `POST …/roles` | accès ; `MaxGuildRoles` (400 `30005` « Maximum number of server roles reached (250) », observé), contrôlé **avant** l'allocation d'un ID |
-| `GET`, `PATCH …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
-| `DELETE …/roles/{role_id}` | accès ; `UnknownRole` ; `InvalidRole` (400 `50028`) pour `@everyone` |
-| `PATCH …/roles` | accès ; **par entrée** : `UnknownRole` ; rien n'est écrit en cas de refus. `@everyone` déplacé n'est pas un refus : l'entrée est ignorée (observé) |
+| `POST …/roles` | accès ; `MANAGE_ROLES` ; bits de `permissions` que le bot n'a pas ; `MaxGuildRoles` (400 `30005` « Maximum number of server roles reached (250) », observé), contrôlé **avant** l'allocation d'un ID |
+| `GET …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
+| `PATCH …/roles/{role_id}` | accès ; `MANAGE_ROLES` ; `UnknownRole` ; rôle sous le bot ; bits **ajoutés** que le bot n'a pas |
+| `DELETE …/roles/{role_id}` | accès ; `MANAGE_ROLES` ; `UnknownRole` ; rôle géré ; rôle sous le bot ; `InvalidRole` (400 `50028`) pour `@everyone` |
+| `PATCH …/roles` | accès ; `MANAGE_ROLES` ; **par entrée** : `UnknownRole`, puis hiérarchie ; rien n'est écrit en cas de refus. `@everyone` déplacé n'est pas un refus : l'entrée est ignorée (observé) |
 
 La réponse de `POST` est 200 (la spec ne liste pas de 201) ; celle de `DELETE`, 204 ; celle du `PATCH …/roles`, la
-liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024). Discord répond aussi **400**
-`50013` à un lot qui touche un rôle au-dessus de celui du bot (observé) : la hiérarchie n'est pas modélisée
-(M4-REST-05B). La suppression du rôle géré du bot répond 403 `50013` (« Permissions »).
+liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024). Un lot de positions qui touche un
+rôle non inférieur à celui du bot répond **400** `50013` (observé), la suppression du rôle géré du bot 403 `50013`
+(« Permissions »).
 
 ## Bans de guilde
 
@@ -884,11 +901,11 @@ un validateur.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/bans` | `limit` 1 à 1000, **1000 par défaut** ; `before`, `after` : Snowflakes | accès à la guilde |
-| `GET …/bans/{user_id}` | les deux ID | accès ; `UnknownBan` (404 `10026` « Unknown Ban ») |
-| `PUT …/bans/{user_id}` | corps requis (`50109` s'il est absent) ; `delete_message_seconds` 0 à 604800 ; `delete_message_days` 0 à 7 (déprécié) | accès ; `UnknownUser` ; `MissingPermissions` (le bot, le propriétaire) |
-| `DELETE …/bans/{user_id}` | les deux ID ; le corps (un objet vide dans la spec) **n'est pas lu** : NetCord n'en envoie pas | accès ; `UnknownBan` |
-| `POST …/bulk-ban` | `user_ids` requis (`BASE_TYPE_REQUIRED` si absent ou `null`), 200 au plus et uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; `delete_message_seconds` 0 à 604800 | accès ; `BanFailed` si personne n'a pu être banni |
+| `GET …/bans` | `limit` 1 à 1000, **1000 par défaut** ; `before`, `after` : Snowflakes | accès à la guilde ; `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` |
+| `GET …/bans/{user_id}` | les deux ID | accès ; `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; `UnknownBan` (404 `10026` « Unknown Ban ») |
+| `PUT …/bans/{user_id}` | corps requis (`50109` s'il est absent) ; `delete_message_seconds` 0 à 604800 ; `delete_message_days` 0 à 7 (déprécié) | accès ; `BAN_MEMBERS` ; `UnknownUser` ; hiérarchie d'un membre ; `MissingPermissions` (le bot, le propriétaire) |
+| `DELETE …/bans/{user_id}` | les deux ID ; le corps (un objet vide dans la spec) **n'est pas lu** : NetCord n'en envoie pas | accès ; `BAN_MEMBERS` ; `UnknownBan` |
+| `POST …/bulk-ban` | `user_ids` requis (`BASE_TYPE_REQUIRED` si absent ou `null`), 200 au plus et uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; `delete_message_seconds` 0 à 604800 | accès ; `BAN_MEMBERS` et `MANAGE_GUILD` ; `BanFailed` si personne n'a pu être banni |
 
 - Un entier hors bornes donne `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; si `delete_message_seconds` et
   `delete_message_days` sont tous deux envoyés, les **secondes l'emportent** (hypothèse : la doc ne dit rien) et
@@ -896,11 +913,12 @@ un validateur.
 - La raison est l'en-tête `X-Audit-Log-Reason` (`FakeRestRequest.AuditLogReason`), que le validateur recopie dans
   son payload (`BanUserInput.Reason`, `BulkBanInput.Reason`) ; l'état la stocke, ce n'est pas un journal d'audit.
 - **Un lot où un échec n'en est pas un** : dans `bulk-ban`, un utilisateur inconnu, protégé (le bot, le
-  propriétaire), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
+  propriétaire, un membre hors d'atteinte du bot), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
   utilisateur banni » (liste vide comprise) est une erreur : 500 `500000` « Failed to ban users » (statut
   supposé), rien n'est écrit. `banned_users` et `failed_users` suivent l'ordre de la requête.
 - `PUT` d'un utilisateur inconnu : 404 `10013` ; `GET` et `DELETE` d'un utilisateur inconnu : 404 `10026`. Ban du
-  bot ou du propriétaire : 403 `50013`, sans calcul de permissions (UR-027).
+  propriétaire ou du bot : 403 `50013` pour **tout** appelant (UR-027) ; le ban du bot n'est pas modélisé, il
+  laisserait derrière lui son rôle géré et l'installation.
 
 ## Invitations
 
@@ -941,17 +959,19 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 
 Validateurs : `WebhookResourceValidators` (ressource et champs propres à un webhook entrant) et `WebhookValidators`
 (routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations : `FakeDiscordState.Webhooks.cs`
-([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent `RouteScope.Channel()` (accès avant
-le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations ; les routes `/webhooks/…` n'en
-ont pas. Les refus du tableau sont à confirmer (UR-186) là où aucune source ne les établit.
+([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent une portée de salon (accès avant
+le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations, les trois avec
+`MANAGE_WEBHOOKS` (« Permissions ») ; les routes `/webhooks/…` n'ont pas de portée. Les refus du tableau sont à
+confirmer (UR-186) là où aucune source ne les établit.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
-| `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
-| `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) |
-| `GET`/`DELETE /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
-| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; salon visé : `10003` (inconnu ou d'une autre guilde), `50001`, `50003`, `50024`, `30007` |
+| `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès et `50013` (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
+| `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50013` ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
+| `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) ; `50013` |
+| `GET /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
+| `DELETE /webhooks/{webhook_id}` | ID | `10015` ; `50001` ; `50013` |
+| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024`, `10003` (d'une autre guilde), `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
 | `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media ⇒ `NotSupportedException` (aucun fil avant M4-REST-01) |
@@ -1310,21 +1330,22 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 
 Validateurs : `ReactionValidators` (`Routes/Reactions/`). Opérations : `FakeDiscordState.Reactions.cs`
 ([`state.md`](state.md), « Messages, pins et réactions »). Les routes de réactions déclarent la portée du
-salon.
+salon. Leurs permissions sont dans « Permissions » ; leur rang est dit ci-dessous.
 
 ### Ordre
 
 1. Les ID du chemin (**un** `50035`), puis, pour un chemin valide, la query (`type`, `after`, `limit` :
    `ReactionValidators.ReadWindow`, **un** `50035`) (pas 2 bis a).
-2. Le salon et l'accès : `10003`, `50001` (portée).
+2. Le salon, l'accès et la permission de la route : `10003`, `50001`, `50013` (portée, puis l'opération d'état).
 3. Le message : `10008`, par l'opération d'état.
 4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état
    (`ReactionEmoji?`, `null` quand le segment n'est pas un emoji), qui rend `StateFailureKind.UnknownEmoji`
    avant tout contrôle de l'utilisateur ou de la limite des 20.
-5. Au `PUT` seulement, et seulement si le message n'a pas encore de réaction avec cet emoji : un `name:id` qui
-   n'existe pas, ou que le bot ne peut pas utiliser, rend le même `StateFailureKind.UnknownEmoji`, avant la
-   limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET` et les `DELETE`
-   ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
+5. Au `PUT` seulement, et seulement si le message n'a pas encore de réaction avec cet emoji, dans l'ordre : un
+   `name:id` qui n'existe pas, ou que le bot ne peut pas utiliser, rend le même `StateFailureKind.UnknownEmoji` ;
+   puis `ADD_REACTIONS` et, pour l'emoji d'une autre guilde que celle du salon, `USE_EXTERNAL_EMOJIS`
+   (`50013`) ; puis la limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET`
+   et les `DELETE` ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
 
 L'ordre message puis emoji est observé sur les cinq routes qui nomment un emoji (UR-014). La phase 1 ne jugeant
 plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une requête dont l'emoji n'en
@@ -1384,15 +1405,152 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
 | salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
+## Fils — à implémenter (M4-REST-01A à 01D, 01F)
+
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). Rien n'est livré ; chaque lot récrit ici ce qu'il livre.
+Modèle, opérations et faits : [`state.md`](state.md), « Fils — à implémenter ». Fichiers attendus :
+`Rest/Routes/Threads/` (`ThreadRoutes`, `ThreadValidators`, `ThreadWire`) ; le `PATCH` et le `DELETE` d'un fil restent
+dans `Routes/Channels/`.
+
+### Routes, corps et permissions
+
+Toutes ont une portée de salon (`RouteScope.Channel`, avant le corps : E1), sauf la liste active, portée de guilde avec
+le profil de `GET /guilds/{guild_id}/channels`. « Déclarée » et « Dans l'opération » ont le sens de la section
+« Permissions » ; une liaison nouvelle déclare sa permission dès son lot (ADR 0019, § 2), sans passer par la liste
+transitoire de la garde. « — » en « Déclarée » s'écrit `RoutePermissions.None`.
+
+**Une valeur par liaison.** `RouteScope.Permissions` est une valeur unique, et `POST /channels/{channel_id}/threads` est
+une seule liaison pour trois fils (public, privé, post) dans des salons de même schéma `Guild` : elle déclare
+`RoutePermissions.None`, et `CreateThread` juge la permission. Son `50013` **suit donc le corps**, quand celui d'une
+permission déclarée le précède (H1) : T34.
+
+**Permission par schéma (01A).** Ni 05A ni 05C ne l'ont : `RouteScope.Channel` gagne `threadPermissions`
+(`RequiredPermissions?`, par défaut la valeur de `permissions`), ce que la route exige quand le salon résolu est de
+schéma `Thread` ; `ResolveChannelScope` choisit selon le schéma, après l'accès. Deux liaisons s'en servent, après 05C,
+qui leur donne `MANAGE_CHANNELS` : `DELETE /channels/{channel_id}` (fil : `MANAGE_THREADS`) et `PATCH
+/channels/{channel_id}` (fil : `None`, jugé champ par champ). Entre 01A et 01C, le `PATCH` d'un fil lève
+`NotSupportedException`, comme `thread_name` avant 01F.
+
+**`null` vaut absent** pour tout champ du `PATCH` d'un fil et tout champ facultatif des trois corps de création (la spec
+les dit tous nullables) : un `null` ne change rien, ne demande aucune permission et prend la valeur par défaut.
+
+| Lot | Route | Corps et query (phase 1) | Déclarée | Dans l'opération |
+| --- | --- | --- | --- | --- |
+| 01A | `POST /channels/{channel_id}/messages/{message_id}/threads` | `name` requis, 1-100 ; `auto_archive_duration` ∈ {60, 1440, 4320, 10080} ; `rate_limit_per_user` 0-21600 | `CREATE_PUBLIC_THREADS` | `10008`, `50068` (T8), `160004` (T4) ; 201 : le fil, avec `member` |
+| 01A | `POST /channels/{channel_id}/threads`, parent texte ou annonces | les mêmes, `type` (énumération des salons), `invitable` booléen | — | `type` 12 : `CREATE_PRIVATE_THREADS`, sinon `CREATE_PUBLIC_THREADS` ; `type` hors du parent : 400 `50035` `type` `BASE_TYPE_CHOICES`, « (11, 12) » ou « (10,) » (T6) |
+| 01D | la même, parent forum ou media (`ChannelScope.IsForumLike`) | JSON ou multipart ; `name`, `message` requis ; `message` lu par `MessageFormReaders.TryReadBody`, comme un envoi ; `applied_tags` 5 IDs au plus | — (même liaison) | `SEND_MESSAGES` dans le forum, sinon 403 `50013`, après le corps (T34) ; tags : `10087`, `40067`, `50013` (T25) ; 201 : le fil, `member` et `message` |
+| 01A | `GET /channels/{channel_id}` d'un fil | — | — | le fil, avec `member` si le bot en est membre |
+| 01A | `DELETE /channels/{channel_id}` d'un fil | — | `MANAGE_THREADS` (`threadPermissions`) | 200 : le fil tel qu'il était |
+| 01B | `PUT …/thread-members/@me` | — | — | fil privé non vu : déjà 403 `50001` à la portée ; `30033` ; 204 |
+| 01B | `PUT …/thread-members/{user_id}` | — | `SEND_MESSAGES` (lue `SEND_MESSAGES_IN_THREADS`) | `10013`, `10007` (T12) ; fil verrouillé sans `MANAGE_THREADS` : `160005` ; fil privé non `invitable`, bot ni créateur ni `MANAGE_THREADS` : 403 `50013` (T13) ; `30033` ; 204 ; un ajout réel crée un message de type 1 dans le fil (T31) |
+| 01B | `DELETE …/thread-members/@me` | — | — | 204, membre ou non (T12) |
+| 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013` ; 204, membre ou non (T12) ; un retrait réel crée un message de type 2 dans le fil (T31) |
+| 01B | `GET …/thread-members/{user_id}` | `with_member` booléen | — | non membre du fil : 404 `10007` (T12) |
+| 01B | `GET …/thread-members` | `with_member` ; `after` Snowflake ; `limit` 1-100 | — | par ID d'utilisateur croissant ; `limit` par défaut 100 (T14) |
+| 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | `None` (`threadPermissions`, déclaré dès 01A) | ci-dessous |
+| 01C | `GET /guilds/{guild_id}/threads/active` | — | — | `{threads, members}` ; fils actifs vus, ID décroissant |
+| 01C | `GET …/threads/archived/public` | `before` date ISO 8601 (`TryReadDateTime` ; sans fuseau : UTC, c'est ce qu'écrit NetCord) ; `limit` 2-100 (spec) | `READ_MESSAGE_HISTORY` | `50024` hors texte, annonces, forum, media ; `{threads, members, has_more}` ; `archive_timestamp` décroissant, unique par parent et à la seconde (T23, T35) |
+| 01C | `GET …/threads/archived/private` | les mêmes | `READ_MESSAGE_HISTORY` et `MANAGE_THREADS` | les mêmes |
+| — | `GET …/users/@me/threads/archived/private`, `GET …/threads/search` | — | — | ➖ : NetCord ne les appelle pas (`GetJoinedPrivateArchivedGuildThreadsAsync` vise `…/threads/archived/private` avec un `before` Snowflake, que la phase 1 refuse) |
+
+Un parent qui n'est ni texte, ni annonces, ni forum, ni media répond 400 `50024` aux deux `POST` ; un fil comme parent
+aussi. Le corps d'un fil sans message envoyé à un forum échoue en phase 1 sur `message` (`BASE_TYPE_REQUIRED`).
+
+**Objet fil** (`ThreadResponse`, `ThreadWire`) : `id`, `type`, `guild_id`, `parent_id`, `owner_id`, `name`,
+`last_message_id`, `last_pin_timestamp` (règle des salons), `rate_limit_per_user`, `flags`, `message_count`,
+`member_count` (50 au plus), `total_message_sent`, `thread_metadata` (`archived`, `archive_timestamp`,
+`auto_archive_duration`, `locked`, `create_timestamp`, et `invitable` pour le type 12), `applied_tags` (fil d'un forum
+ou d'un media seulement), `member` quand la route le dit. Un membre de fil : `id` (le fil), `user_id`,
+`join_timestamp`, `flags` (0), et `member` (objet membre de guilde) sous `with_member=true`.
+
+### `PATCH` d'un fil (01C)
+
+Phase 1, schéma `Thread` (`UpdateThreadRequestPartial`) : `name` 1-100, `archived`, `locked`, `invitable` booléens,
+`auto_archive_duration` (énumération), `rate_limit_per_user` 0-21600, `flags` entier, `applied_tags` 5 IDs au plus. Les
+autres clés, `type` compris, sont ignorées. Phase 2, dans l'opération, pour l'appelant `Bot` :
+
+1. `10003`, `50001` (fil non vu) ;
+2. fil verrouillé, bot sans `MANAGE_THREADS` : 403 `160005`, quel que soit le corps (T17) ;
+3. permission par champ envoyé (non `null`), 403 `50013` (T18) :
+   - `locked`, `rate_limit_per_user` : `MANAGE_THREADS` (**documenté**, `threads.mdx`, « Editing & Deleting Threads ») ;
+   - `archived: false` sur un fil archivé : `SEND_MESSAGES_IN_THREADS` (**documenté**, même section) ;
+   - `name`, `archived: true`, `auto_archive_duration` : `SEND_MESSAGES_IN_THREADS`, et `MANAGE_THREADS` ou être le
+     créateur (**documenté**, même section) ;
+   - `invitable`, `flags` : `MANAGE_THREADS` (supposé : les docs ne nomment aucune permission) ;
+   - `applied_tags` : comme `name` (supposé : les docs ne disent que « tags » des fils verrouillés) ;
+4. fil archivé que le corps ne désarchive pas, et autre chose à changer : 400 `50083` (T18) ;
+5. `applied_tags` (fil d'un forum, ignoré ailleurs) : `10087`, `40067`, tag `moderated` ajouté sans `MANAGE_THREADS` ;
+6. `flags` : seul `PINNED` est lu, dans un fil de forum ; un autre fil déjà épinglé : 400 `30047` (T26).
+
+### Refus des messages d'un fil
+
+| Refus | Statut, code | Lot |
+| --- | --- | --- |
+| modifier un message, épingler, ajouter une réaction dans un fil archivé | 400 `50083` « Thread is archived » (T15) | 01C |
+| envoyer ou modifier dans un fil verrouillé, désarchiver par l'envoi un fil verrouillé, sans `MANAGE_THREADS` | 403 `160005` « Thread is locked » (T16, T17) | 01C |
+| supprimer un message, supprimer un lot, retirer une réaction dans un fil **archivé et verrouillé**, sans `MANAGE_THREADS` | refus documenté (`threads.mdx`, « Locked Threads ») ; 403 `160005` supposé, `50083` étant l'autre lecture (T30). Permis dans un fil verrouillé actif, et dans un fil archivé non verrouillé | 01C |
+| supprimer le message de départ (type 21) | 403 `50021` (observé, UR-023) ; un lot l'ignore (observé) | 01A |
+| épingler le message de départ, le modifier, y réagir | 400 `50021` : le statut du pin d'un message système est observé (UR-017), appliqué ici au type 21 et étendu à la modification et à la réaction (T2) | 01A |
+| second fil sur un message | 400 `160004` (T4) | 01A |
+| 1 001ᵉ membre | 400 `30033` (T12) | 01B |
+
+Les messages des codes sont ceux d'`opcodes-and-status-codes.mdx`, sauf `50083`, dont le libellé long des docs est
+remplacé par « Thread is archived » (T15).
+
+### Hypothèses
+
+Statut « hypothèse » sauf mention ; les points UR sont attribués par l'orchestrateur à partir du rapport de M4-ADR-20.
+Corriger une ligne change un ordre, une constante ou la traduction d'un refus, pas le modèle.
+
+| | Règle retenue |
+| --- | --- |
+| T1 | le message de départ (type 21) a l'ID du fil, l'auteur et l'instant du message d'origine, une référence vers lui et `referenced_message` ; il est le plus ancien message du fil. Son existence et le refus de sa suppression sont observés (UR-023) |
+| T2 | épingler le message de départ, le modifier ou y réagir ⇒ **400** `50021`, comme le pin d'un message système (400 observé, UR-017) ; seule la suppression répond 403 (observé, UR-023) |
+| T3 | message 18 dans le parent : pour un fil public créé sans message, avec l'ID du fil et `HAS_THREAD` ; pour un fil d'un message, seulement si ce message n'est plus le dernier du salon, avec un ID neuf (« an older message », seuil non documenté) |
+| T4 | `HAS_THREAD` reste après la suppression du fil, et un second fil sur le même message répond 400 `160004` même alors |
+| T5 | création : `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE` du créateur, `MESSAGE_UPDATE` du message d'origine, `MESSAGE_CREATE` du message 18 ou du premier message |
+| T6 | `type` absent : 12 en texte (documenté), 10 en annonces ; `type` hors du parent ⇒ 400 `50035` `BASE_TYPE_CHOICES` |
+| T7 | durée par défaut : `default_auto_archive_duration` du parent, sinon 1440 ; slowmode : `default_thread_rate_limit_per_user` du parent, sinon 0 |
+| T8 | seuls les messages de type 0, 19, 20 et 23 ouvrent un fil ; les autres ⇒ 400 `50068` |
+| T9 | l'auteur d'un message devient membre du fil (bot par REST, tiers par le seed), avec un `THREAD_MEMBERS_UPDATE` ; ni un webhook ni une réponse d'interaction n'ajoutent de membre ; une mention n'ajoute personne (écart connu : Discord ajoute les mentionnés) |
+| T10 | `message_count` et `total_message_sent` ne comptent ni le message de départ ni le premier message d'un post ; ils comptent les messages système du fil |
+| T11 | les quatre écritures de membres sur un fil archivé ⇒ 204, le fil reste archivé (`threads.mdx` ; `channel.mdx` dit encore « requires the thread is not archived », et `50083` cite « adding a user to the thread ») |
+| T12 | ajout : utilisateur inconnu ⇒ 404 `10013`, hors de la guilde ⇒ 404 `10007` ; `GET` d'un non-membre ⇒ 404 `10007` (les docs disent « 404 ») ; départ ou retrait d'un non-membre ⇒ 204 ; `30033` ⇒ 400 |
+| T13 | ajout sans pouvoir écrire dans le fil, ou dans un fil privé non `invitable` par un bot ni créateur ni `MANAGE_THREADS` ⇒ 403 `50013` |
+| T14 | liste des membres : ID d'utilisateur croissant, 100 par défaut, `after` et `limit` appliqués avec ou sans `with_member` ; la restriction à l'intent privilégié `GUILD_MEMBERS` de l'application n'est **pas** appliquée (code inconnu) |
+| T15 | fil archivé : modifier un message, épingler, ajouter une réaction ⇒ 400 `50083`, message « Thread is archived » ; retirer une réaction, saisir et supprimer sont acceptés sans désarchiver, **sauf** dans un fil aussi verrouillé (T30) |
+| T16 | envoyer dans un fil archivé le désarchive : `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE` (documentés, dans cet ordre), puis `THREAD_MEMBERS_UPDATE` de l'auteur, puis `MESSAGE_CREATE` ; fil archivé et verrouillé, bot sans `MANAGE_THREADS` ⇒ 403 `160005` (les docs ont retiré la clause, PAR-REST-12) |
+| T17 | fil actif verrouillé, bot sans `MANAGE_THREADS` : envoi, modification d'un message, nom, tags ⇒ 403 `160005` (refus documenté, code supposé) ; supprimer un message, ajouter et retirer une réaction y restent permis (documenté) |
+| T18 | `PATCH` d'un fil : refus de permission ⇒ 403 `50013` (statut et code supposés). Permissions **documentées** (`threads.mdx`, « Editing & Deleting Threads »), hors hypothèse : `locked` et `rate_limit_per_user` (`MANAGE_THREADS`), `archived: false` (`SEND_MESSAGES_IN_THREADS`), `name`, `archived: true` et `auto_archive_duration` (la même, et `MANAGE_THREADS` ou être le créateur). Permissions **supposées** : `MANAGE_THREADS` pour `invitable` et `flags` ; celles de `name` pour `applied_tags`. Changement sur un fil archivé sans `archived: false` ⇒ 400 `50083` ; tout `PATCH` accepté ⇒ `THREAD_UPDATE`, changement ou non (extrapolé d'UR-010) |
+| T19 | renommer un fil crée un message de type 4 dans le fil, après le `THREAD_UPDATE` |
+| T20 | archivage automatique : exactement `auto_archive_duration` après la dernière activité, `archive_timestamp` à l'échéance, mise à la seconde et croissante par parent comme tout archivage (T35) (Discord dit « after a period of inactivity », délai variable) |
+| T21 | suppression d'un fil : `THREAD_DELETE` seul, pas de `MESSAGE_UPDATE` du message d'origine ; suppression du parent : aucun `THREAD_DELETE` par fil |
+| T22 | un membre qui quitte la guilde sort de ses fils sans `THREAD_MEMBERS_UPDATE` |
+| T23 | liste active par ID décroissant (documenté), sans les fils non vus ; listes archivées par `archive_timestamp` décroissant (documenté) ; `limit` par défaut 50 ; `before` strict ; parent d'un autre type ⇒ 400 `50024` |
+| T24 | tags : nom de 1 à 20 (docs ; la spec dit 50), nom en double ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH`, la phase 1 le refusant avant l'opération (la spec dit `maxItems: 20`) ; `30048` « Maximum number of tags in a forum channel has been reached » existe et **n'est pas produit** : à sonder, c'est peut-être lui que Discord répond ; un tag retiré sort des fils sans `THREAD_UPDATE` |
+| T25 | post : tag inconnu ⇒ 400 `10087`, `REQUIRE_TAG` sans tag ⇒ 400 `40067`, tag `moderated` sans `MANAGE_THREADS` ⇒ 403 `50013` ; events `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_CREATE` ; supprimer le premier message garde le post |
+| T26 | second fil épinglé d'un forum ⇒ 400 `30047` ; archiver retire `PINNED` (documenté) |
+| T27 | webhook : `thread_id` désarchive même un fil verrouillé ; un message de webhook d'un fil lu, modifié ou supprimé sans `thread_id` ⇒ 404 `10008` ; `thread_name` crée un post dont `owner_id` est l'ID du webhook, sans membre, avec `applied_tags` du corps (documenté, `webhook.mdx`). Règles de tags d'un post de webhook : tag inconnu ⇒ 400 `10087` et `REQUIRE_TAG` sans tag ⇒ 400 `40067`, comme pour le bot ; un tag `moderated` est accepté et aucune permission n'est jugée (route à jeton) |
+| T28 | aucune interaction dans un fil archivé (documenté pour les commandes, étendu aux composants et aux modals) ; un followup vers un fil archivé depuis le désarchive |
+| T29 | fil privé non vu (bot ni membre ni `MANAGE_THREADS`) ⇒ 403 `50001` sur toutes ses routes, `PUT …/thread-members/@me` compris |
+| T30 | fil archivé **et** verrouillé, bot sans `MANAGE_THREADS` : supprimer un message, supprimer un lot, retirer une réaction ⇒ refusés (documenté, « Locked Threads »), par 403 `160005` (supposé ; `50083` est l'autre lecture) ; le lot est refusé en entier ; ajouter une réaction y répond déjà `50083` (T15), qui passe avant |
+| T31 | messages système 1 et 2 d'un ajout ou d'un retrait par un autre (documentés, « New Message Types ») : dans le fil, auteur l'appelant, `mentions` l'utilisateur visé, contenu vide ; `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE` ; comptés dans `message_count` et `total_message_sent`, `last_message_id` du fil ; activité qui repousse l'archivage d'un fil actif ; créés dans un fil archivé sans le désarchiver ; aucun pour qui entre ou sort de lui-même, ni pour un ajout ou un retrait sans effet |
+| T32 | bot ajouté à un fil qui existait : `THREAD_CREATE` (sans `newly_created`, avec `member`) **puis** `THREAD_MEMBERS_UPDATE` ; les deux events sont documentés, leur ordre non |
+| T33 | dans un fil, les permissions implicites d'un envoi (`MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES`, `EMBED_LINKS`) dépendent de `SEND_MESSAGES_IN_THREADS`, pas de `SEND_MESSAGES` (`permissions.mdx` ne parle que des salons texte) ; les valeurs **rendues** (`app_permissions`, `member.permissions`) sont celles du parent, inchangées |
+| T34 | `POST /channels/{channel_id}/threads` sans la permission du fil demandé (`CREATE_PUBLIC_THREADS`, `CREATE_PRIVATE_THREADS`, `SEND_MESSAGES` pour un post) ⇒ 403 `50013` **après** la validation du corps : la liaison est unique et ne déclare rien. Le rang réel, corps ou permission d'abord, n'est pas documenté |
+| T35 | `archive_timestamp` d'un archivage : tronqué à la seconde et strictement croissant par parent (au moins une seconde après le précédent ; il peut donc dépasser l'horloge, comme `pinned_at`, UR-018). Décision du fake, pour que la pagination de NetCord (`before` écrit à la seconde, sans fuseau) ne perde aucun fil ; Discord garde les millisecondes |
+
 ## Emojis et stickers
 
 Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Routes/Stickers/`
 (`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
-`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas jugées (M4-REST-05D).
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` des routes de guilde sont dans « Permissions » ; les routes
+d'application et `GET /stickers/{sticker_id}` n'en ont pas.
 
 **Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied,
 RouteScopeOrder.AfterValidation)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
-sans le bot ⇒ `50001`, puis l'état (`10014` ou `10060`, puis les limites) ; extrapolé (« Ordre de la portée sous
+sans le bot ⇒ `50001`, puis `CREATE_GUILD_EXPRESSIONS` à la création (`50013`), puis l'état (`10014` ou `10060`,
+puis la permission qui dépend du créateur, puis les limites) ; extrapolé (« Ordre de la portée sous
 `/guilds/{guild_id}` »). Les routes d'application, `GET /stickers/{sticker_id}` et
 `GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
 `50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
@@ -1407,7 +1565,8 @@ sans le bot ⇒ `50001`, puis l'état (`10014` ou `10060`, puis les limites) ; e
 | emoji d'application, nom déjà pris | `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this application. Applications can not have duplicate emoji names. » (état, à la création et au `PATCH`) |
 
 `animated` : type déclaré `gif`, ou WebP dont l'en-tête étendu porte le drapeau d'animation
-(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, pas aux `POST` ni aux `PATCH`.
+(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, si les permissions du bot le montrent
+(« Permissions »), pas aux `POST` ni aux `PATCH`.
 
 **Sticker.** `POST` lit un `multipart/form-data` (`RestMultipart`) : `name` et `tags` requis, `description`
 facultative, `file` requis. Un corps qui n'est pas multipart n'a aucun champ (`BASE_TYPE_REQUIRED` sur les
@@ -1421,7 +1580,8 @@ trois) ; un multipart illisible ⇒ `50109`. `PATCH` lit du JSON.
 | `file` | plus de 512 Kio : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 512.0 kb. » ; puis, sans autre erreur, un type de partie qui n'est ni `image/png`, ni `image/gif`, ni `application/json` ⇒ `50046` (`DiscordError.InvalidFileUploaded`) |
 
 L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`). Les routes de stickers
-écrivent toujours `user`. `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
+écrivent `user`, les deux lectures d'une guilde seulement si les permissions du bot le montrent
+(« Permissions »). `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
 `10061`.
 
 | Règle | Statut | Point |
@@ -1436,15 +1596,16 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 
 ## Permissions
 
-Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » de la table ci-dessous
-(accès au salon, liste des salons, rôle géré du bot, pins, saisie). Les autres sont **à implémenter** par le lot de leur
-ligne, qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
+Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
+salons, rôle géré du bot, pins, saisie), « 05B » (rôles, membres, bans, hiérarchie) et « 05D » (réactions, réglages de
+guilde, emojis, stickers, webhooks) de la table ci-dessous. Les autres sont **à implémenter** par le lot de leur ligne,
+qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une
 route ».
 
-Les deux refus livrés ont le corps ordinaire de Discord : `50001` « Missing Access » (`DiscordError.MissingAccess()`) et
-`50013` « Missing Permissions » (`StateFailureKind.MissingPermissions` et `ManagedRole`), en 403. `Fixture` n'est jamais
-jugé.
+Les deux refus ont le corps ordinaire de Discord : `50001` « Missing Access » (`DiscordError.MissingAccess()`) et
+`50013` « Missing Permissions » (`StateFailureKind.MissingPermissions` et `ManagedRole`, en 403 ;
+`RolePositionForbidden`, en 400). `Fixture` n'est jamais jugé.
 
 ### Place dans l'ordre d'une tentative
 
@@ -1468,7 +1629,7 @@ inconnu répond donc `50013` et non `10011` : c'est l'observé (UR-024, 4 : `[{c
 réponse à un ID inconnu cité avant un rôle hors d'atteinte (le fake : `10011`).
 
 **Statuts de `50013`.** 400 : la hiérarchie du lot de positions de rôles, seul refus de permission observé (UR-024, 4 ;
-`StateFailureKind.RolePositionForbidden`, fabrique `DiscordError.MissingPermissions(HttpStatusCode.BadRequest)`). 403 :
+`StateFailureKind.RolePositionForbidden`, fabrique `DiscordError.RolePositionForbidden()`). 403 :
 tout le reste, permission déclarée de ce même lot (`MANAGE_ROLES` absent) comprise ; documenté pour le seul timeout du
 propriétaire ou d'un administrateur (`guild.mdx`, « Modify Guild Member »), supposé ailleurs (H4).
 
@@ -1482,7 +1643,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | --- | --- | --- | --- |
 | 05A | toute route sous `/channels/{channel_id}` d'un salon de guilde | — | salon **accessible** (vu, et `CONNECT` ou bot connecté s'il est vocal ou stage), avec l'accès ⇒ 403 `50001` ([`state.md`](state.md), « Vu et accessible ») |
 | 05A | `GET /guilds/{guild_id}/channels` | — | salons **non vus** omis ; un salon vocal vu sans `CONNECT` est listé, comme la catégorie d'un enfant vu |
-| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5), sans autre permission jugée avant 05B |
+| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5). Jugé après `MANAGE_ROLES`, sauf pour `roles` du `PATCH` de membre, où il précède les permissions des champs |
 | 05A | `PUT`, `DELETE …/messages/pins/{message_id}` | `PIN_MESSAGES` | — |
 | 05A | `GET …/messages/pins` | — | sans `READ_MESSAGE_HISTORY` : page vide, 200 |
 | 05A | `POST …/typing` | `SEND_MESSAGES` (H3) | — |
@@ -1491,12 +1652,12 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05B | `DELETE …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
 | 05B | `PATCH …/roles` | `MANAGE_ROLES` (403) | par entrée, dans l'ordre : `@everyone` ignoré ; rôle inconnu ⇒ 404 `10011` ; rôle déplacé, puis position d'arrivée, sous le bot, sinon **400** `50013` (observé, UR-024, 4 ; « Exception » plus haut) |
 | 05B | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
-| 05B | `PATCH …/members/{user_id}` | — | par champ envoyé : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, dès 05A) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` (et `CONNECT` dans le salon d'arrivée) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5) |
+| 05B | `PATCH …/members/{user_id}` | — | par champ **envoyé**, qu'il change quelque chose ou non, dans cet ordre : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, jugé avant) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` et `CONNECT` jugés dans le salon d'arrivée, ou `MOVE_MEMBERS` dans la guilde pour une déconnexion ou un salon qui n'est pas un salon vocal de la guilde (refusé ensuite) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout, levée comprise (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5). Le bot renommé par `…/members/{son ID}` est refusé par la hiérarchie : c'est `…/members/@me` qui le permet |
 | 05B | `PUT …/members/{user_id}` | `CREATE_INSTANT_INVITE` (H19) | permissions par champ (`nick`, `roles`, `mute`, `deaf`) **non jugées** : le fake n'accepte aucun jeton et la route s'arrête à 403 `50025` ; leur rang par rapport à ce refus n'est pas documenté |
 | 05B | `PATCH …/members/@me` | — | `nick` : `CHANGE_NICKNAME` |
 | 05B | `DELETE …/members/{user_id}` | `KICK_MEMBERS` | membre sous le bot |
 | 05B | `GET …/bans`, `GET …/bans/{user_id}` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` | — |
-| 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang |
+| 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang ; propriétaire et bot refusés pour tout appelant |
 | 05B | `DELETE …/bans/{user_id}` | `BAN_MEMBERS` | — |
 | 05B | `POST …/bulk-ban` | `BAN_MEMBERS` et `MANAGE_GUILD` | membre hors d'atteinte ⇒ `failed_users` |
 | 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, puis les bits (« Overwrites, mentions… », plus bas) |
@@ -1508,12 +1669,14 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `PATCH /guilds/{guild_id}` | `MANAGE_GUILD` | — |
 | 05D | `POST …/emojis`, `POST …/stickers` | `CREATE_GUILD_EXPRESSIONS` | — |
 | 05D | `PATCH`, `DELETE …/emojis/{emoji_id}`, `…/stickers/{sticker_id}` | — | créé par le bot : `CREATE_GUILD_EXPRESSIONS` ou `MANAGE_GUILD_EXPRESSIONS` ; sinon `MANAGE_GUILD_EXPRESSIONS` |
-| 05D | `GET` d'emojis et de stickers | — | `user` rendu selon les mêmes permissions (docs) |
-| 05D | `PUT …/reactions/{emoji_name}/@me` | `READ_MESSAGE_HISTORY` | `ADD_REACTIONS` si personne n'a encore réagi avec cet emoji |
-| 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — |
+| 05D | `GET …/emojis`, `GET …/stickers`, `GET …/stickers/{sticker_id}` | — | jamais de refus : sans `CREATE_GUILD_EXPRESSIONS` ni `MANAGE_GUILD_EXPRESSIONS`, `user` est omis, créateur compris (`emoji.mdx`, `sticker.mdx`) |
+| 05D | `GET …/emojis/{emoji_id}` | — | jamais de refus : `user` rendu avec `MANAGE_GUILD_EXPRESSIONS`, ou avec `CREATE_GUILD_EXPRESSIONS` pour un emoji créé par le bot (`emoji.mdx`, « Get Guild Emoji ») |
+| 05D | `PUT …/reactions/{emoji_name}/@me` | `READ_MESSAGE_HISTORY` | si personne n'a encore réagi avec cet emoji, après sa recherche (`10014`) : `ADD_REACTIONS`, puis `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde que celle du salon (jamais pour un emoji d'application) ; rejoindre une réaction n'exige ni l'un ni l'autre |
+| 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — ; `{user_id}` égal à l'ID du bot l'exige aussi à la portée, `…/@me` non |
+| 05D | `GET …/reactions/{emoji_name}` | `RoutePermissions.None` | — |
 | 05D | `GET`, `POST /channels/{channel_id}/webhooks` ; `GET /guilds/{guild_id}/webhooks` | `MANAGE_WEBHOOKS` (dans le salon ; dans la guilde pour la liste de guilde) | — |
 | 05D | `PATCH`, `DELETE /webhooks/{webhook_id}` | sans portée | après `10015` et l'accès à la guilde du webhook : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013` (H20) ; `PATCH` avec `channel_id` : aussi dans le salon d'arrivée, après ses refus d'accès (H20) |
-| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake |
+| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
 Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
@@ -1580,7 +1743,28 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H17 | le bit `MANAGE_ROLES` d'un overwrite, accordé ou refusé, est réservé à `ADMINISTRATOR` et au propriétaire (documenté : `guild.mdx`, « Create Guild Channel » ; `change-log.mdx`, 2021-01-22, pour toute écriture d'overwrite), sauf au bot qui a déjà un overwrite `MANAGE_ROLES` dans le salon (HO3) ; hypothèses : le refus est un 403 `50013`, et un `MANAGE_ROLES` **refusé** est jugé comme un accordé |
 | H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
 | H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
-| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang) |
+| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang). `VIEW_CHANNEL` est exigé aussi (`change-log.mdx`, 2022-07-13, qui ne donne pas de code) : sans lui, aucune permission ne s'applique dans le salon et la réponse est le même `50013`, non `50001` (UR-200) |
+
+Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-200, avec les deux points de
+`VIEW_CHANNEL` des webhooks ci-dessus) :
+
+- une première réaction avec l'emoji d'une autre guilde sans `USE_EXTERNAL_EMOJIS` ⇒ 403 `50013` ; rejoindre une
+  réaction externe n'exige rien ;
+- un emoji réservé à des rôles que le bot n'a pas est inutilisable (400 `10014`, comme un emoji inaccessible),
+  `ADMINISTRATOR` ne les remplace pas et `@everyone` dans la liste l'ouvre à tous les membres ;
+- un salon de guilde qui refuse `MANAGE_WEBHOOKS` répond `50013` avant le `50024` d'une catégorie.
+
+Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
+
+- chaque champ **envoyé** d'un `PATCH` de membre exige sa permission, même sans changement ;
+- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans la guilde ; un déplacement exige aussi
+  `CONNECT` dans le salon d'arrivée ;
+- lever un timeout demande la même hiérarchie que le poser ; le pseudo d'un membre supérieur ou égal est refusé, le bot
+  visé par son ID compris ;
+- un rôle trop haut donné ou retiré est refusé même quand rien ne changerait ;
+- le ban d'un membre supérieur ou égal est refusé, et le met dans `failed_users` d'un `bulk-ban` ;
+- dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
+  aussi.
 
 ## Observé, extrapolé, à confirmer
 
@@ -1640,5 +1824,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05B à 05D | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` ; 05D : webhooks compris |
+| M4-REST-05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
+| M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |

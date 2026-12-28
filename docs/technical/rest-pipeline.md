@@ -258,8 +258,8 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 
 ### Permission d'une route
 
-Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré (M4-REST-05A) : le mécanisme, l'accès au salon
-et les routes qui déclarent. Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
+(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
 hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
 
 - **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
@@ -268,13 +268,13 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Une liaison qui n'exige rien à la portée écrit
   `RoutePermissions.None` : celle qui n'exige rien du tout, et celle dont les droits se jugent dans l'opération
   (`PATCH …/members/{user_id}`, `PATCH /guilds/{guild_id}/channels`, où ils se jugent par entrée).
-- **Transition (jusqu'à 05D).** `null`, la valeur par défaut, veut dire « permissions pas encore livrées ». Une liaison
+- **Transition (tant qu'un lot reste à livrer).** `null`, la valeur par défaut, veut dire « permissions pas encore livrées ». Une liaison
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
   `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (`M4-REST-05B`, `05C`, `05D`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
-  lot (`PATCH …/members/{user_id}` : 05B ; `PATCH /guilds/{guild_id}/channels` : 05C ; `GET`, `PATCH` et `DELETE`
-  d'emojis et de stickers : 05D). Chaque lot retire ses lignes en déclarant. La garde échoue pour une liaison qui ne
+  (`M4-REST-05C`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
+  lot (`PATCH /guilds/{guild_id}/channels` : 05C). Chaque lot retire ses lignes en déclarant. La garde échoue pour une
+  liaison qui ne
   déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
   le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
   sur toute route de salon.
@@ -286,7 +286,9 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   `roles` est envoyé, `MANAGE_MESSAGES` pour le message d'autrui, hiérarchie) est jugée par l'opération d'état, au
   rang 7. Une route **sans portée** n'a rien à déclarer : les commandes de guilde et les routes à jeton ne demandent
   aucune permission au bot ; `PATCH` et `DELETE /webhooks/{webhook_id}` jugent `MANAGE_WEBHOOKS` dans leur opération
-  d'état (05D), hors de la table transitoire, qui ne suit que les liaisons à portée.
+  d'état (`ResolveManagedWebhookUnderLock`), hors de la table transitoire, qui ne suit que les liaisons à portée.
+  Une lecture peut aussi ne rien refuser et **masquer** un champ : l'opération marque le snapshot (`CreatorHidden`
+  des emojis et stickers) et le `…Wire` l'omet ; `Rest/` ne lit toujours aucun bit.
 - **Seconde résolution.** L'opération d'état rejuge l'accès à la guilde, l'accès au salon et la permission sous son
   verrou : entre les deux, un rôle ou un overwrite peut changer (autre client, effet `Delay`).
 - **Gardes** (`RouteScopeArchitectureTests`) : toute liaison à portée déclare ses permissions ou figure dans la table
@@ -294,9 +296,14 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   `permissions.mdx` et la page de la ressource), et une ligne qui déroge le dit ; aucune source de `Rest/` ne lit de bit
   de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et `PermissionsUnderLock`).
 - **Routes qui exigent une permission** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle
-  rend une page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération) et saisie (`SEND_MESSAGES`, hypothèse). Tests
-  dans `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon (`50001`), filtre de
-  `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay`.
+  rend une page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération), saisie (`SEND_MESSAGES`, hypothèse),
+  réactions (`PUT` : `READ_MESSAGE_HISTORY` ; les trois retraits autres que `…/@me` : `MANAGE_MESSAGES`), réglages de
+  guilde (`MANAGE_GUILD`), création d'emoji et de sticker (`CREATE_GUILD_EXPRESSIONS`) et routes de webhooks à portée
+  (`MANAGE_WEBHOOKS`), rôles et rôles d'un membre (`MANAGE_ROLES`), ajout d'un membre (`CREATE_INSTANT_INVITE`,
+  hypothèse), expulsion (`KICK_MEMBERS`), lecture des bans (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`), ban et déban
+  (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`). Tests dans `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon
+  (`50001`), filtre de `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
+  `*PermissionTests.cs` par famille.
 
 ## Interception
 

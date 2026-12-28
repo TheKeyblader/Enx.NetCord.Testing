@@ -412,6 +412,8 @@ public sealed class SeededGuild
 
     /// <summary>Sets the permission overwrites of a command in this guild, as an administrator would, replacing the previous ones.</summary>
     /// <remarks>
+    /// They decide who can invoke the command, and in which channels: an interaction request for a command they hide from the invoking
+    /// user is refused (see <see cref="FakeDiscordInteractions.SlashCommand"/>). The owner and the administrators can always invoke it.
     /// An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
     /// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).
     /// The list is copied at the call and reads return it in the given order. No REST request is recorded and no ID is allocated;

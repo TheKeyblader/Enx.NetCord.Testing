@@ -290,9 +290,10 @@ internal static class MessageComponents
     /// its <c>type</c>, <c>id</c>, <c>style</c>, <c>min_values</c>, <c>max_values</c> and other integers as integers, whatever the spelling the form
     /// validation accepted, its booleans (<c>disabled</c>, <c>spoiler</c>, <c>divider</c>, <c>required</c>, the <c>default</c> of an option or a
     /// checkbox) as booleans likewise, and the default <c>min_values</c> and <c>max_values</c> of a select menu that leaves them out or sends
-    /// <see langword="null"/>. A <see langword="null"/> <c>disabled</c> or option <c>default</c>, which no response schema allows, is left out. Also
-    /// rewritten: the <c>channel_types</c> of a channel select, the media items and the fields a Components V2 type must have. Every other property
-    /// that is kept is written as sent.
+    /// <see langword="null"/>. Its snowflakes (<c>sku_id</c>, the <c>id</c> of an emoji and of a default value) are strings, whereas NetCord sends
+    /// numbers, and an emoji keeps only its <c>id</c> and <c>name</c>. A <see langword="null"/> <c>disabled</c>, option <c>default</c> or
+    /// <c>sku_id</c>, which no response schema allows, is left out. Also rewritten: the <c>channel_types</c> of a channel select, the media items
+    /// and the fields a Components V2 type must have. Every other property that is kept is written as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
     /// <param name="keepAllFields">
@@ -615,6 +616,33 @@ internal static class MessageComponents
                 continue;
             }
 
+            // The snowflakes of a component are answered as strings, whereas NetCord sends its ulongs as numbers; a null sku_id, which no
+            // response schema allows, is left out.
+            if (type == Button && property.NameEquals("sku_id"))
+            {
+                if (property.Value.ValueKind != JsonValueKind.Null)
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteSnowflake(writer, property.Value);
+                }
+
+                continue;
+            }
+
+            if (type == Button && property.NameEquals("emoji"))
+            {
+                writer.WritePropertyName(property.Name);
+                WriteEmojiRequest(writer, property.Value);
+                continue;
+            }
+
+            if (IsSelect(type) && property.NameEquals("default_values") && property.Value.ValueKind == JsonValueKind.Array)
+            {
+                writer.WritePropertyName(property.Name);
+                WriteDefaultValues(writer, property.Value);
+                continue;
+            }
+
             if (property.NameEquals("options") && property.Value.ValueKind == JsonValueKind.Array)
             {
                 writer.WritePropertyName("options");
@@ -704,7 +732,84 @@ internal static class MessageComponents
         bool IsSent(string name) => element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
     }
 
-    // The options of a string select, a radio group or a checkbox group: their default as a boolean, left out when null, the rest as sent.
+    // A snowflake as Discord answers it, a string, whichever spelling the form validation accepted; anything else as sent.
+    private static void WriteSnowflake(Utf8JsonWriter writer, JsonElement value)
+    {
+        if (TryReadSnowflake(value, out var id))
+        {
+            writer.WriteStringValue(id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            value.WriteTo(writer);
+        }
+    }
+
+    // The emoji of a request: only its id and its name are kept, when they are not null; animated is the fake's to say (CompleteEmojis).
+    private static void WriteEmojiRequest(Utf8JsonWriter writer, JsonElement emoji)
+    {
+        if (emoji.ValueKind != JsonValueKind.Object)
+        {
+            emoji.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var property in emoji.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            if (property.NameEquals("id"))
+            {
+                writer.WritePropertyName(property.Name);
+                WriteSnowflake(writer, property.Value);
+            }
+            else if (property.NameEquals("name"))
+            {
+                property.WriteTo(writer);
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    // The default_values of an entity select: their id as a string, the rest as sent.
+    private static void WriteDefaultValues(Utf8JsonWriter writer, JsonElement defaults)
+    {
+        writer.WriteStartArray();
+        foreach (var value in defaults.EnumerateArray())
+        {
+            if (value.ValueKind != JsonValueKind.Object)
+            {
+                value.WriteTo(writer);
+                continue;
+            }
+
+            writer.WriteStartObject();
+            foreach (var property in value.EnumerateObject())
+            {
+                if (property.NameEquals("id"))
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteSnowflake(writer, property.Value);
+                }
+                else
+                {
+                    property.WriteTo(writer);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    // The options of a string select, a radio group or a checkbox group: their default as a boolean, left out when null, their emoji as
+    // WriteEmojiRequest keeps it, the rest as sent.
     private static void WriteOptions(Utf8JsonWriter writer, JsonElement options)
     {
         writer.WriteStartArray();
@@ -719,7 +824,12 @@ internal static class MessageComponents
             writer.WriteStartObject();
             foreach (var property in option.EnumerateObject())
             {
-                if (!property.NameEquals("default"))
+                if (property.NameEquals("emoji"))
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteEmojiRequest(writer, property.Value);
+                }
+                else if (!property.NameEquals("default"))
                 {
                     property.WriteTo(writer);
                 }
@@ -733,6 +843,120 @@ internal static class MessageComponents
         }
 
         writer.WriteEndArray();
+    }
+
+    /// <summary>
+    /// Whether a component array holds a custom emoji, on a button or an option: what <see cref="CompleteEmojis"/> completes.
+    /// </summary>
+    /// <param name="components">The normalized array.</param>
+    /// <returns><see langword="true"/> when an <c>emoji</c> object has an <c>id</c>.</returns>
+    internal static bool HasCustomEmoji(JsonElement components) =>
+        components.ValueKind switch
+        {
+            JsonValueKind.Array => components.EnumerateArray().Any(HasCustomEmoji),
+            JsonValueKind.Object => components
+                .EnumerateObject()
+                .Any(property => property.NameEquals("emoji") ? IsCustomEmoji(property.Value) : HasCustomEmoji(property.Value)),
+            _ => false,
+        };
+
+    /// <summary>
+    /// Completes every custom emoji as Discord answers it (<c>ComponentEmojiResponse</c>): a <c>name</c>, which the schema requires, is the one
+    /// the request sent, else the one of the emoji the fake has, else empty (an ID the fake does not have is accepted; hypothesis, UR-196);
+    /// <c>animated</c> is written for an emoji the fake has and that is animated. The other emojis are written as they are.
+    /// </summary>
+    /// <param name="components">The normalized components, whose emojis hold only an <c>id</c> and a <c>name</c>.</param>
+    /// <param name="find">Gives the name of an emoji and whether it is animated, or <see langword="null"/> for an unknown ID.</param>
+    /// <returns>A detached copy.</returns>
+    internal static JsonElement CompleteEmojis(JsonElement components, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        ArgumentNullException.ThrowIfNull(find);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteCompletedEmojis(writer, components, find);
+        }
+
+        return Parse(buffer.WrittenSpan);
+    }
+
+    private static bool IsCustomEmoji(JsonElement emoji) => emoji.ValueKind == JsonValueKind.Object && emoji.TryGetProperty("id", out _);
+
+    private static void WriteCompletedEmojis(Utf8JsonWriter writer, JsonElement element, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStartArray();
+            foreach (var item in element.EnumerateArray())
+            {
+                WriteCompletedEmojis(writer, item, find);
+            }
+
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            element.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var property in element.EnumerateObject())
+        {
+            writer.WritePropertyName(property.Name);
+            if (property.NameEquals("emoji") && IsCustomEmoji(property.Value))
+            {
+                WriteCompletedEmoji(writer, property.Value, find);
+            }
+            else
+            {
+                WriteCompletedEmojis(writer, property.Value, find);
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteCompletedEmoji(Utf8JsonWriter writer, JsonElement emoji, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        var known = TryReadSnowflake(emoji.GetProperty("id"), out var id) ? find(id) : null;
+
+        writer.WriteStartObject();
+        foreach (var property in emoji.EnumerateObject())
+        {
+            property.WriteTo(writer);
+        }
+
+        if (!emoji.TryGetProperty("name", out _))
+        {
+            writer.WriteString("name", known?.Name ?? string.Empty);
+        }
+
+        if (known is { Animated: true })
+        {
+            writer.WriteBoolean("animated", true);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    // A snowflake sent as a string or as a number, the two spellings the form validation accepts.
+    private static bool TryReadSnowflake(JsonElement value, out ulong result)
+    {
+        result = 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => ulong.TryParse(
+                value.GetString(),
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out result
+            ),
+            JsonValueKind.Number => value.TryGetUInt64(out result),
+            _ => false,
+        };
     }
 
     /// <summary>Whether a component array holds a component that carries an unfurled media item (thumbnail, media gallery, file).</summary>

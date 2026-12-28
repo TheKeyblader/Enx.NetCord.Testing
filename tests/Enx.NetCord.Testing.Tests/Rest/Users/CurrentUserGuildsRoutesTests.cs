@@ -142,7 +142,7 @@ public sealed class CurrentUserGuildsRoutesTests
         var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var moderators = guild.Role("Moderators", options: new() { Permissions = (Permissions)(1UL << 40) });
         using var rest = discord.CreateRestClient();
-        await rest.AddGuildUserRoleAsync(guild.Id, discord.ApplicationId, moderators, cancellationToken: Ct);
+        guild.SetMemberRoles(discord.ApplicationId, [moderators]);
 
         var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
 

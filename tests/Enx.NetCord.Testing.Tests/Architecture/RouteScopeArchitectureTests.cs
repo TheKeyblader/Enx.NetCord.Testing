@@ -50,8 +50,60 @@ public sealed class RouteScopeArchitectureTests
         ["GET /guilds/{guild_id}/members/{user_id}"] = RoutePermissions.None,
         ["GET /guilds/{guild_id}/roles"] = RoutePermissions.None,
         ["GET /guilds/{guild_id}/roles/{role_id}"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/roles"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PATCH /guilds/{guild_id}/roles"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PATCH /guilds/{guild_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["DELETE /guilds/{guild_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        // Permissions by field, judged by the operation.
+        ["PATCH /guilds/{guild_id}/members/@me"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/members/{user_id}"] = RoutePermissions.None,
+        // Hypothesis: the place of the refusal of this route, which no token ever passes (ADR 0019).
+        ["PUT /guilds/{guild_id}/members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),
+        ["DELETE /guilds/{guild_id}/members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.KickUsers),
+        ["GET /guilds/{guild_id}/bans"] = RequiredPermissions.Any(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ViewAuditLog
+        ),
+        ["GET /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.Any(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ViewAuditLog
+        ),
+        ["PUT /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.BanUsers),
+        ["DELETE /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.BanUsers),
+        ["POST /guilds/{guild_id}/bulk-ban"] = RequiredPermissions.All(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ManageGuild
+        ),
         ["GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RoutePermissions.None,
+        // ADD_REACTIONS and USE_EXTERNAL_EMOJIS, for a first reaction only, are judged by the operation (message.mdx).
+        ["PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ReadMessageHistory
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["PATCH /guilds/{guild_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        // Reading emojis and stickers requires nothing (the creator is hidden instead); changing and deleting one depend on who created
+        // it, judged by the operation (emoji.mdx, sticker.mdx).
+        ["GET /guilds/{guild_id}/emojis"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/emojis"] = RequiredPermissions.All(global::NetCord.Permissions.CreateGuildExpressions),
+        ["GET /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["DELETE /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/stickers"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/stickers"] = RequiredPermissions.All(global::NetCord.Permissions.CreateGuildExpressions),
+        ["GET /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["DELETE /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        ["POST /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        ["GET /guilds/{guild_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
         // Group DM only: a private channel has no permission.
         ["PUT /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
@@ -69,43 +121,10 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
     {
-        ["GET /guilds/{guild_id}/bans"] = "M4-REST-05B",
-        ["GET /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["POST /guilds/{guild_id}/bulk-ban"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/members/@me"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["POST /guilds/{guild_id}/roles"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/roles"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
         ["PATCH /channels/{channel_id}"] = "M4-REST-05C",
         ["DELETE /channels/{channel_id}"] = "M4-REST-05C",
         ["POST /guilds/{guild_id}/channels"] = "M4-REST-05C",
         ["PATCH /guilds/{guild_id}/channels"] = "M4-REST-05C",
-        ["PATCH /guilds/{guild_id}"] = "M4-REST-05D",
-        ["GET /guilds/{guild_id}/emojis"] = "M4-REST-05D",
-        ["POST /guilds/{guild_id}/emojis"] = "M4-REST-05D",
-        ["GET /guilds/{guild_id}/emojis/{emoji_id}"] = "M4-REST-05D",
-        ["PATCH /guilds/{guild_id}/emojis/{emoji_id}"] = "M4-REST-05D",
-        ["DELETE /guilds/{guild_id}/emojis/{emoji_id}"] = "M4-REST-05D",
-        ["GET /guilds/{guild_id}/stickers"] = "M4-REST-05D",
-        ["POST /guilds/{guild_id}/stickers"] = "M4-REST-05D",
-        ["GET /guilds/{guild_id}/stickers/{sticker_id}"] = "M4-REST-05D",
-        ["PATCH /guilds/{guild_id}/stickers/{sticker_id}"] = "M4-REST-05D",
-        ["DELETE /guilds/{guild_id}/stickers/{sticker_id}"] = "M4-REST-05D",
-        ["PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = "M4-REST-05D",
-        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}"] = "M4-REST-05D",
-        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = "M4-REST-05D",
-        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions"] = "M4-REST-05D",
-        ["GET /channels/{channel_id}/webhooks"] = "M4-REST-05D",
-        ["POST /channels/{channel_id}/webhooks"] = "M4-REST-05D",
-        ["GET /guilds/{guild_id}/webhooks"] = "M4-REST-05D",
         ["GET /channels/{channel_id}/messages"] = "M1-REST-03C",
         ["POST /channels/{channel_id}/messages"] = "M1-REST-03C",
         ["POST /channels/{channel_id}/messages/bulk-delete"] = "M1-REST-03C",

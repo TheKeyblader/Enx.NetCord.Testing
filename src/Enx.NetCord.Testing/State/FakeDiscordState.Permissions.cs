@@ -188,7 +188,7 @@ internal sealed partial class FakeDiscordState
     ) =>
         caller == StateCaller.Fixture
         || required.Bits == 0
-        || required.IsMetBy(EffectivePermissionsUnderLock(guild, channel, _members[(guild.Id, _botId!.Value)]))
+        || required.IsMetBy(EffectivePermissionsUnderLock(guild, channel, BotMemberUnderLock(guild)))
             ? null
             : new StateFailure(StateFailureKind.MissingPermissions, channel?.Id ?? guild.Id);
 
@@ -197,6 +197,56 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private StateFailure? CheckChannelPermissionsUnderLock(StateCaller caller, ChannelEntity channel, RequiredPermissions required) =>
         channel.GuildId is { } guildId ? CheckPermissionsUnderLock(caller, _guilds[guildId], channel, required) : null;
+
+    /// <summary>
+    /// The rank of a role (ADR 0019, § 4): the greater position is higher, then, at the same position, the smaller ID. <c>@everyone</c> is
+    /// under every other role, whatever their position.
+    /// </summary>
+    private static (int Position, bool IsRole, ulong Age) RankOf(GuildEntity guild, RoleEntity role, int? position = null) =>
+        (position ?? role.Position, role.Id != guild.Id, ulong.MaxValue - role.Id);
+
+    /// <summary>The rank of the highest role of a member, that of <c>@everyone</c> for a member with no role. Call only under the lock.</summary>
+    private (int Position, bool IsRole, ulong Age) HighestRoleUnderLock(GuildEntity guild, MemberEntity member) =>
+        member.RoleIds.Append(guild.Id).Max(roleId => RankOf(guild, _roles[roleId]));
+
+    /// <summary>
+    /// Whether a rank is out of the way of <paramref name="actor"/> (ADR 0019, § 4): strictly below their highest role, any rank for the
+    /// owner of the guild. <c>ADMINISTRATOR</c> plays no part. Call only under the lock.
+    /// </summary>
+    private bool IsBelowUnderLock(GuildEntity guild, MemberEntity actor, (int Position, bool IsRole, ulong Age) rank) =>
+        actor.UserId == guild.OwnerId || rank.CompareTo(HighestRoleUnderLock(guild, actor)) < 0;
+
+    /// <summary>
+    /// The refusal of the <see cref="StateCaller.Bot"/> caller that acts on a role which is not below its highest one; <paramref
+    /// name="position"/> judges the role as if it were moved there. Call only under the lock.
+    /// </summary>
+    private StateFailure? CheckRoleBelowBotUnderLock(StateCaller caller, GuildEntity guild, RoleEntity role, int? position = null) =>
+        caller == StateCaller.Fixture || IsBelowUnderLock(guild, BotMemberUnderLock(guild), RankOf(guild, role, position))
+            ? null
+            : new StateFailure(StateFailureKind.MissingPermissions, role.Id);
+
+    /// <summary>
+    /// The refusal of the <see cref="StateCaller.Bot"/> caller that acts on a member whose highest role is not below its own: the bot itself
+    /// among them, and the owner of the guild, who is below nobody. Call only under the lock.
+    /// </summary>
+    private StateFailure? CheckMemberBelowBotUnderLock(StateCaller caller, GuildEntity guild, MemberEntity member) =>
+        caller == StateCaller.Fixture
+        || (member.UserId != guild.OwnerId && IsBelowUnderLock(guild, BotMemberUnderLock(guild), HighestRoleUnderLock(guild, member)))
+            ? null
+            : new StateFailure(StateFailureKind.MissingPermissions, member.UserId);
+
+    /// <summary>
+    /// The one "grant only what you have" rule (ADR 0019, § 4): the bits an operation of the <see cref="StateCaller.Bot"/> caller adds to a
+    /// role, or allows and denies in an overwrite, are bits of <paramref name="held"/>. The operation chooses that base: the permissions of
+    /// the bot in the guild for a role, those in the channel or its category for an overwrite. A base with <c>ADMINISTRATOR</c> grants any bit.
+    /// </summary>
+    private static StateFailure? CheckGrantedBits(StateCaller caller, ulong granted, ulong held, ulong resourceId) =>
+        caller == StateCaller.Fixture || (held & AdministratorPermission) != 0 || (granted & ~held) == 0
+            ? null
+            : new StateFailure(StateFailureKind.MissingPermissions, resourceId);
+
+    /// <summary>The membership of the bot in a guild it is a member of. Call only under the lock.</summary>
+    private MemberEntity BotMemberUnderLock(GuildEntity guild) => _members[(guild.Id, _botId!.Value)];
 
     /// <summary>Whether <c>@everyone</c> or one of the given roles of the guild has the <c>ADMINISTRATOR</c> permission. Call only under the lock.</summary>
     private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds) =>

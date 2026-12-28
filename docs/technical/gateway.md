@@ -942,6 +942,64 @@ reçoit tout ce que sa propre formule lui donne (`gateway.mdx`, « Sharding »).
   les shards un par un, avec 5 s **réelles** entre deux (`Task.Delay(5000)`). Lui donner un `MaxConcurrency`
   au moins égal au nombre de shards l'évite.
 
+## Fils — à implémenter (M4-REST-01E, 01G)
+
+Décision : [ADR 0020](../adr/0020-threads.md), § 8 (proposée). Rien n'est livré : la pompe ignore les faits de fils et
+`GUILD_CREATE.threads` est vide. Faits et instantanés : [`state.md`](state.md), « Fils — à implémenter » ; hypothèses
+T1 à T35 : [`rest-validation.md`](rest-validation.md), « Fils ». Le lot récrit cette section au présent et met à jour
+les tableaux « Intents », « Traduction » et « `GUILD_CREATE` ». Aucun des deux lots n'écrit dans `State/` : les faits
+arrivent avec 01A à 01C, `GuildProjection.Threads` avec 01C.
+
+### Traduction (01E) — `Gateway/Dispatch/ThreadDispatches.cs`
+
+| Fait | Dispatchs, dans l'ordre (guilde du fil) |
+| --- | --- |
+| `ThreadCreated` | `THREAD_CREATE` : l'objet fil, `newly_created: true`, `member` si `Thread.BotMember` est non nul |
+| `ThreadUpdated` | `THREAD_UPDATE` : l'objet fil ; puis, si `Unarchived` et `Thread.BotMember` non nul, `THREAD_MEMBER_UPDATE` : le membre de fil du bot et `guild_id` (ordre documenté, `threads.mdx`, « Unarchiving a Thread ») |
+| `ThreadDeleted` | `THREAD_DELETE` : `id`, `guild_id`, `parent_id`, `type`, rien d'autre |
+| `ThreadMembersUpdated` | si le bot est dans `Added` et que `IsCreation` est faux : `THREAD_CREATE` sans `newly_created`, avec `member` ; puis `THREAD_MEMBERS_UPDATE` (le `THREAD_CREATE` est documenté, `gateway-events.mdx`, « Thread Create » ; son rang avant `THREAD_MEMBERS_UPDATE` est T32) |
+
+- **Objet fil** : le DTO REST (`ThreadWire`, celui de `GET /channels/{channel_id}`), avec `guild_id`. Les compteurs et
+  `last_message_id` n'ont pas d'event : aucun `THREAD_UPDATE` pour un message envoyé ou supprimé.
+- **`THREAD_MEMBERS_UPDATE`** : `id`, `guild_id`, `member_count` (50 au plus), `added_members` (membre de fil, `member`
+  de guilde avec `user`, `presence: null`) et `removed_member_ids`, chacun omis s'il est vide (hypothèse).
+  `ConcernsCurrentUser` quand le bot est ajouté ou retiré. Le `d` dépend de la session (`GatewayDispatch.Shaped`,
+  `GUILD_MEMBERS` ajouté à `ShapingIntents`) : avec l'intent, tout ; sans, la session ne reçoit l'event que si le bot est
+  concerné, et les deux listes n'y nomment que lui.
+- **Events d'un salon** : `MESSAGE_*`, `MESSAGE_REACTION_*`, `CHANNEL_PINS_UPDATE` et `TYPING_START` d'un fil passent par
+  les traductions existantes, avec l'ID du fil pour `channel_id`. Le `MESSAGE_UPDATE` du message d'origine porte
+  `thread` et `HAS_THREAD` : c'est `MessageWire` qui l'écrit (01A).
+- **`GUILD_CREATE.threads`** : `GuildProjection.Threads` (livré par 01C), les fils **actifs** de la guilde par ID
+  croissant, écrits avec `member` quand le bot en est membre. Ce `member` **omet `id` et `user_id`** (`channel.mdx`,
+  « Thread Member Structure » : « omitted on the member sent within each thread in the `GUILD_CREATE` event ») : un DTO
+  ou un drapeau d'écriture propre, pas celui de `THREAD_CREATE`. La voie directe des interactions
+  (`InteractionGuildCache`) en hérite sans code.
+- **Suppression du parent** : aucun fait de fil, donc aucun `THREAD_DELETE` (T21). À vérifier dans NetCord à
+  l'implémentation : si son cache garde les fils d'un salon supprimé, le noter ici, pas le corriger.
+- **Cache de NetCord**, pour écrire les tests : `THREAD_CREATE` ajoute à `Guild.ActiveThreads`, un `THREAD_UPDATE`
+  archivé retire, un désarchivage remet, `THREAD_DELETE` retire.
+- Tests avec un vrai `GatewayClient`, après `FlushAsync` ; clés de parité `THREAD_CREATE`, `THREAD_UPDATE`,
+  `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `GUILD_CREATE`.
+
+### Fils non vus et `THREAD_LIST_SYNC` (01G, après M4-REST-05E)
+
+Jusqu'à ce lot, la Gateway envoie les events de tous les fils, vus ou non : écart connu, à noter dans la matrice par 01E.
+Le lot applique aux fils le mécanisme que 05E aura posé pour les salons non vus :
+
+- un fil non vu (`IsViewedUnderLock` : parent non vu, ou fil privé sans le bot ni `MANAGE_THREADS`) est absent de
+  `GUILD_CREATE.threads` et n'a aucun event, ni les siens ni ceux de ses messages, **à une exception près**. Le bot
+  ajouté à un fil privé le voit : son `THREAD_CREATE` et son `THREAD_MEMBERS_UPDATE` partent ;
+- **exception documentée** : le `THREAD_MEMBERS_UPDATE` qui **retire le bot** d'un fil part toujours, même quand le bot
+  ne voit plus le fil (`threads.mdx`, « Syncing for the current user » : « always sent when the current user is added to
+  or removed from a thread » ; « Losing Access to Channels » : « they will not receive any new Gateway events unless
+  they are removed from the thread, in which case they will receive a Thread Members Update »). Le filtre de 01G laisse
+  donc passer tout `ThreadMembersUpdated` dont `RemovedIds` contient le bot ; sans `GUILD_MEMBERS`, le `d` ne nomme que
+  lui, comme en 01E ;
+- perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (même section) ;
+- gagner la vue d'un salon produit `THREAD_LIST_SYNC` (`GUILDS`) : `guild_id`, `channel_ids` (les parents nouvellement
+  vus), `threads` (leurs fils actifs vus), `members` (les adhésions du bot à ces fils). NetCord le range par
+  `SyncGuildActiveThreads`.
+
 ## Barrières
 
 `FlushAsync(ct)` : sous `Gate`, `ObjectDisposedException` si fermé, pompe, relance de la panne de
@@ -1272,6 +1330,9 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
+- **M4-REST-01E, 01G** : fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01E traduit les quatre
+  faits de fils et remplit `GUILD_CREATE.threads` ; 01G, après M4-REST-05E, tait les fils non vus et produit
+  `THREAD_LIST_SYNC`.
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.

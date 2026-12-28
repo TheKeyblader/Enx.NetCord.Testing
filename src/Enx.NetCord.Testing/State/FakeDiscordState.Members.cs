@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -135,24 +136,30 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Checks what comes before the OAuth2 token of <c>PUT /guilds/{guild_id}/members/{user_id}</c>: the guild and the ban. Whether the
-    /// user is already a member is not looked at: Discord reads the token first (observed, UR-019), and the fake has no valid token.
+    /// Checks what comes before the OAuth2 token of <c>PUT /guilds/{guild_id}/members/{user_id}</c>: the guild,
+    /// <c>CREATE_INSTANT_INVITE</c> for the <see cref="StateCaller.Bot"/> caller (<see cref="StateFailureKind.MissingPermissions"/>) and
+    /// the ban. Whether the user is already a member is not looked at: Discord reads the token first (observed, UR-019), and the fake has no valid token.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
     /// <returns>
-    /// Success, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-019) or
-    /// <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).
+    /// Success, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-019),
+    /// <see cref="StateFailureKind.MissingPermissions"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).
     /// </returns>
     internal StateResult<bool> CheckGuildMemberAdd(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
         {
             var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
-            if (!access.IsSuccess)
+            if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.AddMember) is { } refusal)
+            {
+                return refusal;
             }
 
             return _bans.ContainsKey((guildId, userId)) ? new StateFailure(StateFailureKind.UserBanned, userId) : true;
@@ -178,8 +185,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial update to a member (<c>PATCH /guilds/{guild_id}/members/{user_id}</c> and <c>/@me</c>). Every refusal comes
-    /// before the first write, in this order: the guild, the member, the roles, the timeout (more than 28 days away, then the owner and
-    /// administrators, which no caller can time out, and the bot itself for the <see cref="StateCaller.Bot"/> caller only), then voice:
+    /// before the first write, in this order: the guild, the member, the roles, the permissions and the role hierarchy that the fields sent
+    /// need of the <see cref="StateCaller.Bot"/> caller (<see cref="CheckMemberUpdateUnderLock"/>), the timeout (more than 28 days away, then
+    /// the owner and administrators, which no caller can time out), then voice:
     /// <c>mute</c>, <c>deaf</c> or a channel change for a member who is not in voice, whoever the caller is
     /// (<see cref="StateFailureKind.UserNotConnectedToVoice"/>), and the channel. <see cref="UpdateMemberInput.TimeoutDuration"/>
     /// is turned into an instant, counted from the clock's instant of this mutation, before those checks. In the role list,
@@ -243,6 +251,11 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            if (CheckMemberUpdateUnderLock(caller, guild, member, input, roleIds) is { } refusal)
+            {
+                return refusal;
+            }
+
             var now = ReadClock();
             var communicationDisabledUntil = input.TimeoutDuration is { } duration
                 ? Change<DateTimeOffset?>.To(now + duration)
@@ -254,9 +267,8 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.InvalidMemberTimeout, member.UserId);
                 }
 
-                // Nobody times out the owner or an administrator (documented). "A bot does not time itself out" is the rule of the
-                // route, like the kick: a moderator other than the bot (Fixture) can (amendment 04K of ADR 0004).
-                if (IsOwnerOrAdministrator(guild, member) || (caller == StateCaller.Bot && member.UserId == _botId))
+                // Nobody times out the owner or an administrator (documented).
+                if (IsOwnerOrAdministrator(guild, member))
                 {
                     return new StateFailure(StateFailureKind.MissingPermissions, member.UserId);
                 }
@@ -365,6 +377,103 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// What the fields of a member update need of the <see cref="StateCaller.Bot"/> caller (ADR 0019, §§ 2 and 4), judged once the member is
+    /// found: each field sent needs its permission, whether or not it changes anything. A nickname and a timeout also need the member below
+    /// the bot, a role given or taken away needs that role below the bot. <paramref name="roleIds"/> is the list the member would have, or
+    /// <see langword="null"/> when the roles are not sent. Call only under the lock.
+    /// </summary>
+    private StateFailure? CheckMemberUpdateUnderLock(
+        StateCaller caller,
+        GuildEntity guild,
+        MemberEntity member,
+        UpdateMemberInput input,
+        List<ulong>? roleIds
+    )
+    {
+        if (caller == StateCaller.Fixture)
+        {
+            return null;
+        }
+
+        StateFailure? Missing(Permissions permissions, ChannelEntity? channel = null) =>
+            CheckPermissionsUnderLock(caller, guild, channel, RequiredPermissions.All(permissions));
+
+        if (input.Nick.IsSet)
+        {
+            // The route of the current member has its own permission, and nobody is above themselves there.
+            var refusal = input.CurrentMember
+                ? Missing(Permissions.ChangeNickname)
+                : Missing(Permissions.ManageNicknames) ?? CheckMemberBelowBotUnderLock(caller, guild, member);
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+        }
+
+        if (roleIds is not null)
+        {
+            if (Missing(Permissions.ManageRoles) is { } refusal)
+            {
+                return refusal;
+            }
+
+            // Only the roles given or taken away are limited by the hierarchy, not the member who gets them (permissions.mdx).
+            foreach (var roleId in roleIds.Except(member.RoleIds).Concat(member.RoleIds.Except(roleIds)))
+            {
+                if (CheckRoleBelowBotUnderLock(caller, guild, _roles[roleId]) is { } hierarchy)
+                {
+                    return hierarchy;
+                }
+            }
+        }
+
+        if (input.Mute is not null && Missing(Permissions.MuteUsers) is { } mute)
+        {
+            return mute;
+        }
+
+        if (input.Deaf is not null && Missing(Permissions.DeafenUsers) is { } deaf)
+        {
+            return deaf;
+        }
+
+        if (input.ChannelId.IsSet)
+        {
+            // Moving takes CONNECT in the channel of arrival too. A channel that is not one of the guild's voice channels is refused later.
+            var destination =
+                input.ChannelId.Value is { } channelId && ResolveVoiceChannelUnderLock(guild.Id, channelId).TryGetValue(out var voice)
+                    ? voice
+                    : null;
+            var required = destination is null ? Permissions.MoveUsers : Permissions.MoveUsers | Permissions.Connect;
+            if (Missing(required, destination) is { } move)
+            {
+                return move;
+            }
+        }
+
+        if (input.CommunicationDisabledUntil.IsSet || input.TimeoutDuration is not null)
+        {
+            if ((Missing(Permissions.ModerateUsers) ?? CheckMemberBelowBotUnderLock(caller, guild, member)) is { } timeout)
+            {
+                return timeout;
+            }
+        }
+
+        // MANAGE_GUILD, or MANAGE_ROLES, or the three moderation permissions together (guild.mdx).
+        if (
+            input.Flags is not null
+            && Missing(Permissions.ManageGuild) is not null
+            && Missing(Permissions.ManageRoles) is not null
+            && Missing(Permissions.ModerateUsers | Permissions.KickUsers | Permissions.BanUsers) is { } flags
+        )
+        {
+            return flags;
+        }
+
+        return null;
+    }
+
     /// <summary>Whether a timeout ending at <paramref name="until"/> is further from <paramref name="now"/> than Discord allows.</summary>
     /// <param name="until">The end of the timeout.</param>
     /// <param name="now">The present instant.</param>
@@ -376,7 +485,8 @@ internal sealed partial class FakeDiscordState
     /// (observed, UR-019). <see cref="StateFailureKind.UnknownRole"/> answers a role of another guild or none, and <c>@everyone</c>, which
     /// these routes do not know. Idempotent: a member that already has the role changes nothing and publishes nothing. A guild the bot is
     /// not in answers <see cref="StateFailureKind.UnknownGuild"/> (observed, UR-019), where the removal, not observed, answers
-    /// <see cref="StateFailureKind.MissingAccess"/>.
+    /// <see cref="StateFailureKind.MissingAccess"/>. The <see cref="StateCaller.Bot"/> caller needs <c>MANAGE_ROLES</c> and a role below its
+    /// highest one, whether or not anything would change (<see cref="StateFailureKind.MissingPermissions"/>).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -403,7 +513,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var profile = give ? GuildAccessProfile.Hidden : GuildAccessProfile.Denied;
-            var found = ResolveRole(caller, guildId, roleId, profile);
+            var found = ResolveRole(caller, guildId, roleId, profile, RoutePermissions.ManageRoles);
             if (!found.TryGetValue(out var role))
             {
                 return found.Failure;
@@ -424,6 +534,12 @@ internal sealed partial class FakeDiscordState
             if (caller == StateCaller.Bot && role.Id == _guilds[guildId].BotRoleId)
             {
                 return ManagedRoleFailure(role.Id);
+            }
+
+            // Judged like the managed role, whether or not the request would change anything.
+            if (CheckRoleBelowBotUnderLock(caller, _guilds[guildId], role) is { } hierarchy)
+            {
+                return hierarchy;
             }
 
             var has = member.RoleIds.Contains(role.Id);
@@ -448,10 +564,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Removes a member from a guild (<c>DELETE /guilds/{guild_id}/members/{user_id}</c>, a kick). The user stays. The guild owner cannot
-    /// be removed by any caller (<see cref="StateFailureKind.MissingPermissions"/>, the invariant of amendment 04D). The bot cannot be
-    /// removed by the <see cref="StateCaller.Bot"/> caller either (same failure): it leaves a guild by <c>DELETE /users/@me/guilds/{guild_id}</c>.
-    /// With <see cref="StateCaller.Fixture"/> the bot's membership goes like any other (amendment 04F). The role hierarchy that would also
-    /// protect other members is M4-REST-05B.
+    /// be removed by any caller (<see cref="StateFailureKind.MissingPermissions"/>, the invariant of amendment 04D). The
+    /// <see cref="StateCaller.Bot"/> caller needs <c>KICK_MEMBERS</c> and a member whose highest role is below its own (same failure), which
+    /// the bot itself is not: it leaves a guild by <c>DELETE /users/@me/guilds/{guild_id}</c>. With <see cref="StateCaller.Fixture"/> the
+    /// bot's membership goes like any other (amendment 04F).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -461,17 +577,20 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveMember(caller, guildId, userId);
+            var resolved = ResolveMember(caller, guildId, userId, required: RoutePermissions.KickMember);
             if (!resolved.TryGetValue(out var member))
             {
                 return resolved.Failure;
             }
 
             var guild = _guilds[guildId];
+            if (CheckMemberBelowBotUnderLock(caller, guild, member) is { } hierarchy)
+            {
+                return hierarchy;
+            }
 
-            // The owner stays for every caller (invariant of ADR 0004, amendment 04D); "a bot does not kick itself" is the rule of the
-            // route, so it holds for the bot caller only: the seed (Fixture) removes the bot's membership like any other (amendment 04F).
-            if (userId == guild.OwnerId || (caller == StateCaller.Bot && userId == _botId))
+            // The owner stays for every caller (invariant of ADR 0004, amendment 04D).
+            if (userId == guild.OwnerId)
             {
                 return new StateFailure(StateFailureKind.MissingPermissions, userId);
             }
@@ -495,19 +614,26 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Resolves the guild for a caller (the bot must be in it) then one of its members: <see cref="StateFailureKind.UnknownUser"/> when the
     /// user does not exist, <see cref="StateFailureKind.UnknownMember"/> when they exist without being a member. <paramref name="profile"/>
-    /// is what the operation answers without the bot. Call only under the lock.
+    /// is what the operation answers without the bot, <paramref name="required"/> the permission of the guild it needs before the member is
+    /// looked for. Call only under the lock.
     /// </summary>
     private StateResult<MemberEntity> ResolveMember(
         StateCaller caller,
         ulong guildId,
         ulong userId,
-        GuildAccessProfile profile = GuildAccessProfile.Denied
+        GuildAccessProfile profile = GuildAccessProfile.Denied,
+        RequiredPermissions required = default
     )
     {
         var access = _access.ResolveGuild(caller, guildId, profile);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;
+        }
+
+        if (CheckPermissionsUnderLock(caller, guild, channel: null, required) is { } refusal)
+        {
+            return refusal;
         }
 
         if (_members.TryGetValue((guild.Id, userId), out var member))
@@ -523,14 +649,6 @@ internal sealed partial class FakeDiscordState
     private MemberDetails DetailsOf(MemberEntity member) => new(member.ToSnapshot(), _users[member.UserId].ToSnapshot());
 
     private MemberDetails DetailsOf(ulong guildId, ulong userId) => DetailsOf(_members[(guildId, userId)]);
-
-    /// <summary>
-    /// The one provisional protection rule of the ban and the bulk-ban (ADR 0004, amendment 04D § 3): the bot itself and the guild owner
-    /// cannot be acted on. It stands in for the role hierarchy until M4-REST-05B, which replaces it. The kick and the timeout no longer use
-    /// it: they separate the refusal of the owner, for every caller, from the refusal of the bot, for the bot caller only (amendments 04F
-    /// and 04K).
-    /// </summary>
-    private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
 
     /// <summary>Whether the member owns the guild or is an administrator of it (<see cref="HasAdministratorUnderLock"/>): the members nobody can time out. Call only under the lock.</summary>
     private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member) =>

@@ -511,6 +511,50 @@ public sealed class MessagesConformanceTests
     }
 
     [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task SendMessageAsync_ComponentsWithSnowflakes_ConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var wave = guild.Emoji("wave", options: new SeededEmojiOptions { Animated = true });
+        var alice = guild.Member("alice");
+        var role = guild.Role("mods");
+        using var rest = discord.CreateRestClient();
+
+        // NetCord sends the IDs as numbers; the response schemas want strings (PAR-INT-10).
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Components =
+                [
+                    new ActionRowProperties([
+                        new ButtonProperties("go", EmojiProperties.Custom(wave), ButtonStyle.Primary),
+                        new PremiumButtonProperties(123456789012345678),
+                    ]),
+                    new StringMenuProperties("pick", [new("A", "a") { Emoji = EmojiProperties.Custom(wave) }]),
+                    new UserMenuProperties("users") { DefaultValues = [alice] },
+                    new RoleMenuProperties("roles") { DefaultValues = [role] },
+                    new MentionableMenuProperties("mentionables") { DefaultValues = [new(alice, MentionableValueType.User)] },
+                ],
+            },
+            cancellationToken: Ct
+        );
+        await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Components = [new ChannelMenuProperties("channels") { DefaultValues = [general.Id] }] },
+            cancellationToken: Ct
+        );
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+
+        Assert.Equal(5, read.Components.Count);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     [Parity("10008")]
     public async Task ModifyMessageAsync_UnknownMessage_Returns10008WithTheDiscordErrorEnvelope()

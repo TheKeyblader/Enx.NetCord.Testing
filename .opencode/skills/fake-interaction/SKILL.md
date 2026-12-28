@@ -52,9 +52,14 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   autocomplétion, `USER`, `MESSAGE`, et un futur entry point) appelle `ResolveInvokedCommandUnderLock`
   (`State/FakeDiscordState.CommandInvocations.cs`) **après** le salon et l'invocateur, **avant** la
   résolution des entités, et passe le résultat au brouillon (`Command = registered`) ; le commit n'en
-  cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle (permissions de
-  commandes M2-11B) s'ajoute à `VisibleCommandsUnderLock`/`IsGlobalCommandUsable`,
-  jamais dans une création. Règles et messages : `interactions.md`, « Validation contre le registre ».
+  cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle s'ajoute, jamais
+  dans une création, à `IsGlobalCommandUsable` si elle dépend du **lieu**, à `HiddenCommandMessageUnderLock`
+  (`State/FakeDiscordState.CommandVisibility.cs`, M2-11B) si elle dépend de l'**invocateur** ; une commande cachée
+  reste enregistrée (pas d'*ad hoc*). Règles et messages : `interactions.md`, « Validation contre le registre »
+  et « Visibilité pour l'invocateur ».
+- **Piège de test (M2-11B)** : une commande à `default_member_permissions` est refusée au membre seedé sans rôle ;
+  lui donner un rôle (`SeededRoleOptions.Permissions`) ou `guild.SetCommandPermissions`. Le propriétaire et un
+  administrateur passent toujours : ne pas prouver un refus avec eux.
 - **Piège de test (M2-11)** : dès qu'une commande est visible (guilde du salon ou globale), un nom non
   enregistré lève `InvalidOperationException`. Un test qui veut une commande *ad hoc* l'invoque là où rien
   n'est visible (autre guilde, DM sans globale) ; un test qui a enregistré des commandes (REST ou harnais)
@@ -94,7 +99,8 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
   sont **lues** depuis `Rest/Routes/**`, jamais modifiées par cette famille.
 - Permissions : **un seul fichier**, `State/FakeDiscordState.Permissions.cs`. Ne jamais recalculer
-  un OR de rôles ailleurs ; les overwrites (M4-REST-05) s'y ajoutent.
+  un OR de rôles ailleurs ; les overwrites (M4-REST-05C) s'y ajoutent. Une valeur **montrée** se lit par
+  `ChannelPermissionsUnderLock`, une règle **appliquée** par `EffectivePermissionsUnderLock`.
 - `CreatedAt` d'une interaction = l'instant lu par la mutation, pas `Snowflake.CreatedAt(id)` :
   les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
@@ -114,6 +120,11 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   Le payload et `app_permissions` à la racine se tirent des clés **écrites**. La clé `"0"` n'implique pas que le bot
   soit membre : lire son adhésion par `TryGetValue`, jamais `_members[(guilde, bot)]`. Détail : `interactions.md`,
   « Installation par l'utilisateur » et « Application installée sans utilisateur bot ».
+- **Éphémère forcé** (M2-13E) : dans une guilde où l'application n'est pas installée, sans `USE_EXTERNAL_APPS` ou
+  `SEND_MESSAGES` de l'invocateur, tout message créé est éphémère (`InteractionSnapshot.ForcesEphemeral`, posé par le
+  commit). Un chemin qui **crée** un message d'interaction lit ses `flags` par `ResponseFlags(interaction, flags)`, jamais
+  directement. Piège de test : un `@everyone` réduit par `SetRolePermissions` doit garder ces deux bits pour qu'une réponse
+  reste publique dans cette guilde.
 - **Salons partiels** (`resolved.channels` et `channel` racine) : `app_permissions` = permissions de l'**utilisateur
   bot**, omis s'il n'est pas membre de la guilde, quelles que soient les clés ; ce n'est pas la valeur racine. Toute
   nouvelle création remplit `ChannelAppPermissions` (`required`) avec le troisième élément
