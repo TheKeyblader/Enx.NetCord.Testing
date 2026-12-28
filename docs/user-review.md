@@ -86,6 +86,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      Discord rend peut-être la preview à un bot non membre ; le fake rend 404 `10004`.
   9. (ajout M1-ADR-05C, E2) `PATCH /guilds/1` `{"name":""}`, puis le même sur `/guilds/$G2` ;
      `POST /guilds/$G2/channels` `{"name":""}`.
+  10. (ajout PAR-ERR-02A) Sous-ressources de `$G2` non encore observées, lectures seules :
+      `GET …/members`, `GET …/roles/$G2`, `GET …/bans`, `GET …/invites`, `GET …/emojis`,
+      `GET …/stickers`. Le fake rend 403 `50001` (extrapolé).
 - **Résultat attendu** : 1 ⇒ 404 `10004` ; 2-4 ⇒ 403 `50001` (guilde inexistante en 4 ⇒ 404
   `10004`) ; 5 ⇒ 404 `10004` ; 6 ⇒ ~~400 `50035`~~ 403 `50001` (observé, UR-004 § 3) ;
   7 ⇒ followup accepté ; 9 ⇒ 404 `10004` ×2, puis 403 `50001` ; 8 ⇒ 404 `10004`
@@ -135,7 +138,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 1 ⇒ 403 `50025` ; 2 ⇒ `10013`, puis `50007` deux fois ; 3 ⇒ 200 ;
   4 ⇒ comparer au JSON du fake (`tests/Enx.NetCord.Testing.Tests/Rest/Users/CurrentUserRoutesTests.cs`).
 - **Si différent** : corriger les handlers `Routes/Users`, `errors.md` et `rest.md`.
-- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `c00e857c`) : 1 (`access_tokens` invalides) ⇒ **400 `50033`** « Invalid Recipient(s) » (pas 403 `50025`) ; 2.a `recipient_id` inconnu ⇒ **400 `50033`** (pas `10013`) ; 2.c DM vers un autre bot ⇒ **400** `50007` « Cannot send messages to this user », aucun salon créé ; 3 `PATCH /users/@me` avatar WebP ⇒ 200, `avatar` = hash de 32 caractères hexadécimaux ; 4 `GET /users/@me` ⇒ `bot` true, `verified` true, `global_name`/`avatar`/`banner`/`email`/`accent_color` null, `locale` « en-US », `flags`/`public_flags`/`premium_type` 0 ; `discriminator` et `mfa_enabled` propres au compte (le fake garde `"0"`/`false`) ; champs non écrits par le fake : `avatar_decoration_data`, `banner_color`, `bio`, `clan`, `collectibles`, `display_name_styles`. Reste : 2.b (DM vers le bot lui-même, geste humain ; 400 par analogie, non observé). Suite : PAR-REST-01A.
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `c00e857c`) : 1 (`access_tokens` invalides) ⇒ **400 `50033`** « Invalid Recipient(s) » (pas 403 `50025`) ; 2.a `recipient_id` inconnu ⇒ **400 `50033`** (pas `10013`) ; 2.c DM vers un autre bot ⇒ **400** `50007` « Cannot send messages to this user », aucun salon créé ; 3 `PATCH /users/@me` avatar WebP ⇒ 200, `avatar` = hash de 32 caractères hexadécimaux ; 4 `GET /users/@me` ⇒ `bot` true, `verified` true, `global_name`/`avatar`/`banner`/`email`/`accent_color` null, `locale` « en-US », `flags`/`public_flags`/`premium_type` 0 ; `discriminator` et `mfa_enabled` propres au compte (le fake garde `"0"`/`false`) ; champs non écrits par le fake : `avatar_decoration_data`, `banner_color`, `bio`, `clan`, `collectibles`, `display_name_styles`. Reste : 2.b (DM vers le bot lui-même, geste humain ; 400 `50007` par analogie, non observé). Suite : PAR-REST-01A (livré le 2026-12-28).
 
 ### UR-005 — Règles des réponses d'interaction (`test-manuel`)
 
@@ -575,6 +578,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   3. `POST /channels/$CH1/messages/bulk-delete` avec un message ordinaire et un message système
      non supprimable récents.
   4. `DELETE` du message système type 6 créé par un pin.
+  5. (ajout PAR-REST-08A) `bulk-delete` de deux messages système non supprimables, sans message
+     ordinaire. Attendu : 204, rien de supprimé, aucun `MESSAGE_DELETE_BULK` (hypothèse du fake).
 - **Résultat attendu** : 1 ⇒ 400 `50021` ; 2 ⇒ 403 `50003` ; 3 ⇒ noter statut, `code` et
   messages réellement supprimés ; 4 ⇒ 204.
 - **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
@@ -1229,6 +1234,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. `POST` sur la catégorie ; `POST` et `GET` sur un DM ; `{"target_type":1}` sans `target_user_id` ; `{"target_type":1,"target_user_id":"1"}` ; `target_type` sur `$CH1`.
   6. `DELETE /invites/<code d'une invitation de $G2>` (guilde quittée par le bot).
   7. Invitation `max_age` 60 : `GET` après 61 s, puis attendre quelques minutes et lire la liste des invitations avant de conclure qu'aucun event n'arrive ; supprimer un salon qui porte deux invitations : `INVITE_DELETE` reçus ? Ordre entre eux et par rapport à `CHANNEL_DELETE` ?
+  8. (ajout PAR-REST-01A) Supprimer un salon qui porte une invitation **et** que la guilde désigne (`system_channel_id`) ; idem avec un salon vocal AFK occupé par un membre (UR-144). Attendu : `INVITE_DELETE`, `GUILD_UPDATE`, `CHANNEL_DELETE`, puis `VOICE_STATE_UPDATE` (`GUILD_UPDATE` avant `CHANNEL_DELETE` est observé, UR-016 ; la place des deux autres est une hypothèse ; test `State/ChannelRemovalStateTests`).
 - **Résultat attendu** : comme l'hypothèse (1 : 200, 200, 400 `50035`).
 - **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs` (dont `DeleteInvitesOfChannelUnderLock`), `InviteDispatches`, les tests et les notes de parité (citer UR-088).
 - **Réponse** : _(à remplir)_
