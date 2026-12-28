@@ -136,6 +136,49 @@ internal static class SeedGuard
         return UnwrapInChannel(fake, result).Id;
     }
 
+    /// <summary>Validates the arguments of a seeded role and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="name">The role name.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings of the role, or <see langword="null"/> for none.</param>
+    /// <returns>The role ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild does not exist, it already has 250 roles, or the ID was already assigned.</exception>
+    public static ulong CreateRole(FakeDiscord fake, ulong guildId, string name, ulong? id, SeededRoleOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ValidateId(id);
+        fake.ThrowIfDisposed();
+
+        // NetCord's Color holds three bytes and any permission bit is kept, as the route does: no setting is refused.
+        var input = new CreateRoleInput(
+            guildId,
+            name,
+            id,
+            Permissions: (ulong)(options?.Permissions ?? 0),
+            Color: options?.Color.RawValue ?? 0,
+            Hoist: options?.Hoist ?? false,
+            Mentionable: options?.Mentionable ?? false
+        );
+        return Unwrap(fake.State.CreateRole(StateCaller.Fixture, input)).Id;
+    }
+
+    /// <summary>Replaces the permissions of a role through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/roles/{role_id}</c>, with no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="roleId">The role; the guild ID names <c>@everyone</c>.</param>
+    /// <param name="permissions">The permissions the role grants.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild does not exist, or the role is not a role of the guild.</exception>
+    public static void SetRolePermissions(FakeDiscord fake, ulong guildId, ulong roleId, Permissions permissions)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guildId, roleId, Permissions: (ulong)permissions)));
+    }
+
     /// <summary>Validates the arguments of a seeded guild emoji and creates it through the state, as the fixture caller.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -992,6 +1035,7 @@ internal static class SeedGuard
             StateFailureKind.ChannelCannotHaveParent => $"A category cannot have a parent ({failure.ResourceId}).",
             StateFailureKind.ChannelParentFull => $"Category {failure.ResourceId} already holds 50 channels.",
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
+            StateFailureKind.MaxGuildRoles => $"Guild {failure.ResourceId} already has {FakeDiscordState.MaxRolesPerGuild} roles.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
             StateFailureKind.MaxPins => $"Channel {failure.ResourceId} already has 250 pinned messages.",
             StateFailureKind.CannotExecuteOnSystemMessage =>
