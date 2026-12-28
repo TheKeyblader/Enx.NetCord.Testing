@@ -31,7 +31,7 @@ public sealed class InteractionPayloadTests
     public async Task Materialize_GuildCommand_WritesTheGuildFieldsAndNoUser()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general", options: new SeededChannelOptions { Topic = "hello", Slowmode = 5 });
         var alice = guild.Member("alice");
 
@@ -164,7 +164,7 @@ public sealed class InteractionPayloadTests
     public async Task Materialize_ChannelsOfAGuild_CarryTheUserAndTheApplicationPermissions()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var talk = guild.VoiceChannel("talk");
         var helper = guild.Role("helper", options: new() { Permissions = Permissions.ManageMessages });

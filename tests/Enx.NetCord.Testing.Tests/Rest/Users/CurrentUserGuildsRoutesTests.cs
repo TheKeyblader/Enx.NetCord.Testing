@@ -110,10 +110,23 @@ public sealed class CurrentUserGuildsRoutesTests
 
     [Fact]
     [Parity("GET /users/@me/guilds")]
-    public async Task GetCurrentUserGuildsAsync_DefaultGuild_ReportsTheEveryonePermissionsOfTheBot()
+    public async Task GetCurrentUserGuildsAsync_DefaultGuild_ReportsEveryPermissionOfTheAdministratorBot()
     {
         await using var discord = FakeDiscord.Create();
         discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
+
+        Assert.Equal(FakeDiscordState.AllPermissions, (ulong)listed.Permissions!.Value);
+    }
+
+    [Fact]
+    [Parity("GET /users/@me/guilds")]
+    public async Task GetCurrentUserGuildsAsync_BotWithoutPermissions_ReportsTheEveryonePermissionsOfTheBot()
+    {
+        await using var discord = FakeDiscord.Create();
+        discord.Seed.Guild("Test", botPermissions: 0);
         using var rest = discord.CreateRestClient();
 
         var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
@@ -126,7 +139,7 @@ public sealed class CurrentUserGuildsRoutesTests
     public async Task GetCurrentUserGuildsAsync_BotWithARole_AddsTheRolePermissions()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var moderators = guild.Role("Moderators", options: new() { Permissions = (Permissions)(1UL << 40) });
         using var rest = discord.CreateRestClient();
         await rest.AddGuildUserRoleAsync(guild.Id, discord.ApplicationId, moderators, cancellationToken: Ct);
