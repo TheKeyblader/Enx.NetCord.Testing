@@ -3,7 +3,8 @@
 - **Statut** : Proposée
 - **Date** : 2026-12-28
 - **Auteur** : agent `architect`
-- **Tâches liées** : M4-ADR-19 ; M4-REST-05 (découpée en M4-REST-05A à 05E), M1-REST-03C, M2-11B, M2-13E, M4-REST-03C
+- **Tâches liées** : M4-ADR-19, PAR-PERM-03 ; M4-REST-05 (découpée en M4-REST-05A à 05E), M1-REST-03C, PAR-PERM-02,
+  PAR-PERM-04, M2-11B, M2-13E, M4-REST-03C
 - **Points utilisateur** (`docs/user-review.md`) : UR-024 (observé), UR-001, UR-004, UR-019, UR-027, UR-030, UR-123 ; à
   attribuer : défaut du bot, API de seed, ordre des refus, hypothèses à sonder
 
@@ -21,7 +22,8 @@ salons, expulse et bannit. Une seule règle provisoire tient lieu de hiérarchie
 ne sont pas implémentées. Les amendements 04B et 04D ont renvoyé ici « la permissivité d'un bot sans rôle ».
 
 Sources : `discord-api-docs` @ `f97af663` (`topics/permissions.mdx` ; `resources/channel.mdx`, « Obfuscated Channels » et
-« Edit Channel Permissions » ; `resources/guild.mdx`), `discord-api-spec` @ `1d9e9cc2`, `netcord` @ `92e737cb`.
+« Edit Channel Permissions » ; `resources/guild.mdx`), `discord-api-spec` @ `1d9e9cc2`, `netcord` @ `92e737cb`. Relues
+à `391bea74` (PAR-PERM-03), avec `message.mdx`, `gateway-events.mdx`, `voice-connections.mdx` et `change-log.mdx`.
 
 - **Discord** documente l'algorithme (base, `ADMINISTRATOR`, propriétaire, overwrites, timeout), les permissions implicites,
   la hiérarchie des rôles et la permission de chaque route ; il ne dit ni l'ordre de ces refus par rapport au corps, ni
@@ -109,6 +111,12 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
   entrée**, existence puis droits ; un rôle hors d'atteinte cité avant un ID inconnu répond donc `50013`, non `10011`
   (observé, à confirmer : UR-024, reste 4). *Rejetés* : tout juger dans l'opération d'état (le `50013` suivrait le
   `50035` du corps là où le `50001` le précède, deux ordres pour une même autorisation) ; un contrôle par handler.
+- **Mentions : un filtre, jamais un refus** (`message.mdx`, « Allowed Mentions Object »). `@everyone`, `@here` et un
+  rôle non `mentionable` ne sont retenus dans un message de guilde que si son **porteur** a `MENTION_EVERYONE` dans le
+  salon (valeur calculée, § 1) ; sinon le message part sans eux, sans erreur. Le porteur : le bot pour ce qu'il écrit
+  par une route de salon (M1-REST-03C) ; le **bot qui a créé le webhook** pour un webhook entrant, bien que sa route
+  soit à jeton (PAR-PERM-02) ; l'`app_permissions` de l'interaction pour son message (PAR-PERM-04). Création et
+  modification vont de même. Exemptés : un webhook créé par un utilisateur, le seed, un salon privé.
 
 ### 3. Le bot d'une guilde seedée
 
@@ -146,8 +154,8 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
   bot lui-même et le propriétaire en sortent refusés : la règle provisoire de 04D (§ 3) **disparaît**. Bannir un
   utilisateur qui n'est pas membre ne demande que `BAN_MEMBERS` ; dans un lot, un membre hors d'atteinte va dans
   `failed_users`.
-- **N'accorder que ce qu'on a** : les bits qu'un bot ajoute à un rôle, et ceux qu'il accorde ou refuse dans un
-  overwrite, sont des bits qu'il a lui-même ; `MANAGE_ROLES` dans un overwrite demande `ADMINISTRATOR`.
+- **N'accorder que ce qu'on a** : les bits qu'un bot **ajoute** à un rôle sont des bits qu'il a dans la guilde. Pour
+  un overwrite, la règle, sa base et son exception sont au § 5.
 - **Rôle géré** : le bot ne le supprime pas, ne le donne ni ne le retire (un `roles` de `PATCH …/members/{bot}` qui
   l'omet est refusé, un `roles` qui le garde est accepté) ; il se modifie selon la hiérarchie. Le **seed** ne le retire
   pas davantage : `guild.SetMemberRoles` sur le bot **conserve toujours** son rôle géré, cité ou non, et aucun geste du
@@ -166,6 +174,15 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
 - **Routes** : `PUT` et `DELETE /channels/{channel_id}/permissions/{overwrite_id}` (`MANAGE_ROLES` dans le salon),
   `permission_overwrites` de `POST /guilds/{guild_id}/channels` et de `PATCH /channels/{channel_id}` (la liste est
   **remplacée**). Toutes rendent les overwrites réels, comme chaque objet salon, REST et Gateway.
+- **Ce que le bot peut y écrire** (`channel.mdx`, « Edit Channel Permissions », « Modify Channel » ; `guild.mdx`,
+  « Create Guild Channel »). Sont jugés les bits qu'une écriture **accorde ou refuse de plus** que l'overwrite en place
+  de la même cible ; ni un bit qui revient au neutre, ni une entrée retirée, ni le `DELETE`. Le bot doit les avoir
+  **dans la guilde ou dans la catégorie parente** : l'union de ces deux valeurs calculées (§ 1), où les overwrites du
+  salon lui-même n'entrent pas ; à la création d'un salon, la guilde seule. **Exception** : rien n'est limité quand un
+  overwrite du salon qui s'applique au bot (le sien, celui d'un de ses rôles ou d'`@everyone`), tel qu'il est avant
+  l'écriture, lui accorde `MANAGE_ROLES`. Le bit `MANAGE_ROLES`, lui, demande toujours `ADMINISTRATOR` ou la propriété
+  de la guilde, exception comprise : c'est ce qui la borne. Une liste copiée (naissance dans une catégorie,
+  synchronisation, `lock_permissions`) n'est pas jugée.
 - **Synchronisation** : modifier les overwrites d'une catégorie modifie ceux de ses enfants qui avaient **la même
   liste** qu'elle juste avant ; aucun drapeau n'est stocké. `lock_permissions` du lot de positions copie la liste du
   nouveau parent sur le salon déplacé.
@@ -195,6 +212,11 @@ pourvoit, et le geste suit d'une ligne) ; `PermissionOverwriteProperties` de Net
   revient), le silence des events d'un tel salon (messages, réactions, saisie, pins) et `CONNECT` pour l'op 4. D'ici
   là, la Gateway envoie tout, en clair : écart connu, noté dans `gateway.md` par le lot 05C. Raison : la vue se
   réévalue à chaque changement de rôle, de membre et d'overwrite, dans la pompe de l'ADR 0009 ; le REST n'en dépend pas.
+- **Même lot, 05E**, pour ce que les permissions changent d'autre à la Gateway. L'op 4 du bot vers un salon plein
+  (`user_limit` atteint) est ignorée, sans dispatch, sauf s'il a `MOVE_MEMBERS` (`voice-connections.mdx`) ; ni le seed
+  ni le `PATCH` d'un membre n'ont de limite à juger : `MOVE_MEMBERS`, que ce `PATCH` exige (05B), la lève.
+  `GUILD_BAN_ADD` et `GUILD_BAN_REMOVE` ne vont qu'au bot qui a `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; `INVITE_CREATE` et
+  `INVITE_DELETE`, qu'à celui qui a `MANAGE_CHANNELS` dans le salon (`gateway-events.mdx`) ; jugé au commit du fait.
 
 ### 8. Lots
 
@@ -204,17 +226,20 @@ pourvoit, et le geste suit d'une ligne) ; `PermissionOverwriteProperties` de Net
 | M4-REST-05B | rest-implementer | rôles, membres et bans : permissions, hiérarchie (§ 4) ; retire la règle provisoire ; vide sa part de la liste | 05A |
 | M4-REST-05C | rest-implementer | overwrites : état, routes, création, synchronisation, seed (§ 5, § 6) ; `MANAGE_CHANNELS` des routes de salon, lot de positions de salons ; vide sa part de la liste | 05A |
 | M4-REST-05D | rest-implementer | reste des routes livrées : réactions, réglages de guilde, emojis et stickers, webhooks (`MANAGE_WEBHOOKS`) ; vide sa part de la liste | 05A |
-| M4-REST-05E | gateway-implementer | § 7 : obfuscation, events d'un salon non vu, `CONNECT` de l'op 4 | 05C |
+| M4-REST-05E | gateway-implementer | § 7 : obfuscation, events d'un salon non vu, `CONNECT` et `user_limit` de l'op 4, conditions des events de ban et d'invitation | 05C |
 
 M1-REST-03C (messages), M2-11B, M2-13E et M4-REST-03C (invitations) ne dépendent plus que de 05A ; leurs cas par
-overwrite attendent 05C.
+overwrite attendent 05C. Le filtre des mentions (§ 2) naît avec M1-REST-03C ; PAR-PERM-02 (webhook entrant) et
+PAR-PERM-04 (message d'interaction) l'étendent ensuite.
 
 ### Hypothèses à confirmer
 
 Place de la permission de route par rapport au corps et à la cible, ordre par entrée des lots de positions (UR-024,
-reste 4), statut des refus de hiérarchie, codes des overwrites et de « n'accorder que ce qu'on a », copie à la création,
-synchronisation, timeout rendu, `@everyone` d'une guilde neuve, positions égales : liste et statut dans
-[`rest-validation.md`](../technical/rest-validation.md). En corriger une change une ligne de table, pas le modèle.
+reste 4), statut des refus de hiérarchie, codes des overwrites et de « n'accorder que ce qu'on a », bits jugés et base
+de cette règle pour un overwrite, copie à la création, synchronisation, timeout rendu, `@everyone` d'une guilde neuve,
+positions égales, mentions à la modification et pour une interaction, op 4 vers un salon plein ou sans `CONNECT` :
+liste et statut dans [`rest-validation.md`](../technical/rest-validation.md). En corriger une change une ligne de
+table, pas le modèle.
 
 ## API publique proposée
 
@@ -314,7 +339,8 @@ async Task SendMessage_ChannelOverwrites_DecideWhatTheBotMayDo()     // needs M4
   l'état ; l'ID du rôle du bot vient du générateur.
 - **Parité.** Prépare, sans les promouvoir : `rest.md`, les deux routes d'overwrites (⬜) et la soixantaine de lignes 🟡
   qui citent M4-REST-05 ; `errors.md`, `50013`, `50001`, `10009`, `30060` ; `interactions.md`, `field:app_permissions` ;
-  `gateway.md`, `CHANNEL_*`, `GUILD_CREATE`, `GUILD_ROLE_*`. Aucun ➖ ajouté.
+  `gateway.md`, `CHANNEL_*`, `GUILD_CREATE`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `INVITE_*`, `op 4` ; `rest.md`, les routes
+  de messages et `execute_webhook` (mentions). Aucun ➖ ajouté.
 - **Tâches.** M4-REST-05 est remplacée par M4-REST-05A à 05E (§ 8). À créer aussi : les scénarios de sonde des
   hypothèses (`discord-prober`), la recette « permissions » des guides (`docs-writer`), les tests de conformité des
-  objets salon et rôle (`test-engineer`).
+  objets salon et rôle (`test-engineer`), PAR-PERM-04 (mentions d'un message d'interaction, `interactions-implementer`).
