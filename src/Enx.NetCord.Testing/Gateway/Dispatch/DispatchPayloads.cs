@@ -350,6 +350,18 @@ internal sealed class InviteDeletePayload
     public required string Code { get; init; }
 }
 
+/// <summary>The <c>d</c> of <c>WEBHOOKS_UPDATE</c> (« Webhooks Update Event Fields »).</summary>
+internal sealed class WebhooksUpdatePayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the ID of the channel whose webhooks changed.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string ChannelId { get; init; }
+}
+
 /// <summary>
 /// The <c>d</c> of <c>VOICE_STATE_UPDATE</c> and an element of <c>GUILD_CREATE.voice_states</c> (<c>voice.mdx</c>, « Voice State Structure »).
 /// <c>self_stream</c> is omitted: a bot does not stream.
