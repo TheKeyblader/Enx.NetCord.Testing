@@ -237,8 +237,9 @@ caché. Dans une guilde, dans cet ordre, le premier point qui décide l'emporte 
 
 1. **`nsfw`** : commande `nsfw` dans un salon qui ne l'est pas ⇒ cachée, à un administrateur aussi.
 2. **Administrateur ou propriétaire** (`EffectivePermissionsUnderLock` porte `ADMINISTRATOR`) ⇒ visible.
-   Sinon, **permissions qu'exige toute commande** (section suivante) : s'il en manque une, la commande est refusée. Aucun
-   overwrite de commande ne les remplace (hypothèse).
+
+   **2 bis. Permissions qu'exige toute commande** (section suivante) : s'il en manque une, la commande est refusée. Aucun
+   overwrite de commande ne les remplace (hypothèse, UR-211).
 3. **Overwrites de salon**, si l'application est installée dans la guilde : celui de la commande pour ce salon, sinon
    celui de la commande pour « tous les salons » (guilde − 1), sinon les deux mêmes de l'application (`commandId` = ID de
    l'application). Un refus cache la commande ; une autorisation passe seulement à l'étape suivante.
@@ -265,9 +266,10 @@ overwrite dont la cible n'existe plus ne désigne plus ni un rôle du membre ni 
 in timeout. End their timeout with guild.SetMemberTimeout(U, null) ». Permission implicite (`VIEW_CHANNEL`, `CONNECT` en
 vocal, `SEND_MESSAGES` pour celles qui en dépendent) : « , because they do not have ViewChannel, without which Discord
 ignores it. Give them a role with ViewChannel » (« ignores them » s'il manque plusieurs permissions). Les causes se
-cumulent (« and »), avec la permission qu'aucun rôle ne donne. Un overwrite de salon qui refuse la permission sera une cause
-de plus (M4-REST-05C, M2-11D) ; d'ici là, quand les rôles donnent tout, le remède est « Allow X in the permission overwrites
-of the channel ».
+cumulent (« and »). Le remède sépare les permissions, timeout mis à part : celle qu'aucun rôle ne donne (« give them a role with
+X ») et celle que les rôles donnent mais que le salon retire, donc un overwrite (« allow X in the permission overwrites of the
+channel »). Ce second remède n'est **pas testé** : aucun overwrite n'existe avant M4-REST-05C. M2-11D le teste et nomme
+l'overwrite en cause.
 
 Une commande cachée **reste enregistrée** : elle ne rend pas les autres noms *ad hoc*, et la liste du contrôle 2 la
 marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.
@@ -284,7 +286,7 @@ Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme),
 
 `UninvocableCommandMessageUnderLock(type, label, channel, guild, member, place)` (`State/FakeDiscordState.CommandVisibility.cs`,
 M2-11C) rend la raison pour laquelle l'invocateur ne peut utiliser **aucune** commande de ce type dans ce salon, quelle que
-soit sa définition, ou `null`. Elle est appelée pour une commande enregistrée (étape 2 ci-dessus) comme pour une commande *ad
+soit sa définition, ou `null`. Elle est appelée pour une commande enregistrée (étape 2 bis ci-dessus) comme pour une commande *ad
 hoc* (contrôle 2 bis), sur `EffectivePermissionsUnderLock`. Le propriétaire et les administrateurs ont tout ; un salon privé
 n'exige rien.
 
@@ -297,7 +299,9 @@ n'exige rien.
   and context menu commands »). La différence entre application installée (« completely inaccessible ») et externe
   (« only reply privately ») ne vient que du centre d'aide de Discord, « Moderating Apps on Discord ».
 - **`SEND_MESSAGES`** : pour `USER`, `application-commands.mdx`, « User Commands » (« they will receive a 'Permission Denied'
-  error from the interaction »), sans exception pour une application externe. Pour les autres types, les docs sont muettes ;
+  error from the interaction »), sans exception pour une application externe. Pour celle-ci, `application.mdx` et le centre
+  d'aide **divergent** : ils décrivent une commande, sans distinction de type, qui passe et répond en éphémère. Le fake suit la
+  page propre aux commandes `USER` et refuse : hypothèse (UR-211). Pour les autres types, les docs sont muettes ;
   un mainteneur de Discord l'exige pour toutes les commandes (« requiring `SEND_MESSAGES` as well as
   `USE_APPLICATION_COMMANDS` to be able to use commands (slash, context, etc) is an intentional choice »,
   `discord-api-docs`, discussion 5097, 28 septembre 2022). Cette réponse précède les applications installées par l'utilisateur, pour
@@ -991,10 +995,10 @@ Aucun ne change une décision.
 | application installée **et** `WithUserInstall()` : les permissions de la guilde cachent la commande quand même | hypothèse | à confirmer (UR-198) |
 | commande de guilde cachée : la globale de même type et nom ne reparaît pas | hypothèse | à confirmer (UR-198) |
 | membre en timeout : aucune commande d'une application installée ; celles d'une application externe restent invocables, jugées sur les seules permissions que le timeout laisse | installée : documenté (`permissions.mdx`, « Permissions For Timed Out Members ») ; externe : hypothèse | à confirmer (UR-198) |
-| `USE_APPLICATION_COMMANDS` absente : commandes d'une application installée refusées, `WithUserInstall()` et overwrite de commande compris | permission documentée (`permissions.mdx`) ; « inaccessible » : centre d'aide ; `WithUserInstall()` et overwrite : hypothèses | à confirmer (point proposé, M2-11C) |
-| `USE_APPLICATION_COMMANDS` absente, application externe : commande admise, réponse éphémère | hypothèse (centre d'aide seul) | à confirmer (point proposé, M2-11C) |
-| `SEND_MESSAGES` absente : commande `USER` refusée, application externe comprise | documenté (`application-commands.mdx`, « User Commands ») ; application externe : lecture littérale, que `application.mdx` ne contredit pas mais n'illustre pas | à confirmer (point proposé, M2-11C) |
-| `SEND_MESSAGES` absente : commandes slash et `MESSAGE` d'une application installée refusées aussi | hypothèse (mainteneur de Discord, `discord-api-docs`, discussion 5097) ; docs muettes | à confirmer (point proposé, M2-11C) |
+| `USE_APPLICATION_COMMANDS` absente : commandes d'une application installée refusées, `WithUserInstall()` et overwrite de commande compris | permission documentée (`permissions.mdx`) ; « inaccessible » : centre d'aide ; `WithUserInstall()` et overwrite : hypothèses | à confirmer (UR-211) |
+| `USE_APPLICATION_COMMANDS` absente, application externe : commande admise, réponse éphémère | hypothèse (centre d'aide seul) | à confirmer (UR-211) |
+| `SEND_MESSAGES` absente : commande `USER` refusée, application externe comprise | application installée : documenté (`application-commands.mdx`, « User Commands ») ; application externe : hypothèse, sources divergentes (`application.mdx`, « User Context », et le centre d'aide décrivent une réponse éphémère, sans exclure `USER`) | à confirmer (UR-211) |
+| `SEND_MESSAGES` absente : commandes slash et `MESSAGE` d'une application installée refusées aussi | hypothèse (mainteneur de Discord, `discord-api-docs`, discussion 5097) ; docs muettes | à confirmer (UR-211) |
 | options remplies d'une autocomplétion jugées comme à l'envoi (choix, bornes) ; option tapée seulement par son type et `autocomplete` | docs (« as long as that input passes client-side validation ») ; bornes : hypothèse | à confirmer (UR-103) |
 | « sans commande visible » : aucune, tous types confondus ; commande d'une autre guilde ⇒ *ad hoc* | décision du fake (lecture stricte de l'ADR 0007 § 1) | à revoir (UR-101) |
 | `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier ; options numériques remplies en nombres JSON | hypothèse (docs : exemple chaîne seul) | à confirmer (UR-085) |

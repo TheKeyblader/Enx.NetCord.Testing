@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// <summary>
 /// What any command needs of the invoking user, whatever its definition (M2-11C). Where the application is installed:
 /// <c>USE_APPLICATION_COMMANDS</c> (<c>permissions.mdx</c>) and <c>SEND_MESSAGES</c> (<c>application-commands.mdx</c>, « User Commands »; slash and
-/// message commands: a Discord maintainer in discord-api-docs discussion 5097, to confirm). Where only the user installed it, the commands stay
+/// message commands: a Discord maintainer in discord-api-docs discussion 5097; UR-211). Where only the user installed it, the commands stay
 /// usable with ephemeral responses (<see cref="ForcedEphemeralTests"/>), except a user command without <c>SEND_MESSAGES</c>.
 /// </summary>
 public sealed class CommandInvocationPermissionTests
@@ -174,7 +174,7 @@ public sealed class CommandInvocationPermissionTests
     [InlineData("user", true)]
     public async Task ExecuteAsync_ApplicationInstalledByTheUserOnly_OnlyAUserCommandNeedsSendMessages(string kind, bool refused)
     {
-        // The user command is refused by application-commands.mdx, which knows no exception; the others are answered in private.
+        // application-commands.mdx refuses the user command without exception, application.mdx suggests an ephemeral answer: to confirm (UR-211).
         await using var f = Seed(Default & ~Permissions.UseApplicationCommands, installed: false);
         Assert.Null(await InvokeAsync(f.Request(kind, f.Alice)));
 
@@ -251,7 +251,7 @@ public sealed class CommandInvocationPermissionTests
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_CommandPermissionForTheUser_DoesNotReplaceUseApplicationCommands()
     {
-        // Hypothesis, to confirm: an overwrite of the command only lifts its default_member_permissions.
+        // Hypothesis, to confirm (UR-211): an overwrite of the command only lifts its default_member_permissions.
         await using var f = Seed(Default & ~Permissions.UseApplicationCommands);
         using var rest = f.Discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(
@@ -350,7 +350,7 @@ public sealed class CommandInvocationPermissionTests
         await using var bot = await (connected ? builder.ConnectGateway() : builder).BuildAsync(Ct);
         InteractionRequest Whereami(ulong user) => f.Discord.Interactions.SlashCommand("whereami", user, f.Channel).WithUserInstall();
 
-        // The application is installed in the guild: the user installation the command needs does not lift the refusal (hypothesis, to confirm).
+        // The application is installed in the guild: the user installation the command needs does not lift the refusal (hypothesis, UR-211).
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(Whereami(f.Alice), Ct));
         var passed = await bot.ExecuteAsync(Whereami(f.Carol), Ct);
 

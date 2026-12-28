@@ -16,7 +16,7 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// What a member needs to use any command of an application installed in the guild (M2-11C): <c>USE_APPLICATION_COMMANDS</c>
     /// (<c>permissions.mdx</c>) and <c>SEND_MESSAGES</c> (documented for user commands; for the others, the answer of a Discord maintainer in
-    /// discord-api-docs discussion 5097, to confirm).
+    /// discord-api-docs discussion 5097, to confirm: UR-211).
     /// </summary>
     private const ulong InstalledCommandPermissions = (ulong)(Permissions.UseApplicationCommands | Permissions.SendMessages);
 
@@ -120,7 +120,8 @@ internal sealed partial class FakeDiscordState
     /// <see langword="null"/> (M2-11C). Applies to an ad hoc command too. Where the application is installed, every command needs
     /// <c>USE_APPLICATION_COMMANDS</c> and <c>SEND_MESSAGES</c>; elsewhere, the commands of an application the user installed stay usable, with
     /// ephemeral responses (<see cref="ForcesEphemeralUnderLock"/>), except a user command, which always needs <c>SEND_MESSAGES</c>
-    /// (<c>application-commands.mdx</c>, « User Commands »). The owner and the administrators hold both. Call only under the lock.
+    /// (<c>application-commands.mdx</c>, « User Commands »; for such an application, <c>application.mdx</c> diverges: to confirm, UR-211). The
+    /// owner and the administrators hold both. Call only under the lock.
     /// </summary>
     /// <param name="type">The command type (1, 2 or 3).</param>
     /// <param name="label">The command, as messages name it.</param>
@@ -176,12 +177,12 @@ internal sealed partial class FakeDiscordState
         ulong lacked
     )
     {
-        var granted = RolePermissionsUnderLock(guild, member.RoleIds);
-        var missing = lacked & ~granted;
         var isTimedOut = member.CommunicationDisabledUntil is { } until && until > ReadClock() && (lacked & ~TimedOutPermissions) != 0;
 
-        // A timeout hides what the roles give: the implicit permissions are then judged on the roles, for the fix to be complete.
-        var held = isTimedOut ? granted : ChannelPermissionsUnderLock(guild, channel, member);
+        // What the member would hold in the channel once their timeout ends, for the fix to be complete. The copy never joins the state.
+        var freed = new MemberEntity(member.GuildId, member.UserId, member.JoinedAt, member.Ordinal);
+        freed.RoleIds.AddRange(member.RoleIds);
+        var held = ChannelPermissionsUnderLock(guild, channel, freed);
         var isVoice = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice;
         ulong? implied =
             (held & ViewChannelPermission) == 0 && (lacked & ~ViewChannelPermission) != 0 ? ViewChannelPermission
@@ -201,18 +202,20 @@ internal sealed partial class FakeDiscordState
         if (implied is { } bit)
         {
             reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores {(ulong.IsPow2(lacked) ? "it" : "them")}");
-            missing |= bit;
         }
 
-        if (missing != 0)
+        // A role only helps for what no role grants; what the roles grant and the channel does not is denied by one of its overwrites. None exists
+        // before M4-REST-05C: M2-11D tests this remedy and names the overwrite.
+        var wanted = lacked | (implied ?? 0);
+        var granted = RolePermissionsUnderLock(guild, member.RoleIds);
+        if ((wanted & ~granted) is not 0 and var missing)
         {
             remedies.Add($"give them a role with {(Permissions)missing}");
         }
 
-        if (remedies.Count == 0)
+        if ((wanted & granted & ~held) is not 0 and var denied)
         {
-            // The roles grant everything: only an overwrite of the channel can deny it (M4-REST-05C). M2-11D names which one.
-            remedies.Add($"allow {(Permissions)lacked} in the permission overwrites of the channel");
+            remedies.Add($"allow {(Permissions)denied} in the permission overwrites of the channel");
         }
 
         var remedy = string.Join(" and ", remedies);

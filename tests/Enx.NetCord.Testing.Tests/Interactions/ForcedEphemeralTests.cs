@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// <summary>
 /// The responses of an application the user installed, in a guild where it is not installed (M2-13E; ADR 0007, amendment 07D): without
 /// <c>USE_EXTERNAL_APPS</c> (<c>permissions.mdx</c>), <c>SEND_MESSAGES</c> (<c>application.mdx</c>, « User Context ») or
-/// <c>USE_APPLICATION_COMMANDS</c> (M2-11C; Discord's help center only: hypothesis, to confirm), they are ephemeral whatever their flags say.
+/// <c>USE_APPLICATION_COMMANDS</c> (M2-11C; Discord's help center only: hypothesis, UR-211), they are ephemeral whatever their flags say.
 /// </summary>
 public sealed class ForcedEphemeralTests
 {
