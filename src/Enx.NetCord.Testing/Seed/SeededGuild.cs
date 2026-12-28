@@ -136,23 +136,33 @@ public sealed class SeededGuild
     /// <summary>Creates a guild role and returns the role ID.</summary>
     /// <remarks>
     /// Seeded roles stack: each one takes the highest position of the guild plus one, so the last one seeded is the highest. A role created by the bot
-    /// through <c>POST /guilds/{guild_id}/roles</c> takes position 1 instead, as on Discord.
+    /// through <c>POST /guilds/{guild_id}/roles</c> takes position 1 instead, as on Discord. A guild has at most 250 roles, <c>@everyone</c> included.
+    /// The role is born with the settings of <paramref name="options"/>; without them it grants no permission (the route of the bot copies those of
+    /// <c>@everyone</c> instead). No REST request is recorded.
     /// </remarks>
     /// <param name="name">The role name.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings of the role, or <see langword="null"/> for none.</param>
     /// <returns>The role ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild no longer exists, or the ID was already assigned in this fake.</exception>
-    public ulong Role(string name, ulong? id = null)
-    {
-        ArgumentNullException.ThrowIfNull(name);
-        SeedGuard.ValidateId(id);
-        _fake.ThrowIfDisposed();
+    /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 250 roles, or the ID was already assigned in this fake.</exception>
+    public ulong Role(string name, ulong? id = null, SeededRoleOptions? options = null) =>
+        SeedGuard.CreateRole(_fake, Id, name, id, options);
 
-        return SeedGuard.Unwrap(_fake.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(Id, name, id))).Id;
-    }
+    /// <summary>Replaces the permissions of a role of this guild, as an administrator would; <see cref="Id"/> names <c>@everyone</c>.</summary>
+    /// <remarks>
+    /// Any role of the guild, in a guild the bot belongs to or not. No permission nor role hierarchy is checked, and any bit is kept as given.
+    /// The state publishes the same change as <c>PATCH /guilds/{guild_id}/roles/{role_id}</c>, which the Gateway sends as
+    /// <c>GUILD_ROLE_UPDATE</c>, only if the permissions change; no REST request is recorded and no ID is allocated. They count at once in the
+    /// computed permissions of the members. A member who is timed out and whose role becomes <c>ADMINISTRATOR</c> stays timed out.
+    /// </remarks>
+    /// <param name="roleId">The ID of a role of the guild, or <see cref="Id"/> for <c>@everyone</c>.</param>
+    /// <param name="permissions">The complete set of permissions the role grants.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild no longer exists, or the role is not a role of this guild. Nothing is written.</exception>
+    public void SetRolePermissions(ulong roleId, Permissions permissions) => SeedGuard.SetRolePermissions(_fake, Id, roleId, permissions);
 
     /// <summary>Replaces the features of the guild, as an administrator or Discord would; an empty list removes them all.</summary>
     /// <remarks>

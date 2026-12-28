@@ -121,14 +121,11 @@ public sealed class SlashCommandExecutionTests
         await using var discord = FakeDiscord.Create();
         var owner = discord.Seed.User("owner");
         var ownedGuild = discord.Seed.Guild("Owned", ownerId: owner);
-        var guildId = ownedGuild.Id;
         var general = ownedGuild.TextChannel("general");
-        var admin = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "admin", Permissions: 1UL << 3)).Value.Id;
-        var helper = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "helper", Permissions: 1UL << 13)).Value.Id;
-        var dave = discord.Seed.User("dave");
-        var erin = discord.Seed.User("erin");
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guildId, dave, RoleIds: [admin])).ValueOrThrow();
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guildId, erin, RoleIds: [helper])).ValueOrThrow();
+        var admin = ownedGuild.Role("admin", options: new() { Permissions = Permissions.Administrator });
+        var helper = ownedGuild.Role("helper", options: new() { Permissions = (Permissions)(1UL << 13) });
+        var dave = ownedGuild.Member("dave", options: new() { RoleIds = [admin] });
+        var erin = ownedGuild.Member("erin", options: new() { RoleIds = [helper] });
 
         async Task<Permissions> PermissionsOf(ulong user)
         {

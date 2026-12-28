@@ -76,6 +76,21 @@ public sealed class RoleStateTests
     }
 
     [Fact]
+    public void UpdateGuildRole_FixtureInAGuildWithoutTheBot_PublishesOneRoleUpdatedOnlyOnAChangeEveryoneIncluded()
+    {
+        var state = NewState();
+        state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
+        var guild = state.CreateGuild(new CreateGuildInput("guild", WithBot: false)).Value.Guild;
+        using var subscription = state.SubscribeGateway();
+
+        var input = new UpdateRoleInput(guild.Id, guild.Id, Permissions: 8);
+        state.UpdateGuildRole(StateCaller.Fixture, input).ValueOrThrow();
+        state.UpdateGuildRole(StateCaller.Fixture, input).ValueOrThrow();
+
+        Assert.Equal(8UL, Assert.IsType<RoleUpdated>(Assert.Single(Drain(subscription))).Role.Permissions);
+    }
+
+    [Fact]
     public void UpdateRolePositions_BotCallerOutsideTheGuild_IsMissingAccessAndFixtureIsNotControlled()
     {
         var state = NewState();

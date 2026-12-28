@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.State;
+using NetCord;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Interactions;
@@ -166,13 +167,11 @@ public sealed class InteractionPayloadTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var talk = guild.VoiceChannel("talk");
-        var helper = discord
-            .State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "helper", Permissions: 1UL << 13))
-            .Value.Id;
+        var helper = guild.Role("helper", options: new() { Permissions = (Permissions)(1UL << 13) });
         var erin = discord.Seed.User("erin");
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, erin, RoleIds: [helper])).ValueOrThrow();
-        var botRole = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "bot", Permissions: 1UL << 28)).Value.Id;
-        discord.State.AddMemberRole(StateCaller.Fixture, guild.Id, discord.ApplicationId, botRole).ValueOrThrow();
+        guild.Member(erin, new() { RoleIds = [helper] });
+        var botRole = guild.Role("bot", options: new() { Permissions = (Permissions)(1UL << 28) });
+        guild.SetMemberRoles(discord.ApplicationId, [botRole]);
 
         var json = Materialize(discord, discord.Interactions.SlashCommand("x", erin, general.Id).WithChannel("to", talk.Id));
 
