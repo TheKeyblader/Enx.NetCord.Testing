@@ -2,7 +2,8 @@ using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
-// M2-11B: whether the invoking user sees a command usable where it is invoked: its age restriction, then the permissions of
+// M2-11B, M2-11C: whether the invoking user can use a command usable where it is invoked: its age restriction, what any command needs of them
+// (USE_APPLICATION_COMMANDS, SEND_MESSAGES), then the permissions of
 // application-commands.mdx (« Permissions »), in the order of the flowchart of change-log.mdx (2022-11-17, images/new-permissions-flowchart.svg).
 // The member's permissions come from FakeDiscordState.Permissions.cs alone. Rules, messages and hypotheses: docs/technical/interactions.md
 // ("Visibilité pour l'invocateur").
@@ -11,6 +12,13 @@ internal sealed partial class FakeDiscordState
     private const int RolePermissionEntry = 1;
     private const int UserPermissionEntry = 2;
     private const int ChannelPermissionEntry = 3;
+
+    /// <summary>
+    /// What a member needs to use any command of an application installed in the guild (M2-11C): <c>USE_APPLICATION_COMMANDS</c>
+    /// (<c>permissions.mdx</c>) and <c>SEND_MESSAGES</c> (documented for user commands; for the others, the answer of a Discord maintainer in
+    /// discord-api-docs discussion 5097, to confirm).
+    /// </summary>
+    private const ulong InstalledCommandPermissions = (ulong)(Permissions.UseApplicationCommands | Permissions.SendMessages);
 
     /// <summary>
     /// Says why Discord does not show the invoking user a command that is usable in the place, and how to fix the test, or returns
@@ -48,6 +56,11 @@ internal sealed partial class FakeDiscordState
         {
             // "Members with the Administrator permission can use all commands"; the owner of the guild holds every permission.
             return null;
+        }
+
+        if (UninvocableCommandMessageUnderLock(command.Definition.Type, label, channel, guild, member, place) is { } uninvocable)
+        {
+            return uninvocable;
         }
 
         var hidden = $"The {label} is hidden from the user {member.UserId} in the channel {channel.Id} of the guild {guild.Id}: ";
@@ -103,6 +116,56 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Says why the invoking user can use no command of this type in the channel, whatever its definition, and how to fix the test, or returns
+    /// <see langword="null"/> (M2-11C). Applies to an ad hoc command too. Where the application is installed, every command needs
+    /// <c>USE_APPLICATION_COMMANDS</c> and <c>SEND_MESSAGES</c>; elsewhere, the commands of an application the user installed stay usable, with
+    /// ephemeral responses (<see cref="ForcesEphemeralUnderLock"/>), except a user command, which always needs <c>SEND_MESSAGES</c>
+    /// (<c>application-commands.mdx</c>, « User Commands »). The owner and the administrators hold both. Call only under the lock.
+    /// </summary>
+    /// <param name="type">The command type (1, 2 or 3).</param>
+    /// <param name="label">The command, as messages name it.</param>
+    /// <param name="channel">The channel the command is invoked in.</param>
+    /// <param name="guild">The channel's guild, or <see langword="null"/> in a private channel.</param>
+    /// <param name="member">The invoking member, or <see langword="null"/> in a private channel.</param>
+    /// <param name="place">The context and the installations of the channel and the request.</param>
+    private string? UninvocableCommandMessageUnderLock(
+        int type,
+        string label,
+        ChannelEntity channel,
+        GuildEntity? guild,
+        MemberEntity? member,
+        InteractionPlace place
+    )
+    {
+        if (guild is null || member is null)
+        {
+            return null;
+        }
+
+        var (required, rule) =
+            place.Owners.GuildInstall is not null
+                ? (
+                    InstalledCommandPermissions,
+                    "a command of an application installed in the guild needs UseApplicationCommands and SendMessages"
+                )
+            : type == CommandType.User ? ((ulong)Permissions.SendMessages, "a user command needs SendMessages")
+            : (0UL, string.Empty);
+        var lacked = required & ~EffectivePermissionsUnderLock(guild, channel, member);
+        if (lacked == 0)
+        {
+            return null;
+        }
+
+        var denied =
+            type == CommandType.User && (lacked & (ulong)Permissions.SendMessages) != 0
+                ? " (Discord answers them \"Permission Denied\")"
+                : string.Empty;
+        var (reason, remedy) = ExplainLackedPermissionsUnderLock(guild, channel, member, lacked);
+        return $"The {label} cannot be invoked by the user {member.UserId} in the channel {channel.Id} of the guild {guild.Id}{denied}: {rule}, and "
+            + $"the user lacks {(Permissions)lacked} there{reason}. {remedy}, or invoke it as an administrator.";
+    }
+
+    /// <summary>
     /// Says what takes permissions away from a member in a channel, when it is not only that no role grants them, and how to give them back: a
     /// timeout, or the permission whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>). Call only under the lock.
     /// </summary>
@@ -137,13 +200,19 @@ internal sealed partial class FakeDiscordState
 
         if (implied is { } bit)
         {
-            reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores it");
+            reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores {(ulong.IsPow2(lacked) ? "it" : "them")}");
             missing |= bit;
         }
 
         if (missing != 0)
         {
             remedies.Add($"give them a role with {(Permissions)missing}");
+        }
+
+        if (remedies.Count == 0)
+        {
+            // The roles grant everything: only an overwrite of the channel can deny it (M4-REST-05C). M2-11D names which one.
+            remedies.Add($"allow {(Permissions)lacked} in the permission overwrites of the channel");
         }
 
         var remedy = string.Join(" and ", remedies);

@@ -61,6 +61,11 @@ public sealed class FakeDiscordInteractions
     /// its <c>default_member_permissions</c> nor the permissions set by <see cref="SeededGuild.SetCommandPermissions"/> hide from them (the owner
     /// and the administrators see every command) and, for an age-restricted command, in an age-restricted channel.
     /// </para>
+    /// <para>
+    /// Registered or not, a command in a guild where the application is installed needs the user to have <c>USE_APPLICATION_COMMANDS</c> and
+    /// <c>SEND_MESSAGES</c> in the channel (<c>@everyone</c> has both by default; a member in timeout has neither): otherwise the execution throws an
+    /// <see cref="InvalidOperationException"/> that names what is missing and the fix.
+    /// </para>
     /// </remarks>
     /// <param name="name">The command name, or <c>"command subcommand"</c>, or <c>"command group subcommand"</c>.</param>
     /// <param name="user">The ID of the invoking user.</param>
@@ -81,7 +86,8 @@ public sealed class FakeDiscordInteractions
     /// <c>data.target_id</c> names it, <c>data.resolved.users</c> holds it and, when it is a member of the channel's guild,
     /// <c>data.resolved.members</c> holds its membership; NetCord reads it in <c>UserCommandInteraction.Data.TargetUser</c>. A command
     /// registered with this name and the type <c>USER</c> gives its ID to <c>data.id</c>; otherwise the ID is allocated at first use and stays
-    /// the same for the same name.
+    /// the same for the same name. A user who cannot send messages in the channel cannot invoke a user command there (Discord answers "Permission
+    /// Denied"), even one of an application they installed to their account.
     /// </remarks>
     /// <param name="name">The command name: 1 to 32 characters, mixed case and spaces allowed.</param>
     /// <param name="user">The ID of the invoking user.</param>

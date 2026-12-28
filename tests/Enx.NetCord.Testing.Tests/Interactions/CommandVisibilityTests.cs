@@ -175,27 +175,31 @@ public sealed class CommandVisibilityTests
         Assert.Null(await InvokeAsync(f.Ban(f.Alice)));
     }
 
+    // The three tests below invoke a command of an application the user installed, elsewhere than in a guild where it is installed: there, a
+    // member who lost these permissions can invoke no command at all, whatever default_member_permissions requires (M2-11C).
+
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_MemberInTimeout_LosesThePermissionsTheCommandRequires()
     {
-        // Hypothesis, to confirm (UR-198): the timeout is only judged through default_member_permissions.
+        // Hypothesis, to confirm (UR-198): the timeout is judged through default_member_permissions.
         await using var f = Seed();
+        f.Guild.RemoveMember(f.Discord.ApplicationId);
         f.Guild.SetRolePermissions(f.Mods, Missing);
-        await RegisterAsync(f, Missing);
-        Assert.Null(await InvokeAsync(f.Ban(f.Alice)));
+        await RegisterAsync(f, Missing, global: true);
+        Assert.Null(await InvokeAsync(f.Ban(f.Alice).WithUserInstall()));
 
         f.Guild.SetMemberTimeout(f.Alice, TimeSpan.FromMinutes(5));
 
         AssertVisibility(
             "the user lacks ManageGuild there, because they are in timeout. "
-                + $"End their timeout with guild.SetMemberTimeout({f.Alice}, null), or allow them",
-            await InvokeAsync(f.Ban(f.Alice))
+                + $"End their timeout with guild.SetMemberTimeout({f.Alice}, null). The application is not installed",
+            await InvokeAsync(f.Ban(f.Alice).WithUserInstall())
         );
 
         // The suggested fix is enough.
         f.Guild.SetMemberTimeout(f.Alice, null);
-        Assert.Null(await InvokeAsync(f.Ban(f.Alice)));
+        Assert.Null(await InvokeAsync(f.Ban(f.Alice).WithUserInstall()));
     }
 
     [Fact]
@@ -203,12 +207,13 @@ public sealed class CommandVisibilityTests
     public async Task ExecuteAsync_MemberInTimeoutWithoutTheRole_NamesBothFixes()
     {
         await using var f = Seed();
-        await RegisterAsync(f, Missing);
+        f.Guild.RemoveMember(f.Discord.ApplicationId);
+        await RegisterAsync(f, Missing, global: true);
         f.Guild.SetMemberTimeout(f.Alice, TimeSpan.FromMinutes(5));
 
         AssertVisibility(
-            $"End their timeout with guild.SetMemberTimeout({f.Alice}, null) and give them a role with ManageGuild, or",
-            await InvokeAsync(f.Ban(f.Alice))
+            $"End their timeout with guild.SetMemberTimeout({f.Alice}, null) and give them a role with ManageGuild.",
+            await InvokeAsync(f.Ban(f.Alice).WithUserInstall())
         );
     }
 
@@ -222,15 +227,16 @@ public sealed class CommandVisibilityTests
     public async Task ExecuteAsync_PermissionIgnoredForWantOfAnother_NamesTheOneToGive(Permissions absent, Permissions required, bool voice)
     {
         await using var f = Seed();
-        await RegisterAsync(f, required);
+        f.Guild.RemoveMember(f.Discord.ApplicationId);
+        await RegisterAsync(f, required, global: true);
         var channel = voice ? f.Guild.VoiceChannel("voice").Id : f.General;
         var everyone = Permissions.ViewChannel | Permissions.Connect | Permissions.SendMessages;
         f.Guild.SetRolePermissions(f.Guild.Id, everyone & ~absent);
         f.Guild.SetRolePermissions(f.Mods, required);
-        var request = f.Discord.Interactions.SlashCommand("ban", f.Alice, channel);
+        var request = f.Discord.Interactions.SlashCommand("ban", f.Alice, channel).WithUserInstall();
 
         AssertVisibility(
-            $"the user lacks {required} there, because they do not have {absent}, without which Discord ignores it. Give them a role with {absent}, or",
+            $"the user lacks {required} there, because they do not have {absent}, without which Discord ignores it. Give them a role with {absent}.",
             await InvokeAsync(request)
         );
 

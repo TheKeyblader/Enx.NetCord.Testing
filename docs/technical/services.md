@@ -137,7 +137,8 @@ autrement (route REST : le service rend alors `NotFoundResult`) ; une commande e
 NetCord (nom et type) la trouve encore ; une autocomplétion exige une option `autocomplete: true` (NetCord
 la pose pour un paramètre à `AutocompleteProviderType`) ; `DefaultGuildPermissions` et `Nsfw` d'un attribut de commande
 sont enregistrés avec elle et la cachent à un invocateur sans les permissions, ou dans un salon qui n'est pas `nsfw`
-(M2-11B, « Visibilité pour l'invocateur » : même exception, le service ne tourne pas).
+(M2-11B, « Visibilité pour l'invocateur » : même exception, le service ne tourne pas), comme à un membre sans
+`USE_APPLICATION_COMMANDS` ou `SEND_MESSAGES` (M2-11C, « Permissions qu'exige toute commande »).
 
 ## Routage et contextes
 
