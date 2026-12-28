@@ -2065,9 +2065,9 @@ comportement des messages de webhook (UR-187).
     `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite attendent 05C.
   - **Autres bits du même porteur** (le change-log les cite ensemble). `tts` sans `SEND_TTS_MESSAGES` : message rendu
     `tts: false`, sans erreur (hypothèse la plus probable), par M1-REST-03C pour le bot, PAR-PERM-02 pour un webhook
-    entrant, PAR-PERM-04 pour une interaction. `USE_EXTERNAL_EMOJIS` (emoji d'une autre guilde dans le contenu ou une
-    réaction) : aucun lot de l'ADR 0019 ; le fake ne juge pas l'origine d'un emoji du contenu, tâche à créer
-    (PAR-PERM-06).
+    entrant, PAR-PERM-04 pour une interaction. `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
+    réaction (« Réactions avec un emoji personnalisé ») ; reste l'emoji d'une autre guilde dans le **contenu** d'un
+    message, dont le fake ne juge pas l'origine : tâche à créer (PAR-PERM-06), limitée à ce cas.
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
@@ -3452,15 +3452,16 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   | Pas | Ce qui est lu | Issue |
   | --- | --- | --- |
   | 1. bits jugés | `granted = (allow & ~old.Allow) \| (deny & ~old.Deny)`, où `old` est l'entrée **stockée** de la même cible, `(0, 0)` si elle n'existe pas (HO1) | `granted == 0` : admis |
-  | 2. dispense | le bot est le propriétaire stocké, ou `GuildPermissionsUnderLock(bot)` porte `ADMINISTRATOR` | admis |
+  | 2. dispense | `GuildPermissionsUnderLock(bot)` porte `ADMINISTRATOR` (elle le porte aussi pour le propriétaire, qui a tout) | admis |
   | 3. exception | une entrée **stockée** du salon, de cible le bot, un de ses rôles ou `@everyone`, porte `MANAGE_ROLES` dans `Allow` (HO3) | admis, quels que soient les bits, **`MANAGE_ROLES` compris** (documenté : `change-log.mdx`, 2021-01-22) |
   | 4. `MANAGE_ROLES` | `granted` porte `MANAGE_ROLES`, accordé ou refusé | `MissingPermissions` (H17) |
-  | 5. base | `held = GuildPermissionsUnderLock(bot) \| ChannelPermissionsUnderLock(guild, parent, bot)`, le second terme seulement si le salon a une catégorie ; valeurs **calculées**, sans règle implicite ; la liste du salon lui-même n'est pas lue (HO2) | `granted & ~held != 0` : `MissingPermissions` (H16) ; sinon admis |
+  | 5. base | `held = GuildPermissionsUnderLock(bot) \| (ChannelPermissionsUnderLock(guild, parent, bot) & ~ADMINISTRATOR)`, le second terme seulement si le salon a une catégorie ; valeurs **calculées**, sans règle implicite ; la liste du salon lui-même n'est pas lue (HO2) | `granted & ~held != 0` : `MissingPermissions` (H16) ; sinon admis |
 
-  Les pas 2 et 5 sont ceux de `CheckGrantedBits(caller, granted, held, resourceId)`, livrée par M4-REST-05B dans le
-  même fichier pour les bits d'un rôle (`null` pour `Fixture`, pour un `held` qui porte `ADMINISTRATOR` ou pour
-  `granted` ⊆ `held`) : 05C la réutilise après ses pas 1, 3 et 4, en ôtant `ADMINISTRATOR` du terme de la catégorie,
-  qu'un overwrite ne donne pas, pour que seule la valeur de guilde dispense.
+  05C juge **lui-même** le pas 2, avant le pas 4 : sans cela un administrateur se verrait refuser `MANAGE_ROLES`. Il
+  n'appelle `CheckGrantedBits(caller, granted, held, resourceId)`, livrée par M4-REST-05B dans le même fichier, que
+  pour le **seul pas 5** ; le terme de la catégorie y perd `ADMINISTRATOR`, qu'un overwrite ne donne pas, pour que
+  l'aide ne dispense personne à ce pas. 05C corrige aussi le commentaire de cette aide, qui dit la base d'un overwrite
+  « in the channel or its category » : c'est la guilde ou la catégorie parente (HO2).
 
   Par écriture : `PUT …/permissions/{overwrite_id}`, une entrée ; `PATCH /channels/{channel_id}` avec
   `permission_overwrites`, chaque entrée du corps face à l'entrée stockée de sa cible, une cible absente du corps

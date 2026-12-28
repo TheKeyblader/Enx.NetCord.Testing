@@ -327,4 +327,4 @@ async Task SendMessage_ChannelOverwrites_DecideWhatTheBotMayDo()     // needs M4
 - **Tâches.** M4-REST-05 est remplacée par M4-REST-05A à 05E (§ 8). À créer aussi : les scénarios de sonde des
   hypothèses (`discord-prober`), la recette « permissions » des guides (`docs-writer`), les tests de conformité des
   objets salon et rôle (`test-engineer`), PAR-PERM-04 (mentions écrites par une interaction,
-  `interactions-implementer`), PAR-PERM-06 (`USE_EXTERNAL_EMOJIS`, sans lot ici).
+  `interactions-implementer`), PAR-PERM-06 (`USE_EXTERNAL_EMOJIS` dans le contenu d'un message).
