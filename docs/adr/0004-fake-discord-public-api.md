@@ -1492,7 +1492,8 @@ rôle mis en cache pour ses préconditions de commandes texte (`RequireUserPermi
 Création : **A** un paramètre `permissions` de plus sur `Role` ; **B** un type `SeededRoleOptions`, dernier paramètre facultatif,
 comme pour un membre, un emoji ou un sticker ; **C** le `RoleProperties` de NetCord, qui redouble le nom et porte une icône et un
 dégradé à refuser. Rôle existant : **G1** rien ; **G2** un paramètre `everyonePermissions` de `Seed.Guild`, sans effet une fois
-la guilde créée ; **G3** un geste `SetRolePermissions` ; **G4** un geste `UpdateRole(roleId, options)` (rejeté par 04K, option E).
+la guilde créée ; **G3** un geste `SetRolePermissions` ; **G4** un geste `UpdateRole(roleId, options)` (même forme que l'option E,
+rejetée par 04K).
 
 ### Décision
 
@@ -1508,7 +1509,8 @@ la guilde créée ; **G3** un geste `SetRolePermissions` ; **G4** un geste `Upda
   bot ne les change qu'avec `MANAGE_ROLES` et sous son rôle le plus haut.
 - **Bits** gardés et rendus tels quels, comme par la route : aucun n'est refusé, la liste de Discord s'allonge. Ils comptent
   aussitôt dans les permissions calculées (`member.permissions`, `app_permissions`, `GET /users/@me/guilds`, refus du timeout
-  d'un `ADMINISTRATOR`) ; un membre déjà en timeout qui devient administrateur le reste (04K).
+  d'un `ADMINISTRATOR`) ; un membre déjà en timeout qui devient administrateur le reste
+  ([`state.md`](../technical/state.md), « Rôles, pseudo et timeout d'un membre »).
 - **Règles communes**, celles de 04F : refus en `InvalidOperationException` (rôle inconnu ou d'une autre guilde), rien d'écrit ;
   ni entrée de `Recorded.Requests`, ni ID alloué par le geste ; guilde sans le bot acceptée. **Ni permission ni hiérarchie** :
   le seed donne `ADMINISTRATOR`, coiffe les rôles du bot et modifie `@everyone` sans contrôle, avant comme après M4-REST-05,
@@ -1632,6 +1634,7 @@ async Task SeedMessage_WithAStickerOfAnotherUser_ReachesTheBotAsStickerItems()
     general.Message("", alice, options: new() { StickerIds = [wave] });    // a sticker alone, with no content
     dm.Message("hi", alice, options: new() { StickerIds = [wave] });       // a user also sends it in a DM
     await discord.Gateway.FlushAsync();
+    Assert.Equal(2, seen.Count);
     Assert.All(seen, message => Assert.Equal(wave, Assert.Single(message.Stickers).Id));
     Assert.Throws<InvalidOperationException>(                      // the bot sends only the stickers of the guild of the channel
         () => dm.Message("hi", discord.ApplicationId, options: new() { StickerIds = [wave] }));

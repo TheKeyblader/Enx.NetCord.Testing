@@ -2786,7 +2786,7 @@ passe `GuildAccess` dans une guilde sans le bot. À vérifier par les tests plut
 - `State/RoleStateTests` : `UpdateGuildRole` en `Fixture` dans une guilde sans le bot ; un seul `RoleUpdated`, aucun
   quand rien ne change ; `@everyone`.
 - Services (préconditions de NetCord relues du cache, `RequireUserPermissions` d'une commande texte) : hors de ce lot,
-  voir la tâche M3-T-02B du rapport de M1-ADR-04P (test-engineer).
+  tâche M3-T-02B (test-engineer).
 
 **Parité** : aucune ligne promue ni exclue. Notes à compléter dans `gateway.md` : `GUILD_ROLE_CREATE` (le seed pose
 permissions, couleur, `hoist`, `mentionable`) et `GUILD_ROLE_UPDATE` (fait aussi publié par `guild.SetRolePermissions`) ;
@@ -2855,9 +2855,14 @@ private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(
   nonce imposé et la référence, **avant** le contrôle des pins et toute allocation. Un refus ne consomme aucun ID ; une
   cible de réponse inconnue est rendue avant un sticker refusé.
 - Le reste est l'opération de M1-REST-03E, que le seed ne duplique pas : copie figée (`MessageStickerValue`), doublons
-  gardés, `sticker_items` sur tous les chemins, lisibles sans `MESSAGE_CONTENT`, `Forwarded.Stickers`, `WouldBeEmpty`.
-  Le geste `EditMessage(messageId, "")` sur un message à stickers passe donc (il n'est jamais vide), et aucun geste du
-  seed n'ajoute ni ne retire un sticker.
+  gardés, `sticker_items` sur tous les chemins, lisibles sans `MESSAGE_CONTENT`, `Forwarded.Stickers`. Le contrôle de
+  vide d'`EditMessage` compte les stickers que le message garde (`stickersAfterEdit`) : le geste
+  `EditMessage(messageId, "")` sur un message à stickers passe donc, et aucun geste du seed n'ajoute ni ne retire un
+  sticker.
+- **Message d'`EmptyMessage`** : un message tient désormais aussi par ses stickers. `SeedGuard.Describe` complète sa
+  phrase en « Message {id} would be left empty: a message keeps a content, an embed, an attachment, a component or a
+  sticker. », dans le code **et** dans la table des messages d'exception de « Seed » : cette table décrit le code livré,
+  sa mise à jour revient donc à M1-06G, dans la même tâche.
 - Par REST rien ne change : l'appelant `Bot` a toujours le bot pour auteur. `Rest/Messages/StickerMessageTests` doit
   passer sans retouche.
 - Un message seedé du bot avec `Components` classiques et des stickers est accepté (la route l'accepte aussi).
@@ -2882,7 +2887,9 @@ private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(
   refus (aucune allocation).
 
 **Parité** : aucune ligne promue ni exclue. Note de `MESSAGE_CREATE` (`gateway.md`) : `sticker_items` d'un message de
-tiers, posé par le seed. À la livraison : la phrase « le seed public n'a pas d'option de stickers » de « Messages, pins
+tiers, posé par le seed. Note de `POST /channels/{channel_id}/messages` (`rest.md`), qui dit « seuls les stickers
+`available` de la guilde du salon » : le seed admet pour un tiers tout sticker `available` du fake ; la règle du bot est
+inchangée. À la livraison : la phrase « le seed public n'a pas d'option de stickers » de « Messages, pins
 et réactions », la ligne `Message(…)` du tableau de « Seed » et ses messages d'exception, le « Hors du seed » (stickers
 standard, sticker ajouté ou retiré par `EditMessage`), [`rest-validation.md`](rest-validation.md), « Messages :
 stickers » (la règle du `50081` vaut pour un message **du bot**).
