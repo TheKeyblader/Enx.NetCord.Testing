@@ -15,8 +15,8 @@ public sealed class SeedMemberGesturesTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static ulong AdministratorRole(FakeDiscord discord, ulong guildId) =>
-        discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "Admins", Permissions: 1UL << 3)).Value.Id;
+    private static ulong AdministratorRole(SeededGuild guild) =>
+        guild.Role("Admins", options: new() { Permissions = Permissions.Administrator });
 
     [Theory]
     [InlineData("member")]
@@ -148,19 +148,13 @@ public sealed class SeedMemberGesturesTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
-        using var rest = discord.CreateRestClient();
         if (target == "administrator role")
         {
-            guild.SetMemberRoles(alice, [AdministratorRole(discord, guild.Id)]);
+            guild.SetMemberRoles(alice, [AdministratorRole(guild)]);
         }
         else if (target == "administrator everyone")
         {
-            await rest.ModifyGuildRoleAsync(
-                guild.Id,
-                guild.Id,
-                options => options.Permissions = Permissions.Administrator,
-                cancellationToken: Ct
-            );
+            guild.SetRolePermissions(guild.Id, Permissions.Administrator);
         }
 
         var userId = target == "owner" ? guild.OwnerId : alice;
@@ -249,7 +243,7 @@ public sealed class SeedMemberGesturesTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var admins = AdministratorRole(discord, guild.Id);
+        var admins = AdministratorRole(guild);
 
         async Task<Permissions> AppPermissions()
         {

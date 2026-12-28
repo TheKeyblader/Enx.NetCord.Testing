@@ -235,7 +235,7 @@ public sealed class ModifyMemberTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var admins = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "Admins", Permissions: 1UL << 3)).Value.Id;
+        var admins = guild.Role("Admins", options: new() { Permissions = Permissions.Administrator });
         var admin = guild.Member("admin");
         using var rest = discord.CreateRestClient();
         await rest.AddGuildUserRoleAsync(guild.Id, admin, admins, cancellationToken: Ct);

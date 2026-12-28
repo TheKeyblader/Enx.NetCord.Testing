@@ -224,7 +224,7 @@ public sealed class SeedMemberOptionsTests
         var guild = discord.Seed.Guild("Test");
         var other = discord.Seed.Guild("Other");
         var foreign = other.Role("foreign");
-        var admins = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "Admins", Permissions: 1UL << 3)).Value.Id;
+        var admins = guild.Role("Admins", options: new() { Permissions = Permissions.Administrator });
         var user = discord.Seed.User("user");
         using var subscription = discord.State.SubscribeGateway();
         var calls = ids.Calls;
