@@ -361,9 +361,9 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 ## Composants d'un modal
 
 `ComponentValidation.ReadModalComponents(root, name, errors)` (`Rest/ComponentValidation.Modals.cs`) juge la structure des
-composants d'un modal avec le même parcours que les messages (`Walk` en mode modal). **Le callback 9 ne l'appelle pas
-encore** : `InteractionCallbackValidators.ReadModal` ne juge que les types par position (`ModalComponentTypes`) ; le
-branchement est à implémenter (PAR-INT-05B).
+composants d'un modal avec le même parcours que les messages (`Walk` en mode modal). Le callback 9 l'appelle, par la
+route comme par l'entrée inline (`InteractionCallbackValidators.ReadModal` ; [`interactions.md`](interactions.md),
+« Composants d'un modal »).
 
 Contrat : `root` est l'objet `data`, `errors` est déjà `errors.Scope("data")`. Le lecteur rend le tableau **tel qu'envoyé**
 (ni normalisé ni cloné), et `null` (erreur ajoutée) s'il est absent, `null`, d'un autre type ou de taille hors bornes. Un
@@ -1703,7 +1703,7 @@ d'un corps `ChannelValidators.ReadPermissionOverwrites`. Tests : `Rest/Channels/
 | `DELETE` d'une cible sans overwrite ; 1 001ᵉ overwrite | — | 404 `10009` ; 400 `30060` (H7) |
 | salon privé | les deux routes | 403 `50003` |
 
-Statut « hypothèse » ; les points UR sont attribués par l'orchestrateur.
+Statut « hypothèse » : HO1 à HO5 relèvent d'**UR-209**, HO6 à HO10 d'**UR-212**.
 
 | | Règle retenue |
 | --- | --- |
@@ -1716,7 +1716,7 @@ Statut « hypothèse » ; les points UR sont attribués par l'orchestrateur.
 | HO7 | `permission_overwrites: []` à la création dans une catégorie : aucun overwrite, pas de copie ; `null` : comme absent |
 | HO8 | routes d'overwrites d'un salon privé : 403 `50003`, avant toute permission |
 | HO9 | application installée sans utilisateur bot : `app_permissions` = `@everyone` puis son overwrite dans le salon, réduit aux permissions d'une réponse |
-| HO10 | `mute`, `deaf` et déconnexion d'un membre : jugés dans son salon vocal actuel, sur la valeur calculée (sans la règle implicite de `CONNECT`) ; un déplacement, dans le salon d'arrivée seul |
+| HO10 | `mute`, `deaf` et déconnexion d'un membre : jugés dans son salon vocal actuel ; un déplacement, dans le salon d'arrivée seul. La valeur est l'effective, comme partout (documenté, `permissions.mdx`, « Implicit Permissions » ; ADR 0019, § 1) : sans `VIEW_CHANNEL` ou sans `CONNECT` dans ce salon, le bot n'y a aucune de ces permissions |
 
 ### Mentions, voix et events réservés : à implémenter
 
@@ -1770,7 +1770,7 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H15 | le rôle géré d'un bot invité porte le nom du bot et `tags.bot_id` ; un bot invité sans permission n'en a pas |
 | H16 | « n'accorder que ce qu'on a » (bits ajoutés à un rôle, bits d'un overwrite) ⇒ 403 `50013` ; les docs énoncent la règle sans code |
 | H17 | le bit `MANAGE_ROLES` d'un overwrite, accordé ou refusé, est réservé à `ADMINISTRATOR` et au propriétaire (documenté : `guild.mdx`, « Create Guild Channel » ; `change-log.mdx`, 2021-01-22, pour toute écriture d'overwrite), sauf au bot qui a déjà un overwrite `MANAGE_ROLES` dans le salon (HO3) ; hypothèses : le refus est un 403 `50013`, et un `MANAGE_ROLES` **refusé** est jugé comme un accordé |
-| H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
+| H18 | lot de positions de salons : `position` seule sans le droit ⇒ 403 `50013` ; `lock_permissions: true` envoyé avec `parent_id` exige `MANAGE_ROLES` sur le salon, même sans changement de parent (403 `50013`) ; sans `parent_id`, il est ignoré et n'exige rien (les docs ne donnent que le `50001` de `parent_id`) |
 | H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
 | H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang). `VIEW_CHANNEL` est exigé aussi (`change-log.mdx`, 2022-07-13, qui ne donne pas de code) : sans lui, aucune permission ne s'applique dans le salon et la réponse est le même `50013`, non `50001` (UR-200) |
 
@@ -1786,8 +1786,8 @@ Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-20
 Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 
 - chaque champ **envoyé** d'un `PATCH` de membre exige sa permission, même sans changement ;
-- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans le salon vocal du membre (HO10) ; un
-  déplacement exige aussi `CONNECT` dans le salon d'arrivée ;
+- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans le salon vocal du membre, donc aussi
+  `VIEW_CHANNEL` et `CONNECT` (HO10) ; un déplacement exige `CONNECT` dans le salon d'arrivée ;
 - lever un timeout demande la même hiérarchie que le poser ; le pseudo d'un membre supérieur ou égal est refusé, le bot
   visé par son ID compris ;
 - un rôle trop haut donné ou retiré est refusé même quand rien ne changerait ;

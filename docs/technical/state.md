@@ -3290,7 +3290,10 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   `GuildPermissionsUnderLock`. `BotDmPermissions`, `PrivateChannelPermissions`, `ResponsePermissions` et
   `InstalledApplicationPermissionsUnderLock` sont des règles à part (« Installations d'une interaction ») ; la dernière
   applique au salon le seul overwrite d'`@everyone` avant de réduire aux permissions d'une réponse (hypothèse).
-  `HasAdministratorUnderLock` ne sert qu'au refus d'un timeout.
+- **Qui est administrateur** : `HasAdministratorUnderLock` ne lit que les rôles. `IsOwnerOrAdministrator` (avec le
+  propriétaire) juge le refus d'un timeout et la visibilité d'une commande (`HiddenCommandMessageUnderLock`), qui retire
+  aussi `ADMINISTRATOR` des permissions comparées à `default_member_permissions` : le bit qu'un overwrite de salon
+  accorde n'ouvre aucune commande.
 - Un fil lit les overwrites de son parent (M4-REST-01 : rien à faire avant).
 
 ### Rôle du bot
@@ -3400,10 +3403,11 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   pas le rang du membre qui les reçoit.
 - **Permissions d'un `PATCH` de membre** (`CheckMemberUpdateUnderLock`), après le membre et les rôles, avant le timeout et
   la voix : table de [`rest-validation.md`](rest-validation.md), « Permission par route ».
-- **Droits vocaux et salon** (hypothèses) : `mute`, `deaf` et la déconnexion sont jugés dans le salon vocal **actuel** du
-  membre, sur la valeur **calculée** (overwrites compris, sans les implicites : un bot sans `CONNECT` garde
-  `MUTE_MEMBERS`) ; dans la guilde pour un membre qui n'est pas en vocal. Un déplacement est jugé dans le salon
-  **d'arrivée** seul, sur la valeur appliquée (`MOVE_MEMBERS` et `CONNECT`) ; le salon quitté ne compte pas.
+- **Droits vocaux et salon** : `mute`, `deaf` et la déconnexion sont jugés dans le salon vocal **actuel** du membre
+  (hypothèse), dans la guilde pour un membre qui n'est pas en vocal. La valeur est l'**effective**, comme partout : sans
+  `VIEW_CHANNEL` ou sans `CONNECT` dans ce salon, le bot n'y a ni `MUTE_MEMBERS`, ni `DEAFEN_MEMBERS`, ni
+  `MOVE_MEMBERS`. Un déplacement est jugé dans le salon **d'arrivée** seul (`MOVE_MEMBERS` et `CONNECT`, hypothèse) ;
+  le salon quitté ne compte pas. HO10 de [`rest-validation.md`](rest-validation.md).
 
 - **`UpdateRolePositions`, appelant `Bot`** : après l'accès et `MANAGE_ROLES`, le lot est jugé **entrée par
   entrée, dans l'ordre du tableau**, et le premier refus est rendu, rien n'étant écrit : (1) l'entrée d'`@everyone` est
