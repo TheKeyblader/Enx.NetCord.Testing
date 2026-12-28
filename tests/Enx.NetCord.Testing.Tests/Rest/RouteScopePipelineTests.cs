@@ -337,6 +337,31 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public async Task Delay_TheBotLeavesTheGuildBetweenALateScopeAndTheHandler_TheHandlerRefusesAndCreatesNothing()
+    {
+        // The real binding, whose scope is resolved after the body (ADR 0005, amendment 05I): the operation resolves the guild again.
+        const string key = "POST /guilds/{guild_id}/channels";
+        var clock = new FakeTimeProvider(RestTestHarness.Start);
+        var armed = new TimerProbe(clock);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = armed });
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept(key, RestEffect.Delay(TimeSpan.FromSeconds(1)));
+
+        var pending = FailAsync(rest, HttpMethod.Post, $"/guilds/{guild.Id}/channels", """{"name":"general"}""");
+        await armed.Armed.WaitAsync(Guard, Ct);
+        guild.RemoveMember(discord.ApplicationId);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var gone = await pending.WaitAsync(Guard, Ct);
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (gone.StatusCode, gone.Error!.Code));
+        var channels = discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id);
+        Assert.True(channels.TryGetValue(out var remaining));
+        Assert.Empty(remaining);
+    }
+
+    [Fact]
     public async Task Delay_TheChannelIsDeletedBetweenTheScopeAndTheHandler_TheHandlerAnswersUnknownChannel()
     {
         var clock = new FakeTimeProvider(RestTestHarness.Start);

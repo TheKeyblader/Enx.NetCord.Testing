@@ -3,8 +3,8 @@
 > Domaine : validateurs de `src/Enx.NetCord.Testing/Rest/**` (`FormValidation`, `FormErrors`,
 > `Routes/<Domaine>/<Domaine>Validators.cs`) et refus des opérations d'état, vus par REST.
 > Tenu par le `rest-implementer` ([règles](README.md)). Le « pourquoi » est dans
-> l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) et son amendement 05C (portée, deux
-> phases, `type` d'un salon) et dans l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md)
+> l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée, deux
+> phases, `type` d'un salon) et 05I (ordre de la portée et du corps), et dans l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md)
 > (hiérarchie et types de salons). Les étapes du pipeline : [`rest-pipeline.md`](rest-pipeline.md).
 > Le modèle et les opérations d'état : [`state.md`](state.md). Les observations du vrai Discord
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
@@ -607,9 +607,10 @@ selon la ligne, accès et corps ; enfin interception et opération d'état.
   (`ReadTimeout` lit l'instant par `request.TimeProvider`).
 - Préalable : seules les deux routes observées en auront un. Tant qu'il n'est pas livré, `GET` et `PATCH
   …/members/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès. `DELETE
-  …/members/{user_id}`, `PUT …/members/{user_id}` et `…/bans/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès, tant qu'une sonde ne
-  dit pas autre chose (MP-UR019B). Le membre (`10007`) vient après l'accès, donc après la forme du corps :
-  hypothèse, seul `10013` est observé avant elle.
+  …/members/{user_id}` et `PUT …/bans/{user_id}` font de même, tant qu'une sonde ne dit pas autre chose
+  (MP-UR019B) ; `PUT …/members/{user_id}` ne le cherche pas (`CheckGuildMemberAdd` ne contrôle que la guilde et
+  le ban). Le membre (`10007`) vient après l'accès, donc après la forme du corps : hypothèse, seul `10013` est
+  observé avant elle.
 - Sur une route « corps, puis accès », l'accès précède l'interception et les refus de phase 2 :
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
@@ -844,14 +845,14 @@ Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; o
 `FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
 guilde déclarent une portée. Pour les deux routes de salon, le rang 4 la résout, accès compris, **avant** la
 forme du corps (`10003`, `50001` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
-`GET …/guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
+`GET /guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
 `/invites/{code}` n'ont pas de portée (la guilde se déduit du code).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
 | `GET …/channels/{channel_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
 | `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) |
-| `GET …/guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
+| `GET /guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
 | `GET /invites/{code}` | query : `with_counts` (`BOOLEAN_TYPE_CONVERT`), `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` (snowflakes, `NUMBER_TYPE_COERCE`) ; `with_expiration` (NetCord) **ignoré** | `UnknownInvite` (404 `10006`) |
 | `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) |
 

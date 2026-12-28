@@ -38,7 +38,10 @@ internal sealed class RouteEntry
     /// <summary>Gets the note of an attempt the pipeline refused before the handler, or <see langword="null"/> when the operation keeps none.</summary>
     public RestRefusalRecorder? RefusalRecorder { get; }
 
-    /// <summary>Gets the scope resolved before the validation (step 2 bis), or <see langword="null"/> when the operation has none.</summary>
+    /// <summary>
+    /// Gets the scope, resolved before or after the validation (<see cref="RouteScope.Order"/>), or <see langword="null"/> when the operation
+    /// has none.
+    /// </summary>
     public RouteScope? Scope { get; }
 
     /// <summary>Gets the reader of the query of a scoped route (step 2 bis a), or <see langword="null"/> when the operation has none.</summary>

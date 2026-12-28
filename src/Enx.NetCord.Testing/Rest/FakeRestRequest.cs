@@ -143,7 +143,7 @@ internal sealed class FakeRestRequest
     internal FakeRestRequest WithRouteForm(IReadOnlyDictionary<string, ulong> routeIds, object? queryPayload) =>
         new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, _scope, routeIds, queryPayload);
 
-    /// <summary>Returns a copy of this request that carries the scope step 2 bis resolved.</summary>
+    /// <summary>Returns a copy of this request that carries the scope the pipeline resolved (step 2 bis or 3 bis).</summary>
     /// <param name="scope">The resolved scope.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithScope(ResolvedRouteScope scope) =>

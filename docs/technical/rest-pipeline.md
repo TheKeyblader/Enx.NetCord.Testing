@@ -148,7 +148,7 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
   - `order` (`RouteScopeOrder`) dit quand la portée est résolue par rapport au validateur : `BeforeValidation`
     (l'accès d'abord : les salons et la guilde elle-même) ou `AfterValidation` (le corps d'abord : les
     sous-ressources d'une guilde). `RouteScope.Channel` n'a pas ce paramètre : un validateur de salon lit
-    `request.Scope.Schema`, qui n'existe qu'une fois le salon résolu.
+    `request.Scope.ChannelSchema`, qui n'existe qu'une fois le salon résolu.
 - **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`) :
   1. chaque paramètre du template que `RouteInventory.IsSnowflakeParameter` dit Snowflake, dans l'ordre du
      chemin, est lu par `FormValidation.ReadRouteSnowflake` (portée et ID secondaires : `message_id`,

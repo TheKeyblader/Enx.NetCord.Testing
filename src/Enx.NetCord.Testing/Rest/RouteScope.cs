@@ -82,7 +82,7 @@ internal sealed record RouteScope
     }
 }
 
-/// <summary>What step 2 bis resolved: the parsed ID and, for a channel, the request schema it takes.</summary>
+/// <summary>The scope the pipeline resolved (step 2 bis or 3 bis): the parsed ID and, for a channel, the request schema it takes.</summary>
 /// <param name="Id">The ID of the guild or channel.</param>
 /// <param name="ChannelSchema">The request schema of a channel scope; <see langword="null"/> for a guild scope.</param>
 /// <param name="IsForumLike">Whether a channel scope is a forum or media channel; <see langword="false"/> for a guild scope.</param>
