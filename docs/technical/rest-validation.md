@@ -647,8 +647,8 @@ qui diffère, pour un salon privé **dont le bot fait partie** (la première lig
 | Route | Sur un salon privé |
 | --- | --- |
 | toute route `/channels/{channel_id}…` d'un salon privé **sans le bot** (DM entre deux utilisateurs, group DM sans lui) | 403 `50001`, par la portée ou par l'accès au salon de l'opération : avant tout refus métier et avant `10008` ([`state.md`](state.md), « Salon privé sans le bot ») ; là où la route déclare sa portée, avant la forme du corps |
-| `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : `10013` (utilisateur inconnu), puis `50007` (le bot lui-même), sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
-| `POST /users/@me/channels` avec un `access_tokens` non vide | 403 `50025`, quels que soient les jetons ; un tableau vide vaut « absent » |
+| `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : utilisateur inconnu ⇒ 400 `50033` « Invalid Recipient(s) » (le handler traduit `UnknownUser` : cette route ne rend pas `10013`), puis bot destinataire, le bot lui-même compris ⇒ 400 `50007` sans créer de salon, sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
+| `POST /users/@me/channels` avec un `access_tokens` non vide | 400 `50033`, quels que soient les jetons (aucun n'est valide) ; un tableau vide vaut « absent » |
 | `GET /channels/{channel_id}` | 200 ; `PrivateGroupChannelResponse` pour le type 3 |
 | `PATCH /channels/{channel_id}` | `name` et `icon` seulement (phase 1 : voir ci-dessus) ; `ChannelUpdated` si une valeur change ; `name: ""` efface le nom, `name: null` ne change rien, `icon: null` retire l'icône ; NetCord n'envoie jamais ces `null` : le test de route construit la requête à la main. Le `PATCH` d'un DM 1:1 ne change rien |
 | `DELETE /channels/{channel_id}` | DM 1:1 : 200, le salon tel quel, rien d'écrit. Group DM : 200 avec le salon tel qu'il était, le bot le quitte (salon retiré avec ses messages, `ChannelDeleted`), ensuite 404 `10003` |
@@ -682,7 +682,8 @@ le succès n'est pas simulable (UR-021).
 ### Hypothèses des salons privés
 
 Le fake implémente la réponse indiquée ; les lignes de parité restent 🟡 « à confirmer (UR-022) » tant que
-le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` relève d'UR-003.
+le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` et `50033`
+relèvent d'UR-003.
 
 | Sujet | Réponse du fake | Statut | Point |
 | --- | --- | --- | --- |
@@ -691,7 +692,9 @@ le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteu
 | `icon`, `name` du `PATCH` | codes d'`icon` (`IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE`) et message de la borne du nom, déduit de la spec (0 à 100) | hypothèse | UR-022 |
 | `DELETE` du salon | le bot quitte ; 200 avec le salon ; accès ensuite : 404 `10003`, non 403 `50001` | hypothèse | UR-021, UR-022 |
 | routes de destinataires | corps absent du `PUT` ⇒ `50109` ; `50024` hors d'un group DM ; `10013` ; `50025` ; ordre ci-dessus ; `DELETE` d'un non-destinataire ⇒ 204 ; `DELETE` du bot = départ | hypothèse | UR-022 |
-| `POST /users/@me/channels` avec le bot | 403 `50007` ; statut et code | hypothèse | UR-003 |
+| `POST /users/@me/channels` : jetons invalides, `recipient_id` inconnu | 400 `50033` | observé le 2026-12-10 | UR-003 |
+| `POST /users/@me/channels` avec un autre bot | 400 `50007`, aucun salon | observé le 2026-12-10 | UR-003 |
+| `POST /users/@me/channels` avec le bot lui-même | 400 `50007`, par analogie avec un autre bot (2.b jamais observée) | hypothèse | UR-003 |
 | `50003` à la suppression d'un message d'autrui dans un group DM | comme un DM | hypothèse | UR-011, UR-022 |
 | Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
 | salon privé sans le bot, toute route de salon | 403 `50001`, et non 404 `10003`, extrapolé du salon d'une guilde sans le bot | hypothèse | UR-139 |

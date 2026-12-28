@@ -142,7 +142,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(60, names.Length);
+        Assert.Equal(62, names.Length);
     }
 
     [Fact]
@@ -436,9 +436,22 @@ public sealed class DiscordErrorTests
     {
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotMessageUser, 1));
 
-        Assert.Equal((HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user"), (error.Status, error.Code, error.Message));
-        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.Forbidden, 50007, out var simple));
-        Assert.Equal(50007, simple.Code);
+        // 400 on the opening of a DM (observed, UR-003); 403 stays injectable for a message to a user who does not accept it.
+        Assert.Equal((HttpStatusCode.BadRequest, 50007, "Cannot send messages to this user"), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 50007, out var simple));
+        Assert.Equal(HttpStatusCode.BadRequest, simple.Status);
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.Forbidden, 50007, out var sending));
+        Assert.Equal((HttpStatusCode.Forbidden, 50007), (sending.Status, sending.Code));
+    }
+
+    [Fact]
+    [Parity("50033")]
+    public void InvalidRecipients_IsInjectableWithTheObservedStatusAndMessage()
+    {
+        // Observed on POST /users/@me/channels (UR-003).
+        Assert.Equal("{\"message\":\"Invalid Recipient(s)\",\"code\":50033}", Json(DiscordError.InvalidRecipients()));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 50033, out var error));
+        Assert.Equal((HttpStatusCode.BadRequest, 50033), (error.Status, error.Code));
     }
 
     [Fact]

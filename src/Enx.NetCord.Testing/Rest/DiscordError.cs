@@ -263,11 +263,25 @@ internal sealed class DiscordError
     public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token");
 
     /// <summary>
-    /// 403 with code 50007: the bot cannot send messages to this user, here the bot opening a DM with itself. The code and message are
-    /// documented; the HTTP status and the case are hypotheses (UR-003, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50007: the bot cannot open a DM with this user, here another bot (status, code and message observed, UR-003) or the
+    /// bot itself (by analogy, a hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotMessageUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
+    public static DiscordError CannotMessageUser() => new(HttpStatusCode.BadRequest, 50007, "Cannot send messages to this user");
+
+    /// <summary>
+    /// 403 with code 50007: a message to a user who does not accept it. No route of the fake produces it (the status is a hypothesis, unlike
+    /// the 400 of <see cref="CannotMessageUser"/> on the opening of a DM): a test can inject it.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotSendMessagesToUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
+
+    /// <summary>
+    /// 400 with code 50033: <c>POST /users/@me/channels</c> names a recipient Discord cannot use, an unknown <c>recipient_id</c> or access
+    /// tokens that are not valid (status, code and message observed, UR-003).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidRecipients() => new(HttpStatusCode.BadRequest, 50033, "Invalid Recipient(s)");
 
     /// <summary>403 with code 50003: the action is not available in a DM channel.</summary>
     /// <returns>The error.</returns>
@@ -844,7 +858,9 @@ internal sealed class DiscordError
             (HttpStatusCode.InternalServerError, 500000) => BanFailed(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),
-            (HttpStatusCode.Forbidden, 50007) => CannotMessageUser(),
+            (HttpStatusCode.BadRequest, 50007) => CannotMessageUser(),
+            (HttpStatusCode.Forbidden, 50007) => CannotSendMessagesToUser(),
+            (HttpStatusCode.BadRequest, 50033) => InvalidRecipients(),
             (HttpStatusCode.Forbidden, 50005) => CannotEditOtherAuthor(),
             (HttpStatusCode.BadRequest, 50006) => EmptyMessage(),
             (HttpStatusCode.BadRequest, 50024) => CannotExecuteOnChannelType(),

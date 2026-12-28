@@ -926,21 +926,22 @@ Tenus pour tout appelant, seed compris.
 
 | Faute | Dans l'état | Par REST | Au seed |
 | --- | --- | --- | --- |
-| le bot comme destinataire d'un DM | `CannotMessageUser` | 403 `50007` | `ArgumentException`, levée par le seed sans passer par l'état |
+| un bot comme destinataire d'un DM du bot, le bot lui-même compris | `CannotMessageUser` | 400 `50007` | `ArgumentException` pour le bot lui-même, levée par le seed sans passer par l'état |
 | liste de group DM qui n'en décrit pas un (vide, plus de neuf — dix sans le bot —, doublon, le bot) | `ArgumentException` avant toute écriture | inatteignable | `ArgumentException` |
 | DM entre un utilisateur et lui-même, ou avec le bot (`GetOrCreateUserDmChannel`) | `ArgumentException` | inatteignable | `ArgumentException`, levée par le seed sans passer par l'état |
-| destinataire inconnu | `UnknownUser` | 404 `10013` (DM) | `InvalidOperationException` |
+| destinataire inconnu | `UnknownUser` | 400 `50033` (DM, traduit par le handler) | `InvalidOperationException` |
 | onzième group DM | `MaxGroupDms` | inatteignable | `InvalidOperationException` |
 | auteur ou utilisateur hors du salon | `NotChannelRecipient` | inatteignable | `InvalidOperationException` |
 
 `MaxGroupDms` et `NotChannelRecipient` n'ont pas de fabrique `DiscordError` (le fake ne produit ni `30011`
-ni ce refus par REST) ; `30004` et `50033` ne sont pas produits non plus.
+ni ce refus par REST) ; `30004` n'est pas produit non plus. `50033` n'a pas de `StateFailureKind` : c'est la
+traduction, propre à `POST /users/@me/channels`, de `UnknownUser` et des `access_tokens` (UR-003, observé).
 
 ### Opérations
 
 - **`GetOrCreateDmChannel(CreateDmChannelInput)`** (`FakeDiscordState.cs`). Ordre : `UnknownUser`, puis
-  `CannotMessageUser` (le bot lui-même : un utilisateur connu, donc exclusif de `UnknownUser` ; un autre
-  bot n'est pas concerné), puis le DM déjà ouvert (le plus ancien : rien n'est alloué ni publié, un ID
+  `CannotMessageUser` (un utilisateur `IsBot`, le bot lui-même compris : un utilisateur connu, donc exclusif de
+  `UnknownUser` ; observé pour un autre bot, par analogie pour lui-même, UR-003), puis le DM déjà ouvert (le plus ancien : rien n'est alloué ni publié, un ID
   explicite est ignoré), sinon création et `ChannelCreated`. Rend le salon et `Created`. Un utilisateur
   n'a jamais deux DM avec le bot.
 - **`GetOrCreateUserDmChannel(CreateUserDmChannelInput(UserId, OtherUserId, Id))`**
@@ -2709,7 +2710,8 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
 | présence : rien à l'entrée ni au départ d'une guilde, `approximate_presence_count` = membres non hors ligne sans le bot | hypothèse | UR-151 |
-| `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
+| `400 50007` pour le DM avec un autre bot, `400 50033` pour un destinataire inconnu ou des jetons invalides | observé le 2026-12-10 | UR-003 |
+| `400 50007` pour le DM avec soi-même, par analogie avec un autre bot | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre entre `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au dépin | non stable chez Discord ; le fake garde un ordre fixe | UR-017 |

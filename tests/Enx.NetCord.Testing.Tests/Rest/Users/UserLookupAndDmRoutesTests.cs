@@ -191,8 +191,8 @@ public sealed class UserLookupAndDmRoutesTests
 
     [Fact]
     [Parity("POST /users/@me/channels")]
-    [Parity("10013")]
-    public async Task GetDMChannelAsync_UnknownRecipient_Returns404UnknownUserAndCreatesNothing()
+    [Parity("50033")]
+    public async Task GetDMChannelAsync_UnknownRecipient_Returns400InvalidRecipientsAndCreatesNothing()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -200,9 +200,12 @@ public sealed class UserLookupAndDmRoutesTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetDMChannelAsync(123456789, cancellationToken: Ct));
 
-        Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
-        Assert.Equal(10013, exception.Error!.Code);
+        // Observed (UR-003): this route answers 400 50033, not the 404 10013 of the other routes.
+        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
+        Assert.Equal(50033, exception.Error!.Code);
+        Assert.Equal("Invalid Recipient(s)", exception.Error.Message);
         Assert.Empty(Drain(subscription));
+        Assert.Empty(discord.State.TakeProjection().Channels);
     }
 
     [Theory]
@@ -242,7 +245,7 @@ public sealed class UserLookupAndDmRoutesTests
 
     [Fact]
     [Parity("POST /users/@me/channels")]
-    [Parity("50025")]
+    [Parity("50033")]
     public async Task CreateGroupDMChannelAsync_WithAccessTokens_IsRefusedBecauseTheFakeKnowsNoOAuth2Grant()
     {
         await using var discord = FakeDiscord.Create();
@@ -257,8 +260,8 @@ public sealed class UserLookupAndDmRoutesTests
             )
         );
 
-        Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
-        Assert.Equal(50025, exception.Error!.Code);
+        // Observed with tokens that are not valid (UR-003).
+        Assert.Equal((HttpStatusCode.BadRequest, 50033), (exception.StatusCode, exception.Error!.Code));
         Assert.Empty(Drain(subscription));
     }
 
