@@ -128,7 +128,7 @@ public sealed partial class Mp02AScenarioTests
                 .Select(s => $"{s.Number} {s.Handle!.Label}")
         );
 
-        foreach (var id in new[] { "UR-009", "UR-016" })
+        foreach (var id in new[] { "UR-009", "UR-016", "UR-023" })
         {
             var plan = PlanOf(id);
 
@@ -144,7 +144,9 @@ public sealed partial class Mp02AScenarioTests
         Assert.Empty(PlanOf("UR-001").Gateways);
         Assert.Empty(PlanOf("UR-003").Gateways);
         Assert.Empty(PlanOf("UR-019").Gateways);
-        Assert.Empty(PlanOf("UR-023").Gateways);
+
+        // The bulk event of 3.b and 5.c needs the messages of the guild.
+        Assert.True(Assert.Single(PlanOf("UR-023").Gateways).Intents.HasFlag(GatewayIntents.GuildMessages));
     }
 
     // --- A run against a replica of the fake -------------------------------------------------------------------------
@@ -190,6 +192,10 @@ public sealed partial class Mp02AScenarioTests
     [InlineData("2.f", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
     [InlineData("4.b", 404, 10004, "the unknown guild is 404 (current fake, before PAR-ERR-02A)")]
     [InlineData("9.c", 403, 50001, "the access is judged before the form")]
+    [InlineData("2.g", 404, 10004, "the guild is hidden")]
+    [InlineData("2.h", 404, 10004, "the guild is hidden")]
+    [InlineData("2.i", 404, 10004, "the guild is hidden")]
+    [InlineData("2.j", 404, 10004, "the guild is hidden")]
     public async Task Ur001_TheObservedAnswerIsTheExpectation_AndTheOtherOneIsNamed(string step, int status, int code, string label)
     {
         var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides[step] = Error(status, code, "replica"));
@@ -743,8 +749,51 @@ public sealed partial class Mp02AScenarioTests
     {
         var window = PlanOf("UR-016").Steps.Single(s => s.Number == "2.b").Dispatches!.Expectation;
 
-        Assert.Equal(["CHANNEL_DELETE", "GUILD_UPDATE"], window.Ordered.Select(m => m.Name));
-        Assert.Equal(["GUILD_UPDATE comes first", "no GUILD_UPDATE"], window.Alternatives.Select(a => a.Label));
+        Assert.Equal(["GUILD_UPDATE", "CHANNEL_DELETE"], window.Ordered.Select(m => m.Name));
+        Assert.Equal(
+            ["CHANNEL_DELETE comes first (the fake before PAR-REST-04A)", "no GUILD_UPDATE"],
+            window.Alternatives.Select(a => a.Label)
+        );
+    }
+
+    [Theory]
+    [InlineData("1.a", "afk_channel_id")]
+    [InlineData("1.b", "system_channel_id")]
+    [InlineData("1.c", "afk_channel_id")]
+    public async Task Ur016_TheInventedCodeOfTheFormerFake_IsNamed(string step, string field)
+    {
+        var error = new JsonObject { ["code"] = "GUILD_CHANNEL_INVALID", ["message"] = "replica" };
+        var errors = new JsonObject { [field] = new JsonObject { ["_errors"] = new JsonArray(error) } };
+        var body = new JsonObject
+        {
+            ["code"] = 50035,
+            ["message"] = "replica",
+            ["errors"] = errors,
+        }.ToJsonString();
+
+        var (harness, _) = await RunAsync("UR-016", replica => replica.Overrides[step] = Replies.Json(400, body));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal("GUILD_CHANNEL_INVALID (the fake before PAR-REST-04A)", harness.AlternativeOf(step));
+    }
+
+    [Theory]
+    [InlineData("us-east", 500000, "max_members is 500000 (current fake, before PAR-REST-04B)")]
+    [InlineData("deprecated", 500000, "region deprecated (the fake before PAR-REST-04A)")]
+    public async Task Ur016_TheSyntheticFields_ExpectWhatWasObserved_AndNameTheFake(string region, int maxMembers, string label)
+    {
+        var body = new JsonObject
+        {
+            ["region"] = region,
+            ["max_members"] = maxMembers,
+            ["approximate_member_count"] = 3,
+            ["approximate_presence_count"] = 1,
+        }.ToJsonString();
+
+        var (harness, _) = await RunAsync("UR-016", replica => replica.Overrides["3"] = Replies.Json(200, body));
+
+        Assert.Equal("mismatch", harness.Verdicts()["3"]);
+        Assert.Equal(label, harness.AlternativeOf("3"));
     }
 
     // --- UR-003 and UR-001, the plans ---------------------------------------------------------------------------------
@@ -758,6 +807,26 @@ public sealed partial class Mp02AScenarioTests
         var current = plan.Steps.Single(s => s.Number == "4").Expectation!;
         Assert.DoesNotContain(current.Body, b => b.Path is "avatar" or "discriminator" or "mfa_enabled");
         Assert.Contains(current.Body, b => b.Path == "banner" && b.Value is JsonExpectation.AbsentOrNullValue);
+    }
+
+    [Fact]
+    public async Task Ur001_TheStep10OfThePoint_ReadsTheSubResourcesNotObservedYet_AndWritesNothing()
+    {
+        var (harness, _) = await RunAsync("UR-001", steps: ["2.d", "2.e", "2.g", "2.h", "2.i", "2.j"]);
+
+        var sent = harness.Transport.Requests;
+        Assert.All(sent, request => Assert.Equal(HttpMethod.Get, request.Method));
+        Assert.Equal(
+            [
+                $"/guilds/{Ids.G2}/members",
+                $"/guilds/{Ids.G2}/bans",
+                $"/guilds/{Ids.G2}/roles/{Ids.G2}",
+                $"/guilds/{Ids.G2}/invites",
+                $"/guilds/{Ids.G2}/emojis",
+                $"/guilds/{Ids.G2}/stickers",
+            ],
+            sent.Select(request => request.Path)
+        );
     }
 
     [Fact]
@@ -799,15 +868,71 @@ public sealed partial class Mp02AScenarioTests
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "1.c" or "3.b");
     }
 
-    [Fact]
-    public async Task Ur023_ABulkDeleteThatRefusesTheSystemMessage_IsANamedAlternative()
+    [Theory]
+    [InlineData("1.c", 400, "50021 as a 400 (the fake before PAR-REST-08A)")]
+    [InlineData("3.b", 403, "the system message is refused (50021)")]
+    [InlineData("4.c", 403, "refused like the types that are not deletable")]
+    [InlineData("5.c", 403, "the system messages are refused (50021)")]
+    public async Task Ur023_ARefusalOfASystemMessage_IsANamedAlternative(string step, int status, string label)
     {
         var (harness, _) = await RunAsync("UR-023", replica =>
-            replica.Overrides["3.b"] = Error(400, 50021, "Cannot execute action on a system message")
+            replica.Overrides[step] = Error(status, 50021, "Cannot execute action on a system message")
         );
 
-        Assert.Equal("mismatch", harness.Verdicts()["3.b"]);
-        Assert.Equal("the system message is refused (50021)", harness.AlternativeOf("3.b"));
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur023_ABulkDeleteThatDeletesTheStarterMessageToo_IsTheFormerFake()
+    {
+        var (harness, _) = await RunAsync("UR-023", replica => replica.Overrides["3.c"] = Replies.Json(200, "[]"));
+
+        Assert.Equal("both messages are deleted (the fake before PAR-REST-08A)", harness.AlternativeOf("3.c"));
+    }
+
+    [Fact]
+    public async Task Ur023_TheBulkDeleteOfStep5_NamesTheTwoSystemMessagesAlone()
+    {
+        var (harness, _) = await RunAsync("UR-023");
+
+        var mixed = JsonNode.Parse(harness.Request("3.b").Body!)!["messages"]!.AsArray();
+        var system = JsonNode.Parse(harness.Request("5.c").Body!)!["messages"]!.AsArray();
+        Assert.Equal(2, system.Count);
+        Assert.Equal(mixed[1]!.GetValue<string>(), system[0]!.GetValue<string>()); // the starter message
+        Assert.DoesNotContain(mixed[0]!.GetValue<string>(), system.Select(id => id!.GetValue<string>())); // not the ordinary one
+        Assert.Equal(harness.Request("5.a").Path, $"/channels/{harness.Request("3.b").Path.Split('/')[2]}");
+    }
+
+    [Fact]
+    public async Task Ur023_ARenamingThatCreatesNoMessage_LeavesStep5Inconclusive_AndSendsNoSecondBulkDelete()
+    {
+        var (harness, _) = await RunAsync("UR-023", replica =>
+            replica.Overrides["5.b"] = Replies.Json(200, """[{"id":"600000000000000001","type":21}]""")
+        );
+
+        Assert.Equal("the renaming created no message", harness.AlternativeOf("5.b"));
+        Assert.Equal("inconclusive", harness.Verdicts()["5.c"]);
+        Assert.Equal("inconclusive", harness.Verdicts()["5.d"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "5.c" or "5.d");
+    }
+
+    [Theory]
+    [InlineData(true, "only the starter message (type 21) is deleted")]
+    [InlineData(false, "only the message of the renaming (type 4) is deleted")]
+    public async Task Ur023_ADeletionOfOneOfTheTwoSystemMessages_NamesTheOneThatStays(bool renamingStays, string label)
+    {
+        // What a complete run reads tells the two IDs apart: the second bulk delete names the starter message, then the other one.
+        var (complete, _) = await RunAsync("UR-023");
+        var system = JsonNode.Parse(complete.Request("5.c").Body!)!["messages"]!.AsArray();
+        var left = system[renamingStays ? 1 : 0]!.GetValue<string>();
+
+        var (harness, _) = await RunAsync("UR-023", replica =>
+            replica.Overrides["5.d"] = Replies.Json(200, $$"""[{"id":"{{left}}","type":0}]""")
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["5.d"]);
+        Assert.Equal(label, harness.AlternativeOf("5.d"));
     }
 
     [Fact]
