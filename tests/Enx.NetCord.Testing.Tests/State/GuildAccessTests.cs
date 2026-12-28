@@ -393,14 +393,14 @@ public sealed class GuildAccessTests
     [Fact]
     public void MessageOperations_BotCallerChannelWithBot_WorkAndUnknownMessageIsUnknownMessage()
     {
-        var (state, _) = NewStateWithBot();
+        var (state, botId) = NewStateWithBot();
         var guild = CreateGuild(state, "home", withBot: true).Guild;
         var channel = state
             .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
             .Value;
-        var alice = state.CreateUser(new CreateUserInput("alice"));
 
-        var message = state.CreateMessage(StateCaller.Bot, new CreateMessageInput(channel.Id, alice.Id, "hi")).Value;
+        // Its own message: a bot with @everyone alone may delete no other (MANAGE_MESSAGES).
+        var message = state.CreateMessage(StateCaller.Bot, new CreateMessageInput(channel.Id, botId, "hi")).Value;
 
         Assert.Equal([message.Id], state.ListMessages(StateCaller.Bot, channel.Id, 10).Value.Select(m => m.Id));
         Assert.Equal("yo", state.EditMessageContent(StateCaller.Bot, channel.Id, message.Id, "yo").Value.Content);

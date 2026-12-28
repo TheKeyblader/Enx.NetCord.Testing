@@ -106,7 +106,7 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
             }
 
-            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now));
+            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, mayMentionEveryone: true));
         }
     }
 
@@ -186,7 +186,8 @@ internal sealed partial class FakeDiscordState
             )
             {
                 // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
-                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, input with { ChangeContent = true }, now));
+                var loaded = input with { ChangeContent = true };
+                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone: true));
             }
 
             // A deleted followup keeps its ID in FollowupIds, so it still counts; the one that completed a defer never entered it (UR-126).
@@ -218,7 +219,8 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
+            // The token of an interaction asks no permission of the bot: its mentions follow the app_permissions it carries (PAR-PERM-04).
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null, mayMentionEveryone: true);
 
             if (ephemeral)
             {
@@ -346,9 +348,14 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, sets
     /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
-    /// Call only under the lock, after every check.
+    /// Call only under the lock, after every check. The caller of the token judges <paramref name="mayMentionEveryone"/> (ADR 0019, § 2).
     /// </summary>
-    private MessageSnapshot ApplyInteractionEditUnderLock(MessageEntity message, InteractionWebhookMessageInput input, DateTimeOffset now)
+    private MessageSnapshot ApplyInteractionEditUnderLock(
+        MessageEntity message,
+        InteractionWebhookMessageInput input,
+        DateTimeOffset now,
+        bool mayMentionEveryone
+    )
     {
         var channel = _channels[message.ChannelId];
 
@@ -374,7 +381,14 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Flags = EditedFlags(message, input.Flags);
-        RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions, input.ChangeContent, input.Components is not null);
+        RebuildEditedMentions(
+            message,
+            channel.GuildId,
+            input.AllowedMentions,
+            input.ChangeContent,
+            input.Components is not null,
+            mayMentionEveryone
+        );
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

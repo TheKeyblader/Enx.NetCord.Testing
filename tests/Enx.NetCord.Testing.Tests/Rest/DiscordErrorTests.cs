@@ -145,7 +145,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(70, names.Length);
+        Assert.Equal(72, names.Length);
     }
 
     [Fact]
@@ -173,6 +173,26 @@ public sealed class DiscordErrorTests
 
         // The code and message are documented; the 403 status is a hypothesis.
         AssertCatalogError(error, HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
+    }
+
+    [Fact]
+    [Parity("160002")]
+    public void FromStateFailure_CannotReplyWithoutReadingHistory_Maps160002WithTheDocumentedMessage()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotReplyWithoutReadingHistory, 1));
+
+        // The code and message are documented; the 403 status is a hypothesis.
+        AssertCatalogError(error, HttpStatusCode.Forbidden, 160002, "Cannot reply without permission to read message history");
+    }
+
+    [Fact]
+    [Parity("50173")]
+    public void FromStateFailure_CannotSendVoiceMessages_Maps50173WithTheDocumentedMessage()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotSendVoiceMessages, 1));
+
+        // The code and message are documented; that they answer this refusal, and the 403 status, are hypotheses.
+        AssertCatalogError(error, HttpStatusCode.Forbidden, 50173, "You cannot send voice messages in this channel.");
     }
 
     [Fact]

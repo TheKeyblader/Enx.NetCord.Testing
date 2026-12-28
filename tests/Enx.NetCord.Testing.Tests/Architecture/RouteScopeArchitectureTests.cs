@@ -108,6 +108,15 @@ public sealed class RouteScopeArchitectureTests
         ["PUT /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
         // Without READ_MESSAGE_HISTORY the list is empty (message.mdx): a rule of the operation, not a refusal.
+        ["GET /channels/{channel_id}/messages"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/messages/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ReadMessageHistory),
+        ["POST /channels/{channel_id}/messages"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
+        ["POST /channels/{channel_id}/messages/bulk-delete"] = RequiredPermissions.All(global::NetCord.Permissions.ManageMessages),
+        // Editing and deleting depend on the author of the message, judged by the operation (message.mdx).
+        ["PATCH /channels/{channel_id}/messages/{message_id}"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}/messages/{message_id}"] = RoutePermissions.None,
+        // MANAGE_MESSAGES too for another author's message, judged by the operation (message.mdx).
+        ["POST /channels/{channel_id}/messages/{message_id}/crosspost"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
         ["GET /channels/{channel_id}/messages/pins"] = RoutePermissions.None,
         ["PUT /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
         ["DELETE /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
@@ -129,13 +138,6 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
     {
-        ["GET /channels/{channel_id}/messages"] = "M1-REST-03C",
-        ["POST /channels/{channel_id}/messages"] = "M1-REST-03C",
-        ["POST /channels/{channel_id}/messages/bulk-delete"] = "M1-REST-03C",
-        ["GET /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
-        ["PATCH /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
-        ["DELETE /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
-        ["POST /channels/{channel_id}/messages/{message_id}/crosspost"] = "M1-REST-03C",
         ["GET /channels/{channel_id}/invites"] = "M4-REST-03C",
         ["POST /channels/{channel_id}/invites"] = "M4-REST-03C",
         ["GET /guilds/{guild_id}/invites"] = "M4-REST-03C",

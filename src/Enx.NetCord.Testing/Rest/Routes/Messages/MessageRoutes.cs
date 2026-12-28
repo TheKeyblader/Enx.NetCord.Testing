@@ -8,8 +8,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): an
 /// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>, an unknown message <c>10008</c> (after the
-/// channel). The permissions (<c>SEND_MESSAGES</c>, <c>READ_MESSAGE_HISTORY</c>, <c>MANAGE_MESSAGES</c>…) are not required yet (M1-REST-03C).
-/// The state operations publish the <see cref="StateChange"/> facts; the Gateway translation is M3.
+/// channel). Each binding declares what its route always requires of the bot in a guild (ADR 0019, § 2: <c>50013</c> before the body); what
+/// depends on the body or on the author of the message is judged by the state operation. The state operations publish the
+/// <see cref="StateChange"/> facts; the Gateway translation is M3.
 /// </remarks>
 internal static class MessageRoutes
 {
@@ -20,44 +21,45 @@ internal static class MessageRoutes
             "GET /channels/{channel_id}/messages",
             ListMessages,
             MessageValidators.ValidateList,
-            scope: RouteScope.Channel(),
+            // Without READ_MESSAGE_HISTORY the list is empty (message.mdx): a rule of the operation, not a refusal.
+            scope: RouteScope.Channel(permissions: RoutePermissions.None),
             queryReader: MessageValidators.ReadWindow
         ),
         RouteBinding.Of(
             "POST /channels/{channel_id}/messages",
             CreateMessage,
             MessageValidators.ValidateCreate,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.SendMessage)
         ),
         RouteBinding.Of(
             "POST /channels/{channel_id}/messages/bulk-delete",
             BulkDelete,
             MessageValidators.ValidateBulkDelete,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageMessages)
         ),
         RouteBinding.Of(
             "GET /channels/{channel_id}/messages/{message_id}",
             GetMessage,
             MessageValidators.ValidateMessageRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.ReadHistory)
         ),
         RouteBinding.Of(
             "PATCH /channels/{channel_id}/messages/{message_id}",
             EditMessage,
             MessageValidators.ValidateEdit,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/messages/{message_id}",
             DeleteMessage,
             MessageValidators.ValidateMessageRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
         RouteBinding.Of(
             "POST /channels/{channel_id}/messages/{message_id}/crosspost",
             Crosspost,
             MessageValidators.ValidateMessageRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.SendMessage)
         ),
     ];
 

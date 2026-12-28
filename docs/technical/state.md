@@ -898,7 +898,10 @@ hypothèses T1 à T35 : [`rest-validation.md`](rest-validation.md), « Fils » ;
 
 **Ordre des lots.** 01A passe après M4-REST-05B, 05C, 05D et M1-REST-03C, qui écrivent dans les mêmes fichiers :
 `Routes/Channels/`, `RouteScopes.cs` et `DeleteChannel` (05C) ; les opérations et les routes de messages (M1-REST-03C) ;
-celles de réactions et de webhooks (05D) ; la purge d'un ban et le retrait d'un membre (05B). 01B, 01C et 01D le suivent
+celles de réactions et de webhooks (05D) ; la purge d'un ban et le retrait d'un membre (05B). Un envoi ou une édition
+**dans un fil** se branche sur les points de M1-REST-03C (`CreateMessage`, `EditMessage` : `RoutePermissions.SendMessage`,
+`ContentPermissions`, `MayMentionEveryoneUnderLock`), tous lus par `EffectivePermissionsUnderLock` ou
+`ChannelPermissionsUnderLock`, où 01A lit les overwrites du parent et `SEND_MESSAGES_IN_THREADS`. 01B, 01C et 01D le suivent
 dans cet ordre. 01E (`Gateway/**`) peut courir avec 01D ; 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`,
 `Interactions/`) avec 01E ou 01G. Aucun lot Gateway n'écrit dans `State/` : `GuildProjection.Threads` est livré par 01C.
 
@@ -1996,7 +1999,8 @@ comportement des messages de webhook (UR-187).
 - **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, retire les stickers **et
   pose `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; `sticker_ids`, quel qu'il soit,
   est réservé à l'auteur, qui reçoit ensuite `CannotEditStickers` (`50080`) pour une autre liste que celle du message ;
-  un autre ne change que `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas jugé, M1-REST-03C) ; une pièce à conserver
+  un autre ne change que `SUPPRESS_EMBEDS`, et le bot, dans une guilde, avec `MANAGE_MESSAGES` quoi qu'envoie la requête
+  (« Permissions des routes de messages ») ; une pièce à conserver
   que le message n'a pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une
   édition ») ; des composants dont le premier niveau ne convient pas au drapeau du message, ou un message V2 qui garde
   un `content`, des `embeds`, des stickers ou un `poll` après l'édition ⇒ `InvalidMessageComponents` (`50035`, voir
@@ -2031,28 +2035,42 @@ comportement des messages de webhook (UR-187).
   soit la route. Un webhook entrant (type 1, « Webhooks entrants »), même possédé par une application, garde tout : son
   message ne porte pas d'`Interaction`. Un `allowed_mentions` présent décide seul. Tests :
   `Interactions/InteractionDefaultMentionsTests`.
-- **Permissions de mention — à implémenter (M1-REST-03C, puis PAR-PERM-02 et PAR-PERM-04).** Décision : ADR 0019,
-  § 2 ; sources : `message.mdx`, « Allowed Mentions Object », et `change-log.mdx`, 2022-06-29 ; hypothèses HM1 à HM4 de
-  [`rest-validation.md`](rest-validation.md). `ApplyMentions` reste la seule écriture. Après le tri par
-  `allowed_mentions` (envoyé ou par défaut), un message d'un **salon de guilde** dont le porteur n'a pas
-  `MENTION_EVERYONE` perd `mention_everyone` et, de `mention_roles`, les rôles dont `Mentionable` est faux. Rien d'autre
-  ne change : ni le contenu, ni `mentions`, ni le statut de la réponse ; **aucune erreur**. La valeur lue est la
-  **calculée** du salon du message (`ChannelPermissionsUnderLock`, overwrites compris).
+- **Permissions des routes de messages** (ADR 0019, § 2 ; `FakeDiscordState.Messages.cs`, appelant `Bot` dans une
+  guilde ; `Fixture` et les salons privés ne sont pas jugés). Chaque refus est sans écriture ni ID consommé, et rend
+  `MissingPermissions` sauf deux, qui ont leur code : `CannotReplyWithoutReadingHistory` (`160002`) et
+  `CannotSendVoiceMessages` (`50173`). L'ADR 0019, § 2, donne `50013` comme règle générale ; un code documenté plus
+  précis l'emporte, sans changer la décision. La table par route, avec le statut de chaque règle, est dans
+  [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
 
-  Le porteur vient de l'**opération qui écrit**, jamais de `MessageEntity.Interaction` ni de `MessageEntity.Webhook` :
-  un même message peut être écrit par plusieurs voies.
-
-  | Opération qui écrit | Porteur | Lot |
+  | Opération | Jugé juste après l'accès au salon | Jugé ensuite |
   | --- | --- | --- |
-  | route de salon, appelant `Bot` : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | le bot, valeur relue à chaque appel | M1-REST-03C |
-  | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot**, valeur relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | PAR-PERM-02 |
-  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4) | PAR-PERM-04 |
-  | `Fixture` (seed) ; salon privé | exempté | — |
+  | `CreateMessage` | `RoutePermissions.SendMessage`, avant le `50008` | après l'auteur, ce que porte le corps (`ContentPermissions` : `EMBED_LINKS`, `ATTACH_FILES`, `SEND_POLLS`), puis `SEND_VOICE_MESSAGES` d'un message vocal (`50173`) ; pour une réponse, `ReadHistory` (`160002`) une fois la cible trouvée, avant le `50035` d'un message système |
+  | `ListMessages` | — | sans `ReadHistory` : liste vide, pas de refus |
+  | `GetMessage` | `ReadHistory`, avant `UnknownMessage` | — |
+  | `EditMessage` | — | après le message et le `50005` : `ManageMessages` pour le message d'autrui, sinon `ContentPermissions` des embeds et des fichiers envoyés |
+  | `DeleteMessage` | — | après le message : `ManageMessages` pour le message d'autrui, avant le `50021` |
+  | `BulkDeleteMessages` | `ManageMessages` (après le `50003` d'un DM) | — |
+  | `CrosspostMessage` | `SendMessage`, avant `UnknownMessage` | `ManageMessages` pour le message d'autrui, avant le type du salon |
 
-  - **Signatures (M1-REST-03C).** Le porteur (ou « exempté ») devient un paramètre d'`ApplyMentions`, de
-    `RebuildEditedMentions` et d'`ApplyInteractionEditUnderLock`, que leurs appelants fournissent tous : `CreateMessage`
-    et `EditMessage` passent le bot ou « exempté » selon `caller` ; les appelants de `FakeDiscordState.Webhooks.cs`,
-    `.Interactions.cs` et `.InteractionWebhooks.cs` passent « exempté » jusqu'à leur lot.
+  Un forward ne demande, dans le salon source, que l'accès (`ResolveForward`). Sans `SEND_TTS_MESSAGES` (valeur
+  appliquée), `CreateMessage` crée le message avec `tts` faux, sans refus.
+- **Permissions de mention.** Décision : ADR 0019, § 2 ; sources : `message.mdx`, « Allowed Mentions Object », et
+  `change-log.mdx`, 2022-06-29 ; hypothèses HM1 à HM4 de [`rest-validation.md`](rest-validation.md). `ApplyMentions`
+  reste la seule écriture. Après le tri par `allowed_mentions` (envoyé ou par défaut), un message écrit sans
+  `mayMentionEveryone` n'a ni `mention_everyone`, ni, dans `mention_roles`, un rôle dont `Mentionable` est faux. Rien
+  d'autre ne change : ni le contenu, ni `mentions`, ni le statut de la réponse ; **aucune erreur**.
+
+  `mayMentionEveryone` est un paramètre d'`ApplyMentions`, de `RebuildEditedMentions` et
+  d'`ApplyInteractionEditUnderLock`, fourni par l'**opération qui écrit**, jamais déduit de `MessageEntity.Interaction`
+  ni de `MessageEntity.Webhook` : un même message peut être écrit par plusieurs voies. `true` veut dire « porteur
+  exempté ou qui a la permission ».
+
+  | Opération qui écrit | Porteur | État |
+  | --- | --- | --- |
+  | route de salon : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | `MayMentionEveryoneUnderLock(caller, channel)` : le bot, valeur **calculée** du salon (overwrites compris), relue à chaque appel ; `Fixture` et salon privé exemptés | livré (M1-REST-03C) |
+  | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot**, valeur relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | **à implémenter (PAR-PERM-02)** : passe `true` |
+  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4) | **à implémenter (PAR-PERM-04)** : passe `true` |
+
   - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : PAR-PERM-02 ne
     change que les deux écritures de `FakeDiscordState.Webhooks.cs` (exécution, édition par jeton de webhook) ;
     PAR-PERM-04, celles de `.Interactions.cs` et de `.InteractionWebhooks.cs`. Les deux tâches n'ont aucune ligne
@@ -2065,8 +2083,8 @@ comportement des messages de webhook (UR-187).
     d'utilisateur, le jour où le seed en créera, soit exempté sans rien changer. Sans overwrite, les cas se testent par
     `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite par `SetPermissionOverwrite`.
   - **Autres bits du même porteur** (le change-log les cite ensemble). `tts` sans `SEND_TTS_MESSAGES` : message rendu
-    `tts: false`, sans erreur (hypothèse la plus probable), par M1-REST-03C pour le bot, PAR-PERM-02 pour un webhook
-    entrant, PAR-PERM-04 pour une interaction. `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
+    `tts: false`, sans erreur (hypothèse la plus probable) : livré pour le bot (M1-REST-03C), **à implémenter** par
+    PAR-PERM-02 pour un webhook entrant et PAR-PERM-04 pour une interaction, chacun sur son porteur. `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
     réaction (« Réactions avec un emoji personnalisé ») ; reste l'emoji d'une autre guilde dans le **contenu** d'un
     message, dont le fake ne juge pas l'origine : tâche à créer (PAR-PERM-06), limitée à ce cas.
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
@@ -2182,8 +2200,8 @@ comportement des messages de webhook (UR-187).
   requête. Ni le propriétaire de l'emoji ni le droit du bot à l'utiliser ne sont contrôlés. Le nom est lu à l'écriture :
   un renommage ne réécrit pas le message. Règles et hypothèses : [`rest-validation.md`](rest-validation.md), « Emoji
   d'un composant ».
-- **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
-  (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
+- **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui sans `MANAGE_MESSAGES` dans une guilde
+  (`MissingPermissions`) ou dans un DM (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType` ; la route de suppression le traduit en 403 `50021`, `DiscordError.CannotDeleteSystemMessage`,
   observé pour le type 21, UR-023, là où le pin et le forward gardent 400). **`BulkDeleteMessages`** : un message de
   type non supprimable est conservé sans refuser la requête (observé, UR-023 ; il n'est pas dans le
@@ -2192,9 +2210,9 @@ comportement des messages de webhook (UR-187).
   (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont ignorés, si bien qu'un salon sans discussion, qui n'en a
   aucun, accepte la requête sans rien supprimer ni publier (observé sur une catégorie, UR-011, 9.j ; extrapolé au
   forum et au media). **`CrosspostMessage`** : refus dans l'ordre, un seul rendu : salon et message
-  (`TryGetMessage` : accès au salon, puis `UnknownMessage` `10008`) ; salon sans guilde
-  (`CannotExecuteInDm`, `50003`) ; type autre que les annonces (`CannotExecuteOnChannelType`, `50024`) ; message
-  déjà publié, drapeau `CROSSPOSTED` posé (`MessageAlreadyCrossposted`, `40033`). Un refus ne **committe aucun
+  (`TryGetMessage` : accès au salon, `SEND_MESSAGES`, puis `UnknownMessage` `10008`) ; message d'autrui sans
+  `MANAGE_MESSAGES` (`MissingPermissions`) ; salon sans guilde (`CannotExecuteInDm`, `50003`) ; type autre que les
+  annonces (`MissingAccess`, `50001`, observé, UR-011) ; message déjà publié, drapeau `CROSSPOSTED` posé (`MessageAlreadyCrossposted`, `40033`). Un refus ne **committe aucun
   fait** (pas de second `MessageEdited`). Sinon le drapeau est posé et un `MessageEdited` est publié ; le fake n'a
   aucun salon à suivre.
 - **`ListMessages`** : plus récent d'abord (par ID), curseurs `before`/`after` exclusifs, `around` centré ; au
@@ -3257,8 +3275,9 @@ Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré** : le 
 et sa protection, l'accès au salon, le filtre de la liste des salons et les permissions des pins et de la saisie
 (M4-REST-05A) ; la hiérarchie, « n'accorder que ce qu'on a » et les permissions des rôles, des membres et des bans
 (M4-REST-05B) ; les permissions des réactions, des réglages de guilde, des emojis, des stickers et des webhooks
-(M4-REST-05D) ; les overwrites de salon, `MANAGE_CHANNELS` et le lot de positions de salons (M4-REST-05C). Reste 05E
-(Gateway). Réponses
+(M4-REST-05D) ; les overwrites de salon, `MANAGE_CHANNELS` et le lot de positions de salons (M4-REST-05C) ; les
+permissions des messages et le filtre des mentions du bot (M1-REST-03C, « Permissions des routes de messages » et
+« Permissions de mention »). Reste 05E (Gateway). Réponses
 REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions » ; déclaration par liaison :
 [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route ».
 
@@ -3354,7 +3373,7 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 | N'accorder que ce qu'on a | `CheckGrantedBits` | `MissingPermissions` |
 
 - Les bits exigés par route sont des constantes `RequiredPermissions` de `State/RoutePermissions.cs` (`None`,
-  `ReadHistory`, `PinMessage`, `TriggerTyping`, `ManageRoles`, `ManageChannels`, `AddMember`, `KickMember`, `ReadBans`, `BanMember`,
+  `ReadHistory`, `SendMessage`, `ManageMessages`, `PinMessage`, `TriggerTyping`, `ManageRoles`, `ManageChannels`, `AddMember`, `KickMember`, `ReadBans`, `BanMember`,
   `BulkBan`, `AddReaction`, `ModerateReactions`, `ModifyGuild`, `CreateExpression`, `ManageWebhooks` ; les
   conditionnelles sont privées à leur opération), lues par la liaison **et** par l'opération d'état : une seule
   définition. Les lectures de portée (`ResolveChannelScope`, `ResolveGuildScope`) prennent ces bits et jugent accès à la
@@ -3380,8 +3399,9 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 - **Transition** : une opération d'état ne juge sa permission qu'à partir du lot de sa famille ; d'ici là sa liaison
   est dans la liste transitoire de la garde ([`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route »).
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des pins rend une page vide (`message.mdx`) ; c'est
-  une règle de l'opération, pas une permission de route. **À implémenter (M1-REST-03C)** : la même pour la liste des
-  messages.
+  une règle de l'opération, pas une permission de route. `ListMessages` rend de même une liste vide.
+- **Mentions** : `MayMentionEveryoneUnderLock(caller, channel)` (`FakeDiscordState.Permissions.cs`) dit si ce que
+  l'appelant écrit garde `@everyone`, `@here` et les rôles non `mentionable` ; un filtre, jamais un refus.
 - **Règles de tout appelant**, en `MissingPermissions`, à côté de la hiérarchie : le propriétaire ne sort pas (kick,
   ban), le bot n'est pas banni (`CannotBeBanned` : le ban laisserait derrière lui son rôle géré et l'installation), ni le
   propriétaire ni un administrateur ne sont mis en timeout. `SeedGuard` traduit les refus du propriétaire ; l'appelant

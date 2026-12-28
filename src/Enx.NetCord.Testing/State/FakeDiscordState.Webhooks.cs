@@ -306,7 +306,8 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null);
+            // The token of a webhook asks no permission: its mentions follow the permissions of the bot that created it (PAR-PERM-02).
+            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone: true);
 
             _messages.Add(id, message);
             channel.MessageIds.Add(id);
@@ -385,7 +386,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
             }
 
-            return ApplyInteractionEditUnderLock(message, input, ReadClock());
+            return ApplyInteractionEditUnderLock(message, input, ReadClock(), mayMentionEveryone: true);
         }
     }
 

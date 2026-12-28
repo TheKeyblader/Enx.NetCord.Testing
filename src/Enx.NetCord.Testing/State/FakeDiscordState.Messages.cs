@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -15,6 +16,7 @@ internal sealed partial class FakeDiscordState
 
     private const int CrosspostedFlag = 1 << 0;
     private const int SuppressEmbedsFlag = 1 << 2;
+    private const int VoiceMessageFlag = 1 << 13;
 
     private const int ReplyMessageType = 19;
 
@@ -29,7 +31,7 @@ internal sealed partial class FakeDiscordState
     /// (<c>discord-api-docs</c>, <c>developers/resources/message.mdx</c> lines 82-120: <c>RECIPIENT_ADD</c> 1, <c>RECIPIENT_REMOVE</c> 2,
     /// <c>CALL</c> 3, <c>CHANNEL_NAME_CHANGE</c> 4, <c>CHANNEL_ICON_CHANGE</c> 5, <c>THREAD_STARTER_MESSAGE</c> 21) are refused; every other
     /// type, including <c>CHANNEL_PINNED_MESSAGE</c> 6, is deletable. <c>AUTO_MODERATION_ACTION</c> 24 is <c>true*</c> (line 122: needs
-    /// <c>MANAGE_MESSAGES</c>); permissions are not computed, so it is deletable here.
+    /// <c>MANAGE_MESSAGES</c>), which the deletion of another author's message requires anyway.
     /// </summary>
     internal static bool IsDeletableMessageType(int type) => type is not (1 or 2 or 3 or 4 or 5 or 21);
 
@@ -61,6 +63,14 @@ internal sealed partial class FakeDiscordState
     /// <see cref="ChannelPinsUpdated"/>, with no system message; the 250-pin limit applies (<see cref="StateFailureKind.MaxPins"/>).
     /// <see cref="CreateMessageInput.Components"/> are stored as given, their media completed (the route and the seed send them normalized);
     /// a message created without any (the input's <see langword="null"/>) stores <c>[]</c>: no message has unknown components.
+    /// <para>
+    /// Permissions of the <see cref="StateCaller.Bot"/> caller in a guild (ADR 0019, § 2), each refusal writing nothing:
+    /// <c>SEND_MESSAGES</c> right after the channel access, and what the body carries (<see cref="ContentPermissions"/>) after the author
+    /// (<see cref="StateFailureKind.MissingPermissions"/>), then <c>SEND_VOICE_MESSAGES</c> for a voice message
+    /// (<see cref="StateFailureKind.CannotSendVoiceMessages"/>); <c>READ_MESSAGE_HISTORY</c> for a reply, once the replied-to message is found
+    /// (<see cref="StateFailureKind.CannotReplyWithoutReadingHistory"/>). Without <c>SEND_TTS_MESSAGES</c> the message is created with
+    /// <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
+    /// </para>
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -74,6 +84,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.SendMessage) is { } cannotSend)
+            {
+                return cannotSend;
             }
 
             if (!ChannelTraits.Of(channel.Kind).IsMessageable)
@@ -91,6 +106,25 @@ internal sealed partial class FakeDiscordState
             if (!MayActIn(channel, author.Id))
             {
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
+            }
+
+            var required = ContentPermissions(
+                embeds: input.Embeds is { Count: > 0 },
+                files: input.Attachments is { Count: > 0 },
+                poll: input.Poll is not null
+            );
+            if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } cannotSendContent)
+            {
+                return cannotSendContent;
+            }
+
+            // After the other contents: a voice message without ATTACH_FILES either is a plain 50013 (hypothesis).
+            if (
+                (input.Flags & VoiceMessageFlag) != 0
+                && CheckChannelPermissionsUnderLock(caller, channel, SendVoiceMessagesPermission) is not null
+            )
+            {
+                return new StateFailure(StateFailureKind.CannotSendVoiceMessages, channel.Id);
             }
 
             var now = ReadClock();
@@ -131,7 +165,13 @@ internal sealed partial class FakeDiscordState
                 var sameChannel = requested.ChannelId is null || requested.ChannelId == channel.Id;
                 if (sameChannel && _messages.TryGetValue(requested.MessageId, out referenced) && referenced.ChannelId == channel.Id)
                 {
-                    // The target exists: fail_if_not_exists does not apply (hypothesis).
+                    // The target exists: fail_if_not_exists does not apply (hypothesis). A reference dropped below makes no reply and
+                    // needs no permission.
+                    if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ReadHistory) is not null)
+                    {
+                        return new StateFailure(StateFailureKind.CannotReplyWithoutReadingHistory, referenced.Id);
+                    }
+
                     if (!IsUserMessageType(referenced.Type))
                     {
                         return new StateFailure(StateFailureKind.CannotReplyToSystemMessage, referenced.Id);
@@ -171,7 +211,7 @@ internal sealed partial class FakeDiscordState
             var message = new MessageEntity(id, channel.Id, author.Id, NextOrdinal())
             {
                 Content = input.Content,
-                Tts = input.Tts,
+                Tts = input.Tts && CheckChannelPermissionsUnderLock(caller, channel, SendTtsPermission) is null,
                 PinnedAt = input.Pinned ? NextPinTime(channel, now) : null,
                 Type = type,
                 RepliedAuthorId = repliedAuthorId,
@@ -194,7 +234,13 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, channel.GuildId, input.AllowedMentions, referenced?.Webhook is null ? referenced?.AuthorId : null);
+            ApplyMentions(
+                message,
+                channel.GuildId,
+                input.AllowedMentions,
+                referenced?.Webhook is null ? referenced?.AuthorId : null,
+                MayMentionEveryoneUnderLock(caller, channel)
+            );
             if (message.PinnedAt is { } pinnedAt)
             {
                 channel.LastPinTimestamp = pinnedAt;
@@ -348,12 +394,25 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Reads a message for a caller: channel access first, then <see cref="StateFailureKind.UnknownMessage"/>.</summary>
+    /// <summary>
+    /// Reads a message for a caller: channel access first, then <c>READ_MESSAGE_HISTORY</c> for the bot, then
+    /// <see cref="StateFailureKind.UnknownMessage"/>.
+    /// </summary>
     internal StateResult<MessageSnapshot> GetMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (
+                !TryGetMessage(
+                    caller,
+                    channelId,
+                    messageId,
+                    out var channel,
+                    out var message,
+                    out var failure,
+                    RoutePermissions.ReadHistory
+                )
+            )
             {
                 return failure;
             }
@@ -367,6 +426,7 @@ internal sealed partial class FakeDiscordState
     /// the <paramref name="limit"/> messages immediately following it are returned (still newest first).
     /// <paramref name="before"/> and <paramref name="after"/> are exclusive. With <paramref name="around"/> the result is centered
     /// on that ID: the <c>limit / 2</c> messages before it, then it and the following ones up to <paramref name="limit"/>. At most one cursor may be set.
+    /// For the bot without <c>READ_MESSAGE_HISTORY</c> the list is empty, not a refusal (<c>message.mdx</c>, Get Channel Messages).
     /// </summary>
     internal StateResult<ImmutableArray<MessageSnapshot>> ListMessages(
         StateCaller caller,
@@ -389,6 +449,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ReadHistory) is not null)
+            {
+                return ImmutableArray<MessageSnapshot>.Empty;
             }
 
             // A category or a forum holds no message and lists [] (observed, UR-011, steps 9.h and 9.i; extrapolated to the media channel).
@@ -443,8 +508,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
     /// nothing differs. An edit of the text rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
-    /// content, embeds, stickers and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags
-    /// (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
+    /// content, embeds, stickers and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags,
+    /// and the bot needs <c>MANAGE_MESSAGES</c> for that in a guild, whatever the request changes. An edit of its own message that sends embeds
+    /// or new files needs <c>EMBED_LINKS</c> or <c>ATTACH_FILES</c> (<see cref="StateFailureKind.MissingPermissions"/>), and its mentions are
+    /// filtered without <c>MENTION_EVERYONE</c>. An edit that asks to keep an attachment the message does not have fails with
     /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment, component or
     /// sticker with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
@@ -472,7 +539,7 @@ internal sealed partial class FakeDiscordState
                 || input.Components is not null
                 || input.StickerIds is not null;
             // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
-            // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES is not computed).
+            // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES does not allow it).
             var setsComponentsV2 =
                 input.Flags is { } requestedFlags
                 && (requestedFlags & MessageComponents.ComponentsV2Flag) != 0
@@ -480,6 +547,19 @@ internal sealed partial class FakeDiscordState
             if ((editsContent || setsComponentsV2) && caller == StateCaller.Bot && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
+            }
+
+            var required =
+                caller == StateCaller.Bot && message.AuthorId != _botId
+                    ? RoutePermissions.ManageMessages
+                    : ContentPermissions(
+                        embeds: input.Embeds is { Count: > 0 },
+                        files: input.NewAttachments is { Count: > 0 },
+                        poll: false
+                    );
+            if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } refused)
+            {
+                return refused;
             }
 
             // An edit adds or replaces no sticker: it may only send none or the ones the message has.
@@ -570,7 +650,14 @@ internal sealed partial class FakeDiscordState
             message.Flags = EditedFlags(message, input.Flags);
 
             // Once the content, the components and the flags are settled: the mentions are read from the message as it now is.
-            RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions, input.ChangeContent, input.Components is not null);
+            RebuildEditedMentions(
+                message,
+                channel.GuildId,
+                input.AllowedMentions,
+                input.ChangeContent,
+                input.Components is not null,
+                MayMentionEveryoneUnderLock(caller, channel)
+            );
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
@@ -627,8 +714,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes a message and returns what it was. Its ID is never reused in this fake. Refusals, in order: channel (<c>10003</c>/<c>50001</c>),
-    /// message (<c>10008</c>), another party's message in a DM (<c>50003</c>), then a non-deletable system message
-    /// (<see cref="StateFailureKind.CannotExecuteOnSystemMessage"/>, <c>50021</c>; see <see cref="IsDeletableMessageType"/>).
+    /// message (<c>10008</c>), another party's message without <c>MANAGE_MESSAGES</c> in a guild (<c>50013</c>) or in a DM (<c>50003</c>),
+    /// then a non-deletable system message (<see cref="StateFailureKind.CannotExecuteOnSystemMessage"/>, <c>50021</c>; see
+    /// <see cref="IsDeletableMessageType"/>).
     /// </summary>
     internal StateResult<MessageSnapshot> DeleteMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
@@ -639,8 +727,16 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
-            // In a DM nobody may delete the other party's messages (hypothesis, docs/parity/errors.md: 50003). In a guild the
-            // MANAGE_MESSAGES permission would allow it, but permissions are not computed yet.
+            // In a guild another author's message takes MANAGE_MESSAGES (message.mdx, Delete Message); in a DM nobody may delete the
+            // other party's messages (hypothesis, docs/parity/errors.md: 50003).
+            if (
+                message.AuthorId != _botId
+                && CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageMessages) is { } refused
+            )
+            {
+                return refused;
+            }
+
             if (caller == StateCaller.Bot && channel.GuildId is null && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotExecuteInDm, message.Id);
@@ -662,12 +758,13 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Deletes several messages of a guild channel in one commit. The age of each requested ID is read from its snowflake, whether or not
-    /// the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted.
-    /// IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
-    /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that
-    /// cannot be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter message of a
-    /// thread, UR-023; the other types are extrapolated).
+    /// Deletes several messages of a guild channel in one commit, with <c>MANAGE_MESSAGES</c> for the bot, whoever wrote them.
+    /// The age of each requested ID is read from its snowflake, whether or not the message exists, and one ID older than
+    /// <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted. IDs that name no message of the
+    /// channel are ignored, as Discord does: a category, forum or media channel, which holds none, accepts the request and
+    /// deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that cannot
+    /// be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter
+    /// message of a thread, UR-023; the other types are extrapolated).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)
@@ -685,6 +782,11 @@ internal sealed partial class FakeDiscordState
             if (channel.GuildId is null)
             {
                 return new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id);
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageMessages) is { } refused)
+            {
+                return refused;
             }
 
             var now = ReadClock();
@@ -722,15 +824,34 @@ internal sealed partial class FakeDiscordState
     /// <c>MESSAGE_UPDATE</c>). The fake has no channel to follow, so nothing else happens. Any other guild channel type is refused with
     /// <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>, observed on a text channel, UR-011), a DM with
     /// <see cref="StateFailureKind.CannotExecuteInDm"/>, and so is a second crosspost of the same message
-    /// (<see cref="StateFailureKind.MessageAlreadyCrossposted"/>, nothing committed).
+    /// (<see cref="StateFailureKind.MessageAlreadyCrossposted"/>, nothing committed). The bot needs <c>SEND_MESSAGES</c>, judged before the
+    /// message, and <c>MANAGE_MESSAGES</c> too for another author's message, judged before the channel type (<c>message.mdx</c>).
     /// </summary>
     internal StateResult<MessageSnapshot> CrosspostMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (
+                !TryGetMessage(
+                    caller,
+                    channelId,
+                    messageId,
+                    out var channel,
+                    out var message,
+                    out var failure,
+                    RoutePermissions.SendMessage
+                )
+            )
             {
                 return failure;
+            }
+
+            if (
+                message.AuthorId != _botId
+                && CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageMessages) is { } refused
+            )
+            {
+                return refused;
             }
 
             if (channel.GuildId is null)
@@ -841,13 +962,32 @@ internal sealed partial class FakeDiscordState
 
     private static bool IsComponentsV2(MessageEntity message) => (message.Flags & MessageComponents.ComponentsV2Flag) != 0;
 
+    private static readonly RequiredPermissions SendTtsPermission = RequiredPermissions.All(Permissions.SendTtsMessages);
+
+    private static readonly RequiredPermissions SendVoiceMessagesPermission = RequiredPermissions.All(Permissions.SendVoiceMessages);
+
+    // What the body of a message needs beyond SEND_MESSAGES: nothing (no bit) for a plain text. The permissions are those the docs name
+    // (permissions.mdx); that each one refuses with 50013 is a hypothesis, and so is EMBED_LINKS for an embed of the request. A voice
+    // message has its own code (SendVoiceMessagesPermission).
+    private static RequiredPermissions ContentPermissions(bool embeds, bool files, bool poll) =>
+        RequiredPermissions.All(
+            (embeds ? Permissions.EmbedLinks : 0) | (files ? Permissions.AttachFiles : 0) | (poll ? Permissions.SendPolls : 0)
+        );
+
     /// <summary>
     /// Rebuilds the mentions of a message from its text (<see cref="MentionTextsOf"/>): users that exist, roles of the channel's guild, and
     /// <c>@everyone</c>/<c>@here</c>, each only if <paramref name="requested"/> lets it through, or the default of the message when it is null
-    /// (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to author unless <c>replied_user</c> is false. The
-    /// <c>MENTION_EVERYONE</c> permission and the role <c>mentionable</c> flag are not computed yet.
+    /// (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to author unless <c>replied_user</c> is false. Without
+    /// <paramref name="mayMentionEveryone"/> (<see cref="MayMentionEveryoneUnderLock"/>), <c>@everyone</c>, <c>@here</c> and the roles that are
+    /// not mentionable mention nobody, whatever <paramref name="requested"/> says.
     /// </summary>
-    private void ApplyMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? requested, ulong? repliedAuthorId)
+    private void ApplyMentions(
+        MessageEntity message,
+        ulong? guildId,
+        AllowedMentionsValue? requested,
+        ulong? repliedAuthorId,
+        bool mayMentionEveryone
+    )
     {
         var allowed = requested ?? DefaultAllowedMentions(message);
         message.MentionUserIds.Clear();
@@ -874,6 +1014,7 @@ internal sealed partial class FakeDiscordState
                     ulong.TryParse(match.Groups["role"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var roleId)
                     && _roles.TryGetValue(roleId, out var role)
                     && role.GuildId == guildId
+                    && (mayMentionEveryone || role.Mentionable)
                     && (allowed.ParseRoles || allowed.Roles.Contains(roleId))
                     && !message.MentionRoleIds.Contains(roleId)
                 )
@@ -881,7 +1022,7 @@ internal sealed partial class FakeDiscordState
                     message.MentionRoleIds.Add(roleId);
                 }
             }
-            else if (allowed.ParseEveryone)
+            else if (mayMentionEveryone && allowed.ParseEveryone)
             {
                 message.MentionEveryone = true;
             }
@@ -901,13 +1042,15 @@ internal sealed partial class FakeDiscordState
     /// replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned; without it, they are
     /// mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that may rewrite the text goes through here,
     /// after its content, components and flags are written, except <see cref="EditMessageContent"/>, which leaves the mentions as they are.
+    /// <paramref name="mayMentionEveryone"/> is that of the operation that edits, not of the one that created the message.
     /// </summary>
     private void RebuildEditedMentions(
         MessageEntity message,
         ulong? guildId,
         AllowedMentionsValue? allowed,
         bool sendsContent,
-        bool sendsComponents
+        bool sendsComponents,
+        bool mayMentionEveryone
     )
     {
         if (!sendsContent && !(sendsComponents && IsComponentsV2(message)))
@@ -915,7 +1058,8 @@ internal sealed partial class FakeDiscordState
             return;
         }
 
-        ApplyMentions(message, guildId, allowed, allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId);
+        var replied = allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId;
+        ApplyMentions(message, guildId, allowed, replied, mayMentionEveryone);
     }
 
     /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>

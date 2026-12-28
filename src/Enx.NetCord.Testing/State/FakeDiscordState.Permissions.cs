@@ -258,6 +258,22 @@ internal sealed partial class FakeDiscordState
         channel.GuildId is { } guildId ? CheckPermissionsUnderLock(caller, _guilds[guildId], channel, required) : null;
 
     /// <summary>
+    /// Whether what <paramref name="caller"/> writes in a channel keeps <c>@everyone</c>, <c>@here</c> and the roles that are not mentionable
+    /// (ADR 0019, § 2): the bot needs <c>MENTION_EVERYONE</c> in its computed value of the channel. <see cref="StateCaller.Fixture"/> and a
+    /// private channel are exempt. A filter, never a refusal. Call only under the lock.
+    /// </summary>
+    private bool MayMentionEveryoneUnderLock(StateCaller caller, ChannelEntity channel)
+    {
+        if (caller == StateCaller.Fixture || channel.GuildId is not { } guildId)
+        {
+            return true;
+        }
+
+        var guild = _guilds[guildId];
+        return (ChannelPermissionsUnderLock(guild, channel, BotMemberUnderLock(guild)) & (ulong)Permissions.MentionEveryone) != 0;
+    }
+
+    /// <summary>
     /// The rank of a role (ADR 0019, § 4): the greater position is higher, then, at the same position, the smaller ID. <c>@everyone</c> is
     /// under every other role, whatever their position.
     /// </summary>
