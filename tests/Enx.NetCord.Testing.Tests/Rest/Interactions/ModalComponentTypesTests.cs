@@ -218,39 +218,4 @@ public sealed class ModalComponentTypesTests
         var answered = Assert.Single(document.RootElement.GetProperty("data").GetProperty("components").EnumerateArray().ToList());
         Assert.Equal(submitted, answered.GetRawText());
     }
-
-    [Fact]
-    [Parity(CallbackRoute)]
-    [Parity("callback:9")]
-    [Parity("component:18")]
-    public async Task SendResponseAsync_ModalWithEveryLabelComponentOfNetCord_IsShown()
-    {
-        await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
-        var general = guild.TextChannel("general");
-        IModalComponentProperties[] components =
-        [
-            new TextDisplayProperties("Tell us"),
-            new LabelProperties("Text", new TextInputProperties("text", TextInputStyle.Short)),
-            new LabelProperties("String", new StringMenuProperties("string", [new("A", "a")])),
-            new LabelProperties("User", new UserMenuProperties("user")),
-            new LabelProperties("Role", new RoleMenuProperties("role")),
-            new LabelProperties("Mentionable", new MentionableMenuProperties("mentionable")),
-            new LabelProperties("Channel", new ChannelMenuProperties("channel")),
-            new LabelProperties("File", new FileUploadProperties("file")),
-            new LabelProperties("Radio", new RadioGroupProperties("radio", [new("A", "a"), new("B", "b")])),
-            new LabelProperties("Group", new CheckboxGroupProperties("group", [new("A", "a")])),
-            new LabelProperties("Checkbox", new CheckboxProperties("checkbox")),
-        ];
-
-        var result = await discord
-            .Interactions.SlashCommand("form", guild.Member("alice"), general.Id)
-            .ExecuteAsync(
-                i => i.SendResponseAsync(InteractionCallback.Modal(new ModalProperties("form", "Form", components)), cancellationToken: Ct),
-                cancellationToken: Ct
-            );
-
-        Assert.Equal(components.Length, result.Modal!.Components.GetArrayLength());
-        Assert.Empty(result.RejectedCallbacks);
-    }
 }

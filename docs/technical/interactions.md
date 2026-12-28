@@ -140,7 +140,7 @@ commit.
 `ModalSubmissions.FromModal` (pur, sans état) normalise le modal (`MessageComponents.Normalize` avec
 `keepAllFields: true`, pour les `id`) et répond à chaque composant de premier niveau : `Label` (18,
 avec son enfant), rangée héritée (1, avec ses enfants), `TextDisplay` (10) ; aucun autre n'y arrive, le
-callback 9 l'ayant refusé (« Types des composants d'un modal »). Un
+callback 9 l'ayant refusé (« Composants d'un modal »). Un
 champ du modal se remplit par le `ModalFieldInput` de même `custom_id`, qui doit être du même type
 (sinon le message nomme les deux genres et la méthode `With…` attendue) ; un champ omis garde ce que le
 modal montre. Contrôles, `required` vrai par défaut : texte (pré-rempli par `value`, `min_length` 0,
@@ -410,7 +410,10 @@ booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, 
 `min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null` ;
 un `null` à `disabled` ou au `default` d'une option, booléens facultatifs que la réponse n'admet pas `null`, est omis (que Discord
 les omette plutôt que d'écrire `false` : à confirmer (UR-098)) ; pour les types 1 à 8, seuls les champs
-du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
+du schéma `*ComponentResponse` de la spec (`ResponseFields`). Les Snowflakes d'un composant (`sku_id`, `emoji.id`,
+`default_values.K.id`) sont écrits en **chaîne** (`SnowflakeType`), alors que NetCord les envoie en nombre ; un `sku_id` `null` est
+omis ; un `emoji` ne garde que son `id` et son `name` non `null` (`animated` est dit par l'état à l'écriture, [`state.md`](state.md),
+« Emojis et Snowflakes des composants »). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
 `component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
 menu dans une rangée d'un conteneur se clique comme dans un message classique, mêmes refus, et `data.id` est
@@ -611,33 +614,29 @@ juge d'abord les limites d'envoi : corps de plus de 25 Mio ou fichier `files[n]`
 | 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` puis normalisés (« Composants d'un message » ; structure des composants, y compris le jugement à l'édition : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ») ; `poll` accepté sans modèle |
 | 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
 | 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
-| 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40, types jugés par `ModalComponentTypes.Check` (« Types des composants d'un modal ») |
+| 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` jugés par `ComponentValidation.ReadModalComponents` (« Composants d'un modal ») |
 | 1, 6, 12, 13 | ignoré |
 
 Le lecteur ne lit pas l'état : un callback mal formé vers une interaction inconnue reçoit
 `50035`, pas `10062`.
 
-### Types des composants d'un modal
+### Composants d'un modal
 
-`ModalComponentTypes.Check` (`Rest/Routes/Interactions/ModalComponentTypes.cs`), appelé par `ReadModal` quand le nombre
-de composants est permis, ne juge que le `type` de chaque composant, par position :
+`ReadModal` (`InteractionCallbackValidators`) lit `custom_id` et `title`, puis remet `components` à
+`ComponentValidation.ReadModalComponents(root, "components", scope)`, qui juge toute la structure (types par position, champs
+requis, bornes, `custom_id` et `id` uniques, options, valeurs par défaut) : règles, codes, messages et hypothèses (UR-195,
+UR-098) dans [`rest-validation.md`](rest-validation.md), « Composants d'un modal ». Le lecteur rend le tableau même quand il
+contient des composants refusés : `ReadModal` ne le clone, et ne crée l'`InteractionModalValue`, que si la vue `data` des
+erreurs est vide (`scope.IsEmpty`). Les fautes de `custom_id`, de `title` et des composants sont réunies dans un seul `50035`
+sous `data`. Le refus est le même par la route (voie directe, dispatch) et par l'entrée inline.
 
-| Position | Types permis | Chemin (sous `data`) |
-| --- | --- | --- |
-| premier niveau | 1, 10, 18 | `components.N.type` |
-| `component` d'un `Label` (18) | 3 à 8, 19, 21, 22, 23 | `components.N.component.type` |
-| enfants d'une rangée héritée (1) | 4 | `components.N.components.M.type` |
+Un modal refusé ne change rien : aucun fait, pas de `Callback` ni de `Modal` ; le refus (type 9, 400, `50035`) va dans
+`RejectedCallbacks`, l'interaction reste sans réponse et le bot peut encore répondre. `ModalSubmit(opened)` ne reçoit donc que
+des modals valides.
 
-Refus, ceux d'un composant de message (`rest-validation.md`, « Règles ») : composant non objet `MODEL_TYPE_CONVERT` ; `type`
-absent ou `null` `BASE_TYPE_REQUIRED`, non entier `NUMBER_TYPE_COERCE`, hors de la liste `UNION_TYPE_CHOICES`. Un entier écrit
-en chaîne (`"18"`) est accepté (extrapolé du `type` d'un salon (UR-004), à confirmer (UR-098)) : `MessageComponents.TypeOf` le
-lit et la soumission rend l'entier.
-
-Les listes sont celles de la spec (`ModalInteractionCallbackRequestData`, `LabelComponentForModalRequest`,
-`ActionRowComponentForModalRequest`) sans le Color Picker (28) du `Label` : NetCord ne l'a pas, et `ModalSubmit` ne
-saurait pas le remplir. Le callback refusé va dans `RejectedCallbacks` et l'interaction reste sans réponse : le bot peut encore
-répondre. Le reste d'un modal n'est pas jugé (bornes des champs, `label` et `component` requis, `custom_id` uniques) ; il est gardé
-tel qu'envoyé.
+Un modal accepté est gardé **tel qu'envoyé** (`InteractionModal.Components`), ni normalisé ni complété. Un entier écrit en
+chaîne (`"18"`) est accepté (extrapolé du `type` d'un salon (UR-004), à confirmer (UR-098)) : la soumission rend l'entier. Le
+Color Picker (28) d'un `Label` est refusé parce que NetCord ne l'a pas et que `ModalSubmit` ne saurait pas le remplir.
 
 ### Limites d'envoi (`40005`)
 
@@ -928,6 +927,7 @@ Aucun ne change une décision.
 | type de callback interdit ⇒ 400 `50035` sur `type` ; autocomplétion : 8 seul | hypothèse | UR-041 |
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
+| autres refus de structure d'un modal, et cas acceptés faute de source ([`rest-validation.md`](rest-validation.md), « Hypothèses des composants d'un modal ») | règles : spec et docs ; codes, messages et cas acceptés : hypothèses | à confirmer (UR-195) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
@@ -1408,7 +1408,10 @@ octet de trop ou corps de plus de 25 Mio refusés sur le callback, l'entrée inl
 followup, la complétion d'un 5, les deux éditions, pièce conservée comprise ; nom inconnu laissé tel quel),
 `ComponentsUnknownToNetCordTests` (24, 25, 26 à chaque position : callback 4, followup, `@original` ; un test échoue quand
 `ComponentType` de NetCord gagne 24, 25, 26 ou 28) et `ModalComponentTypesTests` (types d'un modal au callback 9, 28 compris,
-modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté), `ComponentIntegerSpellingTests` (entiers
+modal valide ensuite affiché et soumis), `ModalComponentValidationTests` (chaque refus de structure par la route, en voie directe
+et par dispatch : erreur exacte, aucun fait, réponse suivante acceptée ; fautes écrites avec les types de NetCord, entrée inline
+comprise ; cas acceptés faute de source ; modal de tous les composants de NetCord, défauts et propriétés remplies, affiché puis
+soumis ; un test échoue quand NetCord gagne un composant de modal ou de `Label`), `ComponentIntegerSpellingTests` (entiers
 d'un composant écrits en chaîne, V2 imbriqués compris : relus en entiers par `GET` et par NetCord, `id` gardé et sauté par les
 `id` générés, bornes d'un modal appliquées à la soumission) et `ComponentBooleanSpellingTests` (booléens dans les autres écritures :
 réponse d'interaction, `POST`, `PATCH` et `GET` d'un message lus par NetCord, clic refusé, composants V2, soumission d'un modal ;
