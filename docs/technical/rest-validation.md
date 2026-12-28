@@ -1333,24 +1333,39 @@ dans `Routes/Channels/`.
 Toutes ont une portée de salon (`RouteScope.Channel`, avant le corps : E1), sauf la liste active, portée de guilde avec
 le profil de `GET /guilds/{guild_id}/channels`. « Déclarée » et « Dans l'opération » ont le sens de la section
 « Permissions » ; une liaison nouvelle déclare sa permission dès son lot (ADR 0019, § 2), sans passer par la liste
-transitoire de la garde.
+transitoire de la garde. « — » en « Déclarée » s'écrit `RoutePermissions.None`.
+
+**Une valeur par liaison.** `RouteScope.Permissions` est une valeur unique, et `POST /channels/{channel_id}/threads` est
+une seule liaison pour trois fils (public, privé, post) dans des salons de même schéma `Guild` : elle déclare
+`RoutePermissions.None`, et `CreateThread` juge la permission. Son `50013` **suit donc le corps**, quand celui d'une
+permission déclarée le précède (H1) : T34.
+
+**Permission par schéma (01A).** Ni 05A ni 05C ne l'ont : `RouteScope.Channel` gagne `threadPermissions`
+(`RequiredPermissions?`, par défaut la valeur de `permissions`), ce que la route exige quand le salon résolu est de
+schéma `Thread` ; `ResolveChannelScope` choisit selon le schéma, après l'accès. Deux liaisons s'en servent, après 05C,
+qui leur donne `MANAGE_CHANNELS` : `DELETE /channels/{channel_id}` (fil : `MANAGE_THREADS`) et `PATCH
+/channels/{channel_id}` (fil : `None`, jugé champ par champ). Entre 01A et 01C, le `PATCH` d'un fil lève
+`NotSupportedException`, comme `thread_name` avant 01F.
+
+**`null` vaut absent** pour tout champ du `PATCH` d'un fil et tout champ facultatif des trois corps de création (la spec
+les dit tous nullables) : un `null` ne change rien, ne demande aucune permission et prend la valeur par défaut.
 
 | Lot | Route | Corps et query (phase 1) | Déclarée | Dans l'opération |
 | --- | --- | --- | --- | --- |
 | 01A | `POST /channels/{channel_id}/messages/{message_id}/threads` | `name` requis, 1-100 ; `auto_archive_duration` ∈ {60, 1440, 4320, 10080} ; `rate_limit_per_user` 0-21600 | `CREATE_PUBLIC_THREADS` | `10008`, `50068` (T8), `160004` (T4) ; 201 : le fil, avec `member` |
 | 01A | `POST /channels/{channel_id}/threads`, parent texte ou annonces | les mêmes, `type` (énumération des salons), `invitable` booléen | — | `type` 12 : `CREATE_PRIVATE_THREADS`, sinon `CREATE_PUBLIC_THREADS` ; `type` hors du parent : 400 `50035` `type` `BASE_TYPE_CHOICES`, « (11, 12) » ou « (10,) » (T6) |
-| 01D | la même, parent forum ou media (`ChannelScope.IsForumLike`) | JSON ou multipart ; `name`, `message` requis ; `message` lu par `MessageFormReaders.TryReadBody`, comme un envoi ; `applied_tags` 5 IDs au plus | `SEND_MESSAGES` | tags : `10087`, `40067`, `50013` (T25) ; 201 : le fil, `member` et `message` |
+| 01D | la même, parent forum ou media (`ChannelScope.IsForumLike`) | JSON ou multipart ; `name`, `message` requis ; `message` lu par `MessageFormReaders.TryReadBody`, comme un envoi ; `applied_tags` 5 IDs au plus | — (même liaison) | `SEND_MESSAGES` dans le forum, sinon 403 `50013`, après le corps (T34) ; tags : `10087`, `40067`, `50013` (T25) ; 201 : le fil, `member` et `message` |
 | 01A | `GET /channels/{channel_id}` d'un fil | — | — | le fil, avec `member` si le bot en est membre |
-| 01A | `DELETE /channels/{channel_id}` d'un fil | — | `MANAGE_THREADS` (par schéma) | 200 : le fil tel qu'il était |
+| 01A | `DELETE /channels/{channel_id}` d'un fil | — | `MANAGE_THREADS` (`threadPermissions`) | 200 : le fil tel qu'il était |
 | 01B | `PUT …/thread-members/@me` | — | — | fil privé non vu : déjà 403 `50001` à la portée ; `30033` ; 204 |
-| 01B | `PUT …/thread-members/{user_id}` | — | `SEND_MESSAGES` (lue `SEND_MESSAGES_IN_THREADS`) | `10013`, `10007` (T12) ; fil verrouillé sans `MANAGE_THREADS` : `160005` ; fil privé non `invitable`, bot ni créateur ni `MANAGE_THREADS` : 403 `50013` (T13) ; `30033` ; 204 |
+| 01B | `PUT …/thread-members/{user_id}` | — | `SEND_MESSAGES` (lue `SEND_MESSAGES_IN_THREADS`) | `10013`, `10007` (T12) ; fil verrouillé sans `MANAGE_THREADS` : `160005` ; fil privé non `invitable`, bot ni créateur ni `MANAGE_THREADS` : 403 `50013` (T13) ; `30033` ; 204 ; un ajout réel crée un message de type 1 dans le fil (T31) |
 | 01B | `DELETE …/thread-members/@me` | — | — | 204, membre ou non (T12) |
-| 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013` ; 204, membre ou non (T12) |
+| 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013` ; 204, membre ou non (T12) ; un retrait réel crée un message de type 2 dans le fil (T31) |
 | 01B | `GET …/thread-members/{user_id}` | `with_member` booléen | — | non membre du fil : 404 `10007` (T12) |
 | 01B | `GET …/thread-members` | `with_member` ; `after` Snowflake ; `limit` 1-100 | — | par ID d'utilisateur croissant ; `limit` par défaut 100 (T14) |
-| 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | rien (par schéma) | ci-dessous |
+| 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | `None` (`threadPermissions`, déclaré dès 01A) | ci-dessous |
 | 01C | `GET /guilds/{guild_id}/threads/active` | — | — | `{threads, members}` ; fils actifs vus, ID décroissant |
-| 01C | `GET …/threads/archived/public` | `before` date ISO 8601 ; `limit` 2-100 (spec) | `READ_MESSAGE_HISTORY` | `50024` hors texte, annonces, forum, media ; `{threads, members, has_more}` (T23) |
+| 01C | `GET …/threads/archived/public` | `before` date ISO 8601 (`TryReadDateTime` ; sans fuseau : UTC, c'est ce qu'écrit NetCord) ; `limit` 2-100 (spec) | `READ_MESSAGE_HISTORY` | `50024` hors texte, annonces, forum, media ; `{threads, members, has_more}` ; `archive_timestamp` décroissant, unique par parent et à la seconde (T23, T35) |
 | 01C | `GET …/threads/archived/private` | les mêmes | `READ_MESSAGE_HISTORY` et `MANAGE_THREADS` | les mêmes |
 | — | `GET …/users/@me/threads/archived/private`, `GET …/threads/search` | — | — | ➖ : NetCord ne les appelle pas (`GetJoinedPrivateArchivedGuildThreadsAsync` vise `…/threads/archived/private` avec un `before` Snowflake, que la phase 1 refuse) |
 
@@ -1372,11 +1387,14 @@ autres clés, `type` compris, sont ignorées. Phase 2, dans l'opération, pour l
 
 1. `10003`, `50001` (fil non vu) ;
 2. fil verrouillé, bot sans `MANAGE_THREADS` : 403 `160005`, quel que soit le corps (T17) ;
-3. permission par champ envoyé, 403 `50013` (T18) :
-   - `locked`, `rate_limit_per_user`, `invitable`, `flags` : `MANAGE_THREADS` ;
-   - `archived: false` sur un fil archivé : `SEND_MESSAGES_IN_THREADS` ;
-   - `name`, `archived: true`, `auto_archive_duration`, `applied_tags` : `SEND_MESSAGES_IN_THREADS`, et
-     `MANAGE_THREADS` ou être le créateur ;
+3. permission par champ envoyé (non `null`), 403 `50013` (T18) :
+   - `locked`, `rate_limit_per_user` : `MANAGE_THREADS` (documenté pour `locked`, `threads.mdx` ; supposé pour le
+     slowmode, comme `MANAGE_CHANNELS` l'est pour celui d'un salon) ;
+   - `invitable`, `flags` : `MANAGE_THREADS` (supposé : les docs ne nomment aucune permission) ;
+   - `archived: false` sur un fil archivé : `SEND_MESSAGES_IN_THREADS` (documenté) ;
+   - `name`, `archived: true`, `auto_archive_duration` : `SEND_MESSAGES_IN_THREADS` (documenté), et `MANAGE_THREADS` ou
+     être le créateur (supposé) ;
+   - `applied_tags` : comme `name` (supposé : les docs ne disent que « tags » des fils verrouillés) ;
 4. fil archivé que le corps ne désarchive pas, et autre chose à changer : 400 `50083` (T18) ;
 5. `applied_tags` (fil d'un forum, ignoré ailleurs) : `10087`, `40067`, tag `moderated` ajouté sans `MANAGE_THREADS` ;
 6. `flags` : seul `PINNED` est lu, dans un fil de forum ; un autre fil déjà épinglé : 400 `30047` (T26).
@@ -1387,7 +1405,9 @@ autres clés, `type` compris, sont ignorées. Phase 2, dans l'opération, pour l
 | --- | --- | --- |
 | modifier un message, épingler, ajouter une réaction dans un fil archivé | 400 `50083` « Thread is archived » (T15) | 01C |
 | envoyer ou modifier dans un fil verrouillé, désarchiver par l'envoi un fil verrouillé, sans `MANAGE_THREADS` | 403 `160005` « Thread is locked » (T16, T17) | 01C |
-| écrire sur le message de départ (type 21) | 403 `50021` (suppression : observé, UR-023 ; le reste : T2) | 01A |
+| supprimer un message, supprimer un lot, retirer une réaction dans un fil **archivé et verrouillé**, sans `MANAGE_THREADS` | refus documenté (`threads.mdx`, « Locked Threads ») ; 403 `160005` supposé, `50083` étant l'autre lecture (T30). Permis dans un fil verrouillé actif, et dans un fil archivé non verrouillé | 01C |
+| supprimer le message de départ (type 21) | 403 `50021` (observé, UR-023) ; un lot l'ignore (observé) | 01A |
+| épingler le message de départ, le modifier, y réagir | 400 `50021` : le statut du pin d'un message système est observé (UR-017), appliqué ici au type 21 et étendu à la modification et à la réaction (T2) | 01A |
 | second fil sur un message | 400 `160004` (T4) | 01A |
 | 1 001ᵉ membre | 400 `30033` (T12) | 01B |
 
@@ -1402,7 +1422,7 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | | Règle retenue |
 | --- | --- |
 | T1 | le message de départ (type 21) a l'ID du fil, l'auteur et l'instant du message d'origine, une référence vers lui et `referenced_message` ; il est le plus ancien message du fil. Son existence et le refus de sa suppression sont observés (UR-023) |
-| T2 | modifier, épingler le message de départ ou y réagir ⇒ 403 `50021` |
+| T2 | épingler le message de départ, le modifier ou y réagir ⇒ **400** `50021`, comme le pin d'un message système (400 observé, UR-017) ; seule la suppression répond 403 (observé, UR-023) |
 | T3 | message 18 dans le parent : pour un fil public créé sans message, avec l'ID du fil et `HAS_THREAD` ; pour un fil d'un message, seulement si ce message n'est plus le dernier du salon, avec un ID neuf (« an older message », seuil non documenté) |
 | T4 | `HAS_THREAD` reste après la suppression du fil, et un second fil sur le même message répond 400 `160004` même alors |
 | T5 | création : `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE` du créateur, `MESSAGE_UPDATE` du message d'origine, `MESSAGE_CREATE` du message 18 ou du premier message |
@@ -1415,21 +1435,27 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T12 | ajout : utilisateur inconnu ⇒ 404 `10013`, hors de la guilde ⇒ 404 `10007` ; `GET` d'un non-membre ⇒ 404 `10007` (les docs disent « 404 ») ; départ ou retrait d'un non-membre ⇒ 204 ; `30033` ⇒ 400 |
 | T13 | ajout sans pouvoir écrire dans le fil, ou dans un fil privé non `invitable` par un bot ni créateur ni `MANAGE_THREADS` ⇒ 403 `50013` |
 | T14 | liste des membres : ID d'utilisateur croissant, 100 par défaut, `after` et `limit` appliqués avec ou sans `with_member` ; la restriction à l'intent privilégié `GUILD_MEMBERS` de l'application n'est **pas** appliquée (code inconnu) |
-| T15 | fil archivé : modifier un message, épingler, ajouter une réaction ⇒ 400 `50083`, message « Thread is archived » ; retirer une réaction, saisir et supprimer sont acceptés sans désarchiver |
+| T15 | fil archivé : modifier un message, épingler, ajouter une réaction ⇒ 400 `50083`, message « Thread is archived » ; retirer une réaction, saisir et supprimer sont acceptés sans désarchiver, **sauf** dans un fil aussi verrouillé (T30) |
 | T16 | envoyer dans un fil archivé le désarchive : `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE` (documentés, dans cet ordre), puis `THREAD_MEMBERS_UPDATE` de l'auteur, puis `MESSAGE_CREATE` ; fil archivé et verrouillé, bot sans `MANAGE_THREADS` ⇒ 403 `160005` (les docs ont retiré la clause, PAR-REST-12) |
-| T17 | fil actif verrouillé, bot sans `MANAGE_THREADS` : envoi, modification d'un message, nom, tags ⇒ 403 `160005` ; supprimer son message reste permis |
-| T18 | `PATCH` d'un fil : refus de permission ⇒ 403 `50013` ; changement sur un fil archivé sans `archived: false` ⇒ 400 `50083` ; tout `PATCH` accepté ⇒ `THREAD_UPDATE`, changement ou non (extrapolé d'UR-010) |
+| T17 | fil actif verrouillé, bot sans `MANAGE_THREADS` : envoi, modification d'un message, nom, tags ⇒ 403 `160005` (refus documenté, code supposé) ; supprimer un message, ajouter et retirer une réaction y restent permis (documenté) |
+| T18 | `PATCH` d'un fil : refus de permission ⇒ 403 `50013` ; permissions **supposées** : `MANAGE_THREADS` pour `invitable`, `flags` et `rate_limit_per_user` ; `MANAGE_THREADS` ou être le créateur, en plus de `SEND_MESSAGES_IN_THREADS`, pour `name`, `archived: true`, `auto_archive_duration` et `applied_tags` ; changement sur un fil archivé sans `archived: false` ⇒ 400 `50083` ; tout `PATCH` accepté ⇒ `THREAD_UPDATE`, changement ou non (extrapolé d'UR-010) |
 | T19 | renommer un fil crée un message de type 4 dans le fil, après le `THREAD_UPDATE` |
 | T20 | archivage automatique : exactement `auto_archive_duration` après la dernière activité, `archive_timestamp` à l'échéance (Discord dit « after a period of inactivity », délai variable) |
 | T21 | suppression d'un fil : `THREAD_DELETE` seul, pas de `MESSAGE_UPDATE` du message d'origine ; suppression du parent : aucun `THREAD_DELETE` par fil |
 | T22 | un membre qui quitte la guilde sort de ses fils sans `THREAD_MEMBERS_UPDATE` |
-| T23 | liste active par ID décroissant (documenté), sans les fils non vus ; listes archivées : à `archive_timestamp` égal, ID décroissant ; `limit` par défaut 50 ; `before` strict ; parent d'un autre type ⇒ 400 `50024` |
-| T24 | tags : nom de 1 à 20 (docs ; la spec dit 50), nom en double ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH` ; un tag retiré sort des fils sans `THREAD_UPDATE` |
+| T23 | liste active par ID décroissant (documenté), sans les fils non vus ; listes archivées par `archive_timestamp` décroissant (documenté) ; `limit` par défaut 50 ; `before` strict ; parent d'un autre type ⇒ 400 `50024` |
+| T24 | tags : nom de 1 à 20 (docs ; la spec dit 50), nom en double ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH`, la phase 1 le refusant avant l'opération (la spec dit `maxItems: 20`) ; `30048` « Maximum number of tags in a forum channel has been reached » existe et **n'est pas produit** : à sonder, c'est peut-être lui que Discord répond ; un tag retiré sort des fils sans `THREAD_UPDATE` |
 | T25 | post : tag inconnu ⇒ 400 `10087`, `REQUIRE_TAG` sans tag ⇒ 400 `40067`, tag `moderated` sans `MANAGE_THREADS` ⇒ 403 `50013` ; events `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_CREATE` ; supprimer le premier message garde le post |
 | T26 | second fil épinglé d'un forum ⇒ 400 `30047` ; archiver retire `PINNED` (documenté) |
 | T27 | webhook : `thread_id` désarchive même un fil verrouillé ; un message de webhook d'un fil lu, modifié ou supprimé sans `thread_id` ⇒ 404 `10008` ; `thread_name` crée un post dont `owner_id` est l'ID du webhook, sans membre |
 | T28 | aucune interaction dans un fil archivé (documenté pour les commandes, étendu aux composants et aux modals) ; un followup vers un fil archivé depuis le désarchive |
 | T29 | fil privé non vu (bot ni membre ni `MANAGE_THREADS`) ⇒ 403 `50001` sur toutes ses routes, `PUT …/thread-members/@me` compris |
+| T30 | fil archivé **et** verrouillé, bot sans `MANAGE_THREADS` : supprimer un message, supprimer un lot, retirer une réaction ⇒ refusés (documenté, « Locked Threads »), par 403 `160005` (supposé ; `50083` est l'autre lecture) ; le lot est refusé en entier ; ajouter une réaction y répond déjà `50083` (T15), qui passe avant |
+| T31 | messages système 1 et 2 d'un ajout ou d'un retrait par un autre (documentés, « New Message Types ») : dans le fil, auteur l'appelant, `mentions` l'utilisateur visé, contenu vide ; `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE` ; comptés dans `message_count` et `total_message_sent`, `last_message_id` du fil ; activité qui repousse l'archivage d'un fil actif ; créés dans un fil archivé sans le désarchiver ; aucun pour qui entre ou sort de lui-même, ni pour un ajout ou un retrait sans effet |
+| T32 | bot ajouté à un fil qui existait : `THREAD_CREATE` (sans `newly_created`, avec `member`) **puis** `THREAD_MEMBERS_UPDATE` ; les deux events sont documentés, leur ordre non |
+| T33 | dans un fil, les permissions implicites d'un envoi (`MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES`, `EMBED_LINKS`) dépendent de `SEND_MESSAGES_IN_THREADS`, pas de `SEND_MESSAGES` (`permissions.mdx` ne parle que des salons texte) ; les valeurs **rendues** (`app_permissions`, `member.permissions`) sont celles du parent, inchangées |
+| T34 | `POST /channels/{channel_id}/threads` sans la permission du fil demandé (`CREATE_PUBLIC_THREADS`, `CREATE_PRIVATE_THREADS`, `SEND_MESSAGES` pour un post) ⇒ 403 `50013` **après** la validation du corps : la liaison est unique et ne déclare rien. Le rang réel, corps ou permission d'abord, n'est pas documenté |
+| T35 | `archive_timestamp` d'un archivage : tronqué à la seconde et strictement croissant par parent (au moins une seconde après le précédent ; il peut donc dépasser l'horloge, comme `pinned_at`, UR-018). Décision du fake, pour que la pagination de NetCord (`before` écrit à la seconde, sans fuseau) ne perde aucun fil ; Discord garde les millisecondes |
 
 ## Emojis et stickers
 
@@ -1648,4 +1674,4 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05A à 05D | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions — à implémenter » (place du `50013`, table par route, hypothèses) ; 05A : accès au salon, liste des salons, rôle géré ; 05C : `permission_overwrites`, `lock_permissions` ; 05D : webhooks compris |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-| M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T29) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |
+| M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |
