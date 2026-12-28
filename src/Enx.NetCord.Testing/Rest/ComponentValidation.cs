@@ -20,7 +20,7 @@ internal enum ComponentMode
 /// The structure check of the <c>components</c> of a message, shared by every route that sends or edits one (message create and edit, the
 /// callback types 4, 5 and 7, the followups and <c>@original</c>): a single reader, so the routes cannot drift apart (M2-05B). It reads no state
 /// and adds field errors to a <see cref="FormErrors"/> at <c>components.N.components.M.custom_id</c> and the like; the caller then answers
-/// <c>50035</c> as for any other field.
+/// <c>50035</c> as for any other field. The components of a modal have their own entry point, <see cref="ReadModalComponents"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -42,7 +42,7 @@ internal enum ComponentMode
 /// <c>flags</c> is judged by the state, <see cref="MessageComponents.CheckTopLevel"/>) and <c>shared_client_theme</c> next to <c>IS_COMPONENTS_V2</c>.
 /// </para>
 /// </remarks>
-internal static class ComponentValidation
+internal static partial class ComponentValidation
 {
     /// <summary>The <c>IS_COMPONENTS_V2</c> message flag, <c>1 &lt;&lt; 15</c>.</summary>
     internal const int ComponentsV2Flag = MessageComponents.ComponentsV2Flag;
@@ -258,21 +258,31 @@ internal static class ComponentValidation
         {
             FormValidation.CheckMaxCount(state.Total, name, MaxComponents, errors);
 
-            // "The character count of all text display components in a message […] may total up to 4000 characters" (reference.mdx, Text Display);
-            // the one function the state uses for an edit (hypothesis code and path: UR-098). A text refused for its own length is not counted again.
-            if (!state.TextRefused)
-            {
-                FormValidation.CheckMaxCount(MessageComponents.TextLengthOf(array), name, MessageComponents.MaxTextLength, errors);
-            }
+            CheckTextTotal(array, name, state, errors);
         }
 
         return MessageComponents.Normalize(array);
     }
 
-    // The state of one walk over the components of a message.
-    private sealed class Walk(int[] topLevel)
+    // "The character count of all text display components in a message or modal may total up to 4000 characters" (reference.mdx, Text Display);
+    // the one function the state uses for an edit (hypothesis code and path: UR-098). A text refused for its own length is not counted again.
+    private static void CheckTextTotal(JsonElement array, string name, Walk walk, FormErrors errors)
+    {
+        if (!walk.TextRefused)
+        {
+            FormValidation.CheckMaxCount(MessageComponents.TextLengthOf(array), name, MessageComponents.MaxTextLength, errors);
+        }
+    }
+
+    // The state of one walk over the components of a message or of a modal.
+    private sealed class Walk(int[] topLevel, bool isModal = false)
     {
         public int[] TopLevel { get; } = topLevel;
+
+        // A modal judges a few rules a message does not have, and takes text inputs, not buttons and menus, in an action row.
+        public bool IsModal { get; } = isModal;
+
+        public int[] RowTypes => IsModal ? ModalRowChildren : RowChildren;
 
         public int Total { get; set; }
 
@@ -285,7 +295,14 @@ internal static class ComponentValidation
     }
 
     // Reads one component of a position that accepts the types in allowed. Returns its type, or null when it could not be read or is not allowed there.
-    private static int? Read(JsonElement item, FormErrors scope, int[] allowed, Walk walk, bool reportDisallowedType = true)
+    private static int? Read(
+        JsonElement item,
+        FormErrors scope,
+        int[] allowed,
+        Walk walk,
+        bool reportDisallowedType = true,
+        bool inLabel = false
+    )
     {
         if (item.ValueKind != JsonValueKind.Object)
         {
@@ -339,6 +356,26 @@ internal static class ComponentValidation
             case StringSelect or 5 or 6 or 7 or 8:
                 ReadSelect(item, scope, known, walk);
                 break;
+
+            // The types below are only reachable in a modal: no position of a message allows them.
+            case MessageComponents.TextInput:
+                ReadTextInput(item, scope, walk, inLabel);
+                break;
+            case MessageComponents.Label:
+                ReadLabel(item, scope, walk);
+                break;
+            case MessageComponents.FileUpload:
+                ReadFileUpload(item, scope, walk);
+                break;
+            case MessageComponents.RadioGroup:
+                ReadRadioGroup(item, scope, walk);
+                break;
+            case MessageComponents.CheckboxGroup:
+                ReadCheckboxGroup(item, scope, walk);
+                break;
+            case MessageComponents.Checkbox:
+                ReadCheckbox(item, scope, walk);
+                break;
         }
 
         return known;
@@ -378,13 +415,14 @@ internal static class ComponentValidation
             return;
         }
 
+        // A row of a modal holds one to five text inputs, whatever their width.
         var width = 0;
-        var checkWidth = children.GetArrayLength() <= MaxChildrenOfRow;
+        var checkWidth = !walk.IsModal && children.GetArrayLength() <= MaxChildrenOfRow;
         var index = 0;
         foreach (var child in children.EnumerateArray())
         {
             var childScope = scope.Scope($"components.{index.ToString(CultureInfo.InvariantCulture)}");
-            var type = Read(child, childScope, RowChildren, walk);
+            var type = Read(child, childScope, walk.RowTypes, walk);
 
             // A select menu is as wide as the whole row, a button a fifth of it.
             if (checkWidth && type is { } read)
@@ -403,7 +441,7 @@ internal static class ComponentValidation
 
     private static void ReadButton(JsonElement button, FormErrors scope, Walk walk)
     {
-        var style = ReadStyle(button, scope);
+        var style = ReadStyle(button, scope, ButtonStyles);
         var customId = FormValidation.ReadNullableString(button, "custom_id", scope, out _);
         var label = FormValidation.ReadNullableString(button, "label", scope, out _);
         var url = FormValidation.ReadNullableString(button, "url", scope, out _);
@@ -462,31 +500,35 @@ internal static class ComponentValidation
         }
     }
 
-    private static int? ReadStyle(JsonElement button, FormErrors scope)
+    // The required style of a button or of a text input.
+    private static int? ReadStyle(JsonElement component, FormErrors scope, ReadOnlySpan<int> styles)
     {
-        if (!Has(button, "style"))
+        if (!Has(component, "style"))
         {
             FormValidation.AddRequired(scope, "style");
             return null;
         }
 
-        return FormValidation.ReadEnumeration(button, "style", ButtonStyles, scope);
+        return FormValidation.ReadEnumeration(component, "style", styles, scope);
+    }
+
+    // The custom_id of a component that cannot do without one.
+    private static void ReadRequiredCustomId(JsonElement component, FormErrors scope, Walk walk)
+    {
+        var customId = FormValidation.ReadNullableString(component, "custom_id", scope, out _);
+        if (customId is not null)
+        {
+            ReadCustomId(customId, scope, walk);
+        }
+        else if (!Has(component, "custom_id"))
+        {
+            FormValidation.AddRequired(scope, "custom_id");
+        }
     }
 
     private static void ReadSelect(JsonElement select, FormErrors scope, int type, Walk walk)
     {
-        var customId = FormValidation.ReadNullableString(select, "custom_id", scope, out _);
-        if (customId is null)
-        {
-            if (!Has(select, "custom_id"))
-            {
-                FormValidation.AddRequired(scope, "custom_id");
-            }
-        }
-        else
-        {
-            ReadCustomId(customId, scope, walk);
-        }
+        ReadRequiredCustomId(select, scope, walk);
 
         var placeholder = FormValidation.ReadNullableString(select, "placeholder", scope, out _);
         if (placeholder is not null)
@@ -501,12 +543,22 @@ internal static class ComponentValidation
             scope.Add("min_values", "SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES", "min_values cannot be greater than max_values");
         }
 
-        _ = FormValidation.ReadOptionalBoolean(select, "disabled", scope);
-        _ = FormValidation.ReadOptionalBoolean(select, "required", scope);
+        var disabled = FormValidation.ReadOptionalBoolean(select, "disabled", scope);
+        var required = FormValidation.ReadOptionalBoolean(select, "required", scope);
+        if (walk.IsModal)
+        {
+            // reference.mdx: "Using disabled in a modal will result in an error" (hypothesis code and message).
+            if (disabled == true)
+            {
+                scope.Add("disabled", "SELECT_COMPONENT_DISABLED_NOT_ALLOWED", "A component in a modal cannot be disabled");
+            }
+
+            CheckRequiredMinimum(select, scope, min, required);
+        }
 
         if (type == StringSelect)
         {
-            var optionCount = ReadOptions(select, scope, out var defaultCount);
+            var optionCount = ReadOptions(select, scope, 1, MaxSelectValues, withEmoji: true, out var defaultCount);
             if (max is { } most && optionCount is { } available && most > available)
             {
                 scope.Add(
@@ -549,6 +601,12 @@ internal static class ComponentValidation
                     "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE",
                     "Number of default values must be in the range defined by min_values and max_values"
                 );
+            }
+
+            // The items of default_values are only judged for a modal (messages: PAR-INT-07).
+            if (walk.IsModal)
+            {
+                ReadDefaultValues(defaults, type, scope);
             }
         }
 
@@ -597,18 +655,13 @@ internal static class ComponentValidation
         }
     }
 
-    // Reads the options of a string select; returns their number when the array is valid, otherwise null. defaultCount is the number of options
-    // marked default, whether or not the rest of the array is valid.
-    private static int? ReadOptions(JsonElement select, FormErrors scope, out int defaultCount)
+    // Reads the options of a string select, a radio group or a checkbox group, min to max of them (only those of a string select have an emoji);
+    // returns their number when the array is valid, otherwise null. defaultCount is the number of options marked default, whether or not the
+    // rest of the array is valid.
+    private static int? ReadOptions(JsonElement component, FormErrors scope, int min, int max, bool withEmoji, out int defaultCount)
     {
         defaultCount = 0;
-        if (!Has(select, "options"))
-        {
-            FormValidation.AddRequired(scope, "options");
-            return null;
-        }
-
-        if (!TryReadChildren(select, "options", 1, MaxSelectValues, scope, out var options))
+        if (!TryReadChildren(component, "options", min, max, scope, out var options))
         {
             return null;
         }
@@ -646,7 +699,10 @@ internal static class ComponentValidation
                 defaultCount++;
             }
 
-            ReadEmoji(option, optionScope);
+            if (withEmoji)
+            {
+                ReadEmoji(option, optionScope);
+            }
         }
 
         return options.GetArrayLength();

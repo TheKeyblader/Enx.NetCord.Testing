@@ -13,7 +13,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 /// (<see cref="ComponentValidation"/>, M2-05B): which rule refuses which shape, at which path and with which code. The routes themselves are
 /// tested through NetCord's <c>RestClient</c> (<c>MessageComponentValidationTests</c>, <c>InteractionComponentValidationTests</c>).
 /// </summary>
-public sealed class ComponentValidationTests
+public sealed partial class ComponentValidationTests
 {
     private const string Row = """{"type":1,"components":[ROW]}""";
 

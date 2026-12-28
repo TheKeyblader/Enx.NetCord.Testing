@@ -616,6 +616,9 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   que **remplacer** les pièces jointes à l'édition : tester la conservation par un `SendRequestAsync` JSON brut.
   Un test qui construit un multipart à la main déclare le content type exactement `multipart/form-data`
   (`IsMultipart` ne lit pas `boundary`).
+- **Composants** : un seul lecteur, la classe partielle `ComponentValidation` (`ReadMessageComponents`, et
+  `ReadModalComponents` pour un modal). Une règle propre au modal se garde sur `Walk.IsModal` : elle ne doit pas
+  changer le comportement des messages.
 - **Lecteurs de message partagés** (`Rest/MessageFormReaders.cs`) : tout validateur qui lit un message (création,
   édition, réponse d'interaction, webhooks et followups : `WebhookValidators`) appelle `TryReadBody`, `ReadAllowedMentions`,
   `ReadNewAttachments` (ou `ReadAttachmentMetadata` puis `ReadFiles`), jamais une copie locale. Contenus,
