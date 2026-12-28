@@ -103,15 +103,22 @@ public sealed class ComponentBooleanSpellingTests
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     [Parity("component:2")]
     [Parity("component:3")]
+    [Parity("interaction:3/button")]
     public async Task SendRequest_BooleansOfAChannelMessageInAnotherSpelling_AreReadByNetCord()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var channel = discord.Seed.Guild("Test").TextChannel("general").Id;
+        var guild = discord.Seed.Guild("Test");
+        var channel = guild.TextChannel("general").Id;
+        var alice = guild.Member("alice");
 
         using var created = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{channel}/messages", Panel("\"true\""));
         var message = Assert.Single(await rest.GetMessagesAsync(channel).ToListAsync(Ct));
         AssertPanel(message.Components, true);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("go", alice, message.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
+        Assert.Contains("is disabled", refused.Message, StringComparison.Ordinal);
 
         using var edited = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{channel}/messages/{message.Id}", Panel("0"));
         AssertPanel((await rest.GetMessageAsync(channel, message.Id, cancellationToken: Ct)).Components, false);
@@ -155,6 +162,41 @@ public sealed class ComponentBooleanSpellingTests
 
         static (string, string) Bounds(JsonElement menu) =>
             (menu.GetProperty("min_values").GetRawText(), menu.GetProperty("max_values").GetRawText());
+    }
+
+    [Theory]
+    [Parity(CallbackRoute)]
+    [Parity("component:5")]
+    [Parity("component:6")]
+    [Parity("component:7")]
+    [Parity("component:8")]
+    [InlineData(5, typeof(UserMenu))]
+    [InlineData(6, typeof(RoleMenu))]
+    [InlineData(7, typeof(MentionableMenu))]
+    [InlineData(8, typeof(ChannelMenu))]
+    public async Task SendRequest_NullBoundsOfAnEntitySelect_AreAnsweredAsOne(int type, Type expected)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var (result, _, channel) = await RespondAsync(
+            discord,
+            rest,
+            $$$"""
+            {"type":4,"data":{"components":[
+              {"type":1,"components":[{"type":{{{type}}},"custom_id":"who","min_values":null,"max_values":null}]}]}}
+            """
+        );
+
+        AssertBounds(result.Response!.Components);
+        AssertBounds((await rest.GetMessageAsync(channel, result.Response.Id, cancellationToken: Ct)).Components);
+
+        void AssertBounds(IReadOnlyList<IMessageComponent> components)
+        {
+            var menu = Assert.IsType<Menu>(Assert.Single(components), exactMatch: false);
+            Assert.IsType(expected, menu);
+            Assert.Equal((1, 1), (menu.MinValues, menu.MaxValues));
+        }
     }
 
     [Fact]

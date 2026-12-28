@@ -357,7 +357,7 @@ sont normalisés à la soumission (`ModalSubmissions.FromModal`), comme ses bool
 booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
 `min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null` ;
 un `null` à `disabled` ou au `default` d'une option, booléens facultatifs que la réponse n'admet pas `null`, est omis (que Discord
-les omette plutôt que d'écrire `false` : à confirmer (UR-091)) ; pour les types 1 à 8, seuls les champs
+les omette plutôt que d'écrire `false` : à confirmer (UR-098)) ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
 `component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
@@ -877,7 +877,7 @@ Aucun ne change une décision.
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
-| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-091, UR-098) |
+| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
