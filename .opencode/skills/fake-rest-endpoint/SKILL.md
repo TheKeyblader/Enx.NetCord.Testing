@@ -171,7 +171,7 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   l'état (`FakeDiscordState.IsTimeoutTooFar`) et une aide d'erreur dans `DiscordError`
   (`AddInvalidMemberTimeout`), appelés par le validateur (`request.TimeProvider`) **et** par l'opération : une
   seule borne, un seul message.
-- **Règle de route que le seed ne subit pas** (rôle inconnu ignoré, « un bot ne se met pas en timeout ») : la tester
+- **Règle de route que le seed ne subit pas** (rôle inconnu ignoré, rôle géré du bot) : la tester
   sur `caller == StateCaller.Bot` dans l'opération, et couvrir les deux appelants par un test d'état. Une règle de la
   **cible** (`40032` pour `mute` hors vocal) vaut pour tout appelant.
 - **Entité qui survit à l'adhésion** (ban) : `State/Bans.cs` (entité, faits, entrées) et
@@ -200,11 +200,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Recherche de membres ».
 - **Horodatage que NetCord repagine** (pins) : lire `RestClient.*.cs` (format de `AppendQueryParameter`) avant de
   choisir la précision ; `pinned_at` est coupé à la seconde et strictement croissant (`NextPinTime`).
-- **Protéger le bot et le propriétaire** : `MissingPermissions` (`50013`) **sans calcul de permissions**
-  (remplacé par la hiérarchie de M4-REST-05B). `IsProtectedMember` (le bot ou le propriétaire, pour tout appelant) est réservé au
-  ban et au `bulk-ban` ; l'expulsion et le timeout suivent la règle par appelant de « Gestes de tiers par le
-  seed » (propriétaire refusé à tous, bot refusé à l'appelant `Bot` seulement ; le timeout refuse aussi les
-  administrateurs à tous). Ne pas réutiliser `IsProtectedMember` pour une opération que le seed rejoue.
+- **Protéger le bot et le propriétaire** : deux étages distincts. La **hiérarchie** (appelant `Bot`,
+  `CheckMemberBelowBotUnderLock`) refuse le bot lui-même, le propriétaire et tout rang égal ou supérieur. Les règles
+  de **tout appelant**, seed compris, sont peu nombreuses : le propriétaire ne sort pas (kick, ban), le bot n'est pas
+  banni (`CannotBeBanned`), ni le propriétaire ni un administrateur ne sont mis en timeout.
 - Pièges NetCord : `Role.RawPosition` (pas `Position`) ; `Role.Colors.PrimaryColor.RawValue` ; `RoleOptions.Colors`
   prend un `RoleColorsProperties(Color)` ; `ImageProperties(ImageFormat, ReadOnlyMemory<byte>)` n'accepte pas un
   littéral de collection (`new byte[] { … }`) ; `ImageProperties.Empty` écrit `null` (efface l'image) ;
@@ -243,8 +242,16 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   `DeclaredRoutePermissions` de `RouteScopeArchitectureTests`. Une famille pas encore livrée ne déclare rien et
   figure dans `PendingRoutePermissions` avec sa tâche : on retire la ligne en déclarant.
 - **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
-  (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`).
-  Une permission qui dépend du corps ou de la cible n'est jugée que là. `Fixture` n'est jamais jugé.
+  (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`,
+  `ResolveRole` et `ResolveMember`). Une permission qui dépend du corps ou de la cible n'est jugée que là (modèle :
+  `CheckMemberUpdateUnderLock`, un champ envoyé = sa permission). `Fixture` n'est jamais jugé.
+- **Hiérarchie** : `CheckRoleBelowBotUnderLock(caller, guild, role, position?)` et
+  `CheckMemberBelowBotUnderLock(caller, guild, member)`, après l'existence de la cible ; ne jamais comparer des
+  positions à la main (`RankOf`). **« N'accorder que ce qu'on a »** : `CheckGrantedBits(caller, granted, held,
+  resourceId)`, `held` étant la base que l'opération choisit ; comme ses arguments sont évalués avant l'appel, garder
+  `caller == StateCaller.Bot &&` devant quand `held` se calcule à partir du membre bot.
+- **Un refus de permission à un autre statut** (400 du lot de positions de rôles) a son `StateFailureKind` et sa
+  fabrique (`RolePositionForbidden`).
 - **Aucun handler de `Rest/` ne lit de bit** (garde : `NetCord.Permissions.X`, `AllPermissions`,
   `PermissionsUnderLock`).
 - L'accès au salon (`50001`) vient de `GuildAccess` : rien à écrire dans une nouvelle route de salon. Une liste qui
@@ -254,6 +261,12 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   (`Rest/RoutePermissionPipelineTests.cs`) ; `botPermissions: 0` aussi pour compter les rôles d'une guilde ou mettre
   le bot en timeout par le seed. NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
   `GetChannelPinsAsync(…, cancellationToken:)`.
+- **Tests de hiérarchie** : `Rest/HierarchyTestSupport.cs` (`Ranks` : bot sans `ADMINISTRATOR`, rôles `Low`, `Own` et
+  `High`, `Target("lower"|"equal"|"higher"|"owner"|"bot")`). Un test qui fait agir le bot sur des rôles ou des membres
+  sans rien prouver des permissions seed la guilde avec `ownerId: discord.ApplicationId, botPermissions: 0` (le
+  propriétaire peut tout) : avec la guilde par défaut, un rôle `AboveBot` et le rôle du bot restent hors d'atteinte.
+  NetCord : `Permissions.KickUsers`, `BanUsers`, `MuteUsers`, `DeafenUsers`, `MoveUsers`, `ModerateUsers` (pas
+  `*Members`).
 
 **Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,
 `FakeDiscordState.{Emojis,Stickers}.cs`)
@@ -344,8 +357,8 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   tests d'état.
 - Une route idempotente qui ne fait rien ne suffit pas à un geste : le geste lève quand l'opération rend `false`
   (`RemoveReaction`), un test qui le demande a une erreur.
-- Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
-  pas en timeout » : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
+- Une règle qui ne vaut que pour la route se garde sur l'appelant (permissions et hiérarchie, qui interdisent au bot
+  de s'expulser ou de se mettre en timeout : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
   (`MemberRemovalStateTests.cs`, `MemberUpdateStateTests.cs`).
 - Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededRoleOptions`,
   `SeededMessageOptions` : un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite

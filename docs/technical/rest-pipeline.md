@@ -258,8 +258,8 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 
 ### Permission d'une route
 
-Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré (M4-REST-05A) : le mécanisme, l'accès au salon
-et les routes qui déclarent. Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
+(M4-REST-05A), les routes qui déclarent, dont les rôles, les membres et les bans (M4-REST-05B). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
 hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
 
 - **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
@@ -272,9 +272,8 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
   `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (`M4-REST-05B`, `05C`, `05D`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
-  lot (`PATCH …/members/{user_id}` : 05B ; `PATCH /guilds/{guild_id}/channels` : 05C ; `GET`, `PATCH` et `DELETE`
-  d'emojis et de stickers : 05D). Chaque lot retire ses lignes en déclarant. La garde échoue pour une liaison qui ne
+  (`M4-REST-05C`, `05D`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
+  lot (`PATCH /guilds/{guild_id}/channels` : 05C ; `GET`, `PATCH` et `DELETE` d'emojis et de stickers : 05D). Chaque lot retire ses lignes en déclarant. La garde échoue pour une liaison qui ne
   déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
   le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
   sur toute route de salon.

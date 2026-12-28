@@ -732,6 +732,10 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError MissingPermissions() => new(HttpStatusCode.Forbidden, 50013, "Missing Permissions");
 
+    /// <summary>400 with code 50013: the role position batch names a role the bot may not sort (status observed, UR-024).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError RolePositionForbidden() => new(HttpStatusCode.BadRequest, 50013, "Missing Permissions");
+
     /// <summary>400 with code 50109: the body is not syntactically valid JSON.</summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidJson() => new(HttpStatusCode.BadRequest, 50109, "The request body contains invalid JSON.");
@@ -798,6 +802,7 @@ internal sealed class DiscordError
             StateFailureKind.BanFailed => BanFailed(),
             StateFailureKind.MissingPermissions => MissingPermissions(),
             StateFailureKind.ManagedRole => MissingPermissions(),
+            StateFailureKind.RolePositionForbidden => RolePositionForbidden(),
             StateFailureKind.InvalidMemberTimeout => InvalidMemberTimeout(),
             StateFailureKind.UserNotConnectedToVoice => UserNotConnectedToVoice(),
             StateFailureKind.MissingAccess => MissingAccess(),
@@ -884,6 +889,7 @@ internal sealed class DiscordError
         {
             (HttpStatusCode.Unauthorized, 0) => Unauthorized(),
             (HttpStatusCode.Forbidden, 50013) => MissingPermissions(),
+            (HttpStatusCode.BadRequest, 50013) => RolePositionForbidden(),
             (HttpStatusCode.NotFound, 0) => NotFound(),
             (HttpStatusCode.NotFound, 10003) => UnknownChannel(),
             (HttpStatusCode.NotFound, 10004) => UnknownGuild(),

@@ -3,8 +3,8 @@ using System.Collections.Immutable;
 namespace Enx.NetCord.Testing.State;
 
 // The guild ban routes of M1-REST-09: list, read, ban, unban, bulk ban. A ban is keyed by guild and user, outlives the membership, and
-// is checked by AddMember (FakeDiscordState.cs) and CheckGuildMemberAdd (FakeDiscordState.Members.cs). The permissions (BAN_MEMBERS,
-// MANAGE_GUILD) and the role hierarchy are not checked yet (M4-REST-05B): only the bot and the guild owner are protected.
+// is checked by AddMember (FakeDiscordState.cs) and CheckGuildMemberAdd (FakeDiscordState.Members.cs). The Bot caller needs the
+// permissions of the route and, to ban a member, a highest role above theirs (ADR 0019, § 4).
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The most users a single bulk ban may name (the spec's <c>maxItems</c>).</summary>
@@ -42,6 +42,11 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ReadBans) is { } refusal)
+            {
+                return refusal;
+            }
+
             var bans = _bans.Values.Where(ban => ban.GuildId == guild.Id);
             IEnumerable<BanEntity> page = before is { } upper
                 ? bans.Where(ban => ban.UserId < upper).OrderByDescending(ban => ban.UserId).Take(limit).OrderBy(ban => ban.UserId)
@@ -65,6 +70,11 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ReadBans) is { } refusal)
+            {
+                return refusal;
+            }
+
             return _bans.TryGetValue((guild.Id, userId), out var ban)
                 ? DetailsOf(ban)
                 : new StateFailure(StateFailureKind.UnknownBan, userId);
@@ -81,9 +91,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Bans a user (<c>PUT /guilds/{guild_id}/bans/{user_id}</c>), who need not be a member. Refusals, in order: the guild, an unknown user
-    /// (<see cref="StateFailureKind.UnknownUser"/>), the bot itself and the guild owner (<see cref="StateFailureKind.MissingPermissions"/>,
-    /// as for a kick). In one commit the membership is removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
+    /// Bans a user (<c>PUT /guilds/{guild_id}/bans/{user_id}</c>), who need not be a member. Refusals, in order: the guild, <c>BAN_MEMBERS</c>
+    /// for the <see cref="StateCaller.Bot"/> caller, an unknown user (<see cref="StateFailureKind.UnknownUser"/>), then
+    /// <see cref="StateFailureKind.MissingPermissions"/>: for the <see cref="StateCaller.Bot"/> caller a member whose highest role is not
+    /// below its own, and for every caller the guild owner and the bot user (<see cref="CannotBeBanned"/>). In one commit the membership is removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
     /// and the messages the user sent in the guild during the last <see cref="BanUserInput.DeleteMessageSeconds"/> of the fake's clock are
     /// deleted, channel by channel in ID order: a <see cref="MessageDeleted"/> for a channel with one such message, a
     /// <see cref="MessagesBulkDeleted"/> for a channel with several. Banning a banned user is accepted: the reason is replaced and the
@@ -105,12 +116,26 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.BanMember) is { } refusal)
+            {
+                return refusal;
+            }
+
             if (!_users.ContainsKey(input.UserId))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, input.UserId);
             }
 
-            if (IsProtectedFromBan(guild, input.UserId))
+            // A user who is not a member has no rank: only the permission is needed to ban them.
+            if (
+                _members.TryGetValue((guild.Id, input.UserId), out var target)
+                && CheckMemberBelowBotUnderLock(caller, guild, target) is { } hierarchy
+            )
+            {
+                return hierarchy;
+            }
+
+            if (CannotBeBanned(guild, input.UserId))
             {
                 return new StateFailure(StateFailureKind.MissingPermissions, input.UserId);
             }
@@ -136,6 +161,11 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.BanMember) is { } refusal)
+            {
+                return refusal;
+            }
+
             if (!_bans.Remove((guild.Id, userId), out var ban))
             {
                 return new StateFailure(StateFailureKind.UnknownBan, userId);
@@ -147,8 +177,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Bans several users (<c>POST /guilds/{guild_id}/bulk-ban</c>) in one commit. A user who does not exist, is protected (the bot, the
-    /// owner) or is already banned is a failed user: nothing is done for them and the reason of an existing ban is kept. When no user could
+    /// Bans several users (<c>POST /guilds/{guild_id}/bulk-ban</c>) in one commit. The <see cref="StateCaller.Bot"/> caller needs
+    /// <c>BAN_MEMBERS</c> and <c>MANAGE_GUILD</c>. A user who does not exist, is out of its reach (a member whose highest role is not below
+    /// its own), is the owner or the bot user (<see cref="CannotBeBanned"/>) or is already banned is a failed user: nothing is done for them
+    /// and the reason of an existing ban is kept. When no user could
     /// be banned (an empty list included) the whole call is <see cref="StateFailureKind.BanFailed"/> and nothing is written. The facts of
     /// each user who is banned are those of a first ban by <see cref="BanGuildUser"/> (<see cref="MemberRemoved"/>, <see cref="BanAdded"/>,
     /// the purge), user after user in request order. A user who was already banned is a failed user ("were already banned" in Discord's
@@ -170,13 +202,22 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.BulkBan) is { } refusal)
+            {
+                return refusal;
+            }
+
             var eligible = new List<ulong>();
             var failed = ImmutableArray.CreateBuilder<ulong>();
             foreach (var userId in requested)
             {
                 if (
                     _users.ContainsKey(userId)
-                    && !IsProtectedFromBan(guild, userId)
+                    && !CannotBeBanned(guild, userId)
+                    && !(
+                        _members.TryGetValue((guild.Id, userId), out var target)
+                        && CheckMemberBelowBotUnderLock(caller, guild, target) is not null
+                    )
                     && !_bans.ContainsKey((guild.Id, userId))
                     && !eligible.Contains(userId)
                 )
@@ -204,8 +245,11 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Whether a ban of the user is refused: the bot and the guild owner (<see cref="IsProtectedMember"/>). Call only under the lock.</summary>
-    private bool IsProtectedFromBan(GuildEntity guild, ulong userId) => IsProtectedMember(guild, userId);
+    /// <summary>
+    /// The users no caller bans: the guild owner, who stays a member (ADR 0004, amendment 04D), and the bot user, whose ban is not modeled
+    /// (it would leave its managed role and the installation behind). Call only under the lock.
+    /// </summary>
+    private bool CannotBeBanned(GuildEntity guild, ulong userId) => userId == guild.OwnerId || userId == _botId;
 
     /// <summary>
     /// Records the ban, removes the membership and deletes the recent messages of the user in the guild, publishing the facts in that

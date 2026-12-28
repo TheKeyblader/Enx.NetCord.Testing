@@ -143,7 +143,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(67, names.Length);
+        Assert.Equal(68, names.Length);
     }
 
     [Fact]
@@ -488,6 +488,7 @@ public sealed class DiscordErrorTests
     [InlineData((int)StateFailureKind.UnknownRole, HttpStatusCode.NotFound, 10011, "Unknown Role")]
     [InlineData((int)StateFailureKind.InvalidRole, HttpStatusCode.BadRequest, 50028, "Invalid Role")]
     [InlineData((int)StateFailureKind.MissingPermissions, HttpStatusCode.Forbidden, 50013, "Missing Permissions")]
+    [InlineData((int)StateFailureKind.RolePositionForbidden, HttpStatusCode.BadRequest, 50013, "Missing Permissions")]
     [Parity("10007")]
     [Parity("10011")]
     [Parity("50028")]

@@ -39,4 +39,22 @@ internal static class RoutePermissions
 
     /// <summary><c>POST /channels/{channel_id}/typing</c> (the docs cite none: a hypothesis, ADR 0019).</summary>
     public static readonly RequiredPermissions TriggerTyping = RequiredPermissions.All(Permissions.SendMessages);
+
+    /// <summary>Creating, editing, moving and deleting a role, and giving a member a role or taking it away.</summary>
+    public static readonly RequiredPermissions ManageRoles = RequiredPermissions.All(Permissions.ManageRoles);
+
+    /// <summary><c>PUT /guilds/{guild_id}/members/{user_id}</c> (the place of the refusal is a hypothesis, ADR 0019).</summary>
+    public static readonly RequiredPermissions AddMember = RequiredPermissions.All(Permissions.CreateInstantInvite);
+
+    /// <summary><c>DELETE /guilds/{guild_id}/members/{user_id}</c>.</summary>
+    public static readonly RequiredPermissions KickMember = RequiredPermissions.All(Permissions.KickUsers);
+
+    /// <summary>Listing the bans and reading one: either permission is enough.</summary>
+    public static readonly RequiredPermissions ReadBans = RequiredPermissions.Any(Permissions.BanUsers | Permissions.ViewAuditLog);
+
+    /// <summary>Banning and unbanning one user.</summary>
+    public static readonly RequiredPermissions BanMember = RequiredPermissions.All(Permissions.BanUsers);
+
+    /// <summary><c>POST /guilds/{guild_id}/bulk-ban</c>.</summary>
+    public static readonly RequiredPermissions BulkBan = RequiredPermissions.All(Permissions.BanUsers | Permissions.ManageGuild);
 }

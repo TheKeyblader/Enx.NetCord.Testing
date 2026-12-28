@@ -17,10 +17,17 @@ internal enum StateFailureKind
     InvalidRole,
 
     /// <summary>
-    /// The action targets a member the bot may not act on: the bot itself or the guild owner (M1-REST-07, before the role hierarchy of M4-REST-05B):
-    /// 403 <c>50013</c> (hypothesis). Also a timeout on the owner or on a member with <c>ADMINISTRATOR</c>, which the docs document.
+    /// The bot lacks a permission, or targets a role or a member that is not below its highest role, or grants a permission it does not have
+    /// (ADR 0019): 403 <c>50013</c> (the status is a hypothesis). Also, for every caller, what no one does to the guild owner and a timeout on
+    /// a member with <c>ADMINISTRATOR</c>, which the docs document.
     /// </summary>
     MissingPermissions,
+
+    /// <summary>
+    /// An entry of <c>PATCH /guilds/{guild_id}/roles</c> moves a role that is not below the bot's highest one, or moves it there: <b>400</b>
+    /// <c>50013</c> (observed, UR-024).
+    /// </summary>
+    RolePositionForbidden,
 
     /// <summary>The bot's managed role would be deleted, given or taken away (ADR 0019, § 4).</summary>
     ManagedRole,

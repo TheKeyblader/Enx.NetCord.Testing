@@ -21,7 +21,7 @@ public sealed class PositionsAndDeleteRoleTests
     public async Task ModifyGuildRolePositionsAsync_Entries_MoveTheRolesReturnAllOfThemAndPublishOneUpdatePerMovedRole()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         var first = guild.Role("First"); // position 1
         var second = guild.Role("Second"); // position 2
         var third = guild.Role("Third"); // position 3
@@ -51,7 +51,7 @@ public sealed class PositionsAndDeleteRoleTests
     public async Task ModifyGuildRolePositionsAsync_SamePositionsAndEmptyBatch_PublishNothing()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         var first = guild.Role("First");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
@@ -95,7 +95,7 @@ public sealed class PositionsAndDeleteRoleTests
         // Observed on Discord (UR-024, 1): 200, @everyone stays at 0. Discord also renumbered the other roles (seen once, not modeled);
         // applying the other entries of the batch is an extrapolation.
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         var first = guild.Role("First");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
@@ -116,7 +116,7 @@ public sealed class PositionsAndDeleteRoleTests
     public async Task ModifyGuildRolePositionsAsync_TheEveryoneRoleKeepingItsPosition_IsAccepted()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         using var rest = discord.CreateRestClient();
 
         var roles = await rest.ModifyGuildRolePositionsAsync(
@@ -250,7 +250,7 @@ public sealed class PositionsAndDeleteRoleTests
     public async Task DeleteGuildRoleAsync_RoleGivenToMembers_RemovesItEverywhereAndPublishesTheMembersThenTheRole()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         var moderators = guild.Role("Moderators");

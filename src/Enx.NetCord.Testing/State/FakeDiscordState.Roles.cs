@@ -106,10 +106,32 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var resolved = ResolveRole(caller, input.GuildId, input.RoleId);
+            var resolved = ResolveRole(caller, input.GuildId, input.RoleId, required: RoutePermissions.ManageRoles);
             if (!resolved.TryGetValue(out var role))
             {
                 return resolved.Failure;
+            }
+
+            var guild = _guilds[input.GuildId];
+            if (CheckRoleBelowBotUnderLock(caller, guild, role) is { } hierarchy)
+            {
+                return hierarchy;
+            }
+
+            // Only the bits the request adds are judged: the role keeps those it already had, held by the bot or not.
+            if (
+                caller == StateCaller.Bot
+                && input.Permissions is { } requested
+                && CheckGrantedBits(
+                    caller,
+                    requested & ~role.Permissions,
+                    GuildPermissionsUnderLock(guild, BotMemberUnderLock(guild)),
+                    role.Id
+                )
+                    is { } grant
+            )
+            {
+                return grant;
             }
 
             var changed = false;
@@ -178,9 +200,11 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies the batch of <c>PATCH /guilds/{guild_id}/roles</c>: the whole batch is checked before the first write, then applied in the order
-    /// of the array in one commit. Each role must exist in this guild (<see cref="StateFailureKind.UnknownRole"/>). An entry that moves
-    /// <c>@everyone</c> is accepted and ignored: it stays at 0 (observed, UR-024; Discord then renumbers the other roles, seen once and not
-    /// modeled). One <see cref="RoleUpdated"/> is published per role whose position really differs after the batch, by order of first
+    /// of the array in one commit. The batch is judged entry by entry: each role must exist in this guild
+    /// (<see cref="StateFailureKind.UnknownRole"/>), and, for the <see cref="StateCaller.Bot"/> caller, the role and the position it goes to
+    /// must be below the bot's highest role (<see cref="StateFailureKind.RolePositionForbidden"/>); the first refusal is returned. An entry
+    /// that moves <c>@everyone</c> is accepted and ignored: it stays at 0 (observed, UR-024; Discord then renumbers the other roles, seen once
+    /// and not modeled). One <see cref="RoleUpdated"/> is published per role whose position really differs after the batch, by order of first
     /// appearance in the array; a role named twice gets one, with the last position.
     /// </summary>
     /// <param name="caller">The caller.</param>
@@ -204,11 +228,29 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageRoles) is { } refusal)
+            {
+                return refusal;
+            }
+
             foreach (var entry in entries)
             {
+                if (entry.RoleId == guild.Id)
+                {
+                    continue; // ignored before any check (observed, UR-024)
+                }
+
                 if (!_roles.TryGetValue(entry.RoleId, out var role) || role.GuildId != guild.Id)
                 {
                     return new StateFailure(StateFailureKind.UnknownRole, entry.RoleId);
+                }
+
+                if (
+                    CheckRoleBelowBotUnderLock(caller, guild, role) is not null
+                    || (entry.Position is { } arrival && CheckRoleBelowBotUnderLock(caller, guild, role, arrival) is not null)
+                )
+                {
+                    return new StateFailure(StateFailureKind.RolePositionForbidden, role.Id);
                 }
             }
 
@@ -256,21 +298,26 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveRole(caller, guildId, roleId);
+            var resolved = ResolveRole(caller, guildId, roleId, required: RoutePermissions.ManageRoles);
             if (!resolved.TryGetValue(out var role))
             {
                 return resolved.Failure;
-            }
-
-            if (role.Id == guildId)
-            {
-                return new StateFailure(StateFailureKind.InvalidRole, role.Id);
             }
 
             var guild = _guilds[guildId];
             if (caller == StateCaller.Bot && role.Id == guild.BotRoleId)
             {
                 return ManagedRoleFailure(role.Id);
+            }
+
+            if (CheckRoleBelowBotUnderLock(caller, guild, role) is { } hierarchy)
+            {
+                return hierarchy;
+            }
+
+            if (role.Id == guildId)
+            {
+                return new StateFailure(StateFailureKind.InvalidRole, role.Id);
             }
 
             var snapshot = role.ToSnapshot();
@@ -292,19 +339,26 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Resolves the guild for a caller (the bot must be in it) then one of its roles; <paramref name="profile"/> is what the operation
-    /// answers without the bot. Call only under the lock.
+    /// answers without the bot, <paramref name="required"/> the permission of the guild it needs before the role is looked for. Call only
+    /// under the lock.
     /// </summary>
     private StateResult<RoleEntity> ResolveRole(
         StateCaller caller,
         ulong guildId,
         ulong roleId,
-        GuildAccessProfile profile = GuildAccessProfile.Denied
+        GuildAccessProfile profile = GuildAccessProfile.Denied,
+        RequiredPermissions required = default
     )
     {
         var access = _access.ResolveGuild(caller, guildId, profile);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;
+        }
+
+        if (CheckPermissionsUnderLock(caller, guild, channel: null, required) is { } refusal)
+        {
+            return refusal;
         }
 
         return _roles.TryGetValue(roleId, out var role) && role.GuildId == guild.Id

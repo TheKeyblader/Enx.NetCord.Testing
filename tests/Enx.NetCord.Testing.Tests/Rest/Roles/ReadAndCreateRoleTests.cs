@@ -154,7 +154,7 @@ public sealed class ReadAndCreateRoleTests
     public async Task CreateGuildRoleAsync_NoFields_CreatesTheDocumentedDefaultsReadsBackAndPublishesRoleCreated()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         guild.Role("Existing");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
@@ -294,7 +294,7 @@ public sealed class ReadAndCreateRoleTests
     public async Task SendRequest_InvalidCreateBody_Returns50035OnTheField(string body, string? field, string? code)
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         using var rest = discord.CreateRestClient();
 
         var attempt = rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/roles", cancellationToken: Ct);
@@ -405,7 +405,7 @@ public sealed class ReadAndCreateRoleTests
     public async Task CreateGuildRoleAsync_GuildWithTheMaximumNumberOfRoles_Returns30005AndCreatesNothing()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         for (var i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++) // @everyone counts as the first
         {
             guild.Role($"role-{i}");

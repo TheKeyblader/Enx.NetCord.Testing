@@ -8,16 +8,16 @@ namespace Enx.NetCord.Testing.Rest.Routes.Members;
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). In a
 /// guild the bot is not a member of, reading, updating, adding and searching members and giving a role answer <c>10004</c> (observed,
-/// UR-001, UR-019); the other operations, not observed, answer <c>50001</c>. The permissions (<c>KICK_MEMBERS</c>,
-/// <c>MANAGE_ROLES</c>, <c>MANAGE_NICKNAMES</c>, <c>MODERATE_MEMBERS</c>…) and the role hierarchy are not required yet (M4-REST-05B); only
-/// the bot's managed role is protected (403 <c>50013</c>).
+/// UR-001, UR-019); the other operations, not observed, answer <c>50001</c>. A route that changes a member needs its permission
+/// (<c>KICK_MEMBERS</c>, <c>MANAGE_ROLES</c>, <c>CREATE_INSTANT_INVITE</c>; per field for the two <c>PATCH</c>) and the role hierarchy,
+/// judged by the state (ADR 0019); the bot's managed role is protected (403 <c>50013</c>).
 /// </remarks>
 internal static class MemberRoutes
 {
     // The profile is the one of the state operation of the route; every route judges its body before the access (amendment 05I).
-    private static RouteScope Hidden => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
-
-    private static RouteScope Denied => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+    // The permissions of the two PATCH depend on the fields sent: the state judges them, and the scope requires none.
+    private static RouteScope Scope(GuildAccessProfile profile, RequiredPermissions permissions) =>
+        RouteScope.Guild(profile, RouteScopeOrder.AfterValidation, permissions: permissions);
 
     // Reading members requires no permission.
     private static RouteScope HiddenRead =>
@@ -45,7 +45,7 @@ internal static class MemberRoutes
             "PATCH /guilds/{guild_id}/members/@me",
             ModifyCurrentMember,
             MemberValidators.ValidateModifyCurrentMember,
-            scope: Denied
+            scope: Scope(GuildAccessProfile.Denied, RoutePermissions.None)
         ),
         RouteBinding.Of(
             "POST /guilds/{guild_id}/members-search",
@@ -54,11 +54,33 @@ internal static class MemberRoutes
             scope: DeniedRead
         ),
         RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: HiddenRead),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember, scope: Hidden),
-        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember, scope: Hidden),
-        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}", RemoveMember, scope: Denied),
-        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}", AddMemberRole, scope: Hidden),
-        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}", RemoveMemberRole, scope: Denied),
+        RouteBinding.Of(
+            "PATCH /guilds/{guild_id}/members/{user_id}",
+            ModifyMember,
+            MemberValidators.ValidateModifyMember,
+            scope: Scope(GuildAccessProfile.Hidden, RoutePermissions.None)
+        ),
+        RouteBinding.Of(
+            "PUT /guilds/{guild_id}/members/{user_id}",
+            AddMember,
+            MemberValidators.ValidateAddMember,
+            scope: Scope(GuildAccessProfile.Hidden, RoutePermissions.AddMember)
+        ),
+        RouteBinding.Of(
+            "DELETE /guilds/{guild_id}/members/{user_id}",
+            RemoveMember,
+            scope: Scope(GuildAccessProfile.Denied, RoutePermissions.KickMember)
+        ),
+        RouteBinding.Of(
+            "PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+            AddMemberRole,
+            scope: Scope(GuildAccessProfile.Hidden, RoutePermissions.ManageRoles)
+        ),
+        RouteBinding.Of(
+            "DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+            RemoveMemberRole,
+            scope: Scope(GuildAccessProfile.Denied, RoutePermissions.ManageRoles)
+        ),
     ];
 
     private static RestResult ListMembers(FakeRestRequest request)

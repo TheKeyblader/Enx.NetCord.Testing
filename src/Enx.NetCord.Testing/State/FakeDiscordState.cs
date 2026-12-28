@@ -540,6 +540,22 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageRoles) is { } refusal)
+            {
+                return refusal;
+            }
+
+            // Inherited permissions are those of @everyone, which the bot holds: only the bits the request names are judged.
+            if (
+                caller == StateCaller.Bot
+                && !input.InheritEveryonePermissions
+                && CheckGrantedBits(caller, input.Permissions, GuildPermissionsUnderLock(guild, BotMemberUnderLock(guild)), guild.Id)
+                    is { } grant
+            )
+            {
+                return grant;
+            }
+
             // The limit comes before any allocation: a refusal does not consume the generator (M1-REST-08).
             if (guild.RoleIds.Count >= MaxRolesPerGuild)
             {
