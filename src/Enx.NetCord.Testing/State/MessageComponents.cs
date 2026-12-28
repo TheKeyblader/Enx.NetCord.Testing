@@ -60,7 +60,10 @@ internal static class MessageComponents
     /// <summary>The top-level types of a message that is not Components V2: action rows.</summary>
     internal static readonly int[] LegacyTopLevel = [1];
 
-    /// <summary>The top-level types of a Components V2 message (the list of the spec).</summary>
+    /// <summary>
+    /// The top-level types of a Components V2 message: the list of the spec without the collapsible (24), which NetCord does not have and the fake
+    /// therefore refuses (PAR-INT-03).
+    /// </summary>
     internal static readonly int[] V2TopLevel = [1, 9, 10, 12, 13, 14, 17];
 
     internal const int ActionRow = 1;

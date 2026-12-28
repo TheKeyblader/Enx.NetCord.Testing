@@ -16,10 +16,11 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// The body is JSON, or multipart with a <c>payload_json</c> part and <c>files[n]</c> parts, as for a message, under the same size limits
 /// (<c>40005</c>, before anything else is read). <c>type</c> is required and
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
-/// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components are judged by
+/// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Message components are judged by
 /// <see cref="ComponentValidation"/> (the structure rules of every route that sends a message) and kept as normalized JSON
-/// (<see cref="MessageComponents"/>); polls are accepted but not modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds through
-/// <see cref="EmbedValidation"/>), with the same rules as the followups and <c>@original</c> since M2-03: <c>allowed_mentions</c>
+/// (<see cref="MessageComponents"/>); those of a modal are only judged on their types (<see cref="ModalComponentTypes"/>), and kept as sent;
+/// polls are accepted but not modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds
+/// through <see cref="EmbedValidation"/>), with the same rules as the followups and <c>@original</c> since M2-03: <c>allowed_mentions</c>
 /// <c>parse</c> exclusive with its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042).
 /// </remarks>
 internal static class InteractionCallbackValidators
@@ -343,6 +344,10 @@ internal static class InteractionCallbackValidators
                     "BASE_TYPE_BAD_LENGTH",
                     $"Must be between 1 and {MaxModalComponents.ToString(CultureInfo.InvariantCulture)} in length."
                 );
+            }
+            else
+            {
+                ModalComponentTypes.Check(components, "components", scope);
             }
         }
 

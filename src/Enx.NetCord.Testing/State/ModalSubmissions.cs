@@ -173,7 +173,7 @@ internal static class ModalSubmissions
         var customId = MessageComponents.ReadString(component, "custom_id");
         if (customId is null)
         {
-            // A text display in a label, or a component without a custom ID: nothing to fill.
+            // A component without a custom ID: nothing to fill.
             return new SubmittedModalComponent(type, id);
         }
 

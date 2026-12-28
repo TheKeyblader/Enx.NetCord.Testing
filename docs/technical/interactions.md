@@ -139,7 +139,8 @@ commit.
 
 `ModalSubmissions.FromModal` (pur, sans état) normalise le modal (`MessageComponents.Normalize` avec
 `keepAllFields: true`, pour les `id`) et répond à chaque composant de premier niveau : `Label` (18,
-avec son enfant), rangée héritée (1, avec ses enfants), `TextDisplay` (10) ; tout autre est omis. Un
+avec son enfant), rangée héritée (1, avec ses enfants), `TextDisplay` (10) ; aucun autre n'y arrive, le
+callback 9 l'ayant refusé (« Types des composants d'un modal »). Un
 champ du modal se remplit par le `ModalFieldInput` de même `custom_id`, qui doit être du même type
 (sinon le message nomme les deux genres et la méthode `With…` attendue) ; un champ omis garde ce que le
 modal montre. Contrôles, `required` vrai par défaut : texte (pré-rempli par `value`, `min_length` 0,
@@ -338,6 +339,11 @@ types permis par position, largeur d'une rangée, styles de bouton, `custom_id` 
 composants par `MessageComponents.Normalize`. Structure des composants, y compris le jugement à l'édition,
 chemins et messages d'erreur : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ».
 Un callback dont les composants sont refusés reste sans réponse et accepte la suivante.
+
+Le Collapsible (24), l'Overflow Menu (25) et le Menu Action Item (26), que la spec épinglée admet mais que NetCord n'a pas,
+sont absents des listes de positions : refusés partout, `50035` `UNION_TYPE_CHOICES` à leur `type`, là même où Discord les
+accepte (24 : premier niveau V2 et conteneur ; 25 : rangée et accessoire de section ; 26 : groupe d'un 25). La liste nommée
+par le message est celle du fake. Le contenu du composant refusé n'est pas lu.
 
 `MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
 document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
@@ -543,11 +549,31 @@ juge d'abord les limites d'envoi : corps de plus de 25 Mio ou fichier `files[n]`
 | 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` puis normalisés (« Composants d'un message » ; structure des composants, y compris le jugement à l'édition : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ») ; `poll` accepté sans modèle |
 | 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
 | 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
-| 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40 |
+| 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40, types jugés par `ModalComponentTypes.Check` (« Types des composants d'un modal ») |
 | 1, 6, 12, 13 | ignoré |
 
 Le lecteur ne lit pas l'état : un callback mal formé vers une interaction inconnue reçoit
 `50035`, pas `10062`.
+
+### Types des composants d'un modal
+
+`ModalComponentTypes.Check` (`Rest/Routes/Interactions/ModalComponentTypes.cs`), appelé par `ReadModal` quand le nombre
+de composants est permis, ne juge que le `type` de chaque composant, par position :
+
+| Position | Types permis | Chemin (sous `data`) |
+| --- | --- | --- |
+| premier niveau | 1, 10, 18 | `components.N.type` |
+| `component` d'un `Label` (18) | 3 à 8, 19, 21, 22, 23 | `components.N.component.type` |
+| enfants d'une rangée héritée (1) | 4 | `components.N.components.M.type` |
+
+Refus, ceux d'un composant de message (`rest-validation.md`, « Règles ») : composant non objet `MODEL_TYPE_CONVERT` ; `type`
+absent ou `null` `BASE_TYPE_REQUIRED`, non entier `NUMBER_TYPE_COERCE`, hors de la liste `UNION_TYPE_CHOICES`.
+
+Les listes sont celles de la spec (`ModalInteractionCallbackRequestData`, `LabelComponentForModalRequest`,
+`ActionRowComponentForModalRequest`) sans le Color Picker (28) du `Label` : NetCord ne l'a pas, et `ModalSubmit` ne
+saurait pas le remplir. Le callback refusé va dans `RejectedCallbacks` et l'interaction reste sans réponse : le bot peut encore
+répondre. Le reste d'un modal n'est pas jugé (bornes des champs, `label` et `component` requis, `custom_id` uniques) ; il est gardé
+tel qu'envoyé.
 
 ### Limites d'envoi (`40005`)
 
@@ -834,6 +860,8 @@ Aucun ne change une décision.
 | statuts et libellés de `10062`, `40060`, `10015`, `50027`, `10008` sur les routes d'interaction | hypothèses (le catalogue donne les codes, pas les statuts) | UR-005, UR-041 |
 | type de callback interdit ⇒ 400 `50035` sur `type` ; autocomplétion : 8 seul | hypothèse | UR-041 |
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
+| type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
+| Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
 | `allowed_mentions.parse` exclusif et `title` de pièce jointe bornés sur le callback | hypothèse | UR-042 |
@@ -1286,7 +1314,10 @@ de 15 min − 1 ms puis + 1 ms), `InteractionUploadLimitTests` (`40005` : fichie
 octet de trop ou corps de plus de 25 Mio refusés sur le callback, l'entrée inline, le followup et les deux
 éditions ; `40005` avant le `50035` du corps, le `10062` d'un mauvais jeton et le `50027` d'un jeton jamais
 émis) et `InteractionAttachmentUrlRewriteTests` (`attachment://` réécrit sur les callbacks 4 et 7, le
-followup, la complétion d'un 5, les deux éditions, pièce conservée comprise ; nom inconnu laissé tel quel).
+followup, la complétion d'un 5, les deux éditions, pièce conservée comprise ; nom inconnu laissé tel quel),
+`ComponentsUnknownToNetCordTests` (24, 25, 26 à chaque position : callback 4, followup, `@original` ; un test échoue quand
+`ComponentType` de NetCord gagne 24, 25, 26 ou 28) et `ModalComponentTypesTests` (types d'un modal au callback 9, 28 compris,
+modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.
