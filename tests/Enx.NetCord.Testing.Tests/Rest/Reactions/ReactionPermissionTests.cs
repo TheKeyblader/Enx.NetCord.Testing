@@ -190,6 +190,10 @@ public sealed class ReactionPermissionTests
 
         await Missing(() => f.Rest.DeleteUserMessageReactionAsync(f.General.Id, message, "👍", alice, cancellationToken: Ct));
         await Missing(() => f.Rest.DeleteUserMessageReactionAsync(f.General.Id, 1, "👍", alice, cancellationToken: Ct));
+        // Naming itself by {user_id} takes the permission too: only …/@me is free.
+        await Missing(() =>
+            f.Rest.DeleteUserMessageReactionAsync(f.General.Id, message, "👍", f.Discord.ApplicationId, cancellationToken: Ct)
+        );
         await Missing(() => f.Rest.DeleteAllMessageReactionsForEmojiAsync(f.General.Id, message, "👍", cancellationToken: Ct));
         await Missing(() => f.Rest.DeleteAllMessageReactionsAsync(f.General.Id, message, cancellationToken: Ct));
         Assert.Equal(2, ReactionCount(f, message));

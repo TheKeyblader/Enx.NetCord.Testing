@@ -64,6 +64,50 @@ public sealed class ExpressionPermissionTests
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () => CreateEmoji(f, "a"));
     }
 
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/emojis")]
+    [Parity("POST /guilds/{guild_id}/stickers")]
+    public async Task Create_BotInTimeout_Returns50013()
+    {
+        await using var f = Plain(Creator);
+        f.Guild.SetMemberTimeout(f.Discord.ApplicationId, TimeSpan.FromHours(1));
+
+        await Missing(() => CreateEmoji(f, "wave")); // H8
+        await Missing(() => CreateSticker(f, "wave"));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/emojis")]
+    [Parity("DELETE /guilds/{guild_id}/emojis/{emoji_id}")]
+    public async Task ExpressionRoutes_BotOwnerOfTheGuild_NeedsNoPermission()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0);
+        guild.SetRolePermissions(guild.Id, 0);
+        var theirs = guild.Emoji("theirs", options: new() { CreatorId = discord.Seed.User("alice") });
+        using var rest = discord.CreateRestClient();
+
+        var created = await rest.CreateGuildEmojiAsync(guild.Id, new("mine", PngImage), cancellationToken: Ct);
+        await rest.DeleteGuildEmojiAsync(guild.Id, theirs, cancellationToken: Ct);
+
+        Assert.NotNull((await rest.GetGuildEmojiAsync(guild.Id, created.Id, cancellationToken: Ct)).Creator);
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/emojis")]
+    [Parity("GET /guilds/{guild_id}/stickers")]
+    [Parity("50001")]
+    public async Task Expressions_GuildWithoutTheBot_Returns50001()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var rest = discord.CreateRestClient();
+
+        await NoAccess(() => rest.GetGuildEmojisAsync(guild.Id, cancellationToken: Ct));
+        await NoAccess(() => rest.GetGuildStickersAsync(guild.Id, cancellationToken: Ct));
+        await NoAccess(() => rest.CreateGuildEmojiAsync(guild.Id, new("wave", PngImage), cancellationToken: Ct));
+    }
+
     [Theory]
     [InlineData(Creator)]
     [InlineData(Manager)]
