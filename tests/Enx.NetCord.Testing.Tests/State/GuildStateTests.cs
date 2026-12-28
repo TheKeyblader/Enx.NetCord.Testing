@@ -7,11 +7,15 @@ namespace Enx.NetCord.Testing.Tests.State;
 /// <summary>The guild operations of M1-REST-06 (update, reads, channel placement) and the channel-name bounds of M1-DEBT-06, below the REST layer.</summary>
 public sealed class GuildStateTests
 {
+    // The bot administrates the guild through @everyone: no managed role of its own, and nothing is refused to it (ADR 0019).
     private static (FakeDiscordState State, GuildSnapshot Guild, ulong BotId) NewGuildWithBot()
     {
         var state = NewState();
         var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
-        return (state, state.CreateGuild(new CreateGuildInput("g", WithBot: true)).Value.Guild, bot);
+        var guild = state.CreateGuild(new CreateGuildInput("g", WithBot: true)).Value.Guild;
+        var everyone = new UpdateRoleInput(guild.Id, guild.Id, Permissions: (ulong)global::NetCord.Permissions.Administrator);
+        state.UpdateGuildRole(StateCaller.Fixture, everyone).ValueOrThrow();
+        return (state, guild, bot);
     }
 
     private static ChannelSnapshot Channel(FakeDiscordState state, ulong guildId, ChannelKind kind, string name, ulong? parentId = null) =>

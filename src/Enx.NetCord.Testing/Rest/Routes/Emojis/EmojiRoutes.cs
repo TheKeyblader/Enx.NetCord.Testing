@@ -6,19 +6,24 @@ namespace Enx.NetCord.Testing.Rest.Routes.Emojis;
 
 /// <summary>The handlers of the emoji resource: the emojis of a guild and of the application (M4-REST-04A, M4-REST-04).</summary>
 /// <remarks>
-/// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05: until then the bot may do
-/// everything. The listing and the unit read write <c>user</c>; the creations and the changes do not (observed for the guild emojis,
-/// UR-078, and the creation of an application emoji, UR-079; extrapolated to its change).
+/// Creating a guild emoji takes <c>CREATE_GUILD_EXPRESSIONS</c>; changing and deleting one depend on who created it, which the state
+/// operation judges (ADR 0019). The listing and the unit read write <c>user</c> when the bot's permissions show it; the creations and the
+/// changes do not (observed for the guild emojis, UR-078, and the creation of an application emoji, UR-079; extrapolated to its change).
 /// </remarks>
 internal static class EmojiRoutes
 {
-    private static RouteScope Guild => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+    // The reads require nothing (they hide the creator instead); a change or a deletion is judged on the emoji, by the state operation.
+    private static RouteScope Guild =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
+
+    private static RouteScope GuildCreation =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.CreateExpression);
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
         RouteBinding.Of("GET /guilds/{guild_id}/emojis", ListGuildEmojis, scope: Guild),
-        RouteBinding.Of("POST /guilds/{guild_id}/emojis", CreateGuildEmoji, EmojiValidators.ValidateCreateGuildEmoji, scope: Guild),
+        RouteBinding.Of("POST /guilds/{guild_id}/emojis", CreateGuildEmoji, EmojiValidators.ValidateCreateGuildEmoji, scope: GuildCreation),
         RouteBinding.Of("GET /guilds/{guild_id}/emojis/{emoji_id}", GetGuildEmoji, scope: Guild),
         RouteBinding.Of(
             "PATCH /guilds/{guild_id}/emojis/{emoji_id}",

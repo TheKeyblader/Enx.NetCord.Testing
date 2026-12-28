@@ -5,7 +5,7 @@ namespace Enx.NetCord.Testing.State;
 /// <summary>A guild as <c>GET /users/@me/guilds</c> reports it for the bot: the guild and what the bot is in it.</summary>
 /// <param name="Guild">The guild.</param>
 /// <param name="Owner">Whether the bot owns the guild: the stored owner of the guild is the bot (<c>false</c> for a default seeded guild).</param>
-/// <param name="Permissions">The permission bits the bot holds in the guild: the OR of the <c>@everyone</c> role and of its roles, with no channel overwrite.</param>
+/// <param name="Permissions">The computed permissions of the bot in the guild (ADR 0019, § 1): every one for the owner or an administrator.</param>
 /// <param name="MemberCount">The number of members of the guild: every member, the bot and the owner included.</param>
 /// <param name="PresenceCount">The number of members who are not offline, the bot never counted.</param>
 internal sealed record CurrentUserGuild(GuildSnapshot Guild, bool Owner, ulong Permissions, int MemberCount, int PresenceCount);
@@ -47,18 +47,14 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private CurrentUserGuild CurrentUserGuildOf(GuildEntity guild, ulong botId)
-    {
-        // The permissions are the base ones, with no ADMINISTRATOR or owner expansion and no overwrite: the calculation is M4-REST-05's.
-        var permissions = BasePermissionsUnderLock(guild, _members[(guild.Id, botId)]);
-        return new CurrentUserGuild(
+    private CurrentUserGuild CurrentUserGuildOf(GuildEntity guild, ulong botId) =>
+        new(
             SnapshotOf(guild),
             guild.OwnerId == botId,
-            permissions,
+            GuildPermissionsUnderLock(guild, _members[(guild.Id, botId)]),
             guild.MemberUserIds.Count,
             PresenceCountUnderLock(guild)
         );
-    }
 
     /// <summary>
     /// Makes the bot leave a guild (<c>DELETE /users/@me/guilds/{guild_id}</c>): its membership goes in one commit, which publishes one
@@ -97,6 +93,7 @@ internal sealed partial class FakeDiscordState
             _members.Remove((guildId, botId));
             guild.MemberUserIds.Remove(botId);
             guild.ApplicationAuthorized = false; // the installation ends with the bot's membership (amendment 04L, § 1)
+            RemoveBotRoleUnderLock(guild);
 
             Publish(new MemberRemoved(NextChangeNumber(), snapshot, user));
             return true;

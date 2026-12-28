@@ -15,13 +15,13 @@ internal static class RecipientRoutes
             "PUT /channels/{channel_id}/recipients/{user_id}",
             AddRecipient,
             RecipientValidators.ValidateAddRecipient,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/recipients/{user_id}",
             RemoveRecipient,
             RecipientValidators.ValidateRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
     ];
 

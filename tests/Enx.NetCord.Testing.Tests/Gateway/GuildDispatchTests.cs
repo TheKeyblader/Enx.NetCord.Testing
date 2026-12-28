@@ -38,7 +38,7 @@ public sealed class GuildDispatchTests
 
         var updated = Assert.Single(updates);
         Assert.Equal((guild.Id, "Renamed", guild.OwnerId), (updated.Id, updated.Name, updated.OwnerId));
-        Assert.Equal([guild.Id, moderators], updated.Roles.Keys.Order());
+        Assert.Equal([guild.Id, guild.BotRoleId!.Value, moderators], updated.Roles.Keys.Order()); // the bot's managed role included
         Assert.Equal("Renamed", client.Cache.Guilds[guild.Id].Name);
     }
 
@@ -62,7 +62,10 @@ public sealed class GuildDispatchTests
         Assert.DoesNotContain("joined_at", Names(d));
         Assert.DoesNotContain("approximate_member_count", Names(d));
         Assert.Equal("About", d.GetProperty("description").GetString());
-        Assert.Equal(Id(guild.Id), Assert.Single(d.GetProperty("roles").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(
+            [Id(guild.Id), Id(guild.BotRoleId!.Value)], // @everyone, then the bot's managed role
+            d.GetProperty("roles").EnumerateArray().Select(role => role.GetProperty("id").GetString())
+        );
     }
 
     [Fact, Parity("GUILD_UPDATE")]

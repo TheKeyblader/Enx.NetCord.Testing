@@ -797,6 +797,7 @@ internal sealed class DiscordError
             StateFailureKind.UserBanned => UserBanned(),
             StateFailureKind.BanFailed => BanFailed(),
             StateFailureKind.MissingPermissions => MissingPermissions(),
+            StateFailureKind.ManagedRole => MissingPermissions(),
             StateFailureKind.InvalidMemberTimeout => InvalidMemberTimeout(),
             StateFailureKind.UserNotConnectedToVoice => UserNotConnectedToVoice(),
             StateFailureKind.MissingAccess => MissingAccess(),

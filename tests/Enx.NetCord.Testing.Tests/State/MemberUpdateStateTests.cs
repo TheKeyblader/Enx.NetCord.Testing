@@ -19,7 +19,7 @@ public sealed class MemberUpdateStateTests
     public async Task UpdateGuildMember_TimeoutOfTheBot_IsRefusedToTheBotCallerOnly()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0); // an administrator cannot be timed out by anyone
 
         var byBot = discord.State.UpdateGuildMember(StateCaller.Bot, Timeout(guild.Id, discord.ApplicationId));
         var byFixture = discord.State.UpdateGuildMember(StateCaller.Fixture, Timeout(guild.Id, discord.ApplicationId));

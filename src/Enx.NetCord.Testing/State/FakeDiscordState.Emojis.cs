@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -15,12 +16,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>The animated emoji slots of an unboosted guild, counted apart, for the bot only.</summary>
     internal const int MaxAnimatedEmojisPerGuild = 50;
 
+    // The permissions of the expressions, emojis and stickers alike (emoji.mdx, sticker.mdx): either of the two changes an expression the
+    // bot created and shows the creator in a list; MANAGE_GUILD_EXPRESSIONS alone changes somebody else's.
+    private static readonly RequiredPermissions EitherExpressionPermission = RequiredPermissions.Any(
+        Permissions.CreateGuildExpressions | Permissions.ManageGuildExpressions
+    );
+    private static readonly RequiredPermissions ManageExpressions = RequiredPermissions.All(Permissions.ManageGuildExpressions);
+
     // Every custom emoji of the fake by ID, whoever owns it: how a reaction finds one. The owners keep the creation order.
     private readonly Dictionary<ulong, EmojiEntity> _emojis = [];
 
     /// <summary>
     /// Creates an emoji of a guild. Every refusal comes before the first write: the guild and its access (profile
-    /// <see cref="GuildAccessProfile.Denied"/>), the creator, the roles, then, for <see cref="StateCaller.Bot"/> only, the
+    /// <see cref="GuildAccessProfile.Denied"/>), <see cref="RoutePermissions.CreateExpression"/> for the bot, the creator, the roles,
+    /// then, for <see cref="StateCaller.Bot"/> only, the
     /// <see cref="MaxStaticEmojisPerGuild"/> static or <see cref="MaxAnimatedEmojisPerGuild"/> animated slots. A role that is not one of
     /// the guild is ignored for the bot, as observed (UR-078), and refused for the seed.
     /// </summary>
@@ -40,6 +49,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.CreateExpression) is { } missing)
+            {
+                return missing;
             }
 
             var creatorId = input.CreatorId ?? guild.OwnerId;
@@ -81,7 +95,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Lists the emojis of a guild by creation order (<c>GET /guilds/{guild_id}/emojis</c>).</summary>
+    /// <summary>
+    /// Lists the emojis of a guild by creation order (<c>GET /guilds/{guild_id}/emojis</c>). Without
+    /// <c>CREATE_GUILD_EXPRESSIONS</c> nor <c>MANAGE_GUILD_EXPRESSIONS</c> the bot sees them without their creator.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <returns>The emojis, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
@@ -90,11 +107,20 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
-            return access.TryGetValue(out var guild) ? EmojisOfUnderLock(guild) : access.Failure;
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            var hidden = CheckPermissionsUnderLock(caller, guild, channel: null, EitherExpressionPermission) is not null;
+            return EmojisOfUnderLock(guild).Select(emoji => emoji with { CreatorHidden = hidden }).ToImmutableArray();
         }
     }
 
-    /// <summary>Gets one emoji of a guild (<c>GET /guilds/{guild_id}/emojis/{emoji_id}</c>).</summary>
+    /// <summary>
+    /// Gets one emoji of a guild (<c>GET /guilds/{guild_id}/emojis/{emoji_id}</c>). The bot sees its creator with
+    /// <c>MANAGE_GUILD_EXPRESSIONS</c>, or with <c>CREATE_GUILD_EXPRESSIONS</c> for an emoji it created.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="emojiId">The emoji ID.</param>
@@ -106,13 +132,21 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var resolved = ResolveGuildEmojiUnderLock(caller, guildId, emojiId);
-            return resolved.TryGetValue(out var found) ? SnapshotOfUnderLock(found.Emoji) : resolved.Failure;
+            if (!resolved.TryGetValue(out var found))
+            {
+                return resolved.Failure;
+            }
+
+            var required = ExpressionPermissionFor(found.Emoji.CreatorId);
+            var hidden = CheckPermissionsUnderLock(caller, found.Guild, channel: null, required) is not null;
+            return SnapshotOfUnderLock(found.Emoji) with { CreatorHidden = hidden };
         }
     }
 
     /// <summary>
-    /// Changes the name and the allowed roles of a guild emoji. Same order of refusals as the creation, the emoji after the guild.
-    /// A request that changes no value publishes nothing.
+    /// Changes the name and the allowed roles of a guild emoji. Refusals in order: the guild and its access, the emoji, then the
+    /// permission of the bot (<c>CREATE_GUILD_EXPRESSIONS</c> or <c>MANAGE_GUILD_EXPRESSIONS</c> for an emoji it created,
+    /// <c>MANAGE_GUILD_EXPRESSIONS</c> otherwise), then the roles. A request that changes no value publishes nothing.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The change.</param>
@@ -131,6 +165,11 @@ internal sealed partial class FakeDiscordState
             }
 
             var (guild, emoji) = found;
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, ExpressionPermissionFor(emoji.CreatorId)) is { } missing)
+            {
+                return missing;
+            }
+
             var changed = false;
             if (input.RoleIds.IsSet)
             {
@@ -164,7 +203,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Deletes a guild emoji. The reactions already on messages stay, with the name they were created with.</summary>
+    /// <summary>
+    /// Deletes a guild emoji, with the permission of <see cref="UpdateGuildEmoji"/>. The reactions already on messages stay, with the
+    /// name they were created with.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="emojiId">The emoji ID.</param>
@@ -177,6 +219,12 @@ internal sealed partial class FakeDiscordState
             if (!resolved.TryGetValue(out var found))
             {
                 return resolved.Failure;
+            }
+
+            var required = ExpressionPermissionFor(found.Emoji.CreatorId);
+            if (CheckPermissionsUnderLock(caller, found.Guild, channel: null, required) is { } missing)
+            {
+                return missing;
             }
 
             _emojis.Remove(emojiId);
@@ -402,9 +450,16 @@ internal sealed partial class FakeDiscordState
 
     private EmojiSnapshot SnapshotOfUnderLock(EmojiEntity emoji) => emoji.ToSnapshot(_users[emoji.CreatorId].ToSnapshot());
 
-    // What a new reaction of the bot needs (ADR 0017, § 4): an emoji of its application, or an available emoji of a guild it is in.
+    private RequiredPermissions ExpressionPermissionFor(ulong creatorId) =>
+        creatorId == _botId ? EitherExpressionPermission : ManageExpressions;
+
+    // What a new reaction of the bot needs (ADR 0017, § 4): an emoji of its application, or an available emoji of a guild it is in,
+    // with one of the roles of an emoji restricted to roles (hypothesis: no permission, not even ADMINISTRATOR, replaces them).
     private bool IsUsableByBotUnderLock(EmojiEntity emoji) =>
         emoji.GuildId is { } guildId
-            ? emoji.Available && _botId is { } botId && _members.ContainsKey((guildId, botId))
+            ? emoji.Available
+                && _botId is { } botId
+                && _members.TryGetValue((guildId, botId), out var bot)
+                && (emoji.RoleIds.Count == 0 || emoji.RoleIds.Exists(id => id == guildId || bot.RoleIds.Contains(id)))
             : emoji.ApplicationId == _botId;
 }

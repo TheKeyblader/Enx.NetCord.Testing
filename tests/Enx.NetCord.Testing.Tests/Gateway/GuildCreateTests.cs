@@ -58,8 +58,18 @@ public sealed class GuildCreateTests
         Assert.Equal(FakeEpoch, cached.JoinedAt);
         Assert.Equal([general.Id, lounge.Id], cached.Channels.Keys.Order());
         Assert.Equal(guild.Id, cached.Channels[general.Id].GuildId);
-        Assert.Equal(new[] { guild.Id, mods }.Order(), cached.Roles.Keys.Order());
+        Assert.Equal(new[] { guild.Id, guild.BotRoleId!.Value, mods }.Order(), cached.Roles.Keys.Order());
         Assert.Equal(2, client.SequenceNumber); // READY (1), GUILD_CREATE (2)
+
+        // ADR 0019, § 3: the bot's managed role, at the last rank of a full guild, held by the bot.
+        var bot = cached.Users[discord.ApplicationId];
+        var botRole = cached.Roles[guild.BotRoleId!.Value];
+        Assert.True(botRole.Managed);
+        Assert.Equal(discord.ApplicationId, botRole.Tags?.BotId);
+        Assert.Equal(bot.Username, botRole.Name);
+        Assert.Equal(Permissions.Administrator, botRole.Permissions);
+        Assert.Equal(249, botRole.RawPosition);
+        Assert.Equal([botRole.Id], bot.RoleIds);
     }
 
     [Fact, Parity("GUILD_CREATE"), Parity("READY"), Parity("ready-guild-create")]
@@ -299,7 +309,9 @@ public sealed class GuildCreateTests
         Assert.Equal(guild.Id, Assert.Single(created).GuildId);
         Assert.False(client.Cache.Guilds.ContainsKey(hidden.Id));
         Assert.Equal(2, client.Cache.Guilds[guild.Id].UserCount);
-        Assert.Equal(guild.Id, Assert.Single(client.Cache.Guilds[guild.Id].Roles).Key); // @everyone
+        var roles = client.Cache.Guilds[guild.Id].Roles;
+        Assert.Equal(new[] { guild.Id, guild.BotRoleId!.Value }.Order(), roles.Keys.Order()); // @everyone and the bot's managed role
+        Assert.Equal([guild.BotRoleId!.Value], client.Cache.Guilds[guild.Id].Users[discord.ApplicationId].RoleIds);
     }
 
     [Fact, Parity("GUILD_CREATE")]

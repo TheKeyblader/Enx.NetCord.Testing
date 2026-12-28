@@ -11,7 +11,10 @@ public sealed class SeededEmojiOptions
     public bool Animated { get; init; }
 
     /// <summary>Gets the roles allowed to use the emoji, or <see langword="null"/> for none. Guild emojis only.</summary>
-    /// <remarks>Each ID must be a role of the guild; the list is read once and copied. The fake does not restrict reactions by role.</remarks>
+    /// <remarks>
+    /// Each ID must be a role of the guild; the list is read once and copied. The bot cannot start a reaction with an emoji restricted
+    /// to roles it does not have, whatever its permissions.
+    /// </remarks>
     public IReadOnlyList<ulong>? Roles { get; init; }
 
     /// <summary>Gets the user who uploaded the emoji, or <see langword="null"/> for the guild owner (the bot for an application emoji).</summary>

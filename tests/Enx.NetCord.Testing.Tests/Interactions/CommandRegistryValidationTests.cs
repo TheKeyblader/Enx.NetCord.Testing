@@ -39,7 +39,7 @@ public sealed class CommandRegistryValidationTests
     private static Fixture Seed()
     {
         var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0); // the bot with what @everyone grants
         var general = guild.TextChannel("general");
         var voice = guild.VoiceChannel("voice");
         return new Fixture(discord, discord.CreateRestClient(), guild, general.Id, voice.Id, guild.Member("alice"), guild.Role("mods"));

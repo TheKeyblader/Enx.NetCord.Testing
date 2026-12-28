@@ -288,16 +288,17 @@ internal sealed class RestPipeline(RestPipelineContext context)
     private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
     {
         var id = request.GetRouteId(scope.Parameter);
+        var required = scope.Permissions ?? RoutePermissions.None;
         switch (scope.Kind)
         {
             case RouteScopeKind.Channel:
-                var channel = request.State.ResolveChannelScope(StateCaller.Bot, id);
+                var channel = request.State.ResolveChannelScope(StateCaller.Bot, id, required);
                 return channel.TryGetValue(out var channelScope)
                     ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema, channelScope.IsForumLike), null)
                     : (default, DiscordError.FromStateFailure(channel.Failure));
 
             case RouteScopeKind.Guild:
-                var guild = request.State.ResolveGuildScope(StateCaller.Bot, id, scope.Profile);
+                var guild = request.State.ResolveGuildScope(StateCaller.Bot, id, scope.Profile, required);
                 return guild.TryGetValue(out var guildId)
                     ? (new ResolvedRouteScope(guildId, null), null)
                     : (default, DiscordError.FromStateFailure(guild.Failure));

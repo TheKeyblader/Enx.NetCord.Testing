@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace Enx.NetCord.Testing.State;
 
 // The invite routes of M4-REST-03: list by channel and by guild, create, read by code, delete. An invite is keyed by its code and belongs to
-// a guild channel; the permissions (MANAGE_CHANNELS, MANAGE_GUILD, CREATE_INSTANT_INVITE) are not computed yet (M4-REST-05).
+// a guild channel; the permissions (MANAGE_CHANNELS, MANAGE_GUILD, CREATE_INSTANT_INVITE) are not required yet (M4-REST-03C).
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The lifetime of an invite that does not say, 24 hours (the documented default of <c>max_age</c>).</summary>

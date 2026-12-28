@@ -210,7 +210,10 @@ public sealed class RoleDispatchTests
         await client.Rest.DeleteGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        string[] expected = heldByTheBot ? [$"member {discord.ApplicationId} []", $"role {moderators}"] : [$"role {moderators}"];
+        // The bot keeps its managed role (ADR 0019, § 4).
+        string[] expected = heldByTheBot
+            ? [$"member {discord.ApplicationId} [{guild.BotRoleId}]", $"role {moderators}"]
+            : [$"role {moderators}"];
         Assert.Equal(expected, events);
     }
 

@@ -1,11 +1,26 @@
+using NetCord;
+
 namespace Enx.NetCord.Testing.State;
 
-// The single place where the state computes permissions (ADR 0007, § 2: "la fonction de calcul des permissions de l'état, unique").
-// Channel overwrites join here with M4-REST-05.
+// The single place where the state computes permissions (ADR 0019, § 1; ADR 0007, § 2): every value the fake shows and every refusal it
+// makes reads these functions. Two readings: the computed value is the one shown, the effective value (with the implicit permissions) is
+// the one applied. Channel overwrites join ChannelPermissionsUnderLock with M4-REST-05C.
 internal sealed partial class FakeDiscordState
 {
     /// <summary>Every permission Discord defines (bits 0 to 52, bit 47 unused): what an owner or an administrator holds.</summary>
     internal const ulong AllPermissions = ((1UL << 53) - 1) & ~(1UL << 47);
+
+    private const ulong AdministratorPermission = (ulong)Permissions.Administrator;
+    private const ulong ViewChannelPermission = (ulong)Permissions.ViewChannel;
+    private const ulong ConnectPermission = (ulong)Permissions.Connect;
+
+    /// <summary>What a member in timeout keeps of their permissions (<c>permissions.mdx</c>, "Permissions For Timed Out Members").</summary>
+    private const ulong TimedOutPermissions = ViewChannelPermission | (ulong)Permissions.ReadMessageHistory;
+
+    /// <summary>What a member who cannot send messages in a channel loses with it (<c>permissions.mdx</c>, "Implicit Permissions").</summary>
+    private const ulong PermissionsImpliedBySendMessages = (ulong)(
+        Permissions.MentionEveryone | Permissions.SendTtsMessages | Permissions.AttachFiles | Permissions.EmbedLinks
+    );
 
     /// <summary>
     /// The <c>app_permissions</c> of an interaction in a DM with the bot: <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE |
@@ -28,20 +43,20 @@ internal sealed partial class FakeDiscordState
     internal const ulong ResponsePermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
 
     /// <summary>
-    /// Computes the permissions an interaction carries. <c>User</c>: the invoking user's. <c>App</c>, the root <c>app_permissions</c>, follows the
-    /// installations written in the interaction (ADR 0007, amendment 07D, § 2; ADR 0004, amendment 04L, § 3): in a guild, with a guild
-    /// installation, the bot user's when it is a member, otherwise <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user
-    /// installation alone, the invoking user's, limited to <see cref="ResponsePermissions"/>. <c>ChannelApp</c>, the <c>app_permissions</c> of a
-    /// partial channel: the bot user's permissions in the guild, <see langword="null"/> when it is not a member (<c>change-log.mdx</c>,
-    /// 2026-07-16) and outside a guild; it never depends on the installations. In a private channel the first two are fixed: the DM
-    /// with the bot has its own value (<see cref="IsBotDm"/>). Call only under the lock.
+    /// Computes the permissions an interaction carries, all computed values of its channel (no implicit permission). <c>User</c>: the invoking
+    /// user's. <c>App</c>, the root <c>app_permissions</c>, follows the installations written in the interaction (ADR 0007, amendment 07D, § 2;
+    /// ADR 0004, amendment 04L, § 3): in a guild, with a guild installation, the bot user's when it is a member, otherwise
+    /// <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user installation alone, the invoking user's, limited to
+    /// <see cref="ResponsePermissions"/>. <c>ChannelApp</c>, the <c>app_permissions</c> of a partial channel: the bot user's permissions,
+    /// <see langword="null"/> when it is not a member (<c>change-log.mdx</c>, 2026-07-16) and outside a guild; it never depends on the
+    /// installations. In a private channel the first two are fixed: the DM with the bot has its own value (<see cref="IsBotDm"/>). Call only
+    /// under the lock.
     /// </summary>
     private (ulong User, ulong App, ulong? ChannelApp) InvocationPermissionsUnderLock(
         ChannelEntity channel,
         GuildEntity? guild,
         MemberEntity? member,
-        InteractionOwners owners,
-        ulong botId
+        InteractionOwners owners
     )
     {
         if (guild is null || member is null)
@@ -50,11 +65,20 @@ internal sealed partial class FakeDiscordState
             return (bits, bits, null);
         }
 
-        var user = PermissionsUnderLock(guild, member);
-        ulong? bot = _members.TryGetValue((guild.Id, botId), out var botMember) ? PermissionsUnderLock(guild, botMember) : null;
+        var user = ChannelPermissionsUnderLock(guild, channel, member);
+        var bot = BotChannelPermissionsUnderLock(guild, channel);
         var app = owners.GuildInstall is null ? user & ResponsePermissions : bot ?? InstalledApplicationPermissionsUnderLock(guild);
         return (user, app, bot);
     }
+
+    /// <summary>
+    /// The computed permissions of the bot user in a channel, or <see langword="null"/> when it is not a member of the guild. Call only under
+    /// the lock.
+    /// </summary>
+    private ulong? BotChannelPermissionsUnderLock(GuildEntity guild, ChannelEntity channel) =>
+        _botId is { } botId && _members.TryGetValue((guild.Id, botId), out var bot)
+            ? ChannelPermissionsUnderLock(guild, channel, bot)
+            : null;
 
     /// <summary>
     /// Computes the permissions of an application installed in a guild without its bot user: those of <c>@everyone</c> (every one for an
@@ -68,26 +92,118 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Computes the base permission bits of a member: the OR of <c>@everyone</c> and of their roles, with no implicit permission
-    /// (owner, <c>ADMINISTRATOR</c>) and no channel overwrite. Call only under the lock.
+    /// The computed permissions of a member in a guild: every permission for the stored owner or an administrator, otherwise the OR of
+    /// <c>@everyone</c> and of their roles, cut to what a timeout leaves. Call only under the lock.
     /// </summary>
-    private ulong BasePermissionsUnderLock(GuildEntity guild, MemberEntity member) =>
-        member
-            .RoleIds.Append(guild.Id)
-            .Aggregate(0UL, (bits, roleId) => _roles.TryGetValue(roleId, out var role) ? bits | role.Permissions : bits);
-
-    /// <summary>
-    /// Computes the permission bits a member holds in a guild, as an interaction reports them: every permission for the stored owner or
-    /// an administrator, otherwise <see cref="BasePermissionsUnderLock"/>. Channel overwrites wait for M4-REST-05. Call only under the lock.
-    /// </summary>
-    private ulong PermissionsUnderLock(GuildEntity guild, MemberEntity member)
+    private ulong GuildPermissionsUnderLock(GuildEntity guild, MemberEntity member)
     {
         if (guild.OwnerId == member.UserId)
         {
             return AllPermissions;
         }
 
-        var bits = BasePermissionsUnderLock(guild, member);
-        return (bits & AdministratorPermission) != 0 ? AllPermissions : bits;
+        var bits = RolePermissionsUnderLock(guild, member.RoleIds);
+        if ((bits & AdministratorPermission) != 0)
+        {
+            return AllPermissions;
+        }
+
+        return member.CommunicationDisabledUntil is { } until && until > ReadClock() ? bits & TimedOutPermissions : bits;
     }
+
+    /// <summary>
+    /// The computed permissions of a member in a channel of the guild, as interactions show them: with no overwrite yet (M4-REST-05C), those
+    /// of the guild. Call only under the lock.
+    /// </summary>
+    private ulong ChannelPermissionsUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
+        GuildPermissionsUnderLock(guild, member);
+
+    /// <summary>
+    /// The permissions applied to a member: the computed ones of the channel (of the guild when <paramref name="channel"/> is
+    /// <see langword="null"/>), then, in a channel, the implicit permissions. Call only under the lock.
+    /// </summary>
+    private ulong EffectivePermissionsUnderLock(GuildEntity guild, ChannelEntity? channel, MemberEntity member)
+    {
+        if (channel is null)
+        {
+            return GuildPermissionsUnderLock(guild, member);
+        }
+
+        var bits = ChannelPermissionsUnderLock(guild, channel, member);
+        if ((bits & ViewChannelPermission) == 0)
+        {
+            return 0;
+        }
+
+        if (ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice && (bits & ConnectPermission) == 0)
+        {
+            return ViewChannelPermission;
+        }
+
+        return (bits & (ulong)Permissions.SendMessages) == 0 ? bits & ~PermissionsImpliedBySendMessages : bits;
+    }
+
+    /// <summary>
+    /// Whether a member sees a channel (<c>permissions.mdx</c>, "Channel Visibility"): with <c>VIEW_CHANNEL</c>, connected to it, or, for a
+    /// category, seeing one of its channels. Call only under the lock.
+    /// </summary>
+    private bool IsViewedUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
+        (ChannelPermissionsUnderLock(guild, channel, member) & ViewChannelPermission) != 0
+        || IsConnectedUnderLock(member, channel)
+        || (
+            ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Category
+            && guild.ChannelIds.Any(id =>
+                _channels[id] is var child && child.ParentId == channel.Id && IsViewedUnderLock(guild, child, member)
+            )
+        );
+
+    /// <summary>
+    /// Whether the bot may reach a channel of a guild it is a member of: it sees it and, for a voice or stage channel, holds <c>CONNECT</c> or
+    /// is connected to it (ADR 0019, § 2). Call only under the lock.
+    /// </summary>
+    private bool IsAccessibleToBotUnderLock(ChannelEntity channel)
+    {
+        var guild = _guilds[channel.GuildId!.Value];
+        var bot = _members[(guild.Id, _botId!.Value)];
+        return IsViewedUnderLock(guild, channel, bot)
+            && (
+                ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Voice
+                || (ChannelPermissionsUnderLock(guild, channel, bot) & ConnectPermission) != 0
+                || IsConnectedUnderLock(bot, channel)
+            );
+    }
+
+    private bool IsConnectedUnderLock(MemberEntity member, ChannelEntity channel) =>
+        _voiceStates.TryGetValue((member.GuildId, member.UserId), out var voice) && voice.ChannelId == channel.Id;
+
+    /// <summary>
+    /// The one refusal of a missing permission of the bot, in a guild it is a member of (ADR 0019, § 2): <see cref="StateCaller.Fixture"/> is
+    /// never judged. <paramref name="channel"/> is <see langword="null"/> for a permission of the guild. Call only under the lock.
+    /// </summary>
+    private StateFailure? CheckPermissionsUnderLock(
+        StateCaller caller,
+        GuildEntity guild,
+        ChannelEntity? channel,
+        RequiredPermissions required
+    ) =>
+        caller == StateCaller.Fixture
+        || required.Bits == 0
+        || required.IsMetBy(EffectivePermissionsUnderLock(guild, channel, _members[(guild.Id, _botId!.Value)]))
+            ? null
+            : new StateFailure(StateFailureKind.MissingPermissions, channel?.Id ?? guild.Id);
+
+    /// <summary>
+    /// <see cref="CheckPermissionsUnderLock"/> for a resolved channel: a private channel has no permission. Call only under the lock.
+    /// </summary>
+    private StateFailure? CheckChannelPermissionsUnderLock(StateCaller caller, ChannelEntity channel, RequiredPermissions required) =>
+        channel.GuildId is { } guildId ? CheckPermissionsUnderLock(caller, _guilds[guildId], channel, required) : null;
+
+    /// <summary>Whether <c>@everyone</c> or one of the given roles of the guild has the <c>ADMINISTRATOR</c> permission. Call only under the lock.</summary>
+    private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds) =>
+        (RolePermissionsUnderLock(guild, roleIds) & AdministratorPermission) != 0;
+
+    private ulong RolePermissionsUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds) =>
+        roleIds
+            .Append(guild.Id)
+            .Aggregate(0UL, (bits, roleId) => _roles.TryGetValue(roleId, out var role) ? bits | role.Permissions : bits);
 }

@@ -10,7 +10,8 @@ internal sealed partial class FakeDiscordState
     /// (observed, UR-017; a media channel by extrapolation). A category commits nothing (observed, UR-141); a forum commits the fact as a
     /// text channel does (observed, UR-141; a media channel by extrapolation).
     /// In a private channel only a participant types (<see cref="StateFailureKind.NotChannelRecipient"/>, checked after the user).
-    /// The <c>SEND_MESSAGES</c> permission is not computed yet (M4-REST-05).
+    /// In a guild the <see cref="StateCaller.Bot"/> caller needs <see cref="RoutePermissions.TriggerTyping"/>, judged after the access and
+    /// before the user.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel.</param>
@@ -24,6 +25,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.TriggerTyping) is { } refusal)
+            {
+                return refusal;
             }
 
             if (!_users.ContainsKey(userId))

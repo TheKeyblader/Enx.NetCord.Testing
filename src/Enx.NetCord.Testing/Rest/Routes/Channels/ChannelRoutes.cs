@@ -8,14 +8,19 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B):
 /// an unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>. The <c>MANAGE_CHANNELS</c>
-/// permission is not computed yet (M4-REST-05).
+/// permission is not required yet (M4-REST-05C).
 /// </remarks>
 internal static class ChannelRoutes
 {
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /channels/{channel_id}", GetChannel, ChannelValidators.ValidateChannelId, scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}",
+            GetChannel,
+            ChannelValidators.ValidateChannelId,
+            scope: RouteScope.Channel(permissions: RoutePermissions.None)
+        ),
         RouteBinding.Of("PATCH /channels/{channel_id}", ModifyChannel, ChannelValidators.ValidateChannelPatch, scope: RouteScope.Channel()),
         RouteBinding.Of("DELETE /channels/{channel_id}", DeleteChannel, ChannelValidators.ValidateChannelId, scope: RouteScope.Channel()),
     ];
