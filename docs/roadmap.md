@@ -256,8 +256,19 @@ Implémentation :
 
 ## M4 — Couverture REST étendue
 
-- [~] (architect) M4-ADR-20 — Fils : bloc `Thread` et membres dans l'état, seed public, accès, archivage, dispatchs `THREAD_*`, `thread_id`/`thread_name` d'un webhook, découpage de M4-REST-01 en lots (y joindre PAR-REST-10, PAR-REST-12) : ADR 0020 — architect — M4-ADR-19
-- [ ] M4-REST-01 — (conception d'abord : M4-ADR-20) Threads (create from message/without, members, archived lists, `/guilds/{id}/threads/active`) ; suppression d'un fil par la fonction unique de retrait de salon (amendement 07B, M2-16) — rest-implementer — M1-REST-03, M2-16
+- [x] M4-ADR-20 — Fait ([ADR 0020](adr/0020-threads.md) « Proposée », commits `a9daa5a`, `d2e434e`, `e4d1ea4`, merge M4-ADR-20 ; CHANGES_REQUESTED (cinq MAJOR) puis APPROVE, MINOR/NIT traités ; UR-202 à UR-208) — Fils : bloc `Thread` et membres dans l'état, seed public, accès, archivage, dispatchs `THREAD_*`, `thread_id`/`thread_name` d'un webhook, découpage de M4-REST-01 en lots (y joindre PAR-REST-10, PAR-REST-12) : ADR 0020 — architect — M4-ADR-19
+- [ ] M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
+- [ ] M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
+- [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
+- [ ] M4-REST-01D — ADR 0020 : tags et drapeaux de forum, post multipart, `applied_tags`, `PINNED`, seed `Tag` et `Post` — rest-implementer — M4-REST-01C
+- [ ] M4-REST-01E — ADR 0020 : traduction des quatre faits en `THREAD_*`, `GUILD_CREATE.threads`, forme de `THREAD_MEMBERS_UPDATE` ; rien dans `State/` (peut courir avec 01D) — gateway-implementer — M4-REST-01C
+- [ ] M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
+- [ ] M4-REST-01G — ADR 0020 : fils non vus (sauf le retrait du bot), `THREAD_LIST_SYNC` — gateway-implementer — M4-REST-01E, M4-REST-05E
+- [ ] MP-THREAD-01 — Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
+- [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
+- [ ] M4-T-02 — Conformité de l'objet fil et de ses events — test-engineer — M4-REST-01E
+- [ ] PAR-REST-13 — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20
+- [x] M4-REST-01 — Remplacée par M4-REST-01A à 01G (ADR 0020). Liste d'origine : Threads (create from message/without, members, archived lists, `/guilds/{id}/threads/active`) ; suppression d'un fil par la fonction unique de retrait de salon (amendement 07B, M2-16) — rest-implementer — M1-REST-03, M2-16
 - [~] (rest-implementer, lot M4-REST-05D) M3-03G-A — `state.md`, « Webhooks entrants » : la phrase « La pompe n'en tire aucun dispatch » est fausse depuis M3-03G — rest-implementer — M4-REST-05A
 - [x] M3-03G-B — Fait (merge DOC-FEATURES, `6fc798a`, `d8d4d68`, `9c9d50b` ; APPROVE) — Guide `03-gateway.md` et sa copie `samples/SampleBot.Tests/Guides/GatewayGuideTests.cs` : l'exemple d'event non modélisé passe de `WEBHOOKS_UPDATE` à `GUILD_INTEGRATIONS_UPDATE` — docs-writer, puis test-engineer — M3-03G
 - [x] M3-03G — Fait (merge M3-03G, commits `3c9ec16`, `2d3a459`, `5baea66`, `3ea9db9` ; APPROVE, MINOR/NIT traités ; `WEBHOOKS_UPDATE` ⬜ → 🟡, UR-187 étapes 6 à 8 ; 5341 tests principaux, 421 de conformité, 1969 de la sonde, 51 du sample sur `main`) — `WEBHOOKS_UPDATE` depuis le fait `WebhooksUpdated` (intent `GUILD_WEBHOOKS`), création, modification, déplacement (deux salons) et suppression ; ligne de `gateway.md` — gateway-implementer — M4-REST-02
