@@ -347,6 +347,7 @@ par le message est celle du fake. Le contenu du composant refusé n'est pas lu.
 
 `MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
 document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
+`type` écrit en entier, même envoyé en chaîne (`"1"`, que la phase 1 accepte et que NetCord ne sait pas relire) ;
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
@@ -567,7 +568,8 @@ de composants est permis, ne juge que le `type` de chaque composant, par positio
 | enfants d'une rangée héritée (1) | 4 | `components.N.components.M.type` |
 
 Refus, ceux d'un composant de message (`rest-validation.md`, « Règles ») : composant non objet `MODEL_TYPE_CONVERT` ; `type`
-absent ou `null` `BASE_TYPE_REQUIRED`, non entier `NUMBER_TYPE_COERCE`, hors de la liste `UNION_TYPE_CHOICES`.
+absent ou `null` `BASE_TYPE_REQUIRED`, non entier `NUMBER_TYPE_COERCE`, hors de la liste `UNION_TYPE_CHOICES`. Un entier écrit
+en chaîne (`"18"`) est accepté, comme pour tout entier : `MessageComponents.TypeOf` le lit et la soumission rend l'entier.
 
 Les listes sont celles de la spec (`ModalInteractionCallbackRequestData`, `LabelComponentForModalRequest`,
 `ActionRowComponentForModalRequest`) sans le Color Picker (28) du `Label` : NetCord ne l'a pas, et `ModalSubmit` ne

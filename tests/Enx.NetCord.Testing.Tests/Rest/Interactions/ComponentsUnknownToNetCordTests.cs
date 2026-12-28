@@ -30,6 +30,8 @@ public sealed class ComponentsUnknownToNetCordTests
     private const string Button = """{"type":2,"style":1,"custom_id":"mute","label":"Mute"}""";
     private const string InContainer = """{"type":17,"components":[""";
     private const string AsAccessory = """{"type":9,"components":[{"type":10,"content":"x"}],"accessory":""";
+    private const string AsSectionText = """{"type":9,"components":[""";
+    private const string SectionEnd = """],"accessory":""" + Button + "}";
     private const string AfterAButton = """{"type":1,"components":[""" + Button + ",";
 
     private const string V2Types = "(1, 9, 10, 12, 13, 14, 17)";
@@ -105,6 +107,9 @@ public sealed class ComponentsUnknownToNetCordTests
     [InlineData(AsAccessory + Collapsible + "}", "0.accessory.type", AccessoryTypes)]
     [InlineData(AsAccessory + OverflowMenu + "}", "0.accessory.type", AccessoryTypes)]
     [InlineData(AsAccessory + MenuActionItem + "}", "0.accessory.type", AccessoryTypes)]
+    [InlineData(AsSectionText + Collapsible + SectionEnd, "0.components.0.type", "(10,)")]
+    [InlineData(AsSectionText + OverflowMenu + SectionEnd, "0.components.0.type", "(10,)")]
+    [InlineData(AsSectionText + MenuActionItem + SectionEnd, "0.components.0.type", "(10,)")]
     [InlineData(AfterAButton + Collapsible + "]}", "0.components.1.type", RowTypes)]
     [InlineData(AfterAButton + OverflowMenu + "]}", "0.components.1.type", RowTypes)]
     [InlineData(AfterAButton + MenuActionItem + "]}", "0.components.1.type", RowTypes)]

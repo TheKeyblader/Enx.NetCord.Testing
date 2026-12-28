@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -140,6 +142,81 @@ public sealed class ModalComponentTypesTests
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(missing, "data", "components", "0", "type")).Code);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(missing, "data", "components", "1", "component", "type")).Code);
+    }
+
+    [Theory]
+    [Parity(CallbackRoute)]
+    [Parity("callback:9")]
+    [Parity("50035")]
+    [InlineData("5", "0", "MODEL_TYPE_CONVERT")]
+    [InlineData("""{"type":18,"label":"L","component":"x"}""", "0.component", "MODEL_TYPE_CONVERT")]
+    [InlineData("""{"type":"x"}""", "0.type", "NUMBER_TYPE_COERCE")]
+    [InlineData("""{"type":18,"label":"L","component":{"type":true}}""", "0.component.type", "NUMBER_TYPE_COERCE")]
+    public async Task SendRequest_ModalWithAnItemOrATypeThatCannotBeRead_Is50035AtIt(string components, string path, string code)
+    {
+        await using var discord = FakeDiscord.Create();
+
+        var (refused, result) = await RefuseAsync(discord, Modal(components), _ => Task.CompletedTask);
+
+        Assert.Equal(50035, refused.Error!.Code);
+        Assert.Equal(code, Assert.Single(FieldErrors(refused, ["data", "components", .. path.Split('.')])).Code);
+        Assert.Null(result.Modal);
+    }
+
+    /// <summary>
+    /// A legacy action row, which NetCord no longer writes, is shown and submitted; a type written as a string, a spelling the reader takes for any
+    /// integer, is the same modal.
+    /// </summary>
+    [Theory]
+    [Parity(CallbackRoute)]
+    [Parity("callback:9")]
+    [Parity("component:1")]
+    [Parity("component:4")]
+    [Parity("interaction:5")]
+    [InlineData(
+        """{"type":1,"components":[{"type":4,"custom_id":"name","style":1,"label":"Name"}]}""",
+        """{"type":1,"id":1,"components":[{"type":4,"id":2,"custom_id":"name","value":"Alice"}]}"""
+    )]
+    [InlineData(
+        """{"type":"1","components":[{"type":"4","custom_id":"name","style":1,"label":"Name"}]}""",
+        """{"type":1,"id":1,"components":[{"type":4,"id":2,"custom_id":"name","value":"Alice"}]}"""
+    )]
+    [InlineData(
+        """{"type":"18","label":"Name","component":{"type":"4","custom_id":"name","style":1}}""",
+        """{"type":18,"id":1,"component":{"type":4,"id":2,"custom_id":"name","value":"Alice"}}"""
+    )]
+    public async Task SendRequest_ModalWithALegacyRowOrAStringType_IsShownAndSubmitted(string component, string submitted)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var opened = await discord
+            .Interactions.SlashCommand("form", guild.Member("alice"), general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var content = new StringContent(Modal(component), Encoding.UTF8, "application/json");
+                    await rest.SendRequestAsync(
+                        HttpMethod.Post,
+                        content,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
+        Assert.NotNull(opened.Modal);
+        Assert.Empty(opened.RejectedCallbacks);
+
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.ModalSubmit(opened).WithText("name", "Alice"),
+            InteractionDelivery.Direct
+        );
+        using var document = JsonDocument.Parse(payload);
+        var answered = Assert.Single(document.RootElement.GetProperty("data").GetProperty("components").EnumerateArray().ToList());
+        Assert.Equal(submitted, answered.GetRawText());
     }
 
     [Fact]

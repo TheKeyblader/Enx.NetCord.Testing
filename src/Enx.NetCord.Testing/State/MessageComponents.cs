@@ -272,7 +272,7 @@ internal static class MessageComponents
 
     /// <summary>
     /// Normalizes a component array as Discord answers it: an <c>id</c> for every component (document order, skipping the IDs already used),
-    /// and the default <c>min_values</c> and <c>max_values</c> of a select menu. Every other property is kept as sent.
+    /// its <c>type</c> as an integer, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Every other property is kept as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
     /// <param name="keepAllFields">
@@ -347,14 +347,16 @@ internal static class MessageComponents
         }
     }
 
-    /// <summary>Reads the <c>type</c> of a component object.</summary>
+    /// <summary>
+    /// Reads the <c>type</c> of a component object: an integer, or the numeric string the form validation also accepts, which
+    /// <see cref="Normalize"/> writes as an integer.
+    /// </summary>
     /// <param name="component">The element.</param>
     /// <returns>The type, or <see langword="null"/> when the element is not a component object.</returns>
     internal static int? TypeOf(JsonElement component) =>
         component.ValueKind == JsonValueKind.Object
         && component.TryGetProperty("type", out var type)
-        && type.ValueKind == JsonValueKind.Number
-        && type.TryGetInt32(out var value)
+        && TryCoerceInteger(type, out var value)
             ? value
             : null;
 
@@ -522,6 +524,13 @@ internal static class MessageComponents
         {
             if ((property.NameEquals("id") && IdOf(element) is null) || (fields is not null && Array.IndexOf(fields, property.Name) < 0))
             {
+                continue;
+            }
+
+            // Phase 1 accepts a type sent as a string ("18"); Discord answers an integer, the only spelling NetCord reads.
+            if (property.NameEquals("type"))
+            {
+                writer.WriteNumber("type", type);
                 continue;
             }
 

@@ -33,8 +33,8 @@ internal static class ModalSubmissions
     /// Fills the modal a bot showed (its <c>components</c> as sent with the callback 9). Every field of the request must be a field of the modal
     /// of the same kind; a field the request leaves out keeps what the modal shows (pre-filled text, default options or values, unchecked) and
     /// must then not be required. Text lengths, numbers of values and options are checked as the client enforces them; ids are generated as
-    /// Discord does for a message (<see cref="MessageComponents.Normalize"/>). Labels, legacy action rows and text displays are answered; any
-    /// other component is left out.
+    /// Discord does for a message (<see cref="MessageComponents.Normalize"/>). Labels, legacy action rows and text displays are answered:
+    /// the callback 9 refuses a modal with any other component at its top level.
     /// </summary>
     /// <param name="modalCustomId">The modal custom ID.</param>
     /// <param name="modalComponents">The modal components, as the bot sent them.</param>

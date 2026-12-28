@@ -104,6 +104,36 @@ public sealed class InteractionComponentValidationTests
         Assert.Single(result.Response.Components);
     }
 
+    /// <summary>A type written as a string, a spelling the reader takes for any integer, is kept as the integer NetCord reads.</summary>
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:4")]
+    [Parity("component:1")]
+    [Parity("component:2")]
+    public async Task SendRequest_ChannelMessageWithTypesWrittenAsStrings_KeepsThemAsIntegers()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = Json(
+                        """{"type":4,"data":{"components":[{"type":"1","components":[{"type":"2","style":1,"label":"A","custom_id":"a"}]}]}}"""
+                    );
+                    await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
+
+        var row = Assert.IsType<ActionRow>(Assert.Single(result.Response!.Components));
+        var button = Assert.IsType<Button>(Assert.Single(row.Components));
+        Assert.Equal((1, 2, "a"), (row.Id, button.Id, button.CustomId));
+    }
+
     [Fact]
     [Parity(CallbackRoute)]
     [Parity("callback:4")]
