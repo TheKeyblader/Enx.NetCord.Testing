@@ -93,12 +93,14 @@ public sealed class VirtualTimeTests
             var started = Stopwatch.GetTimestamp();
             var last = started;
 
-            void Heard()
+            // From before the previous use of the clock to after this one: never less than the real silence between the two.
+            void Use(Action use)
             {
-                var now = Stopwatch.GetTimestamp();
-                var gap = Stopwatch.GetElapsedTime(last, now);
+                var before = Stopwatch.GetTimestamp();
+                use();
+                var gap = Stopwatch.GetElapsedTime(last);
                 silence = gap > silence ? gap : silence;
-                last = now;
+                last = before;
             }
 
             await Task.Run(() =>
@@ -106,13 +108,12 @@ public sealed class VirtualTimeTests
                 // As a tool that writes its journal: longer than the silence after which it is taken to wait, but never silent.
                 while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(500))
                 {
-                    _ = time.GetUtcNow();
-                    Heard();
+                    Use(() => time.GetUtcNow());
                     Thread.SpinWait(1_000);
                 }
             });
-            var expired = timeout.IsCancellationRequested;
-            Heard();
+            var expired = false;
+            Use(() => expired = timeout.IsCancellationRequested);
             return expired;
         }
 

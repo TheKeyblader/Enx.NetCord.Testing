@@ -498,10 +498,10 @@ internal sealed class ScriptedWorld
 /// Lets virtual time run while a task that waits on an <see cref="ObservedTimeProvider"/> completes. Unlike <see cref="DelayClock"/>, it is
 /// for a tool that reads on other threads, where timers that never end the run (heartbeats, timeouts of a wait for a frame) do not say when
 /// the tool waits. It goes by small steps, with a real pause between two, while the tool uses the clock, and straight to the next timer
-/// once the tool left the clock alone for <see cref="Quiet"/> of real time and <see cref="QuietTurns"/> turns: steps alone cost a tick of the system timer each, about 15.6 ms
-/// on Windows, so that seven virtual minutes outlasted the guard (MP-TEST-12). Given the <see cref="ScriptedWorld"/> of the test, it does
-/// not advance at all while a message of a scripted server is still to be handled, however late the thread that reads it, so that no
-/// virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
+/// once the tool left the clock alone for <see cref="Quiet"/> of real time and <see cref="QuietTurns"/> turns: steps alone cost a tick of
+/// the system timer each, about 15.6 ms on Windows, so that seven virtual minutes outlasted the guard (MP-TEST-12). Given the
+/// <see cref="ScriptedWorld"/> of the test, it does not advance at all while a message of a scripted server is still to be handled,
+/// however late the thread that reads it, so that no virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
 /// </summary>
 internal static class VirtualTimeTask
 {
