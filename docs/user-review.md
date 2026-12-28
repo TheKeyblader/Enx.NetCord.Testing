@@ -2464,7 +2464,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse** : résultats ci-dessous.
 - **Procédure** (G1, bot avec `MANAGE_ROLES` et `MANAGE_CHANNELS`) :
   1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ;
-  2. supprimer, donner puis retirer le rôle géré par REST ;
+  2. supprimer, donner puis retirer le rôle géré par REST ; le donner aussi au bot, qui l'a déjà (le fake refuse même quand rien ne changerait) ;
   3. `PUT /channels/$CH1/permissions/<id>` : rôle inexistant, utilisateur inexistant, puis non-membre ;
   4. `DELETE` d'un overwrite absent ;
   5. créer un salon dans une catégorie qui a un overwrite, sans `permission_overwrites`, puis modifier celui de la catégorie ;
