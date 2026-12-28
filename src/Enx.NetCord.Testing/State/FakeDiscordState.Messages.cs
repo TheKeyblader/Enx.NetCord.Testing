@@ -10,6 +10,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>The oldest a message may be to be bulk deleted: Discord refuses messages older than two weeks.</summary>
     internal static readonly TimeSpan BulkDeleteMaxAge = TimeSpan.FromDays(14);
 
+    /// <summary>The most stickers a message takes (<c>message.mdx</c>, Create Message), shared by the route and the seed.</summary>
+    internal const int MaxMessageStickers = 3;
+
     private const int CrosspostedFlag = 1 << 0;
     private const int SuppressEmbedsFlag = 1 << 2;
 
@@ -146,7 +149,7 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            var stickerResult = ResolveMessageStickers(channel, input.StickerIds);
+            var stickerResult = ResolveMessageStickers(channel, input.StickerIds, caller == StateCaller.Bot || author.Id == _botId);
             if (!stickerResult.TryGetValue(out var stickers))
             {
                 return stickerResult.Failure;
@@ -301,15 +304,20 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Resolves the <c>sticker_ids</c> of a message being created, under the lock, to the values the message keeps, in the order sent and as
-    /// sent (a repeated ID stays repeated). A message takes the stickers of the guild of its channel that are available; any other ID (unknown,
-    /// of another guild, unavailable, or any sticker in a private channel, which has no guild) is <see cref="StateFailureKind.InvalidStickerSent"/>.
+    /// sent (a repeated ID stays repeated). A message takes available stickers of the fake; with <paramref name="ownGuildOnly"/> (a message of
+    /// the bot), only those of the guild of its channel, so none in a private channel, which has no guild. Any other ID is
+    /// <see cref="StateFailureKind.InvalidStickerSent"/>.
     /// </summary>
-    private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(ChannelEntity channel, IReadOnlyList<ulong>? stickerIds)
+    private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(
+        ChannelEntity channel,
+        IReadOnlyList<ulong>? stickerIds,
+        bool ownGuildOnly
+    )
     {
         var stickers = ImmutableArray.CreateBuilder<MessageStickerValue>(stickerIds?.Count ?? 0);
         foreach (var id in stickerIds ?? [])
         {
-            if (!_stickers.TryGetValue(id, out var sticker) || sticker.GuildId != channel.GuildId || !sticker.Available)
+            if (!_stickers.TryGetValue(id, out var sticker) || !sticker.Available || (ownGuildOnly && sticker.GuildId != channel.GuildId))
             {
                 return new StateFailure(StateFailureKind.InvalidStickerSent, id);
             }

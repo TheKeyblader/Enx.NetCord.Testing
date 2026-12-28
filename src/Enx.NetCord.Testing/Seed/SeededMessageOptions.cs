@@ -39,4 +39,12 @@ public sealed class SeededMessageOptions
     /// even once the replied-to message is deleted, unless the edit sends its own allowed mentions.
     /// </remarks>
     public bool MentionRepliedUser { get; init; } = true;
+
+    /// <summary>Gets the IDs of the stickers of the message, three at most; <see langword="null"/> or empty for none.</summary>
+    /// <remarks>
+    /// Available stickers of this fake, read once when the message is seeded; their order is kept. A message of the bot takes
+    /// only those of the guild of its channel, as through REST; another author sends any of them, in a private channel too.
+    /// The message keeps their name and format as they are when it is seeded.
+    /// </remarks>
+    public IEnumerable<ulong>? StickerIds { get; init; }
 }
