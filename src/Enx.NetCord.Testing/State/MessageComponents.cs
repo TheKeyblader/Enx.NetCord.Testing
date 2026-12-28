@@ -102,6 +102,9 @@ internal static class MessageComponents
         "accent_color",
     ];
 
+    // The boolean fields of a component: the same name is a boolean in every type that has it.
+    private static readonly string[] BooleanFields = ["disabled", "required", "default", "spoiler", "divider"];
+
     // The fields Discord answers for the components of a message (the *ComponentResponse schemas of the spec): it rebuilds the components it
     // receives, so a field it does not know is not echoed (NetCord sends, for instance, a stray "ComponentType" on its entity menus). The
     // thumbnail "size" is a request field the response schema does not have, and a file's "name" and "size" are given by the API (reference.mdx).
@@ -285,9 +288,11 @@ internal static class MessageComponents
     /// <summary>
     /// Normalizes a component array as Discord answers it: an <c>id</c> for every component (document order, skipping the IDs already used),
     /// its <c>type</c>, <c>id</c>, <c>style</c>, <c>min_values</c>, <c>max_values</c> and other integers as integers, whatever the spelling the form
-    /// validation accepted, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Also rewritten: the <c>spoiler</c> and
-    /// <c>divider</c> booleans, the <c>channel_types</c> of a channel select, the media items and the fields a Components V2 type must have. Every
-    /// other property that is kept, <c>disabled</c> and the <c>default</c> of an option included, is written as sent.
+    /// validation accepted, its booleans (<c>disabled</c>, <c>spoiler</c>, <c>divider</c>, <c>required</c>, the <c>default</c> of an option or a
+    /// checkbox) as booleans likewise, and the default <c>min_values</c> and <c>max_values</c> of a select menu that leaves them out or sends
+    /// <see langword="null"/>. A <see langword="null"/> <c>disabled</c> or option <c>default</c>, which no response schema allows, is left out. Also
+    /// rewritten: the <c>channel_types</c> of a channel select, the media items and the fields a Components V2 type must have. Every other property
+    /// that is kept is written as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
     /// <param name="keepAllFields">
@@ -589,13 +594,31 @@ internal static class MessageComponents
                 continue;
             }
 
-            // A null the response schema does not allow (a separator's spacing) is the field left out: its default is written below.
+            // A null the response schema does not allow (a separator's spacing, a select menu's bounds, disabled) is the field left out: its
+            // default, when the response must have one, is written below.
             if (
                 property.Value.ValueKind == JsonValueKind.Null
-                && defaults is not null
-                && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null")
+                && (
+                    defaults is not null && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null")
+                    || IsSelect(type) && property.Name is "min_values" or "max_values"
+                    || property.NameEquals("disabled")
+                )
             )
             {
+                continue;
+            }
+
+            // The spellings phase 1 accepts for a boolean (1, "true") are written as the real value, the only one NetCord reads (PAR-INT-08).
+            if (Array.IndexOf(BooleanFields, property.Name) >= 0 && TryCoerceBoolean(property.Value, out var flag))
+            {
+                writer.WriteBoolean(property.Name, flag);
+                continue;
+            }
+
+            if (property.NameEquals("options") && property.Value.ValueKind == JsonValueKind.Array)
+            {
+                writer.WritePropertyName("options");
+                WriteOptions(writer, property.Value);
                 continue;
             }
 
@@ -623,17 +646,6 @@ internal static class MessageComponents
                 }
 
                 writer.WriteEndArray();
-                continue;
-            }
-
-            // The spellings phase 1 accepts for a boolean (1, "true") are written as the real value, as Discord answers them.
-            if (
-                type is Thumbnail or File or Separator or Container
-                && property.Name is "spoiler" or "divider"
-                && TryCoerceBoolean(property.Value, out var flag)
-            )
-            {
-                writer.WriteBoolean(property.Name, flag);
                 continue;
             }
 
@@ -676,18 +688,51 @@ internal static class MessageComponents
 
         if (IsSelect(type))
         {
-            if (!element.TryGetProperty("min_values", out _))
+            if (!IsSent("min_values"))
             {
                 writer.WriteNumber("min_values", 1);
             }
 
-            if (!element.TryGetProperty("max_values", out _))
+            if (!IsSent("max_values"))
             {
                 writer.WriteNumber("max_values", 1);
             }
         }
 
         writer.WriteEndObject();
+
+        bool IsSent(string name) => element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+    }
+
+    // The options of a string select, a radio group or a checkbox group: their default as a boolean, left out when null, the rest as sent.
+    private static void WriteOptions(Utf8JsonWriter writer, JsonElement options)
+    {
+        writer.WriteStartArray();
+        foreach (var option in options.EnumerateArray())
+        {
+            if (option.ValueKind != JsonValueKind.Object)
+            {
+                option.WriteTo(writer);
+                continue;
+            }
+
+            writer.WriteStartObject();
+            foreach (var property in option.EnumerateObject())
+            {
+                if (!property.NameEquals("default"))
+                {
+                    property.WriteTo(writer);
+                }
+                else if (TryCoerceBoolean(property.Value, out var isDefault))
+                {
+                    writer.WriteBoolean("default", isDefault);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     /// <summary>Whether a component array holds a component that carries an unfurled media item (thumbnail, media gallery, file).</summary>
