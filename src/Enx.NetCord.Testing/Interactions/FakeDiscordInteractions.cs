@@ -57,7 +57,9 @@ public sealed class FakeDiscordInteractions
     /// </para>
     /// <para>
     /// Until application commands are registered in the fake, every command is accepted as is, and its <c>data.id</c> is allocated at first use
-    /// and then stays the same for the same name.
+    /// and then stays the same for the same name. Where some are registered, the request must match one the user sees: in a guild, one that neither
+    /// its <c>default_member_permissions</c> nor the permissions set by <see cref="SeededGuild.SetCommandPermissions"/> hide from them (the owner
+    /// and the administrators see every command) and, for an age-restricted command, in an age-restricted channel.
     /// </para>
     /// </remarks>
     /// <param name="name">The command name, or <c>"command subcommand"</c>, or <c>"command group subcommand"</c>.</param>

@@ -2206,8 +2206,8 @@ guilde sans le bot, rien n'est dispatché).
 **Ce que l'état ne fait pas** : retirer un overwrite quand son rôle ou son salon est supprimé, ou quand son utilisateur
 quitte la guilde (non documenté ; l'overwrite reste et se relit par `GET`) ; retirer les permissions quand
 l'installation de l'application finit au départ du bot (elles restent au registre et se relisent à l'installation
-suivante : « Application installée sans utilisateur bot ») ; masquer une commande à un invocateur (M2-11B, qui lira ces overwrites
-et ignorera celui dont la cible n'existe plus).
+suivante : « Application installée sans utilisateur bot »). Leur effet sur l'invocateur d'une commande est décrit dans
+[`interactions.md`](interactions.md), « Visibilité pour l'invocateur » (un overwrite dont la cible n'existe plus est sans effet).
 
 | Règle | Statut | Point |
 | --- | --- | --- |

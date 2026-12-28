@@ -1304,7 +1304,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** :
   - **Globale inutilisable** : une commande globale enregistrée mais inutilisable dans le salon (ses `contexts` n'admettent pas `GUILD` (0) en guilde ou `BOT_DM` (1) en DM, ou `dm_permission: false` en DM) est **refusée** avec un message explicite (`InvalidOperationException`), au lieu d'être traitée comme absente.
   - **`contexts` absent** vaut `[0, 1, 2]`. Les deux champs sont appliqués ensemble ; c'est une hypothèse, car les docs donnent `contexts` comme remplaçant de `dm_permission` sans dire comment ils se combinent.
-  - **Pas encore appliqués** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : il faut tout l'algorithme d'overwrites, une version partielle serait fausse dès qu'un overwrite existe), `integration_types` (M2-13), `file_types` (filtre côté client).
+  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). Pas appliqués : `USE_APPLICATION_COMMANDS` (M2-11C), `file_types` (filtre côté client).
 - **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
 - **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
 - **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-19, telle que livrée (globale inutilisable refusée, `contexts` absent = `[0, 1, 2]`, les deux champs appliqués ensemble, le reste reporté à M2-11B et M2-13). Reste l'observation ; le point se ferme avec elle.
@@ -2527,6 +2527,65 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Relever le statut, l'arbre `errors`, puis l'`emoji` rendu par `GET`.
 - **Résultat attendu (fake)** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 ⇒ 200, `name` `""` (à surveiller : Discord pourrait répondre 400 `50035`) ; 4 ⇒ 400 `50035` ; 5 ⇒ `animated: true` ; 6 ⇒ ancien nom.
 - **Si différent** : `ComponentValidation.ReadEmoji`, `MessageComponents` et leurs tests.
+- **Réponse** : _(à remplir)_
+
+### UR-197 — Commandes `nsfw` : administrateur, group DM et DM entre utilisateurs (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11B (`d97ce4b`)
+- **Concerne** : `interaction:2/chat_input`, `interaction:2/user`, `interaction:2/message` ; `CommandVisibilityTests` ; « Hypothèses » d'[`interactions.md`](technical/interactions.md)
+- **Hypothèse** : en guilde, une commande `nsfw` exige un salon `nsfw`, même pour un administrateur ; elle est admise dans un group DM et dans un DM entre deux utilisateurs.
+- **Procédure** : enregistrer une commande globale `nsfw`, ouverte aux deux installations et aux trois contextes. Activer dans le client l'accès aux commandes réservées aux adultes, puis chercher la commande dans le sélecteur : 1. en administrateur, dans un salon ordinaire ; 2. dans un salon `nsfw` ; 3. dans un group DM ; 4. dans un DM entre deux utilisateurs.
+- **Résultat attendu** : 1 absente ; 2, 3 et 4 présente.
+- **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et ses tests.
+- **Réponse** : _(à remplir)_
+
+### UR-198 — Permissions de commandes : installation, homonymes, timeout (`test-manuel`, complète UR-102)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11B (`d97ce4b`)
+- **Concerne** : `interaction:2/*`, `interaction:4`, `services:application-commands` ; `CommandVisibilityTests`
+- **Hypothèse** : `default_member_permissions` vaut aussi dans une guilde où l'application n'est pas installée ; une installation par l'utilisateur ne contourne pas un refus de la guilde ; une commande de guilde cachée ne laisse pas voir la globale de même nom ; un membre en timeout garde les commandes sans permission requise.
+- **Procédure**, avec un membre ordinaire qui a installé l'application ; relever si le sélecteur propose la commande :
+  1. commande globale `default_member_permissions: "0"`, dans une guilde sans l'application ;
+  2. commande refusée à `@everyone` (Paramètres du serveur > Intégrations), dans une guilde qui a l'application ;
+  3. commande de guilde à `"0"`, de même nom qu'une globale ouverte à tous ;
+  4. commande sans permission requise, pendant un timeout.
+- **Résultat attendu** : 1, 2 et 3 absente ; 4 présente.
+- **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et ses tests.
+- **Réponse** : _(à remplir)_
+
+### UR-199 — Éphémère forcé d'une application installée par l'utilisateur (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-13E (`d93eacf`)
+- **Concerne** : `rule:ephemeral`, `callback:4`, `callback:5` ; `ForcedEphemeralTests`
+- **Hypothèse** : dans une guilde sans l'application, la réponse et les followups sont éphémères si l'invocateur n'a pas `USE_EXTERNAL_APPS` ou `SEND_MESSAGES`, sans erreur ; pour un composant, c'est celui qui clique qui est jugé ; le jugement est figé à la création de l'interaction ; un membre en timeout est concerné.
+- **Procédure** (guilde sans l'application, le bot répond sans drapeau éphémère) ; relever `flags` du message, ou l'erreur :
+  1. invocateur sans `SEND_MESSAGES` ;
+  2. invocateur en timeout ;
+  3. un membre sans `USE_EXTERNAL_APPS` clique sur un bouton d'un message public de l'application, qui répond par un message ;
+  4. rendre `USE_EXTERNAL_APPS` à l'invocateur entre la réponse et un followup.
+- **Résultat attendu** : drapeau 64 dans les quatre cas.
+- **Si différent** : règle d'éphémère forcé de l'état, `ForcedEphemeralTests`.
+- **Réponse** : _(à remplir)_
+
+### UR-200 — Permissions des réactions et des webhooks : cas limites (`test-manuel`, complète UR-077 et UR-192)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-05D (`f42e604`) ; ADR 0019
+- **Concerne** : routes de réactions, `/channels/{channel_id}/webhooks`, `/webhooks/{webhook_id}` ; `50013`, `50001`, `10014`, `50024` ; `ReactionPermissionTests`
+- **Hypothèse** : une réaction nouvelle avec un emoji externe exige `USE_EXTERNAL_EMOJIS`, une réaction rejointe ne l'exige pas ; un emoji réservé à des rôles est inconnu (`10014`) pour qui n'en a aucun, administrateur compris, et ouvert à tous si `@everyone` est dans la liste (la doc dit seulement « roles allowed to use this emoji ») ; `MANAGE_WEBHOOKS` est jugée avant le type du salon.
+- **Procédure** : bot sans `ADMINISTRATOR` (sauf en 5), sur le message d'un membre.
+  1. Sans `READ_MESSAGE_HISTORY` : `PUT` d'une réaction sur un message inexistant.
+  2. Sans `ADD_REACTIONS` : `PUT` d'un nouvel emoji, puis d'un emoji déjà posé.
+  3. Sans `USE_EXTERNAL_EMOJIS` : les deux mêmes essais, avec l'emoji d'une autre guilde du bot.
+  4. Sans `MANAGE_MESSAGES` : `DELETE …/reactions/{emoji}/{ID du bot}`.
+  5. Bot administrateur, emoji réservé à un rôle qu'il n'a pas : `PUT` ; puis de même avec `@everyone` dans la liste.
+  6. Sans `MANAGE_WEBHOOKS` : `POST /channels/<catégorie>/webhooks`.
+  7. Sans `VIEW_CHANNEL` sur le salon d'un webhook créé par le bot : `GET`, puis `PATCH /webhooks/{webhook_id}`.
+- **Résultat attendu (fake)** : 1 ⇒ 403 `50013` ; 2 et 3 ⇒ 403 `50013`, puis 204 ; 4 ⇒ 403 `50013` ; 5 ⇒ 400 `10014`, puis 204 ; 6 ⇒ 403 `50013`, avant `50024` ; 7 ⇒ à relever (le changelog du 2022 exige `VIEW_CHANNEL` : 403 attendu de Discord).
+- **Si différent** : `FakeDiscordState.Reactions.cs`, `FakeDiscordState.Webhooks.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
 ## Traités

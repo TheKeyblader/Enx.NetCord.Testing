@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -32,6 +33,9 @@ internal sealed partial class FakeDiscordState
     // The flags a callback message may set (receiving-and-responding.mdx:299): SUPPRESS_EMBEDS, EPHEMERAL, SUPPRESS_NOTIFICATIONS,
     // IS_VOICE_MESSAGE, IS_COMPONENTS_V2. The others are dropped, as for a channel message.
     private const int CallbackMessageFlags = (1 << 2) | (1 << 6) | (1 << 12) | (1 << 13) | (1 << 15);
+
+    /// <summary>What the invoking user needs for a public response of an application that is not installed in the guild (M2-13E).</summary>
+    private const ulong PublicExternalResponsePermissions = (ulong)(Permissions.UseExternalApplications | Permissions.SendMessages);
 
     private readonly Dictionary<ulong, InteractionEntity> _interactions = [];
 
@@ -91,6 +95,7 @@ internal sealed partial class FakeDiscordState
                 input.IsAutocomplete,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
@@ -156,6 +161,7 @@ internal sealed partial class FakeDiscordState
                 false,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
@@ -244,6 +250,7 @@ internal sealed partial class FakeDiscordState
                 false,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
@@ -378,6 +385,7 @@ internal sealed partial class FakeDiscordState
         {
             Context = draft.Place.Context,
             Owners = draft.Place.Owners,
+            ForcesEphemeral = ForcesEphemeralUnderLock(channel, guild, draft.Member),
             TargetId = draft.TargetId,
             SourceMessageId = draft.SourceMessage?.Message.Id,
             CustomId = draft.CustomId,
@@ -415,6 +423,22 @@ internal sealed partial class FakeDiscordState
         Publish(new InteractionCreated(NextChangeNumber(), creation));
         return creation;
     }
+
+    /// <summary>
+    /// Whether the responses to an interaction are ephemeral for want of a permission of the invoking user (M2-13E): in a guild where the
+    /// application is not installed, they need <c>USE_EXTERNAL_APPS</c> (<c>permissions.mdx</c>) and <c>SEND_MESSAGES</c>
+    /// (<c>application.mdx</c>, « User Context ») for a public one. The installation is the guild's, not the keys the command wrote: an
+    /// installed application is never concerned. Call only under the lock.
+    /// </summary>
+    private bool ForcesEphemeralUnderLock(ChannelEntity channel, GuildEntity? guild, MemberEntity? member) =>
+        guild is not null
+        && member is not null
+        && GuildInstallationUnderLock(channel) is null
+        && (EffectivePermissionsUnderLock(guild, channel, member) & PublicExternalResponsePermissions) != PublicExternalResponsePermissions;
+
+    /// <summary>The flags of a message created in response to an interaction: those of the body it may set, and <c>EPHEMERAL</c> when it is forced.</summary>
+    private static int ResponseFlags(InteractionSnapshot interaction, int? requested) =>
+        ((requested ?? 0) & CallbackMessageFlags) | (interaction.ForcesEphemeral ? EphemeralFlag : 0);
 
     /// <summary>
     /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
@@ -833,8 +857,8 @@ internal sealed partial class FakeDiscordState
         var deferred = input.Type == InteractionCallbackKind.DeferredChannelMessageWithSource;
 
         // A defer only keeps EPHEMERAL and shows the loading state (receiving-and-responding.mdx:304); its content waits for @original.
-        var requested = data?.Flags ?? 0;
-        var flags = deferred ? LoadingFlag | (requested & EphemeralFlag) : requested & CallbackMessageFlags;
+        var requested = ResponseFlags(interaction.Snapshot, data?.Flags);
+        var flags = deferred ? LoadingFlag | (requested & EphemeralFlag) : requested;
         var ephemeral = (flags & EphemeralFlag) != 0;
 
         var id = ResolveNewId(null, now);

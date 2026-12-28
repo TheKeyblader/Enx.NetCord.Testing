@@ -230,6 +230,12 @@ internal sealed record InteractionSnapshot(
     internal required InteractionOwners Owners { get; init; }
 
     /// <summary>
+    /// Gets whether every message created in response is ephemeral, whatever its flags say (M2-13E): the application is not installed in the
+    /// guild and the invoking user may not post publicly with it. Fixed at creation, as <c>app_permissions</c> is.
+    /// </summary>
+    internal bool ForcesEphemeral { get; init; }
+
+    /// <summary>
     /// Gets the message holding the component of a component interaction, or of the component that opened a submitted modal (callbacks 6 and 7
     /// act on it), or <see langword="null"/>.
     /// </summary>
