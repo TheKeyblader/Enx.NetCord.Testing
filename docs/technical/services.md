@@ -135,7 +135,9 @@ pour un test du harnais : un nom que le service n'a pas enregistré est refusé,
 autrement (route REST : le service rend alors `NotFoundResult`) ; une commande enregistrée dans une guilde
 (`RegisterCommandsInGuild`) est *ad hoc* dans une autre guilde sans commande, où le stockage par défaut de
 NetCord (nom et type) la trouve encore ; une autocomplétion exige une option `autocomplete: true` (NetCord
-la pose pour un paramètre à `AutocompleteProviderType`).
+la pose pour un paramètre à `AutocompleteProviderType`) ; `DefaultGuildPermissions` et `Nsfw` d'un attribut de commande
+sont enregistrés avec elle et la cachent à un invocateur sans les permissions, ou dans un salon qui n'est pas `nsfw`
+(M2-11B, « Visibilité pour l'invocateur » : même exception, le service ne tourne pas).
 
 ## Routage et contextes
 
