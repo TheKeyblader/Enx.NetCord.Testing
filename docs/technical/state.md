@@ -569,9 +569,10 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
 | Famille de routes | Guilde absente | Guilde existante, bot non membre |
 | --- | --- | --- |
 | La guilde elle-même : `/guilds/{guild_id}`, `…/preview`, départ `DELETE /users/@me/guilds/{guild_id}` (profil `Hidden`) | 404 `10004` | 404 `10004` |
-| Sous-ressources : `/guilds/{guild_id}/…` (salons, membres, rôles, bans…) (profil `Denied`) | 404 `10004` | 403 `50001` |
+| Sous-ressources observées comme la guilde (profil `Hidden`) : `GET`, `PATCH` et `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search`, `GET …/roles` (UR-001, UR-019) | 404 `10004` | 404 `10004` |
+| Autres sous-ressources : `/guilds/{guild_id}/…` (salons, liste des membres, `members-search`, `members/@me`, `DELETE` d'un membre ou de son rôle, un rôle, création et modification de rôles, bans…) (profil `Denied`, non observées) | 404 `10004` | 403 `50001` |
 | Salon de guilde et ce qui en dépend (messages, réactions, pins, typing) | salon absent : 404 `10003` | 403 `50001` |
-| Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` (profil `Installation`) | 404 `10004` | application non installée : 403 `50001` ; installée sans le bot : accès, comme une guilde du bot |
+| Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` (profil `Installation`) | 403 `50001` (observé sur la liste, UR-001 ; extrapolé aux autres routes) | application non installée : 403 `50001` ; installée sans le bot : accès, comme une guilde du bot |
 | `GET /users/@me/guilds` | — | la guilde n'est pas listée |
 | DM et group DM | salon absent : 404 `10003` | salon sans le bot (`BotAbsent`) : 403 `50001` ; sinon aucun contrôle |
 | `GET /users/{user_id}` | — | aucun contrôle d'adhésion |
@@ -1203,8 +1204,9 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
 
 - **`ResolveMember(caller, guildId, userId)`** (`FakeDiscordState.Members.cs`) est la **seule** résolution
   d'une adhésion : toute opération de membre l'appelle sous le verrou, jamais `_members` directement. Ordre :
-  `GuildAccess` (profil `Denied`), puis `UnknownUser` si l'utilisateur n'existe pas dans le fake, sinon
-  `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
+  `GuildAccess` (profil passé par l'opération, `Denied` par défaut ; `Hidden` pour la lecture, la modification par
+  `…/members/{user_id}` et le don d'un rôle, voir le tableau de visibilité), puis `UnknownUser` si l'utilisateur
+  n'existe pas dans le fake, sinon `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
   (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
   `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), administrateur avec un
@@ -1212,7 +1214,8 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `guild.Member(botId)` sur une guilde qui a déjà le bot échoue donc comme toute double adhésion. Contrôle et
   écriture communs avec `CreateUserAndMember` : « Rôles, pseudo et timeout d'un membre ».
 - **`UpdateGuildMember(caller, UpdateMemberInput)`** sert `PATCH …/members/{user_id}` **et**
-  `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée. Tout est vérifié
+  `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée, avec
+  `CurrentMember = true`, qui garde le profil `Denied` à cette route (non observée). Tout est vérifié
   avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (`@everyone` est
   ignoré et les doublons écartés ; un rôle inconnu ou d'une autre guilde est ignoré pour l'appelant `Bot`, et
   `UnknownRole` pour `Fixture`, « Rôles, pseudo et timeout d'un membre ») ; le timeout, **seulement s'il est dans
@@ -1234,7 +1237,7 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   `ChangeMemberRole`) : `ResolveRole` (accès, puis `UnknownRole` pour un rôle inconnu ou d'une autre guilde),
   `@everyone` ⇒ `UnknownRole`, puis `ResolveMember` (observé pour le `PUT`, UR-019) ; idempotents (le membre a déjà
   le rôle, ou ne l'a pas : `false`, aucun fait) ; sinon un `MemberUpdated`.
-- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Denied`) puis
+- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Hidden`) puis
   `UserBanned` ; « déjà membre » n'est pas lu, le handler répondant `50025` avant (UR-019).
 - **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
   membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
@@ -1247,7 +1250,8 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   s'applique dès le commit ; les routes à jeton ne changent pas ; une nouvelle interaction dans la guilde est
   refusée à l'exécution.
 - Listes : `ListGuildMembersPage` par ID d'utilisateur croissant après `after` ; `SearchGuildMembers` par
-  préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembersPage` (route hors spec que NetCord
+  préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembers` a le profil `Hidden`, les deux autres
+  listes le profil `Denied` ; `SearchGuildMembersPage` (route hors spec que NetCord
   appelle) par `(joined_at en millisecondes, user_id)` décroissant, curseur `After`/`Before`.
   `MaxMemberTimeoutDays` = 28.
 
@@ -1320,20 +1324,21 @@ retrait d'un autre membre n'y touche pas.
 ```csharp
 /// <summary>
 /// The guild's application commands: what counts is the application's installation, not the bot's membership (ADR 0004, amendment 04L, § 2).
-/// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>).
+/// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>), and so does a guild that
+/// does not exist (observed, UR-001).
 /// </summary>
 Installation,
 ```
 
 | Profil `Installation`, appelant `Bot` | Résultat |
 | --- | --- |
-| guilde absente | `UnknownGuild` (404 `10004`) |
+| guilde absente | `MissingAccess` (403 `50001`, observé sur la liste des commandes : UR-001) |
 | guilde non installée | `MissingAccess` (403 `50001`, observé : UR-001) |
 | guilde installée, avec ou sans le bot | la guilde |
 
 `ResolveGuild` teste donc `profile == Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId)` ; `Fixture`
-n'est pas contrôlé. Un seul profil sert la famille des commandes de guilde : une règle qui lui est propre (réponse
-d'une guilde absente, PAR-ERR-02A) se pose sur `Installation`. Huit des neuf routes
+n'est pas contrôlé, et une guilde absente lui reste `UnknownGuild`. Un seul profil sert la famille des commandes de
+guilde : la réponse d'une guilde absente, propre à cette famille, se pose sur `Installation`. Huit des neuf routes
 `/applications/{application_id}/guilds/{guild_id}/commands…` passent par `CheckCommandScope` (directement, par
 `ResolveCommand` ou par `ResolvePermissionTarget`) : la règle est dans l'état seul, les handlers et les validateurs de
 `Rest/Routes/Commands/` n'en savent rien, et l'ordre est « forme, puis accès » (E5 de
@@ -1380,8 +1385,10 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
 « sorted by id » ; sens du départage : hypothèse). Le fake ne calcule aucune hiérarchie ni aucun droit
 (M4-REST-05) : quand il le fera, c'est cet ordre `(position, puis ID inversé)` qu'il devra suivre.
 
-- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil `Denied`), puis `UnknownRole` si le rôle
+- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil passé par l'opération, `Denied` par défaut ;
+  `Hidden` pour le don d'un rôle à un membre), puis `UnknownRole` si le rôle
   n'existe pas **ou** appartient à une autre guilde. Toute opération de rôle y passe sous le verrou.
+  `ListGuildRoles` a le profil `Hidden` (observé, UR-001).
 - **`CreateRole(caller, CreateRoleInput)`** : accès ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
   `@everyone` compris) sinon `MaxGuildRoles`, donc un refus ne consomme pas le générateur d'IDs ; puis l'ID, la
   position, l'entité, et `RoleCreated`. Position : celle donnée ; sinon **1** pour le bot (route REST), sans
@@ -2696,8 +2703,10 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
-| sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
+| `GET`, `PATCH /guilds/{guild_id}` et `preview` d'une guilde sans le bot ⇒ 404 `10004` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | observé (sonde, 2026-12-10) ; preview d'une guilde découvrable non observée | UR-001 |
+| `GET`, `PATCH`, `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search` et `GET …/roles` d'une guilde sans le bot ⇒ 404 `10004` | observé (sonde, 2026-12-10) | UR-001, UR-019 |
+| salons et `GET …/channels` d'une guilde sans le bot ⇒ 403 `50001` ; les autres sous-ressources de même | salons et liste : observé ; le reste : hypothèse | UR-001 |
+| commandes d'une guilde où l'application n'est pas installée, ou inexistante ⇒ 403 `50001` | observé sur la liste (sonde, 2026-12-10) ; autres routes extrapolées | UR-001 |
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
 | ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |

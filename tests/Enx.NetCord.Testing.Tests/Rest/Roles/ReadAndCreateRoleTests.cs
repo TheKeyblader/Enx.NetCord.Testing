@@ -58,17 +58,33 @@ public sealed class ReadAndCreateRoleTests
     [Fact]
     [Parity("GET /guilds/{guild_id}/roles")]
     [Parity("10004")]
-    [Parity("50001")]
-    public async Task GetGuildRolesAsync_UnknownGuildAndGuildWithoutTheBot_Return10004And50001()
+    public async Task GetGuildRolesAsync_UnknownGuildAndGuildWithoutTheBot_Return10004()
     {
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(424242, cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(elsewhere.Id, cancellationToken: Ct));
+        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRolesAsync(elsewhere.Id, cancellationToken: Ct));
 
+        // Observed (UR-001, step 2): the guild without the bot is unknown to this route.
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/roles/{role_id}")]
+    [Parity("50001")]
+    public async Task GetGuildRoleAsync_GuildWithoutTheBot_Returns50001()
+    {
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        var role = elsewhere.Role("Role");
+        using var rest = discord.CreateRestClient();
+
+        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRoleAsync(elsewhere.Id, role, cancellationToken: Ct));
+
+        // Not observed: a single role keeps the answer of a sub-resource (UR-001).
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
     }
 

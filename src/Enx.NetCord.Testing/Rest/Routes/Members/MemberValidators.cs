@@ -179,7 +179,9 @@ internal static class MemberValidators
             }
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new UpdateMemberInput(guildId, request.Caller.UserId, nick, Avatar: avatar, Banner: banner))
+                ? RestValidation.Valid(
+                    new UpdateMemberInput(guildId, request.Caller.UserId, nick, Avatar: avatar, Banner: banner, CurrentMember: true)
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }

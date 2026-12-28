@@ -273,15 +273,15 @@ public sealed class SeedMemberOptionsTests
     }
 
     [Fact]
-    public async Task Member_GuildWithoutTheBotWithOptions_IsAcceptedAndRestStillReturns50001()
+    public async Task Member_GuildWithoutTheBotWithOptions_IsAcceptedAndRestStillHidesTheGuild()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Elsewhere", withBot: false);
         var carol = guild.Member("carol", options: new() { Nickname = "C", TimedOutFor = TimeSpan.FromMinutes(1) });
         using var rest = discord.CreateRestClient();
 
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, carol, cancellationToken: Ct));
+        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, carol, cancellationToken: Ct));
 
-        AssertError(denied, HttpStatusCode.Forbidden, 50001);
+        AssertError(hidden, HttpStatusCode.NotFound, 10004);
     }
 }

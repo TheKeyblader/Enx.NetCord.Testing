@@ -7,20 +7,22 @@ namespace Enx.NetCord.Testing.State;
 internal enum GuildAccessProfile
 {
     /// <summary>
-    /// The guild itself (<c>/guilds/{guild_id}</c>): the bot cannot tell it from a guild that does not exist
+    /// The guild itself (<c>/guilds/{guild_id}</c>) and the sub-resources observed to answer like it (UR-001, UR-019: reading, updating,
+    /// adding and searching members, giving a member a role, listing roles): the bot cannot tell the guild from one that does not exist
     /// (<see cref="StateFailureKind.UnknownGuild"/>, 404 <c>10004</c>).
     /// </summary>
     Hidden,
 
     /// <summary>
-    /// Anything under the guild (channels, members, roles…): the resource exists but access is missing
+    /// Anything else under the guild (channels, the member list, bans…): the resource exists but access is missing
     /// (<see cref="StateFailureKind.MissingAccess"/>, 403 <c>50001</c>).
     /// </summary>
     Denied,
 
     /// <summary>
     /// The guild's application commands: what counts is the application's installation, not the bot's membership (ADR 0004, amendment 04L, § 2).
-    /// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>).
+    /// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>), and so does a guild that
+    /// does not exist (observed, UR-001).
     /// </summary>
     Installation,
 }
@@ -52,7 +54,13 @@ internal sealed class GuildAccess(
         Validate(caller);
         if (!guilds.TryGetValue(guildId, out var guild))
         {
-            return new StateFailure(StateFailureKind.UnknownGuild, guildId);
+            // The command routes do not tell an unknown guild from one the application is not installed in (observed, UR-001).
+            return new StateFailure(
+                caller == StateCaller.Bot && profile == GuildAccessProfile.Installation
+                    ? StateFailureKind.MissingAccess
+                    : StateFailureKind.UnknownGuild,
+                guildId
+            );
         }
 
         if (

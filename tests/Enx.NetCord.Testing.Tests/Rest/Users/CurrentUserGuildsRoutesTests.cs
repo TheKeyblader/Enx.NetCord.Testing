@@ -394,10 +394,13 @@ public sealed class CurrentUserGuildsRoutesTests
             rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hi" }, cancellationToken: Ct)
         );
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (message.StatusCode, message.Error!.Code));
-        var members = await Assert.ThrowsAsync<RestException>(() =>
+        // Reading a member hides the guild like the guild itself (observed, UR-001); the member list, not observed, does not.
+        var member = await Assert.ThrowsAsync<RestException>(() =>
             rest.GetGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)
         );
-        Assert.Equal(50001, members.Error!.Code);
+        Assert.Equal((HttpStatusCode.NotFound, 10004), (member.StatusCode, member.Error!.Code));
+        var members = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUsersAsync(guild.Id).ToListAsync(Ct).AsTask());
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (members.StatusCode, members.Error!.Code));
     }
 
     [Fact]

@@ -147,8 +147,8 @@ public sealed class CommandPermissionsRouteTests
 
     [Fact]
     [Parity(GetRoute)]
-    [Parity("10004")]
-    public async Task GetApplicationCommandGuildPermissionsAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task GetApplicationCommandGuildPermissionsAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -157,7 +157,8 @@ public sealed class CommandPermissionsRouteTests
             rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, 424242, 424243, cancellationToken: Ct)
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        // Extrapolated from the command listing (UR-001).
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
 
     [Fact]
@@ -223,8 +224,8 @@ public sealed class CommandPermissionsRouteTests
 
     [Fact]
     [Parity(ListRoute)]
-    [Parity("10004")]
-    public async Task GetApplicationCommandsGuildPermissionsAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task GetApplicationCommandsGuildPermissionsAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -233,7 +234,7 @@ public sealed class CommandPermissionsRouteTests
             rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
 
     [Fact]

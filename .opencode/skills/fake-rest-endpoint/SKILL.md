@@ -627,9 +627,10 @@ les `50035`/`50109`/`50006` du corps). Description :
 [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Ordre des refus ».
 
 - **Déclarer** : `RouteBinding.Of(key, handler, validator, scope: RouteScope.Channel())` ou `scope:
-  RouteScope.Guild(GuildAccessProfile.Hidden | Denied)` (`Hidden` pour `/guilds/{guild_id}` et `…/preview`,
-  `Denied` pour le reste ; tableau de l'amendement 04B de l'ADR 0004). Le nom du paramètre doit être dans le
-  template. Une route à jeton, une commande d'application ou `/users/…` **n'a pas** de portée. Les routes des
+  RouteScope.Guild(GuildAccessProfile.Hidden | Denied)` (`Hidden` pour `/guilds/{guild_id}`, `…/preview` et les
+  sous-ressources **observées** comme elles, `Denied` pour le reste ; le profil est **propre à chaque opération**,
+  pas à la famille de routes : tableau de [`state.md`](../../../docs/technical/state.md), `GuildAccess`). Le nom du
+  paramètre doit être dans le template. Une route à jeton, une commande d'application ou `/users/…` **n'a pas** de portée. Les routes des
   deux préfixes non encore migrées figurent dans `NotYetScoped`
   (`Architecture/RouteScopeArchitectureTests`) : **retirer la clé** dans le commit qui déclare la portée.
 - **Query** : `queryReader:` sur la liaison (`object ReadWindow(FakeRestRequest request, FormErrors errors)`)
@@ -667,8 +668,11 @@ les `50035`/`50109`/`50006` du corps). Description :
 
 ### Visibilité et isolation (amendement 04B de l'ADR 0004)
 
+- Une règle de visibilité observée sur **une** route ne s'étend pas à ses voisines (`PUT` d'un rôle de membre ⇒
+  `10004`, son `DELETE`, non observé, ⇒ `50001`) : l'opération passe son profil à `ResolveMember`/`ResolveRole`
+  (défaut `Denied`). Tester le `50001` sur une sous-ressource non observée (salons, liste des membres).
 - Ce qui juge l'**installation** de l'application plutôt que l'adhésion du bot passe
-  `GuildAccessProfile.Installation` (commandes de guilde) ; `ApplicationAuthorized` ne se lit que par
+  `GuildAccessProfile.Installation` (commandes de guilde : guilde inconnue ⇒ `50001`, pas `10004`) ; `ApplicationAuthorized` ne se lit que par
   `GuildAccess.IsApplicationInstalled`.
 - Toute opération d'état qui reçoit un ID de guilde ou de salon prend `StateCaller.Bot` depuis `Rest/` (jamais
   `StateCaller.Fixture`, réservé au seed et aux commandes de test), résout par `GetGuild(caller, id)` /

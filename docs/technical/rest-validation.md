@@ -616,7 +616,8 @@ accès et corps ; enfin interception et opération d'état.
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
 - Le profil (`Hidden`, `Denied`) ne dépend pas de l'ordre : il reste celui du tableau de visibilité
-  ([`state.md`](state.md), `GuildAccess` ; corrections d'UR-001 : PAR-ERR-02A).
+  ([`state.md`](state.md), `GuildAccess`), propre à chaque opération : les sous-ressources observées (UR-001, UR-019)
+  répondent `10004` comme la guilde, les autres `50001`.
 
 ## `PATCH /guilds/{guild_id}/channels`
 
@@ -879,7 +880,7 @@ Validateurs : `CommandValidators` (`Rest/Routes/Commands/CommandValidators.cs`) 
 `FakeDiscordState.Commands.cs` et `CommandRules` (voir [`state.md`](state.md), « Commandes d'application »). Les
 routes globales (`/applications/{application_id}/commands…`) et de guilde (`…/guilds/{guild_id}/commands…`)
 partagent leurs validateurs : `guild_id` et `command_id` ne sont lus que si le chemin les contient. Ces routes
-**n'ont pas de portée** : la forme est jugée avant l'accès (E5), donc un `50035` précède `50001` et `10004`.
+**n'ont pas de portée** : la forme est jugée avant l'accès (E5), donc un `50035` précède `50001`.
 
 **Ordre de phase 1** de `POST` et de chaque entrée de `PUT` : ID du chemin (`NUMBER_TYPE_COERCE`, réunis) ; corps
 (`50109`, `MODEL_TYPE_CONVERT` à la racine) ; puis les champs, dans l'ordre :
@@ -946,7 +947,7 @@ route, et la liste avec `with_localizations=true`, écrit les dictionnaires et a
 (`CommandLocalization`).
 
 **Phase 2** : accès (`CheckCommandScope` : `MissingAccess` si l'application n'est pas celle du bot ; pour une
-guilde, `10004` ou `50001`), puis, par opération :
+guilde inconnue ou où l'application n'est pas installée, `50001`), puis, par opération :
 
 | Opération | Refus, dans l'ordre |
 | --- | --- |

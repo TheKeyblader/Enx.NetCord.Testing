@@ -7,6 +7,8 @@ namespace Enx.NetCord.Testing.State;
 // another voice or stage channel, or ends it when set to null: unset means "stay".
 // TimeoutDuration is the seed's way to set a timeout: the state turns it into CommunicationDisabledUntil, counted from the instant
 // of the mutation, and it then replaces that field. No route validator fills it.
+// CurrentMember marks PATCH …/members/@me: it keeps the access profile of a sub-resource (403 50001 without the bot), where
+// PATCH …/members/{user_id} answers 404 10004 (observed, UR-019; the /@me route was not).
 internal sealed record UpdateMemberInput(
     ulong GuildId,
     ulong UserId,
@@ -19,7 +21,8 @@ internal sealed record UpdateMemberInput(
     Change<string> Avatar = default,
     Change<string> Banner = default,
     TimeSpan? TimeoutDuration = null,
-    Change<ulong?> ChannelId = default
+    Change<ulong?> ChannelId = default,
+    bool CurrentMember = false
 );
 
 // What a new membership starts with (CreateUserAndMember, AddMember): no role but @everyone, no nickname, no timeout and the

@@ -112,8 +112,8 @@ public sealed class GuildCommandRouteTests
 
     [Fact]
     [Parity("POST /applications/{application_id}/guilds/{guild_id}/commands")]
-    [Parity("10004")]
-    public async Task CreateGuildApplicationCommandAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task CreateGuildApplicationCommandAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -127,7 +127,8 @@ public sealed class GuildCommandRouteTests
             )
         );
 
-        Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
+        // A command route does not tell an unknown guild from one the application is not in (observed on the listing, UR-001).
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
 
     [Fact]
@@ -167,8 +168,8 @@ public sealed class GuildCommandRouteTests
 
     [Fact]
     [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands")]
-    [Parity("10004")]
-    public async Task GetGuildApplicationCommandsAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task GetGuildApplicationCommandsAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -177,7 +178,8 @@ public sealed class GuildCommandRouteTests
             rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        // Observed (UR-001, step 4): 403, not 404.
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
 
     [Fact]
@@ -367,8 +369,8 @@ public sealed class GuildCommandRouteTests
 
     [Fact]
     [Parity("DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
-    [Parity("10004")]
-    public async Task DeleteGuildApplicationCommandAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task DeleteGuildApplicationCommandAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -377,7 +379,7 @@ public sealed class GuildCommandRouteTests
             rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, 424242, 424243, cancellationToken: Ct)
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
     }
 
     // ----- Application installed without the bot (ADR 0004, amendment 04L) --------------------

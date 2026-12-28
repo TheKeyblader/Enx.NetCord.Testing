@@ -554,11 +554,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Lists the roles of a guild (<c>GET /guilds/{guild_id}/roles</c>). Profile <see cref="GuildAccessProfile.Hidden"/>: a guild the bot is
+    /// not in is an unknown guild (observed, UR-001).
+    /// </summary>
     internal StateResult<ImmutableArray<RoleSnapshot>> ListGuildRoles(StateCaller caller, ulong guildId)
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;

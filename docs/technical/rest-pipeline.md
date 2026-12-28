@@ -140,9 +140,10 @@ query.
 
 - **Déclaration.** `RouteScope.Channel(parameter = "channel_id")` ou
   `RouteScope.Guild(profile, parameter = "guild_id")`, passé à `RouteBinding.Of(…, scope: …)`. Le
-  profil d'une guilde est le `GuildAccessProfile` de sa famille : `Hidden` pour
-  `/guilds/{guild_id}` et `…/preview` (guilde hors du bot : 404 `10004`), `Denied` pour le reste
-  (403 `50001`). Une liaison sans portée saute l'étape.
+  profil d'une guilde est le `GuildAccessProfile` de son opération : `Hidden` pour
+  `/guilds/{guild_id}`, `…/preview` et les sous-ressources observées comme elles (guilde hors du bot : 404 `10004`),
+  `Denied` pour le reste (403 `50001`) ; liste : [`state.md`](state.md), `GuildAccess`. Une liaison sans portée saute
+  l'étape.
 - **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`) :
   1. chaque paramètre du template que `RouteInventory.IsSnowflakeParameter` dit Snowflake, dans l'ordre du
      chemin, est lu par `FormValidation.ReadRouteSnowflake` (portée et ID secondaires : `message_id`,

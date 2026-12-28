@@ -6,8 +6,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Members;
 
 /// <summary>The handlers of <c>/guilds/{guild_id}/members</c> (M1-REST-07).</summary>
 /// <remarks>
-/// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): a
-/// guild the bot is not a member of is <c>50001</c>, as for any sub-resource of a guild. The permissions (<c>KICK_MEMBERS</c>,
+/// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). In a
+/// guild the bot is not a member of, reading, updating, adding and searching members and giving a role answer <c>10004</c> (observed,
+/// UR-001, UR-019); the other operations, not observed, answer <c>50001</c>. The permissions (<c>KICK_MEMBERS</c>,
 /// <c>MANAGE_ROLES</c>, <c>MANAGE_NICKNAMES</c>, <c>MODERATE_MEMBERS</c>…) and the role hierarchy are not computed yet (M4-REST-05).
 /// </remarks>
 internal static class MemberRoutes

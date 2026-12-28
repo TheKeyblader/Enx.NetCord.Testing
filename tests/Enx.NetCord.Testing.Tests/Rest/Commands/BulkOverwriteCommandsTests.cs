@@ -401,8 +401,8 @@ public sealed class BulkOverwriteCommandsTests
 
     [Fact]
     [Parity("PUT /applications/{application_id}/guilds/{guild_id}/commands")]
-    [Parity("10004")]
-    public async Task BulkOverwriteGuildApplicationCommandsAsync_UnknownGuild_Returns10004()
+    [Parity("50001")]
+    public async Task BulkOverwriteGuildApplicationCommandsAsync_UnknownGuild_Returns50001()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -416,7 +416,7 @@ public sealed class BulkOverwriteCommandsTests
             )
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        Assert.Equal(50001, exception.Error!.Code);
     }
 
     [Fact]

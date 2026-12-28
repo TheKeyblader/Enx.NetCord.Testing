@@ -476,8 +476,8 @@ public sealed class CommandsConformanceTests
 
     [Fact]
     [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands")]
-    [Parity("10004")]
-    public async Task GetGuildApplicationCommandsAsync_UnknownGuild_Returns10004WithTheDiscordErrorEnvelope()
+    [Parity("50001")]
+    public async Task GetGuildApplicationCommandsAsync_UnknownGuild_Returns50001WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -486,7 +486,8 @@ public sealed class CommandsConformanceTests
             rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
         );
 
-        Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
+        // Observed (UR-001): a guild that does not exist answers 403 50001 on a command route.
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands");
     }
 
@@ -695,8 +696,8 @@ public sealed class CommandsConformanceTests
 
     [Fact]
     [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/permissions")]
-    [Parity("10004")]
-    public async Task GetApplicationCommandsGuildPermissionsAsync_UnknownGuild_Returns10004WithTheDiscordErrorEnvelope()
+    [Parity("50001")]
+    public async Task GetApplicationCommandsGuildPermissionsAsync_UnknownGuild_Returns50001WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
@@ -705,7 +706,7 @@ public sealed class CommandsConformanceTests
             rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, 424242, cancellationToken: Ct)
         );
 
-        Assert.Equal(10004, exception.Error!.Code);
+        Assert.Equal(50001, exception.Error!.Code);
         ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/permissions");
     }
 
