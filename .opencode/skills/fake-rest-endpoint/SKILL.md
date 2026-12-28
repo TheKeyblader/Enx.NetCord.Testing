@@ -500,7 +500,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   ou une ressource de l'état (média `id`, `attachment://`, nom d'un emoji désigné par son seul `id`) se complète **dans
   l'état**, par `CompleteComponents`, **à chaque site qui écrit des composants** (un nouveau site l'appelle aussi) et après
   le règlement des pièces jointes. Avant d'exiger un champ parce que la spec le dit requis, vérifier ce que les
-  constructeurs de NetCord écrivent (`EmojiProperties.Custom(id)` n'écrit que `id`, `WhenWritingNull`). Une règle qui
+  constructeurs de NetCord écrivent (`EmojiProperties.Custom(id)` n'écrit que `id`, `WhenWritingNull`). NetCord envoie ses
+  `ulong` en **nombre** JSON : un Snowflake gardé d'une requête se réécrit en chaîne (`MessageComponents.WriteSnowflake`),
+  jamais recopié ; NetCord relit les deux, seuls un test sur le JSON brut et `ContractAssert.Conforms` le voient. Une règle qui
   dépend de ce que le message **a après** une édition (champs hérités d'un message V2) se juge dans
   `MessageComponents.CheckEdited`, jamais dans le validateur ; la création la juge en phase 1
   (`ComponentValidation.CheckLegacyFields`). Une borne **globale** du message (40 composants, 4000 caractères de texte) a **un seul

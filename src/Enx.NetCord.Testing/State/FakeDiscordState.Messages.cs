@@ -772,7 +772,7 @@ internal sealed partial class FakeDiscordState
             _botId
         );
 
-    // The components to store: a custom emoji named by its ID alone gets its name (MessageComponents.NameEmojis), and the media items of
+    // The components to store: a custom emoji gets its name and animated (MessageComponents.CompleteEmojis), and the media items of
     // Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components that need neither, or none, are stored as
     // given and consume no ID. Call only under the lock.
     private JsonElement? CompleteComponents(
@@ -789,9 +789,9 @@ internal sealed partial class FakeDiscordState
         DateTimeOffset now
     )
     {
-        if (MessageComponents.HasUnnamedEmoji(components))
+        if (MessageComponents.HasCustomEmoji(components))
         {
-            components = MessageComponents.NameEmojis(components, id =>
+            components = MessageComponents.CompleteEmojis(components, id =>
                 _emojis.TryGetValue(id, out var emoji) ? (emoji.Name, emoji.Animated) : null
             );
         }

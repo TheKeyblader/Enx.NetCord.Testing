@@ -954,7 +954,7 @@ internal static partial class ComponentValidation
     }
 
     // A custom emoji may be named by its id alone: that is all NetCord's EmojiProperties.Custom(id) writes, although ComponentEmojiForRequest
-    // requires a name (UR-196). The state completes it when it stores a message (MessageComponents.NameEmojis).
+    // requires a name (UR-196). The state completes it when it stores a message (MessageComponents.CompleteEmojis).
     private static void ReadEmoji(JsonElement parent, FormErrors scope)
     {
         if (!FormValidation.TryReadObject(parent, "emoji", scope, out var emoji))

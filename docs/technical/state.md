@@ -1841,7 +1841,7 @@ comportement des messages de webhook (UR-187).
   schéma de réponse ne l'a pas). `FakeDiscordState.CompleteComponents` — appelée par les sites qui
   écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
   le followup, `ApplyInteractionEditUnderLock`, l'exécution d'un webhook), **après** le règlement des pièces jointes —
-  complète d'abord les emojis désignés par leur seul `id` (`MessageComponents.HasUnnamedEmoji`, `NameEmojis`, voir le
+  complète d'abord les emojis personnalisés (`MessageComponents.HasCustomEmoji`, `CompleteEmojis`, voir le
   point suivant), puis appelle
   `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
   un seul appel par média, aucun pour des composants sans média : la suite d'IDs d'un test sans V2 ne change pas),
@@ -1851,10 +1851,12 @@ comportement des messages de webhook (UR-187).
   désigne aucune pièce reste tel qu'envoyé (hypothèse, comme les embeds, UR-107) ; pour un lien externe,
   `proxy_url` vaut l'URL (hypothèse : Discord passe par `images-ext-N.discordapp.net`). Les composants sont
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
-- **Emoji d'un composant désigné par son seul `id`** (PAR-INT-10, UR-196) : `MessageComponents.NameEmojis` parcourt les
-  composants et donne à chaque `emoji` qui a un `id` sans `name` (bouton, option de menu) le nom de l'`EmojiEntity` du
-  fake, avec `animated` s'il est vrai ; pour un `id` inconnu, `name` `""` (hypothèse). Ni le propriétaire de l'emoji ni
-  le droit du bot à l'utiliser ne sont contrôlés, comme pour un emoji envoyé avec son nom. Le nom est lu à l'écriture :
+- **Emoji d'un composant désigné par son seul `id`** (PAR-INT-10, UR-196) : `MessageComponents.Normalize` ne garde d'un
+  `emoji` (bouton, option de menu) que son `id` et son `name` non `null` ; il écrit en **chaîne** tous les Snowflakes d'un
+  composant (`emoji.id`, `sku_id`, `default_values.K.id` ; NetCord les envoie en nombre) et omet un `sku_id` `null`. À
+  l'écriture, `CompleteEmojis` complète chaque emoji qui a un `id` : `name` absent, celui de l'`EmojiEntity` du fake, ou
+  `""` pour un `id` inconnu (hypothèse) ; `animated` écrit s'il est vrai pour un emoji du fake, jamais repris de la
+  requête. Ni le propriétaire de l'emoji ni le droit du bot à l'utiliser ne sont contrôlés. Le nom est lu à l'écriture :
   un renommage ne réécrit pas le message. Règles et hypothèses : [`rest-validation.md`](rest-validation.md), « Emoji
   d'un composant ».
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM

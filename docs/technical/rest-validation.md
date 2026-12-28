@@ -262,11 +262,12 @@ L'`emoji` d'un bouton ou d'une option de menu de chaînes (`ReadEmoji`, messages
 (`ComponentEmojiForRequest`) exige `name` (UR-196). Sans `id` ni `name` (`{}`, `{"id":null}`) : `BASE_TYPE_REQUIRED` à
 `….emoji.name`.
 
-La réponse (`ComponentEmojiResponse`) exige un `name` : l'état complète les messages **à l'écriture**
-(`MessageComponents.NameEmojis`, voir [`state.md`](state.md), « Médias des composants V2 ») avec le nom et `animated` de
-l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). Un `id` inconnu n'est pas refusé,
-qu'un `name` l'accompagne ou non. Les composants d'un modal ne sont pas complétés : `InteractionModal.Components` les
-rend tels que le bot les a envoyés.
+La réponse (`ComponentEmojiResponse`) exige un `name` et veut l'`id` en chaîne : `MessageComponents.Normalize` écrit les
+Snowflakes en chaîne, puis l'état complète les messages **à l'écriture** (`MessageComponents.CompleteEmojis`, voir
+[`state.md`](state.md), « Emoji d'un composant désigné par son seul `id` ») avec le nom (s'il n'a pas été envoyé) et
+`animated` de l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). L'`animated` de la
+requête n'est ni jugé ni repris. Un `id` inconnu n'est pas refusé, qu'un `name` l'accompagne ou non. Les composants d'un
+modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés.
 
 ### Total des textes d'un message V2
 
