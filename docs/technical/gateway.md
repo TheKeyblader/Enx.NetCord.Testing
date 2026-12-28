@@ -1344,6 +1344,11 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B (livré) ses assertions ([`assertions.md`](assertions.md)) ; M3-11 (livré) `Dispatch`.
+- **M4-REST-05E** ([ADR 0019](../adr/0019-permissions.md), § 7) : obfuscation et silence des salons non vus ; op 4 du
+  bot ignorée sans `CONNECT` ou vers un salon plein sans `MOVE_MEMBERS` ; `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE`,
+  `INVITE_CREATE` et `INVITE_DELETE` réservés au bot qui en a la permission, les faits écartés ne quittant pas l'état.
+  Consignes : [`state.md`](state.md), « Gateway (05E) ». Le lot récrit ici ce qu'il livre, dont les notes
+  « non calculée » des bans et des invitations (« Membres, rôles, bans, commandes », « Invitations »).
 
 ## Tests
 

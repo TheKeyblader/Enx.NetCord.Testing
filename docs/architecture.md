@@ -78,8 +78,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   `guild.Sticker`),
   [ADR 0018](adr/0018-guild-features.md) (proposée, livré par M4-REST-10 : `features` d'une guilde, données par
   `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces),
-  [ADR 0019](adr/0019-permissions.md) § 3 et § 6 (proposée, à implémenter par M4-REST-05A et 05C : rôle géré du bot,
-  administrateur par défaut, `Seed.Guild(…, botPermissions:)` ; overwrites d'un salon par `SetPermissionOverwrite`).
+  [ADR 0019](adr/0019-permissions.md) § 3 et § 6 (proposée ; livré par M4-REST-05A : rôle géré du bot, administrateur
+  par défaut, `Seed.Guild(…, botPermissions:)`, `BotRoleId`, `AboveBot` ; à implémenter par 05C : overwrites d'un salon
+  par `SetPermissionOverwrite`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -104,7 +105,8 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   `GUILD_STICKERS_UPDATE` ; détail dans [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
   ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; restes à implémenter :
-  M4-REST-10B à 10E) ; fils ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil
+  M4-REST-10B à 10D ; de 10E, `features` livré dans les payloads Gateway et d'interaction, reste le guide des
+  recettes) ; fils ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil
   est un salon de l'état, rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur
   l'horloge, le seed `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Fils »).
@@ -126,9 +128,9 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (accepté, livré par M2-13F : les commandes
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
   (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées) ; permissions :
-  [ADR 0019](adr/0019-permissions.md) (proposée, à implémenter par M4-REST-05A à 05E : un calcul unique dans l'état,
-  overwrites de salon compris, appliqué au seul appelant `Bot` ; permission déclarée par la liaison et jugée avec la
-  portée, hiérarchie des rôles dans l'opération d'état ; l'obfuscation Gateway des salons non vus est le lot 05E).
+  [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A, 05B et 05D : un calcul unique dans l'état,
+  appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles ;
+  restent 05C, overwrites, et 05E, Gateway : § 8 de l'ADR).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -158,8 +160,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) comme dans les réponses REST qui rendent un message
   (M3-04B) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
-  rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E) et
-  invitations (M3-03F) ; `INTERACTION_CREATE` (M3-08) ; journal
+  rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E),
+  invitations (M3-03F) et webhooks (`WEBHOOKS_UPDATE`, M3-03G) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
