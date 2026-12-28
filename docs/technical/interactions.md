@@ -153,8 +153,8 @@ option `default`) ; `Checkbox` (défaut : `default`). Un `With…` qui ne nomme 
 `id` 1, 2, 3… (le label, puis son champ).
 
 Puis, pour toutes : permissions de l'invocateur et de l'application par
-`InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions » ; overwrites :
-M4-REST-05C) ; `CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
+`InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions ») ;
+`CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
 (commande *ad hoc* si besoin — jamais pour un composant ni un modal —, pièces jointes, interaction),
 pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreated`. Le brouillon
 (`CommandInteractionDraft`) porte en plus, pour un composant ou un modal, `CustomId`, `SourceMessage`
@@ -236,11 +236,14 @@ dans la création ; un composant ou un modal ne nomme pas de commande et n'est p
 caché. Dans une guilde, dans cet ordre, le premier point qui décide l'emporte :
 
 1. **`nsfw`** : commande `nsfw` dans un salon qui ne l'est pas ⇒ cachée, à un administrateur aussi.
-2. **Administrateur ou propriétaire** (`EffectivePermissionsUnderLock` porte `ADMINISTRATOR`) ⇒ visible.
+2. **Administrateur ou propriétaire** (`IsOwnerOrAdministrator` : propriétaire stocké, ou `ADMINISTRATOR` dans un rôle du
+   membre ou `@everyone`) ⇒ visible. `ADMINISTRATOR` est une permission de la guilde : le bit qu'un overwrite du salon
+   accorde n'ouvre aucune commande, alors que `member.permissions` le garde (valeur montrée ≠ valeur appliquée,
+   « Permissions »).
 
    **2 bis. Permissions qu'exige toute commande** (section suivante) : s'il en manque une, la commande est refusée. Aucun
    overwrite de commande ne les remplace (hypothèse, UR-211).
-3. **Overwrites de salon**, si l'application est installée dans la guilde : celui de la commande pour ce salon, sinon
+3. **Overwrites de commande pour un salon**, si l'application est installée dans la guilde : celui de la commande pour ce salon, sinon
    celui de la commande pour « tous les salons » (guilde − 1), sinon les deux mêmes de l'application (`commandId` = ID de
    l'application). Un refus cache la commande ; une autorisation passe seulement à l'étape suivante.
 4. **Overwrites de membre de la commande** : l'utilisateur, sinon ses rôles (un seul qui autorise suffit : boîte « Is *at
@@ -250,7 +253,8 @@ caché. Dans une guilde, dans cet ordre, le premier point qui décide l'emporte 
 5. **Overwrites de membre de l'application**, même ordre : un refus cache la commande, une autorisation **ne suffit pas**
    (étape suivante).
 6. **`default_member_permissions`** : `null` ⇒ visible ; `"0"` ⇒ cachée ; sinon l'invocateur doit avoir **tous** les bits
-   dans ce salon (`EffectivePermissionsUnderLock`, où les overwrites de salon arriveront avec M4-REST-05C).
+   dans ce salon (`EffectivePermissionsUnderLock`, overwrites du salon compris, sans leur bit `ADMINISTRATOR` : `"8"` reste
+   cachée à qui ne le tient que d'un overwrite ; hypothèse, UR-212, étape 8).
 
 Les étapes 3 à 6 sont le diagramme officiel de Discord (`change-log.mdx`, 17 novembre 2022,
 `images/new-permissions-flowchart.svg`) ; l'étape 2 est sa note et `application-commands.mdx`, « Permissions ». Un
@@ -262,14 +266,19 @@ overwrite dont la cible n'existe plus ne désigne plus ni un rôle du membre ni 
 | overwrite | « is hidden from the user U in the channel C of the guild G: the permissions of the command deny @everyone. Change them with guild.SetCommandPermissions(ID, …), or … » ; la cible est « this channel », « all channels », « this user », « their role R » ou « @everyone » ; pour l'application : « the permissions of the application (every command without an overwrite of its own) deny … », avec l'ID de l'application |
 | `default_member_permissions` | « is hidden from …: its default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with ManageGuild, or allow them, one of their roles or @everyone with guild.SetCommandPermissions(ID, …). » ; quand autre chose que l'absence de rôle retire la permission, la cause est nommée (ci-dessous) ; `"0"` : « … is "0", which hides it from everyone but the administrators. Invoke it as one, or allow them, … » ; application non installée : « … The application is not installed in the guild: no command permission of the guild applies to it. » |
 
-`ExplainLackedPermissionsUnderLock` donne la cause et le remède d'une permission manquante. Timeout : « , because they are
-in timeout. End their timeout with guild.SetMemberTimeout(U, null) ». Permission implicite (`VIEW_CHANNEL`, `CONNECT` en
-vocal, `SEND_MESSAGES` pour celles qui en dépendent) : « , because they do not have ViewChannel, without which Discord
-ignores it. Give them a role with ViewChannel » (« ignores them » s'il manque plusieurs permissions). Les causes se
-cumulent (« and »). Le remède sépare les permissions, timeout mis à part : celle qu'aucun rôle ne donne (« give them a role with
-X ») et celle que les rôles donnent mais que le salon retire, donc un overwrite (« allow X in the permission overwrites of the
-channel »). Ce second remède n'est **pas testé** : aucun overwrite n'existe avant M4-REST-05C. M2-11D le teste et nomme
-l'overwrite en cause.
+`ExplainLackedPermissionsUnderLock` donne les causes et le remède des permissions manquantes. Causes et remèdes se cumulent
+(« and »), et suivre tout le remède suffit :
+
+| Cause | « , because … » | Remède |
+| --- | --- | --- |
+| timeout | « they are in timeout » | « End their timeout with guild.SetMemberTimeout(U, null) » |
+| permissions implicites absentes (`VIEW_CHANNEL`, `CONNECT` en vocal, `SEND_MESSAGES` pour celles qui en dépendent) | « they do not have ViewChannel, without which Discord ignores it » (« them » s'il manque plusieurs permissions) | celui de la permission implicite (lignes suivantes) |
+| rien ne donne la permission : ni `@everyone`, ni un rôle, ni un overwrite d'un niveau inférieur à celui qui la refuse | (aucune) | « Give them a role with X » |
+| un overwrite du salon la refuse | « the overwrite of @everyone in the channel C denies X », « the overwrite of their role R … », « their own overwrite … » | « Call RemovePermissionOverwrite(ID) on the channel C », ou, s'il porte autre chose, « Call SetPermissionOverwrite(ID, allow: Permissions.A \| Permissions.B, deny: Permissions.D) on the channel C », qui garde le reste |
+
+Seuls les overwrites **en cause** sont nommés, chacun avec sa cause et son appel : un refus qu'un niveau supérieur (les rôles pour `@everyone`, le
+membre pour tous) ou un autre rôle autorise de nouveau n'en est pas une. L'appel porte toujours sur le salon : un salon synchronisé avec
+sa catégorie a sa propre copie de la liste, et la catégorie n'est jamais lue.
 
 Une commande cachée **reste enregistrée** : elle ne rend pas les autres noms *ad hoc*, et la liste du contrôle 2 la
 marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.
@@ -279,7 +288,8 @@ Non modélisés : l'âge de l'utilisateur et son réglage pour les DM
 exclusive), les fils (le fake n'en a pas ; ils prendront l'overwrite et le `nsfw` du salon parent, et
 `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES`), l'invocateur qui ne voit pas le salon dans une guilde où
 l'application n'est pas installée (sa commande passe).
-Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme),
+Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme), `Interactions/ChannelOverwriteInvocationTests`
+(overwrites du salon : refus, admission, messages, et le remède suivi pour chaque combinaison d'overwrites),
 `Services/ApplicationCommandHarnessTests.ExecuteAsync_CommandHiddenFromTheUser_IsRefusedBeforeTheService`.
 
 ### Permissions qu'exige toute commande
@@ -320,7 +330,8 @@ d'`ExplainLackedPermissionsUnderLock`.
 
 `@everyone` a les deux bits par défaut (`DefaultEveryonePermissions`) : un test qui le réduit par `SetRolePermissions` doit les
 garder pour qu'un membre ordinaire invoque une commande.
-Tests : `Interactions/CommandInvocationPermissionTests` (voies directe et Gateway, harnais Services).
+Tests : `Interactions/CommandInvocationPermissionTests` et, avec des overwrites du salon,
+`Interactions/ChannelOverwriteInvocationTests` (voies directe et Gateway, harnais Services).
 
 ### Permissions
 
@@ -328,11 +339,13 @@ Tests : `Interactions/CommandInvocationPermissionTests` (voies directe et Gatewa
 ([ADR 0019](../adr/0019-permissions.md), § 1). Une interaction en lit deux valeurs :
 
 - **montrée** : `ChannelPermissionsUnderLock(guild, channel, member)`, sans permission implicite, pour
-  `member.permissions`, `app_permissions` et les deux champs de permissions des salons partiels. Elle part de
-  `GuildPermissionsUnderLock(guild, member)` : `AllPermissions` pour le propriétaire stocké ou `ADMINISTRATOR`, sinon l'OR
-  de `@everyone` et des rôles du membre, réduit par un timeout. Les overwrites de salon (M4-REST-05C) s'y ajouteront ;
+  `member.permissions`, `app_permissions` et les deux champs de permissions des salons partiels : `AllPermissions` pour le
+  propriétaire stocké ou `ADMINISTRATOR` dans un rôle, sinon l'OR de `@everyone` et des rôles du membre, puis les overwrites du
+  salon (`@everyone`, rôles, membre), réduit par un timeout. Le bit `ADMINISTRATOR` d'un overwrite y reste, seul : il
+  n'ajoute aucune autre permission ;
 - **appliquée** : `EffectivePermissionsUnderLock(guild, channel, member)`, la même avec les permissions implicites, pour la
-  visibilité d'une commande (« Visibilité pour l'invocateur ») et l'éphémère forcé (« Éphémère forcé »).
+  visibilité d'une commande (« Visibilité pour l'invocateur », qui en ôte le bit `ADMINISTRATOR`) et l'éphémère forcé
+  (« Éphémère forcé »).
 
 `InvocationPermissionsUnderLock(channel, guild, member, owners)` rend le triplet `(User, App, ChannelApp)`
 d'une interaction : invocateur, `app_permissions` à la racine, `app_permissions` d'un salon partiel. La valeur
@@ -342,14 +355,14 @@ l'héritage) ; l'adhésion du bot ne la départage qu'avec la clé `"0"` d'une g
 | Clés | Invocateur (`member.permissions`, `permissions` des salons) | `app_permissions` à la racine |
 | --- | --- | --- |
 | `"0"` présente, en guilde, bot membre | `ChannelPermissionsUnderLock(guild, channel, member)` | `BotChannelPermissionsUnderLock(guild, channel)` |
-| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild)` |
+| `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild, channel)` |
 | `"1"` seule, en guilde (application non installée, ou commande `integration_types: [1]`) | idem | celles de l'invocateur `& ResponsePermissions` (UR-125) |
 | DM du bot, quelles que soient les clés | `BotDmPermissions` | `BotDmPermissions` |
 | group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | `PrivateChannelPermissions` |
 
-`InstalledApplicationPermissionsUnderLock(guild)` lit le rôle `@everyone` (`_roles[guild.Id]`), vaut
-`AllPermissions` s'il porte `ADMINISTRATOR`, puis applique `& ResponsePermissions`. Le propriétaire n'y joue aucun
-rôle. Avec les permissions par défaut d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur
+`InstalledApplicationPermissionsUnderLock(guild, channel)` lit le rôle `@everyone` (`_roles[guild.Id]`), vaut
+`AllPermissions` s'il porte `ADMINISTRATOR`, sinon ce rôle puis son overwrite dans le salon (hypothèse, UR-212, étape 4), et
+applique `& ResponsePermissions`. Le propriétaire n'y joue aucun rôle. Avec les permissions par défaut d'une guilde (`DefaultEveryonePermissions`, qui a les quatre bits), la valeur
 est `"442368"`.
 
 `ChannelApp` ne dépend jamais des clés : ce sont les permissions de l'utilisateur bot dans la guilde, `null` s'il n'en
@@ -990,6 +1003,7 @@ Aucun ne change une décision.
 | `data.guild_id` présent pour une commande de guilde, omis pour une globale | documenté (`receiving-and-responding.mdx`, « Application Command Data Structure ») ; NetCord ne l'expose pas | — |
 | visibilité d'une globale par `contexts` (0 en guilde, 1 en DM avec le bot) et `dm_permission: false` en DM | documenté (`application-commands.mdx`, « Contexts », `dm_permission`) ; combinaison des deux champs : hypothèse | à confirmer (UR-102) |
 | ordre des overwrites de commande, de l'application, puis `default_member_permissions` ; administrateurs toujours admis | documenté (diagramme de `change-log.mdx`, 17 novembre 2022 ; `application-commands.mdx`, « Permissions ») | — |
+| `ADMINISTRATOR` accordé par un overwrite du salon : gardé dans `member.permissions`, n'ouvre ni une commande à `default_member_permissions: "0"` ni une à `"8"` | hypothèse | à confirmer (UR-212, étape 8) |
 | commande `nsfw` : salon `nsfw` requis en guilde, admise dans tout salon privé ; un administrateur n'en est pas dispensé | salon et DM du bot : documentés (`application-commands.mdx`, « Using Age-Restricted Commands ») ; group DM, DM entre deux utilisateurs et administrateur : hypothèses | à confirmer (UR-197) |
 | application non installée dans la guilde : overwrites de commande ignorés, `default_member_permissions` appliqué | overwrites : centre d'aide de Discord (« Command Permissions: control access to specific app commands from server-installed apps ») ; `default_member_permissions` : hypothèse | à confirmer (UR-198) |
 | application installée **et** `WithUserInstall()` : les permissions de la guilde cachent la commande quand même | hypothèse | à confirmer (UR-198) |
@@ -1169,9 +1183,11 @@ d'aide de Discord seul, « Moderating Apps on Discord » : hypothèse). S'il en 
   salon et dispatché comme tout éphémère ; `Callback.IsEphemeral` vaut `true`. Un callback 7 ou une édition ne crée rien
   et ne change pas l'état éphémère du message.
 - `@everyone` a les trois bits par défaut (`DefaultEveryonePermissions`) : un test les retire par
-  `guild.SetRolePermissions(guild.Id, …)`. Le propriétaire et les administrateurs ne sont jamais concernés.
+  `guild.SetRolePermissions(guild.Id, …)`, ou dans un seul salon par `SetPermissionOverwrite`. Le propriétaire et les
+  administrateurs ne sont jamais concernés.
 
-Tests : `Interactions/ForcedEphemeralTests` (voies directe, inline, Gateway et harnais Services).
+Tests : `Interactions/ForcedEphemeralTests` (voies directe, inline, Gateway et harnais Services) et
+`Interactions/ChannelOverwriteInvocationTests` (overwrites du salon, voies directe et Gateway).
 
 ### Hypothèses de l'installation par l'utilisateur
 

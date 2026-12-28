@@ -225,6 +225,40 @@ public sealed class InteractionPayloadTests
     }
 
     [Fact]
+    [Parity("field:guild-context")]
+    [Parity("field:channel")]
+    [Parity("field:resolved")]
+    public async Task Materialize_ChannelsWithOverwrites_CarryThePermissionsOfTheirOwnOverwrites()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        var lab = guild.TextChannel("lab");
+        var erin = guild.Member("erin");
+        lab.SetPermissionOverwrite(guild.Id, deny: Permissions.AddReactions);
+        lab.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ManageMessages);
+        general.SetPermissionOverwrite(erin, allow: Permissions.Administrator);
+
+        var json = Materialize(discord, discord.Interactions.SlashCommand("x", erin, general.Id).WithChannel("to", lab.Id));
+
+        // The value shown keeps the ADMINISTRATOR bit of an overwrite, which implies no other permission (UR-212, step 8).
+        const ulong Everyone = FakeDiscordState.DefaultEveryonePermissions;
+        var user = Id(Everyone | (ulong)Permissions.Administrator);
+        Assert.Equal(user, json.GetProperty("member").GetProperty("permissions").GetString());
+        var channel = json.GetProperty("channel");
+        Assert.Equal(
+            (user, Id(Everyone)),
+            (channel.GetProperty("permissions").GetString(), channel.GetProperty("app_permissions").GetString())
+        );
+        var resolved = json.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(lab.Id));
+        const ulong InLab = Everyone & ~(ulong)Permissions.AddReactions;
+        Assert.Equal(
+            (Id(InLab), Id(InLab | (ulong)Permissions.ManageMessages)),
+            (resolved.GetProperty("permissions").GetString(), resolved.GetProperty("app_permissions").GetString())
+        );
+    }
+
+    [Fact]
     [Parity("field:resolved")]
     [Parity("option:7")]
     public async Task Materialize_ResolvedDMChannel_OmitsRecipientsAndPermissions()

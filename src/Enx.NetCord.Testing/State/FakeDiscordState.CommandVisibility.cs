@@ -170,7 +170,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Says what takes permissions away from a member in a channel, when it is not only that no role grants them, and how to give them back: a
-    /// timeout, or the permission whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>). Call only under the lock.
+    /// timeout, the permissions whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>), the overwrites of the channel.
+    /// Following the whole remedy is enough. Call only under the lock.
     /// </summary>
     private (string Reason, string Remedy) ExplainLackedPermissionsUnderLock(
         GuildEntity guild,
@@ -184,14 +185,20 @@ internal sealed partial class FakeDiscordState
         // What the member would hold in the channel once their timeout ends, for the fix to be complete. The copy never joins the state.
         var freed = new MemberEntity(member.GuildId, member.UserId, member.JoinedAt, member.Ordinal);
         freed.RoleIds.AddRange(member.RoleIds);
-        var held = ChannelPermissionsUnderLock(guild, channel, freed);
-        var isVoice = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice;
-        ulong? implied =
-            (held & ViewChannelPermission) == 0 && (lacked & ~ViewChannelPermission) != 0 ? ViewChannelPermission
-            : isVoice && (held & ConnectPermission) == 0 && (lacked & ~(ViewChannelPermission | ConnectPermission)) != 0 ? ConnectPermission
-            : (held & (ulong)Permissions.SendMessages) == 0 && (lacked & PermissionsImpliedBySendMessages) != 0
-                ? (ulong)Permissions.SendMessages
-            : null;
+        // ADMINISTRATOR is of the guild: what an overwrite says of it counts for nothing.
+        var held = ChannelPermissionsUnderLock(guild, channel, freed) & ~AdministratorPermission;
+        var implied = (lacked & ~ViewChannelPermission) != 0 ? ViewChannelPermission : 0;
+        if (ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice && (lacked & ~(ViewChannelPermission | ConnectPermission)) != 0)
+        {
+            implied |= ConnectPermission;
+        }
+
+        if ((lacked & PermissionsImpliedBySendMessages) != 0)
+        {
+            implied |= (ulong)Permissions.SendMessages;
+        }
+
+        implied &= ~held;
 
         List<string> reasons = [];
         List<string> remedies = [];
@@ -201,23 +208,48 @@ internal sealed partial class FakeDiscordState
             remedies.Add($"end their timeout with guild.SetMemberTimeout({member.UserId}, null)");
         }
 
-        if (implied is { } bit)
+        if (implied != 0)
         {
-            reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores {(ulong.IsPow2(lacked) ? "it" : "them")}");
+            reasons.Add($"they do not have {(Permissions)implied}, without which Discord ignores {(ulong.IsPow2(lacked) ? "it" : "them")}");
         }
 
-        // A role only helps for what no role grants; what the roles grant and the channel does not is denied by one of its overwrites.
-        // M2-11D tests this remedy and names the overwrite.
-        var wanted = lacked | (implied ?? 0);
-        var granted = RolePermissionsUnderLock(guild, member.RoleIds);
+        // The levels of ChannelPermissionsUnderLock: @everyone, the roles together, the member. What a level allows, no lower one takes back.
+        var wanted = (lacked | implied) & ~held;
+        var overwrites = channel.Overwrites.Where(overwrite => AppliesTo(overwrite, guild, member)).ToList();
+        ulong everyoneAllow = 0;
+        ulong roleAllow = 0;
+        foreach (var overwrite in overwrites.Where(overwrite => overwrite.Kind == PermissionOverwriteKind.Role))
+        {
+            if (overwrite.TargetId == guild.Id)
+            {
+                everyoneAllow = overwrite.Allow;
+            }
+            else
+            {
+                roleAllow |= overwrite.Allow;
+            }
+        }
+
+        // A role only helps for what neither a role nor an overwrite under a denial already grants.
+        var granted = RolePermissionsUnderLock(guild, member.RoleIds) | ((everyoneAllow | roleAllow) & ~AdministratorPermission);
         if ((wanted & ~granted) is not 0 and var missing)
         {
             remedies.Add($"give them a role with {(Permissions)missing}");
         }
 
-        if ((wanted & granted & ~held) is not 0 and var denied)
+        foreach (var overwrite in overwrites)
         {
-            remedies.Add($"allow {(Permissions)denied} in the permission overwrites of the channel");
+            // A denial counts unless its own level, or a higher one, allows the permission again.
+            var allowedAgain = overwrite.Kind == PermissionOverwriteKind.Member ? overwrite.Allow : overwrite.Allow | roleAllow;
+            if ((wanted & overwrite.Deny & ~allowedAgain & ~AdministratorPermission) is not 0 and var denied)
+            {
+                var target =
+                    overwrite.Kind == PermissionOverwriteKind.Member ? "their own overwrite"
+                    : overwrite.TargetId == guild.Id ? "the overwrite of @everyone"
+                    : $"the overwrite of their role {overwrite.TargetId}";
+                reasons.Add($"{target} in the channel {channel.Id} denies {(Permissions)denied}");
+                remedies.Add($"call {LiftingCall(overwrite, denied)} on the channel {channel.Id}");
+            }
         }
 
         var remedy = string.Join(" and ", remedies);
@@ -225,6 +257,32 @@ internal sealed partial class FakeDiscordState
             reasons.Count == 0 ? string.Empty : $", because {string.Join(" and ", reasons)}",
             char.ToUpperInvariant(remedy[0]) + remedy[1..]
         );
+    }
+
+    /// <summary>
+    /// The call on the handle of a channel that makes an overwrite stop denying permissions and keeps the rest of it: the whole overwrite is
+    /// replaced, or removed when nothing is left.
+    /// </summary>
+    private static string LiftingCall(PermissionOverwriteValue overwrite, ulong denied)
+    {
+        var deny = overwrite.Deny & ~denied;
+        if ((overwrite.Allow | deny) == 0)
+        {
+            return $"RemovePermissionOverwrite({overwrite.TargetId})";
+        }
+
+        var allowed = overwrite.Allow == 0 ? string.Empty : $", allow: {PermissionsExpression(overwrite.Allow)}";
+        var refused = deny == 0 ? string.Empty : $", deny: {PermissionsExpression(deny)}";
+        return $"SetPermissionOverwrite({overwrite.TargetId}{allowed}{refused})";
+    }
+
+    /// <summary>Writes permissions as C#: their names, or the number when one has no name.</summary>
+    private static string PermissionsExpression(ulong bits)
+    {
+        var names = ((Permissions)bits).ToString();
+        return char.IsAsciiDigit(names[0])
+            ? $"(Permissions){bits}"
+            : string.Join(" | ", names.Split(", ").Select(name => $"{nameof(Permissions)}.{name}"));
     }
 
     private EquatableArray<CommandPermissionEntry> CommandPermissionEntriesUnderLock(ulong guildId, ulong commandId) =>
