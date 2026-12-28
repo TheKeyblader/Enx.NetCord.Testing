@@ -30,9 +30,19 @@ internal static class RoutePermissions
     public static readonly RequiredPermissions None;
 
     /// <summary>
-    /// What reading the messages of a channel takes. No route declares it: without it a list is empty rather than refused (<c>message.mdx</c>).
+    /// What reading the messages of a channel takes. <c>GET /channels/{channel_id}/messages/{message_id}</c> declares it; the lists (messages,
+    /// pins) do not, since without it they are empty rather than refused (<c>message.mdx</c>).
     /// </summary>
     public static readonly RequiredPermissions ReadHistory = RequiredPermissions.All(Permissions.ReadMessageHistory);
+
+    /// <summary><c>POST /channels/{channel_id}/messages</c> and <c>…/messages/{message_id}/crosspost</c>.</summary>
+    public static readonly RequiredPermissions SendMessage = RequiredPermissions.All(Permissions.SendMessages);
+
+    /// <summary>
+    /// <c>POST /channels/{channel_id}/messages/bulk-delete</c>; also judged by the operation for the message of another author (delete, edit of
+    /// the flags, crosspost).
+    /// </summary>
+    public static readonly RequiredPermissions ManageMessages = RequiredPermissions.All(Permissions.ManageMessages);
 
     /// <summary><c>PUT</c> and <c>DELETE /channels/{channel_id}/messages/pins/{message_id}</c>.</summary>
     public static readonly RequiredPermissions PinMessage = RequiredPermissions.All(Permissions.PinMessages);

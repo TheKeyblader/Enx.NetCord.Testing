@@ -736,6 +736,8 @@ public sealed class UserInstallInteractionTests
     )
     {
         await using var f = Seed();
+        // The bot reads the response back over REST.
+        f.Home.SetRolePermissions(f.Home.Id, (Permissions)InvokerPermissions | Permissions.ReadMessageHistory);
         using var rest = f.Discord.CreateRestClient();
         using var client = f.Discord.CreateGatewayClient(
             new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages }

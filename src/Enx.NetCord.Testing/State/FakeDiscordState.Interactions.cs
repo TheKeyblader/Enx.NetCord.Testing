@@ -888,7 +888,8 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(attachments);
-        ApplyMentions(message, channel.GuildId, data?.AllowedMentions, repliedAuthorId: null);
+        // A callback asks no permission of the bot: its mentions follow the app_permissions of the interaction (PAR-PERM-04).
+        ApplyMentions(message, channel.GuildId, data?.AllowedMentions, repliedAuthorId: null, mayMentionEveryone: true);
 
         if (ephemeral)
         {
@@ -1011,7 +1012,14 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Flags = EditedFlags(message, data.Flags);
-        RebuildEditedMentions(message, channel.GuildId, data.AllowedMentions, data.ChangeContent, data.Components is not null);
+        RebuildEditedMentions(
+            message,
+            channel.GuildId,
+            data.AllowedMentions,
+            data.ChangeContent,
+            data.Components is not null,
+            mayMentionEveryone: true
+        );
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
         Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));

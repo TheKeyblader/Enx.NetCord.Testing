@@ -259,8 +259,9 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 ### Permission d'une route
 
 Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
-(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05C, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
-hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
+(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05C, 05D, M1-REST-03C). Calcul et refus d'état :
+[`state.md`](state.md), « Permissions » ; table par route et hypothèses : [`rest-validation.md`](rest-validation.md),
+« Permissions ».
 
 - **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
   `RouteScope.Guild(profile, order, permissions: …)`, de type `RequiredPermissions` (`All` : tous les bits ; `Any` :
@@ -272,7 +273,7 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
   `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (`M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son lot. Chaque lot retire ses
+  (reste `M4-REST-03C`, les invitations). Une liaison aux droits conditionnels y reste jusqu'à son lot. Chaque lot retire ses
   lignes en déclarant. La garde échoue pour une liaison qui ne déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
   le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
   sur toute route de salon.
@@ -293,7 +294,9 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   transitoire ; `DeclaredRoutePermissions` associe chaque clé d'opération déclarée à la permission documentée (source :
   `permissions.mdx` et la page de la ressource), et une ligne qui déroge le dit ; aucune source de `Rest/` ne lit de bit
   de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et `PermissionsUnderLock`).
-- **Routes qui exigent une permission** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle
+- **Routes qui exigent une permission** : messages (envoi et crosspost : `SEND_MESSAGES` ; lecture d'un message :
+  `READ_MESSAGE_HISTORY` ; `bulk-delete` : `MANAGE_MESSAGES` ; liste, édition et suppression déclarent `None`, leur
+  règle est dans l'opération), pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle
   rend une page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération), saisie (`SEND_MESSAGES`, hypothèse),
   réactions (`PUT` : `READ_MESSAGE_HISTORY` ; les trois retraits autres que `…/@me` : `MANAGE_MESSAGES`), réglages de
   guilde (`MANAGE_GUILD`), création d'emoji et de sticker (`CREATE_GUILD_EXPRESSIONS`) et routes de webhooks à portée

@@ -1597,8 +1597,9 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
-salons, rôle géré du bot, pins, saisie), « 05B » (rôles, membres, bans, hiérarchie) et « 05D » (réactions, réglages de
-guilde, emojis, stickers, webhooks) de la table ci-dessous. Les autres sont **à implémenter** par le lot de leur ligne,
+salons, rôle géré du bot, pins, saisie), « 05B » (rôles, membres, bans, hiérarchie), « 05C » (salons et overwrites),
+« 05D » (réactions, réglages de guilde, emojis, stickers, webhooks) de la table ci-dessous et les messages
+(M1-REST-03C, « Permissions des messages »). Les autres sont **à implémenter** par le lot de leur ligne,
 qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une
 route ».
@@ -1679,8 +1680,36 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
-Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
-ces tâches ajoutent leurs lignes ici.
+Les routes de messages ont leur table ci-dessous ; la visibilité des commandes relève de M2-11B, `USE_EXTERNAL_APPS`
+de M2-13E : ces tâches ajoutent leurs lignes ici.
+
+### Permissions des messages
+
+Appelant `Bot`, salon de guilde ; un salon privé et `Fixture` ne sont pas jugés. Tout refus est un 403 `50013` qui
+n'écrit rien. « Déclarée » : jugée à la portée, avant le corps, sans consommer de règle `Intercept`, puis rejugée par
+l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de messages ». Tests :
+`Rest/Messages/MessagePermissionTests`, `MessageMentionPermissionTests`.
+
+| Route | Déclarée | Dans l'opération |
+| --- | --- | --- |
+| `GET …/messages` | `None` | sans `READ_MESSAGE_HISTORY` : 200, liste vide (documenté) |
+| `GET …/messages/{message_id}` | `READ_MESSAGE_HISTORY` (documenté), donc avant `10008` | — |
+| `POST …/messages` | `SEND_MESSAGES` (documenté), donc avant le `50008` | `embeds` : `EMBED_LINKS` ; fichiers : `ATTACH_FILES` ; `poll` : `SEND_POLLS` ; `IS_VOICE_MESSAGE` : `SEND_VOICE_MESSAGES` (HM5) ; réponse : `READ_MESSAGE_HISTORY` (documenté), une fois la cible trouvée (HM6) ; forward : accès au salon source (documenté) ; `tts` et mentions : filtrés (HM1, HM7) |
+| `PATCH …/messages/{message_id}` | `None` | message d'autrui : `MANAGE_MESSAGES` (documenté pour `flags` ; HM8), après le `50005` d'une édition de contenu ; son message : `EMBED_LINKS` pour des `embeds` envoyés, `ATTACH_FILES` pour des fichiers envoyés, pas `SEND_MESSAGES` (HM9) ; mentions filtrées (HM2) |
+| `DELETE …/messages/{message_id}` | `None` | message d'autrui : `MANAGE_MESSAGES` (documenté), après `10008`, avant `50021` |
+| `POST …/messages/bulk-delete` | `MANAGE_MESSAGES` (documenté) | — |
+| `POST …/messages/{message_id}/crosspost` | `SEND_MESSAGES` (documenté) | message d'autrui : `MANAGE_MESSAGES` (documenté), après `10008`, avant le refus du type de salon |
+
+| | Règle retenue |
+| --- | --- |
+| HM5 | `permissions.mdx` nomme ces permissions (« Allows for uploading images and files », « Allows sending polls », « Allows sending voice messages ») sans dire le refus : 403 `50013` supposé. `EMBED_LINKS` n'y est décrit que pour les liens dépliés (« will be auto-embedded ») : son refus d'un embed de la requête est rapporté par des tiers seulement. L'`@everyone` par défaut du fake n'a ni `SEND_POLLS` ni `SEND_VOICE_MESSAGES` (H14) : un bot `botPermissions: 0` doit les recevoir |
+| HM6 | la permission d'une réponse suit la recherche de sa cible (« permission conditionnelle » après l'existence, ADR 0019, § 2) et précède le refus d'un message système ; une référence abandonnée (`fail_if_not_exists` faux) n'en demande aucune |
+| HM7 | `tts` sans `SEND_TTS_MESSAGES` : message créé, `tts: false`, sans erreur ; `message.mdx` dit la permission requise sans donner le refus |
+| HM8 | toute requête sur le message d'autrui qui n'édite pas son contenu demande `MANAGE_MESSAGES`, corps sans `flags` compris |
+| HM9 | modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque) |
+
+`50007` n'est produit par aucune route de messages : les docs ne donnent que le code, et le seed n'a pas de geste pour
+un destinataire qui refuse les DM.
 
 ### Overwrites de salon
 
@@ -1722,11 +1751,11 @@ Statut « hypothèse » : HO1 à HO5 relèvent d'**UR-209**, HO6 à HO10 d'**UR-
 
 Décisions de l'[ADR 0019](../adr/0019-permissions.md), § 2 et § 7 ; consignes dans [`state.md`](state.md) :
 « Gateway (05E) » et, sous « Messages, pins et réactions », « Permissions de mention ». Le lot
-de chaque ligne récrit ici ce qu'il livre.
+de chaque ligne récrit ici ce qu'il livre ; la ligne du bot par une route de salon est livrée (M1-REST-03C).
 
 | Lot | Route ou geste | Règle | Réponse |
 | --- | --- | --- | --- |
-| M1-REST-03C | `POST`, `PATCH …/messages` par le bot, en guilde, message d'interaction compris | sans `MENTION_EVERYONE` : ni `mention_everyone`, ni rôle non `mentionable` dans `mention_roles` | 200, message écrit ; jamais d'erreur (HM1) |
+| livré | `POST`, `PATCH …/messages` par le bot, en guilde, message d'interaction compris | sans `MENTION_EVERYONE` : ni `mention_everyone`, ni rôle non `mentionable` dans `mention_roles` | 200, message écrit ; jamais d'erreur (HM1) |
 | PAR-PERM-02 | `POST /webhooks/{webhook_id}/{webhook_token}`, `PATCH …/messages/{message_id}` par le jeton d'un webhook entrant | la même, sur les permissions du **bot créateur** du webhook dans le salon du message | 200 ou 204 ; jamais d'erreur |
 | PAR-PERM-04 | callbacks 4 et 7, followup, éditions par le jeton d'une interaction, quel que soit le message écrit | la même, sur l'`app_permissions` gardée de l'interaction qui écrit | jamais d'erreur |
 | 05E | op 4 du bot qui entre dans un salon sans `CONNECT`, ou plein sans `MOVE_MEMBERS` | demande ignorée | aucun dispatch (HG1, HG2) |
