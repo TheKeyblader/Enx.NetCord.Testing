@@ -2509,6 +2509,23 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : aligner `ComponentValidation.Modals.cs`, ses tests et `rest-validation.md`.
 - **Réponse** : _(à remplir)_
 
+### UR-196 — Emoji personnalisé d'un composant désigné par son seul `id` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : relecture de PAR-INT-05A ; correction : PAR-INT-10
+- **Concerne** : `component:2`, `component:3`, `component:validation`, `50035` ; `ComponentValidationTests`
+- **Hypothèse / décision** : la spec déclare `name` requis dans l'emoji d'un composant (`ComponentEmojiForRequest`), mais `EmojiProperties.Custom(id)` de NetCord n'écrit que `{"id":…}` : c'est la façon normale d'employer un emoji personnalisé. Le fake le refusait (`BASE_TYPE_REQUIRED`) ; PAR-INT-10 le fait accepter, un emoji sans `id` ni `name` restant refusé. Le `name` et l'`animated` rendus dans ce cas sont supposés.
+- **Procédure** (G1, un emoji personnalisé `$E` de la guilde) : `POST /channels/$CH1/messages` avec
+  1. un bouton `"emoji":{"id":"$E"}` ;
+  2. un menu de chaînes dont une option porte `"emoji":{"id":"$E"}` ;
+  3. un bouton avec l'`id` d'un emoji inexistant ;
+  4. un bouton `"emoji":{}`.
+
+  Relever le statut, l'arbre `errors`, puis l'`emoji` rendu par `GET`.
+- **Résultat attendu** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 et 4 ⇒ 400 `50035`.
+- **Si différent** : `ComponentValidation.ReadEmoji`, `MessageComponents` et leurs tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
