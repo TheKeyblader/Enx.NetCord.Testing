@@ -99,7 +99,8 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
   sont **lues** depuis `Rest/Routes/**`, jamais modifiées par cette famille.
 - Permissions : **un seul fichier**, `State/FakeDiscordState.Permissions.cs`. Ne jamais recalculer
-  un OR de rôles ailleurs ; les overwrites (M4-REST-05) s'y ajoutent.
+  un OR de rôles ailleurs ; les overwrites (M4-REST-05C) s'y ajoutent. Une valeur **montrée** se lit par
+  `ChannelPermissionsUnderLock`, une règle **appliquée** par `EffectivePermissionsUnderLock`.
 - `CreatedAt` d'une interaction = l'instant lu par la mutation, pas `Snowflake.CreatedAt(id)` :
   les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un

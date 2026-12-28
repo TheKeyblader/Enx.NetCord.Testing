@@ -153,8 +153,8 @@ option `default`) ; `Checkbox` (défaut : `default`). Un `With…` qui ne nomme 
 `id` 1, 2, 3… (le label, puis son champ).
 
 Puis, pour toutes : permissions de l'invocateur et de l'application par
-`InvocationPermissionsUnderLock` → `PermissionsUnderLock` (propriétaire stocké ou `ADMINISTRATOR` ;
-overwrites : M4-REST-05) ; `CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
+`InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions » ; overwrites :
+M4-REST-05C) ; `CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
 (commande *ad hoc* si besoin — jamais pour un composant ni un modal —, pièces jointes, interaction),
 pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreated`. Le brouillon
 (`CommandInteractionDraft`) porte en plus, pour un composant ou un modal, `CustomId`, `SourceMessage`
@@ -269,21 +269,24 @@ Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme),
 
 ### Permissions
 
-`State/FakeDiscordState.Permissions.cs` est le seul fichier qui les calcule.
-`BasePermissionsUnderLock(guild, member)` est l'OR de `@everyone` et des rôles du membre, sans
-permission implicite (ce que rend `/users/@me/guilds`). `PermissionsUnderLock(guild, member)` y
-ajoute le propriétaire stocké et `ADMINISTRATOR` ⇒ `AllPermissions` ; elle sert `member.permissions`,
-`app_permissions` et les deux champs de permissions des salons partiels. Les overwrites de salon
-(M4-REST-05) s'ajouteront dans ce fichier.
+`State/FakeDiscordState.Permissions.cs` est le seul fichier qui les calcule
+([ADR 0019](../adr/0019-permissions.md), § 1). Une interaction en lit deux valeurs :
 
-`InvocationPermissionsUnderLock(channel, guild, member, owners, botId)` rend le triplet `(User, App, ChannelApp)`
+- **montrée** : `ChannelPermissionsUnderLock(guild, channel, member)`, sans permission implicite, pour
+  `member.permissions`, `app_permissions` et les deux champs de permissions des salons partiels. Elle part de
+  `GuildPermissionsUnderLock(guild, member)` : `AllPermissions` pour le propriétaire stocké ou `ADMINISTRATOR`, sinon l'OR
+  de `@everyone` et des rôles du membre, réduit par un timeout. Les overwrites de salon (M4-REST-05C) s'y ajouteront ;
+- **appliquée** : `EffectivePermissionsUnderLock(guild, channel, member)`, la même avec les permissions implicites, pour la
+  visibilité d'une commande (« Visibilité pour l'invocateur ») et l'éphémère forcé (« Éphémère forcé »).
+
+`InvocationPermissionsUnderLock(channel, guild, member, owners)` rend le triplet `(User, App, ChannelApp)`
 d'une interaction : invocateur, `app_permissions` à la racine, `app_permissions` d'un salon partiel. La valeur
 racine suit les **clés écrites** (`InteractionSnapshot.Owners`, après réduction par la commande ou par
 l'héritage) ; l'adhésion du bot ne la départage qu'avec la clé `"0"` d'une guilde :
 
 | Clés | Invocateur (`member.permissions`, `permissions` des salons) | `app_permissions` à la racine |
 | --- | --- | --- |
-| `"0"` présente, en guilde, bot membre | `PermissionsUnderLock(guild, member)` | `PermissionsUnderLock(guild, bot)` |
+| `"0"` présente, en guilde, bot membre | `ChannelPermissionsUnderLock(guild, channel, member)` | `BotChannelPermissionsUnderLock(guild, channel)` |
 | `"0"` présente, en guilde, bot absent, avec ou sans `"1"` | idem | `InstalledApplicationPermissionsUnderLock(guild)` |
 | `"1"` seule, en guilde (application non installée, ou commande `integration_types: [1]`) | idem | celles de l'invocateur `& ResponsePermissions` (UR-125) |
 | DM du bot, quelles que soient les clés | `BotDmPermissions` | `BotDmPermissions` |
@@ -310,7 +313,7 @@ Une seule règle vaut pour tout salon partiel de guilde, dans `data.resolved.cha
 
 | Bot dans la guilde | `permissions` | `app_permissions` |
 | --- | --- | --- |
-| membre, quelles que soient les clés | invocateur | `PermissionsUnderLock(guild, bot)` |
+| membre, quelles que soient les clés | invocateur | `BotChannelPermissionsUnderLock(guild, channel)` |
 | absent, application installée ou non | invocateur | **omis** |
 
 Sources : `resources/channel.mdx`, « Channel Structure », `app_permissions?` (« computed permissions for the bot user in
