@@ -124,8 +124,8 @@ internal sealed record VoiceStateUpdated(long Number, VoiceStateSnapshot VoiceSt
 internal sealed record PresenceUpdated(long Number, ulong GuildId, PresenceSnapshot Presence) : StateChange(Number);
 
 /// <summary>
-/// A webhook of a channel was created, changed or deleted (M4-REST-02): the fact of <c>WEBHOOKS_UPDATE</c>, which carries the guild and the
-/// channel only. A move publishes one for each channel. Not translated to a dispatch yet.
+/// A webhook of a channel was created, changed or deleted (the Gateway turns it into <c>WEBHOOKS_UPDATE</c>, which carries the guild and the
+/// channel only). A move publishes one for each channel.
 /// </summary>
 internal sealed record WebhooksUpdated(long Number, ulong GuildId, ulong ChannelId) : StateChange(Number);
 
