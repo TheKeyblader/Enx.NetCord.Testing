@@ -36,7 +36,8 @@ public sealed class RolesConformanceTests
 
         var roles = await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct);
 
-        Assert.Equal(["@everyone", "Moderators"], roles.Select(r => r.Name));
+        // The bot's managed role comes with the guild: its tags are part of the checked contract.
+        Assert.Equal([guild.Id, guild.BotRoleId!.Value, moderators], roles.Select(r => r.Id));
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/roles");
     }
 
@@ -117,7 +118,7 @@ public sealed class RolesConformanceTests
     public async Task CreateGuildRoleAsync_GuildAtTheLimit_Returns30005WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         for (var i = 1; i < 250; i++)
         {
             guild.Role($"role-{i}");
@@ -138,7 +139,7 @@ public sealed class RolesConformanceTests
     public async Task ModifyGuildRolePositionsAsync_Entries_ReturnTheRolesAndConformToTheListOfGuildRoleResponse()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var first = guild.Role("First");
         var second = guild.Role("Second");
         using var rest = discord.CreateRestClient();
@@ -158,7 +159,7 @@ public sealed class RolesConformanceTests
     public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_ReturnsTheRolesUnchanged()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         using var rest = discord.CreateRestClient();
 
         var roles = await rest.ModifyGuildRolePositionsAsync(
