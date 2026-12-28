@@ -1148,7 +1148,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   unitaire, **absent** de la réponse du `POST`. `GET /applications/1/emojis` ⇒ **404 `10002`**
   « Unknown Application » ; application d'un autre bot ⇒ **403 `20012`** « You are not authorized to
   perform this action on this application ». `DELETE` ⇒ 204, puis `GET` et `DELETE` ⇒ 404 `10014`.
-  `30008` au 2001ᵉ non testé, reste une hypothèse. Suites : M4-REST-04.
+  `30008` au 2001ᵉ non testé, reste une hypothèse. Suites : M4-REST-04. Facultatif (ajout MP-ALIGN-06) :
+  `run UR-079 --steps 1,4` relève si `user` figure dans la réponse d'un renommage accepté (étape 4.a2 ; le fake l'omet).
 
 ### UR-080 — Stickers de guilde (`test-manuel`)
 
@@ -1163,7 +1164,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   d'une guilde sans sticker ⇒ 200 `[]` ; sticker inexistant, par `GET /stickers/{id}` comme par
   `GET /guilds/$G1/stickers/{id}` ⇒ 404 `10060` « Unknown sticker » (« s » minuscule). Les créations,
   les limites et le sticker d'une guilde sans le bot restent à observer : `probe run UR-080` (plan
-  `46cac08d`, livré par MP-01M). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
+  `2ddc781d` après MP-ALIGN-06, qui ajoute 4.h, 4.i et 7). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
   Manage Expressions pour le bot ; `Stickers:G2Sticker` (sticker d'une guilde sans le bot) pour l'étape 6.
 
 ### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
@@ -1290,7 +1291,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M2-05B (`86d0de9`, `414c3bf`, merge `5344b3a`)
 - **Concerne** : `component:validation`, `component:1`, `component:2`, `component:3`, `component:18`, `component:28`, `callback:5`, `callback:9`, `50035` ; tests `ComponentValidationTests`, `MessageComponentValidationTests`, `InteractionComponentValidationTests`, `ModalComponentTypesTests` (PAR-INT-03) ; `docs/technical/rest-validation.md` « Composants des messages » (tableau des hypothèses)
 - **Hypothèse / décision** : les bornes viennent de la spec épinglée et de `components/reference.mdx`, mais aucune source (docs, spec, fauxcord) ne donne les **codes de champ** des refus de structure. Le fake rend 400 `50035` avec : `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » (plus de 5 rangées) et « Must be 40 or fewer in length. » (plus de 40 composants V2) ; `UNION_TYPE_CHOICES` (type non permis à ce niveau) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` (sur le premier enfant qui dépasse la rangée) ; `COMPONENT_CUSTOM_ID_DUPLICATED` (sur le second `custom_id`) ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` (champ interdit selon le style) ; `BUTTON_COMPONENT_INVALID_URL` (schéma refusé) ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES`. Les composants d'un callback 5 sont jugés bien qu'ignorés ensuite. Depuis M2-05D, une édition sans `flags` (`PATCH` de message, callback 7, `@original`/followup par jeton) est jugée par l'état avec le drapeau `IS_COMPONENTS_V2` stocké, avec les **mêmes codes** que la phase 1 (hypothèse) : message classique ⇒ `BASE_TYPE_MAX_LENGTH` au-delà de 5 rangées, `UNION_TYPE_CHOICES` « (1,) » pour un type de premier niveau non permis ; message V2 ⇒ 40 composants, liste V2. Le drapeau se pose par une édition et ne se retire pas (`flags: 0` ignoré, documenté mais réponse exacte non observée).
-- **Procédure** : avec le bot de test, `POST /channels/{id}/messages` sur un salon texte pour chacun des corps : 6 rangées héritées ; deux boutons au même `custom_id` ; un bouton et un menu dans la même rangée ; un bouton lien (style 5) avec `custom_id` ; un bouton premium (style 6) avec `label` ; une URL `ftp://…` ; un menu `min_values` 3 / `max_values` 2 ; `flags` 32768 avec un bouton au premier niveau ; `flags` 32768 avec 41 composants au total ; un texte (type 10) au premier niveau sans `flags` ; puis, en `PATCH` sans `flags` d'un message hérité, le corps à 6 rangées et `[{"type":10,"content":"x"}]` (M2-05D) ; poser `flags: 32768` par `PATCH` sur un message hérité vidé, puis envoyer `flags: 0` et relire `flags`. Enfin, callback 5 dont `data.components` contient un bouton sans `custom_id` (déclencheur : une commande slash). (ajout PAR-INT-03) Callback 9, une commande slash par essai : un bouton (type 2) dans un `Label` ; un champ texte (type 4) au premier niveau ; un composant sans `type`. Ne pas essayer le Color Picker (28), que Discord accepte. Attendu : `50035` au `type` (`data.components.0.component.type` ou `data.components.0.type`), `UNION_TYPE_CHOICES` pour les deux premiers. Puis `POST /channels/{id}/messages` avec une rangée dont le `type` est la chaîne `"1"` : le fake l'accepte et rend un entier (extrapolé du `type` d'un salon, UR-004). (ajout PAR-INT-06, tests `ComponentIntegerSpellingTests`) Un bouton `"id":"5","style":"2"` et un menu `"min_values":"0","max_values":"2"`, puis `GET` du message : le fake les accepte et rend des entiers, `id` 5 compris. (ajout PAR-INT-08, tests `ComponentBooleanSpellingTests`) Un bouton `"disabled":"true"` et un menu `"min_values":null,"max_values":null,"disabled":null` dont une option porte `"default":null`, puis `GET` : le fake rend `disabled` `true` pour le bouton, les bornes du menu à 1, et omet le `disabled` du menu et le `default` de l'option (si Discord rend `false` : `MessageComponents.Normalize`). Relever statut, `code` et `errors.components…` (chemin, `code`, `message`).
+- **Procédure** : avec le bot de test, `POST /channels/{id}/messages` sur un salon texte pour chacun des corps : 6 rangées héritées ; deux boutons au même `custom_id` ; un bouton et un menu dans la même rangée ; un bouton lien (style 5) avec `custom_id` ; un bouton premium (style 6) avec `label` ; une URL `ftp://…` ; un menu `min_values` 3 / `max_values` 2 ; `flags` 32768 avec un bouton au premier niveau ; `flags` 32768 avec 41 composants au total ; un texte (type 10) au premier niveau sans `flags` ; puis, en `PATCH` sans `flags` d'un message hérité, le corps à 6 rangées et `[{"type":10,"content":"x"}]` (M2-05D) ; poser `flags: 32768` par `PATCH` sur un message hérité vidé, puis envoyer `flags: 0` et relire `flags`. Enfin, callback 5 dont `data.components` contient un bouton sans `custom_id` (déclencheur : une commande slash). (ajout PAR-INT-03) Callback 9, une commande slash par essai : un bouton (type 2) dans un `Label` ; un champ texte (type 4) au premier niveau ; un composant sans `type`. Ne pas essayer le Color Picker (28), que Discord accepte. Attendu : `50035` au `type` (`data.components.0.component.type` ou `data.components.0.type`), `UNION_TYPE_CHOICES` pour les deux premiers. Puis `POST /channels/{id}/messages` avec une rangée dont le `type` est la chaîne `"1"` : le fake l'accepte et rend un entier (extrapolé du `type` d'un salon, UR-004). (ajout PAR-INT-06, tests `ComponentIntegerSpellingTests`) Un bouton `"id":"5","style":"2"` et un menu `"min_values":"0","max_values":"2"`, puis `GET` du message : le fake les accepte et rend des entiers, `id` 5 compris. (ajout PAR-INT-08, tests `ComponentBooleanSpellingTests`) Un bouton `"disabled":"true"` et un menu `"min_values":null,"max_values":null,"disabled":null` dont une option porte `"default":null`, puis `GET` : le fake rend `disabled` `true` pour le bouton, les bornes du menu à 1, et omet le `disabled` du menu et le `default` de l'option (si Discord rend `false` : `MessageComponents.Normalize`). (ajout PAR-INT-10) Un menu `"min_values":3` sans `max_values` : attendu 400 `50035` à `min_values`, `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES`. Relever statut, `code` et `errors.components…` (chemin, `code`, `message`).
 - **Résultat attendu** : les codes et chemins ci-dessus ; `PATCH` sans `flags` : `50035`, `components` `BASE_TYPE_MAX_LENGTH` puis `components.0.type` `UNION_TYPE_CHOICES` ; `flags: 0` sur un message V2 : 200, `flags` garde 32768 ; callback 5 ⇒ `50035`.
 - **Si différent** : aligner `ComponentValidation` et ses tests sur l'observé (tests citant UR-098), `rest-validation.md`, notes des lignes ; callback 5 ⇒ composants ignorés sans contrôle si Discord répond 204.
 - **Réponse** : _(à remplir)_
@@ -2464,7 +2465,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse** : résultats ci-dessous.
 - **Procédure** (G1, bot avec `MANAGE_ROLES` et `MANAGE_CHANNELS`) :
   1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ;
-  2. supprimer, donner puis retirer le rôle géré par REST ;
+  2. supprimer, donner puis retirer le rôle géré par REST ; le donner aussi au bot, qui l'a déjà (le fake refuse même quand rien ne changerait) ;
   3. `PUT /channels/$CH1/permissions/<id>` : rôle inexistant, utilisateur inexistant, puis non-membre ;
   4. `DELETE` d'un overwrite absent ;
   5. créer un salon dans une catégorie qui a un overwrite, sans `permission_overwrites`, puis modifier celui de la catégorie ;
@@ -2513,16 +2514,18 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : relecture de PAR-INT-05A ; correction : PAR-INT-10
-- **Concerne** : `component:2`, `component:3`, `component:validation`, `50035` ; `ComponentValidationTests`
-- **Hypothèse / décision** : la spec déclare `name` requis dans l'emoji d'un composant (`ComponentEmojiForRequest`), mais `EmojiProperties.Custom(id)` de NetCord n'écrit que `{"id":…}` : c'est la façon normale d'employer un emoji personnalisé. Le fake le refusait (`BASE_TYPE_REQUIRED`) ; PAR-INT-10 le fait accepter, un emoji sans `id` ni `name` restant refusé. Le `name` et l'`animated` rendus dans ce cas sont supposés.
+- **Concerne** : `component:2`, `component:3`, `component:validation`, `50035` ; `ComponentEmojiTests`, `ComponentValidationTests`
+- **Hypothèse / décision** : la spec déclare `name` requis dans l'emoji d'un composant (`ComponentEmojiForRequest`), mais `EmojiProperties.Custom(id)` de NetCord n'écrit que `{"id":…}` : c'est la façon normale d'employer un emoji personnalisé. Le fake le refusait (`BASE_TYPE_REQUIRED`) ; PAR-INT-10 le fait accepter, un emoji sans `id` ni `name` restant refusé. Rendu supposé : le nom de l'emoji à l'envoi (un renommage ne le change pas), et `animated` s'il est vrai. Un `id` inconnu est accepté, comme il l'était déjà avec un `name`, et rendu avec `name` `""` : aucune source ne dit que Discord le refuse.
 - **Procédure** (G1, un emoji personnalisé `$E` de la guilde) : `POST /channels/$CH1/messages` avec
   1. un bouton `"emoji":{"id":"$E"}` ;
   2. un menu de chaînes dont une option porte `"emoji":{"id":"$E"}` ;
   3. un bouton avec l'`id` d'un emoji inexistant ;
-  4. un bouton `"emoji":{}`.
+  4. un bouton `"emoji":{}` ;
+  5. un bouton avec l'`id` d'un emoji **animé** ;
+  6. renommer `$E`, puis relire le message de 1.
 
   Relever le statut, l'arbre `errors`, puis l'`emoji` rendu par `GET`.
-- **Résultat attendu** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 et 4 ⇒ 400 `50035`.
+- **Résultat attendu (fake)** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 ⇒ 200, `name` `""` (à surveiller : Discord pourrait répondre 400 `50035`) ; 4 ⇒ 400 `50035` ; 5 ⇒ `animated: true` ; 6 ⇒ ancien nom.
 - **Si différent** : `ComponentValidation.ReadEmoji`, `MessageComponents` et leurs tests.
 - **Réponse** : _(à remplir)_
 
