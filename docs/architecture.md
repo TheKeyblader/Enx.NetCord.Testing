@@ -65,7 +65,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   suivent l'installation et non l'adhésion ; 04M, accepté, livré par M1-06E : réponse d'un tiers à un message,
   `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, livré par M3-07B : un tiers en vocal,
   `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, accepté, livré par M3-07C : présence d'un
-  tiers, `Seed.SetPresence`),
+  tiers, `Seed.SetPresence` ; 04P, proposé, à implémenter par M1-06H : permissions, couleur, `hoist` et `mentionable` d'un
+  rôle par `SeededRoleOptions` à la création, `guild.SetRolePermissions` ensuite, `@everyone` compris ; 04Q, proposé, à
+  implémenter par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
+  le bot, tout sticker du fake pour un tiers),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
