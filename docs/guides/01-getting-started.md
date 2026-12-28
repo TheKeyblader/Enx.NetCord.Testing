@@ -309,7 +309,7 @@ Une commande enregistrée que Discord **ne montrerait pas** à cet utilisateur, 
 
 | Cause | Remède |
 | --- | --- |
-| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas | lui donner un rôle avec la permission, ou l'autoriser avec `guild.SetCommandPermissions` |
+| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde) |
 | permissions de la commande ou de l'application qui le refusent, lui, un de ses rôles ou le salon | les changer avec `guild.SetCommandPermissions` |
 | commande `nsfw` dans un salon de guilde qui ne l'est pas | un salon `nsfw` (`SeededChannelOptions.Nsfw`), ou enregistrer la commande sans `nsfw` |
 
@@ -332,7 +332,8 @@ guild.SetMemberRoles(alice, [moderator]);
 await discord.Interactions.SlashCommand("ban", alice, general).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
 ```
 
-Un administrateur et le propriétaire de la guilde voient toutes les commandes, sauf la restriction `nsfw`.
+Un administrateur et le propriétaire de la guilde voient toutes les commandes, sauf la restriction `nsfw`
+(à confirmer pour un administrateur, UR-197).
 Hors d'une guilde, rien n'est caché. Règles complètes : [`interactions.md`](../technical/interactions.md)
 (« Visibilité pour l'invocateur »).
 
@@ -342,8 +343,9 @@ Avec `request.WithUserInstall()`, dans une guilde où l'application n'est **pas 
 seedée avec `withBot: false`), tout message créé en réponse est éphémère, quels que soient ses `flags`, si
 l'invocateur n'a pas `USE_EXTERNAL_APPS` (`Permissions.UseExternalApplications`) ou `SEND_MESSAGES` dans le
 salon. `result.Callback!.IsEphemeral` vaut alors `true`. Pour le reproduire, retirez l'une des deux avec
-`guild.SetRolePermissions(guild.Id, …)` (le rôle `@everyone`). Détail :
-[`interactions.md`](../technical/interactions.md) (« Éphémère forcé »).
+`guild.SetRolePermissions(guild.Id, …)` (le rôle `@everyone`). Le propriétaire de la guilde et les
+administrateurs ne sont jamais concernés. Ces règles restent en partie à confirmer sur Discord (UR-199).
+Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forcé »).
 
 ## Limites actuelles
 

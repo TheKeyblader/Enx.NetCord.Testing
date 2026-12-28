@@ -104,7 +104,8 @@ Détail : [ADR 0018](../adr/0018-guild-features.md),
 
 Le bot d'une guilde seedée est administrateur par son rôle géré (`guild.BotRoleId`). Réduisez ce rôle avec
 `botPermissions`, ou placez un rôle au-dessus de lui avec `SeededRoleOptions.AboveBot` : la hiérarchie
-s'applique même à un administrateur. Les routes REST qui contrôlent les permissions sont indiquées dans la
+s'applique même à un administrateur. Un bot propriétaire de la guilde (`ownerId: discord.ApplicationId`)
+n'est limité ni par `botPermissions` ni par la hiérarchie. Les routes REST qui contrôlent les permissions sont indiquées dans la
 [matrice de parité](../parity/rest.md).
 
 ```csharp
@@ -173,7 +174,7 @@ peut pas commencer de réaction avec lui (`10014`), même administrateur. Donnez
 exigences. Quel que soit l'emoji, la réaction reste soumise aux permissions du bot
 ([`50013`](#provoquer-un-50013-missing-permissions)).
 
-Ces règles d'utilisation des emojis restent à confirmer sur Discord (UR-077) : seul le refus d'un emoji
+Ces règles d'utilisation des emojis restent à confirmer sur Discord (UR-077, UR-200) : seul le refus d'un emoji
 inconnu y a été observé.
 
 ### Migrer un test existant
