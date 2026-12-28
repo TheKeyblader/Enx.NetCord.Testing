@@ -2488,6 +2488,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `FakeDiscordState.Permissions.cs`, `DefaultEveryonePermissions` et leurs tests.
 - **Réponse** : _(à remplir)_
 
+### UR-195 — Refus de structure des composants d'un modal (`test-manuel`, complète UR-098 et UR-041)
+
+- **Statut** : Ouvert (à sonder de préférence après PAR-INT-05B, qui branche ces refus au callback 9)
+- **Origine** : PAR-INT-05A (`6440835`)
+- **Concerne** : `callback:9`, `component:validation`, `component:4`, `component:18`, `component:19`, `50035` ; tests `ComponentValidationTests` ; [`rest-validation.md`](technical/rest-validation.md), « Hypothèses des composants d'un modal »
+- **Hypothèse** : les règles viennent de la spec et des docs, mais plusieurs codes de champ et messages sont supposés (tableau de `rest-validation.md`). Le `label` d'un champ de texte placé dans un `Label` est refusé d'après `change-log.mdx` (25/08/2025, « not allowed »), alors que la référence le dit seulement « deprecated » et que la spec l'admet.
+- **Procédure** : avec le bot de test, une commande slash par essai, répondre par un callback 9 qui n'a qu'un défaut :
+  1. champ de texte avec `label` dans un `Label` ;
+  2. menu avec `disabled: true` ;
+  3. menu, puis téléversement de fichier, avec `min_values: 0` sans `required` ;
+  4. deux `custom_id` identiques, puis deux `id` identiques ;
+  5. deux textes (type 10) totalisant 4001 caractères ;
+  6. menu d'utilisateurs avec une valeur par défaut `type: "role"` ;
+  7. `file_types: ["pdf"]`, puis `[".pdf", ".PDF"]`, puis `["Image"]` ;
+  8. cas que le fake accepte : `min_length` > `max_length` ; deux `default` dans un groupe radio ; `min_values` > `max_values` pour un téléversement, puis pour un groupe de cases ; rangée de deux, puis de cinq champs de texte.
+
+  Relever le statut, le `code` et `errors.data.components…` (chemin, code, message) ; pour l'étape 8, noter aussi si le modal s'ouvre et se soumet.
+- **Résultat attendu** : 1 à 7 ⇒ 400 `50035` avec les codes du tableau ; 8 ⇒ 204, modal affiché.
+- **Si différent** : aligner `ComponentValidation.Modals.cs`, ses tests et `rest-validation.md`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
