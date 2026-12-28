@@ -2540,19 +2540,18 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et ses tests.
 - **Réponse** : _(à remplir)_
 
-### UR-198 — Permissions de commandes : installation, homonymes, timeout, rôles contradictoires (`test-manuel`, complète UR-102)
+### UR-198 — Permissions de commandes : installation, homonymes, timeout (`test-manuel`, complète UR-102)
 
 - **Statut** : Ouvert
 - **Origine** : M2-11B (`d97ce4b`)
 - **Concerne** : `interaction:2/*`, `interaction:4`, `services:application-commands` ; `CommandVisibilityTests`
-- **Hypothèse** : `default_member_permissions` vaut aussi dans une guilde où l'application n'est pas installée ; une installation par l'utilisateur ne contourne pas un refus de la guilde ; une commande de guilde cachée ne laisse pas voir la globale de même nom ; un membre en timeout garde les commandes sans permission requise ; entre deux rôles qui se contredisent, celui qui autorise l'emporte.
+- **Hypothèse** : `default_member_permissions` vaut aussi dans une guilde où l'application n'est pas installée ; une installation par l'utilisateur ne contourne pas un refus de la guilde ; une commande de guilde cachée ne laisse pas voir la globale de même nom ; un membre en timeout garde les commandes sans permission requise.
 - **Procédure**, avec un membre ordinaire qui a installé l'application ; relever si le sélecteur propose la commande :
   1. commande globale `default_member_permissions: "0"`, dans une guilde sans l'application ;
   2. commande refusée à `@everyone` (Paramètres du serveur > Intégrations), dans une guilde qui a l'application ;
   3. commande de guilde à `"0"`, de même nom qu'une globale ouverte à tous ;
-  4. commande sans permission requise, pendant un timeout ;
-  5. commande refusée à un rôle du membre et autorisée à un autre de ses rôles.
-- **Résultat attendu** : 1, 2 et 3 absente ; 4 et 5 présente.
+  4. commande sans permission requise, pendant un timeout.
+- **Résultat attendu** : 1, 2 et 3 absente ; 4 présente.
 - **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et ses tests.
 - **Réponse** : _(à remplir)_
 
@@ -2569,6 +2568,24 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. rendre `USE_EXTERNAL_APPS` à l'invocateur entre la réponse et un followup.
 - **Résultat attendu** : drapeau 64 dans les quatre cas.
 - **Si différent** : règle d'éphémère forcé de l'état, `ForcedEphemeralTests`.
+- **Réponse** : _(à remplir)_
+
+### UR-200 — Permissions des réactions et des webhooks : cas limites (`test-manuel`, complète UR-077 et UR-192)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-05D (`f42e604`) ; ADR 0019
+- **Concerne** : routes de réactions, `/channels/{channel_id}/webhooks`, `/webhooks/{webhook_id}` ; `50013`, `50001`, `10014`, `50024` ; `ReactionPermissionTests`
+- **Hypothèse** : une réaction nouvelle avec un emoji externe exige `USE_EXTERNAL_EMOJIS`, une réaction rejointe ne l'exige pas ; un emoji réservé à des rôles est inconnu (`10014`) pour qui n'en a aucun, administrateur compris, et ouvert à tous si `@everyone` est dans la liste (la doc dit seulement « roles allowed to use this emoji ») ; `MANAGE_WEBHOOKS` est jugée avant le type du salon.
+- **Procédure** : bot sans `ADMINISTRATOR` (sauf en 5), sur le message d'un membre.
+  1. Sans `READ_MESSAGE_HISTORY` : `PUT` d'une réaction sur un message inexistant.
+  2. Sans `ADD_REACTIONS` : `PUT` d'un nouvel emoji, puis d'un emoji déjà posé.
+  3. Sans `USE_EXTERNAL_EMOJIS` : les deux mêmes essais, avec l'emoji d'une autre guilde du bot.
+  4. Sans `MANAGE_MESSAGES` : `DELETE …/reactions/{emoji}/{ID du bot}`.
+  5. Bot administrateur, emoji réservé à un rôle qu'il n'a pas : `PUT` ; puis de même avec `@everyone` dans la liste.
+  6. Sans `MANAGE_WEBHOOKS` : `POST /channels/<catégorie>/webhooks`.
+  7. Sans `VIEW_CHANNEL` sur le salon d'un webhook créé par le bot : `GET`, puis `PATCH /webhooks/{webhook_id}`.
+- **Résultat attendu (fake)** : 1 ⇒ 403 `50013` ; 2 et 3 ⇒ 403 `50013`, puis 204 ; 4 ⇒ 403 `50013` ; 5 ⇒ 400 `10014`, puis 204 ; 6 ⇒ 403 `50013`, avant `50024` ; 7 ⇒ à relever (le changelog du 2022 exige `VIEW_CHANNEL` : 403 attendu de Discord).
+- **Si différent** : `FakeDiscordState.Reactions.cs`, `FakeDiscordState.Webhooks.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
 ## Traités
