@@ -1072,8 +1072,9 @@ Non modélisé (amendement 07D, « Conséquences ») : éphémère forcé sans `
   entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées avec
   le message et relues par le client NetCord (routes à jeton, `GET` du salon, `MESSAGE_CREATE`) ; salons partiels
   sans le bot (option, menu et champ de salons) et avec lui à clé `"1"` seule. Dans ses
-  guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut `@everyone` a déjà les quatre bits
-  de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de celui qui clique.
+  guildes, `@everyone` n'a que trois bits (`guild.SetRolePermissions(guild.Id, …)`) et bob est propriétaire : par
+  défaut `@everyone` a déjà les quatre bits de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de
+  celui qui clique.
 - `Interactions/CommandRegistryValidationTests` : `integration_types` par lieu, clés réduites, contexte 2,
   commande de guilde après le départ du bot.
 - `Rest/Interactions/UserInstallWebhookRouteTests` : `40094`, followup supprimé, premier après un `defer`, aucune
@@ -1124,10 +1125,12 @@ Dans une guilde installée sans le bot :
 
 ### Tests
 
-Fixture d'`InstalledApplicationInteractionTests` : une guilde créée **avec** le bot, `@everyone` réduit par
-`ModifyGuildRoleAsync` à trois bits dont un seul de `ResponsePermissions` (comme `UserInstallInteractionTests`), puis
+Fixture d'`InstalledApplicationInteractionTests` : une guilde créée **avec** le bot, un rôle destiné au bot
+(`MANAGE_MESSAGES`, par `SeededRoleOptions`), `@everyone` réduit par `guild.SetRolePermissions` à trois bits dont un
+seul de `ResponsePermissions` (comme dans les deux guildes d'`UserInstallInteractionTests`), puis
 `guild.RemoveMember(discord.ApplicationId)` et **ensuite** `guild.InstallApplication()` : dans l'autre ordre le départ
-du bot défait l'installation. Bob propriétaire, alice membre sans rôle.
+du bot défait l'installation. Bob propriétaire, alice membre sans rôle. Tout ce décor vient du seed : rien au journal
+REST.
 
 - `Interactions/InstalledApplicationInteractionTests` (payload brut par `Materialize` et `Interaction` de NetCord) :
   `{"0": guilde}` et `context` 0 sans `WithUserInstall()`, `{"0", "1"}` avec ; `guild_id`, `guild`, `member` écrits ;
