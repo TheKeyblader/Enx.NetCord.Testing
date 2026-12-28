@@ -32,20 +32,19 @@ public sealed class GatewayDispatchCommandTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        using var client = await StartAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildWebhooks);
+        using var client = await StartAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildIntegrations);
         var sequence = client.SequenceNumber;
-        var received = new List<WebhooksUpdateEventArgs>();
-        client.WebhooksUpdate += args =>
+        var received = new List<ulong>();
+        client.GuildIntegrationsUpdate += args =>
         {
-            received.Add(args);
+            received.Add(args.GuildId);
             return default;
         };
 
-        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", $$"""{"guild_id":"{{guild.Id}}","channel_id":"42"}""", guild.Id);
+        discord.Gateway.Dispatch("GUILD_INTEGRATIONS_UPDATE", $$"""{"guild_id":"{{guild.Id}}"}""", guild.Id);
         await discord.Gateway.FlushAsync(Ct);
 
-        var args = Assert.Single(received);
-        Assert.Equal((guild.Id, 42UL), (args.GuildId, args.ChannelId));
+        Assert.Equal([guild.Id], received);
         Assert.Equal(sequence + 1, client.SequenceNumber);
         Assert.Empty(discord.Recorded.Requests);
     }
@@ -76,30 +75,33 @@ public sealed class GatewayDispatchCommandTests
     [InlineData(false)]
     public async Task Dispatch_PayloadNetCordCannotRead_RaisesNothingAndKeepsTheSessionReady(bool subscribed)
     {
-        // WEBHOOKS_UPDATE changes no cache: NetCord reads it, and logs the failure, only for a subscribed handler.
+        // GUILD_INTEGRATIONS_UPDATE changes no cache: NetCord reads it, and logs the failure, only for a subscribed handler.
         await using var discord = FakeDiscord.Create();
         var logger = new ErrorLogger();
-        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildWebhooks, Logger = logger });
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildIntegrations, Logger = logger });
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var sessionId = client.SessionId;
         var received = 0;
         if (subscribed)
         {
-            client.WebhooksUpdate += _ =>
+            client.GuildIntegrationsUpdate += _ =>
             {
                 received++;
                 return default;
             };
         }
 
-        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", """{"guild_id":"not a snowflake","channel_id":"42"}""", 1);
+        discord.Gateway.Dispatch("GUILD_INTEGRATIONS_UPDATE", """{"guild_id":"not a snowflake"}""", 1);
         await discord.Gateway.FlushAsync(Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         Assert.Equal(0, received);
         Assert.Equal(sessionId, client.SessionId);
-        Assert.Equal(subscribed ? 1 : 0, logger.Errors.Count(message => message.Contains("WEBHOOKS_UPDATE", StringComparison.Ordinal)));
+        Assert.Equal(
+            subscribed ? 1 : 0,
+            logger.Errors.Count(message => message.Contains("GUILD_INTEGRATIONS_UPDATE", StringComparison.Ordinal))
+        );
     }
 
     [Fact]
@@ -159,15 +161,15 @@ public sealed class GatewayDispatchCommandTests
     {
         // Unlike a fact of the state, which the membership filter drops.
         await using var discord = FakeDiscord.Create();
-        using var client = await StartAsync(discord, GatewayIntents.GuildWebhooks);
+        using var client = await StartAsync(discord, GatewayIntents.GuildIntegrations);
         var received = 0;
-        client.WebhooksUpdate += _ =>
+        client.GuildIntegrationsUpdate += _ =>
         {
             received++;
             return default;
         };
 
-        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", """{"guild_id":"1","channel_id":"42"}""", 1);
+        discord.Gateway.Dispatch("GUILD_INTEGRATIONS_UPDATE", """{"guild_id":"1"}""", 1);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal(1, received);
@@ -176,14 +178,14 @@ public sealed class GatewayDispatchCommandTests
     // ----- Intents and shards ---------------------------------------------------------------
 
     [Theory, Parity("intents-filter")]
-    [InlineData("WEBHOOKS_UPDATE", true, GatewayIntents.GuildWebhooks, true)]
-    [InlineData("WEBHOOKS_UPDATE", true, GatewayIntents.AllNonPrivileged & ~GatewayIntents.GuildWebhooks, false)]
+    [InlineData("GUILD_INTEGRATIONS_UPDATE", true, GatewayIntents.GuildIntegrations, true)]
+    [InlineData("GUILD_INTEGRATIONS_UPDATE", true, GatewayIntents.AllNonPrivileged & ~GatewayIntents.GuildIntegrations, false)]
     [InlineData("MESSAGE_POLL_VOTE_ADD", true, GatewayIntents.GuildMessagePolls, true)]
     [InlineData("MESSAGE_POLL_VOTE_ADD", true, GatewayIntents.DirectMessagePolls, false)]
     [InlineData("MESSAGE_POLL_VOTE_ADD", false, GatewayIntents.GuildMessagePolls, false)]
     [InlineData("MESSAGE_POLL_VOTE_ADD", false, GatewayIntents.DirectMessagePolls, true)]
     [InlineData("ENTITLEMENT_CREATE", false, (GatewayIntents)0, true)]
-    [InlineData("webhooks_update", true, (GatewayIntents)0, true)] // not the documented name: an unknown event
+    [InlineData("guild_integrations_update", true, (GatewayIntents)0, true)] // not the documented name: an unknown event
     public async Task Dispatch_Event_IsFilteredByTheIntentsOfItsName(string eventName, bool inGuild, GatewayIntents intents, bool expected)
     {
         await using var discord = FakeDiscord.Create();

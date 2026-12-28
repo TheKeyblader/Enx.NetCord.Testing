@@ -255,6 +255,9 @@ Pièges et conventions de test :
 - **Emoji ou sticker après `READY`** : chaque `guild.Emoji` ou `guild.Sticker` dispatche la liste complète sous
   `GatewayIntents.GuildEmojisAndStickers`, inclus dans les intents par défaut de NetCord ; un test qui compte
   `SequenceNumber` en tient compte. `ApplicationEmoji` ne dispatche rien.
+- **Webhook créé, modifié ou supprimé** : un `WEBHOOKS_UPDATE` sous `GatewayIntents.GuildWebhooks`, inclus dans les intents par
+  défaut de NetCord (deux pour un déplacement) ; un test qui compte `SequenceNumber` en tient compte. Pour un event que le fake
+  ne produit pas, `GUILD_INTEGRATIONS_UPDATE` sert d'exemple aux tests de `Dispatch`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.

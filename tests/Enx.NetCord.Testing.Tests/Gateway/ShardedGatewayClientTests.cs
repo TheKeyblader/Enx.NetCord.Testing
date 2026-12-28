@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using NetCord.Gateway;
+using NetCord.Rest;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Gateway;
@@ -110,7 +111,7 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, role, emoji, sticker, member, ban, invite.
+        // One gesture per domain on each guild: channel, message, reaction, role, emoji, sticker, member, ban, invite, webhook.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -122,6 +123,7 @@ public sealed class ShardedGatewayClientTests
             guild.Ban(alice);
             var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
             await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
+            await sharded.Rest.CreateWebhookAsync(channel.Id, new WebhookProperties("hook"), cancellationToken: Ct);
         }
 
         var carol = discord.Seed.User("carol");
@@ -153,6 +155,7 @@ public sealed class ShardedGatewayClientTests
             "GUILD_BAN_ADD",
             "INVITE_CREATE",
             "INVITE_DELETE",
+            "WEBHOOKS_UPDATE",
         ];
         for (var shard = 0; shard < guilds.Count; shard++)
         {
