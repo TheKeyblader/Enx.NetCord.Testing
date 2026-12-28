@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// commands (of a guild that does not exist too) are 403 <c>50001</c>, and a channel is created with its form judged before the access.
 /// The named alternative "(current fake, before …)" is what the fake answers until PAR-ERR-02A (profile of the sub-resources) and
 /// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The member search (2.f) is 404 <c>10004</c> too, observed by UR-019 (step 8);
-/// the member list and the bans (2.d, 2.e) were not observed. Steps 10 and 11 are the cases 1 to 7 of
+/// the member list and the bans (2.d, 2.e) were not observed, nor were one role, the invites, the emojis and the stickers (2.g to
+/// 2.j): 2.d, 2.e and 2.g to 2.j are the step 10 of the point. The steps numbered 10 and 11 here are the cases 1 to 7 of
 /// UR-132 (amendment 05I of ADR 0005): the form of a sub-resource is judged before the access, the form of the path and of the query
 /// before the access everywhere. Cases 8 and 9 of UR-132 belong to UR-019. Step 6 of the point was answered by UR-004 (step 3.b) and is
 /// not repeated; step 7 needs a human.
@@ -57,9 +58,12 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
         );
         scenario.Deviation("2.b: $APP is the application ID, which is the ID of the bot user");
         scenario.Deviation(
-            "2.d to 2.f (member list, bans, search) are added: the point stops at the channels, the member and the roles. The member list needs the privileged intent GUILD_MEMBERS to be enabled: without it a 403 50001 does not tell the guild from the intent"
+            "2.d to 2.f (member list, bans, search) are added to the step 2 of the point, which stops at the channels, the member and the roles. The member list needs the privileged intent GUILD_MEMBERS to be enabled: without it a 403 50001 does not tell the guild from the intent"
         );
         scenario.Deviation("6: answered by UR-004 step 3.b (403 50001, observed 2026-12-03): not repeated here");
+        scenario.Deviation(
+            "the step 10 of the point (sub-resources not observed yet) is 2.d, 2.e and 2.g to 2.j here, the steps 10.x being the cases of UR-132; rerun it with --steps 2.d,2.e,2.g,2.h,2.i,2.j"
+        );
         scenario.Deviation(
             "9 and 10: the form is wrong on purpose and nothing is created or changed, whatever Discord answers, as long as the bot is not a member of $G2"
         );
@@ -132,6 +136,18 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g2}/members/search")
             .Query("query", "probe")
             .Expect(HiddenSubResource());
+
+        // Step 10 of the point: reads only. $G2 is also the ID of its @everyone role.
+        scenario
+            .Step("2.g", "GET one role of the guild (@everyone)")
+            .Rest(HttpMethod.Get, $"/guilds/{g2}/roles/{g2}")
+            .Expect(RefusedSubResource());
+
+        scenario.Step("2.h", "GET the invites of the guild").Rest(HttpMethod.Get, $"/guilds/{g2}/invites").Expect(RefusedSubResource());
+
+        scenario.Step("2.i", "GET the emojis of the guild").Rest(HttpMethod.Get, $"/guilds/{g2}/emojis").Expect(RefusedSubResource());
+
+        scenario.Step("2.j", "GET the stickers of the guild").Rest(HttpMethod.Get, $"/guilds/{g2}/stickers").Expect(RefusedSubResource());
 
         // Step 3: a channel of that guild.
         scenario
@@ -302,6 +318,10 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Status(404)
             .Code(10004)
             .Or(CurrentFakeUntil("access refused like the other sub-resources", "PAR-ERR-02A"), Expect.Status(403).Code(50001));
+
+    // What the fake answers for the sub-resources nobody has observed yet: refused, not hidden.
+    private static RestExpectation RefusedSubResource() =>
+        Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004));
 
     // A wrong form that is judged before the access to the guild (UR-132).
     private static RestExpectation FormFirst(string field) =>

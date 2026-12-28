@@ -1,18 +1,25 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// UR-016: the channels a guild designates and the synthetic fields of <c>GET /guilds/{guild_id}</c>. The expectation of a step is
-/// the hypothesis of the point (M1-REST-06), which the fake follows: a setting that designates a channel needs a channel of the guild
-/// of the right type, otherwise 400 <c>50035</c> with the invented code <c>GUILD_CHANNEL_INVALID</c> (one refusal at a time);
-/// deleting the designated channel clears the setting in the same commit (<c>CHANNEL_DELETE</c>, then <c>GUILD_UPDATE</c>); the
-/// <c>region</c> of the guild is <c>deprecated</c> and <c>approximate_presence_count</c> is 0. The run changes two settings of
-/// <c>$G1</c> and puts them back from the values step 0 reads.
+/// what Discord answered on 2026-12-10 (the "Réponse" of the point), which the fake follows since PAR-REST-04A: a setting that
+/// designates a channel needs a channel of the guild of the right type, otherwise 400 <c>50035</c> with <c>INVALID_CHANNEL</c> (one
+/// refusal at a time); deleting the designated channel clears the setting and publishes <c>GUILD_UPDATE</c>, then
+/// <c>CHANNEL_DELETE</c>; the <c>region</c> of the guild is <c>us-east</c>. <c>max_members</c> was observed as 25000000, which the
+/// fake does not follow until PAR-REST-04B. The run changes two settings of <c>$G1</c> and puts them back from the values step 0
+/// reads.
 /// </summary>
 internal sealed class Ur016GuildSettings : IProbeScenario
 {
+    private const string InvalidChannel = "INVALID_CHANNEL";
+    private const string InvalidChannelText = "Channel is invalid.";
+
+    private static readonly string FormerCode = FormerFake("GUILD_CHANNEL_INVALID", "PAR-REST-04A");
+
     /// <inheritdoc />
     public string Id => "UR-016";
 
@@ -49,7 +56,7 @@ internal sealed class Ur016GuildSettings : IProbeScenario
             "2.a sets the system channel to the temporary channel, 2.b deletes it (the point's \"supprimer $CH1\": the cleanup then finds it gone), 2.c reads the guild back"
         );
         scenario.Deviation(
-            "3: region, owner_id and the counts are observed; the fake's answers (region deprecated, presence 0) are the expectation. A live guild has members online: a mismatch on the presence count says so"
+            "3: owner_id and the counts are observed; approximate_presence_count is expected present only, a live guild having its own members online (the fake counts the presences its seed gives)"
         );
 
         scenario.Step("0.connect", "connect the bot (GUILDS)").Connect(bot);
@@ -87,7 +94,8 @@ internal sealed class Ur016GuildSettings : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("afk_channel_id", "GUILD_CHANNEL_INVALID")
+                    .FieldError("afk_channel_id", InvalidChannel, InvalidChannelText)
+                    .Or(FormerCode, Expect.Status(400).Code(50035).FieldError("afk_channel_id", "GUILD_CHANNEL_INVALID"))
                     .Or("another code on afk_channel_id", Expect.Status(400).Code(50035).FieldErrorPresent("afk_channel_id"))
                     .Or("accepted", Expect.Status(200))
             )
@@ -101,7 +109,8 @@ internal sealed class Ur016GuildSettings : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("system_channel_id", "GUILD_CHANNEL_INVALID")
+                    .FieldError("system_channel_id", InvalidChannel, InvalidChannelText)
+                    .Or(FormerCode, Expect.Status(400).Code(50035).FieldError("system_channel_id", "GUILD_CHANNEL_INVALID"))
                     .Or("another code on system_channel_id", Expect.Status(400).Code(50035).FieldErrorPresent("system_channel_id"))
                     .Or("accepted", Expect.Status(200))
             )
@@ -115,7 +124,7 @@ internal sealed class Ur016GuildSettings : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50035)
-                    .FieldError("afk_channel_id", "GUILD_CHANNEL_INVALID")
+                    .FieldError("afk_channel_id", InvalidChannel, InvalidChannelText)
                     .WithBody("errors.system_channel_id", Json.Absent)
                     .Or(
                         "both fields are reported",
@@ -124,6 +133,14 @@ internal sealed class Ur016GuildSettings : IProbeScenario
                     .Or(
                         "only the system channel is reported",
                         Expect.Status(400).Code(50035).FieldErrorPresent("system_channel_id").WithBody("errors.afk_channel_id", Json.Absent)
+                    )
+                    .Or(
+                        FormerCode,
+                        Expect
+                            .Status(400)
+                            .Code(50035)
+                            .FieldError("afk_channel_id", "GUILD_CHANNEL_INVALID")
+                            .WithBody("errors.system_channel_id", Json.Absent)
                     )
                     .Or("accepted", Expect.Status(200))
             )
@@ -144,13 +161,13 @@ internal sealed class Ur016GuildSettings : IProbeScenario
                 window
                     .Scope(g1)
                     .InOrder(
-                        Dispatch.Named("CHANNEL_DELETE").Where("id", Json.Is(channel)),
-                        Dispatch.Named("GUILD_UPDATE").Where("system_channel_id", Json.Null)
+                        Dispatch.Named("GUILD_UPDATE").Where("system_channel_id", Json.Null),
+                        Dispatch.Named("CHANNEL_DELETE").Where("id", Json.Is(channel))
                     )
-                    .Or("GUILD_UPDATE comes first", other =>
+                    .Or(FormerFake("CHANNEL_DELETE comes first", "PAR-REST-04A"), other =>
                         other.InOrder(
-                            Dispatch.Named("GUILD_UPDATE").Where("system_channel_id", Json.Null),
-                            Dispatch.Named("CHANNEL_DELETE").Where("id", Json.Is(channel))
+                            Dispatch.Named("CHANNEL_DELETE").Where("id", Json.Is(channel)),
+                            Dispatch.Named("GUILD_UPDATE").Where("system_channel_id", Json.Null)
                         )
                     )
                     .Or("no GUILD_UPDATE", other =>
@@ -175,11 +192,9 @@ internal sealed class Ur016GuildSettings : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g1}")
             .Query("with_counts", "true")
             .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("region", Json.Is("deprecated"))
-                    .WithBody("approximate_presence_count", Json.Is(0))
-                    .WithBody("approximate_member_count", Json.Present)
+                Synthetic("us-east", 25000000)
+                    .Or(CurrentFakeUntil("max_members is 500000", "PAR-REST-04B"), Synthetic("us-east", 500000))
+                    .Or(FormerFake("region deprecated", "PAR-REST-04A"), Expect.Status(200).WithBody("region", Json.Is("deprecated")))
             )
             .Observe("owner_id", "owner_id")
             .Observe("region", "region")
@@ -191,4 +206,12 @@ internal sealed class Ur016GuildSettings : IProbeScenario
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
     }
+
+    private static RestExpectation Synthetic(string region, int maxMembers) =>
+        Expect
+            .Status(200)
+            .WithBody("region", Json.Is(region))
+            .WithBody("max_members", Json.Is(maxMembers))
+            .WithBody("approximate_member_count", Json.Present)
+            .WithBody("approximate_presence_count", Json.Present);
 }
