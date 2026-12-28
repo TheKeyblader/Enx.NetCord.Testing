@@ -2492,7 +2492,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-195 — Refus de structure des composants d'un modal (`test-manuel`, complète UR-098 et UR-041)
 
-- **Statut** : Ouvert (à sonder de préférence après PAR-INT-05B, qui branche ces refus au callback 9)
+- **Statut** : Ouvert (refus branchés au callback 9 par PAR-INT-05B ; tests `ModalComponentValidationTests`)
 - **Origine** : PAR-INT-05A (`6440835`)
 - **Concerne** : `callback:9`, `component:validation`, `component:4`, `component:18`, `component:19`, `50035` ; tests `ComponentValidationTests` ; [`rest-validation.md`](technical/rest-validation.md), « Hypothèses des composants d'un modal »
 - **Hypothèse** : les règles viennent de la spec et des docs, mais plusieurs codes de champ et messages sont supposés (tableau de `rest-validation.md`). Le `label` d'un champ de texte placé dans un `Label` est refusé d'après `change-log.mdx` (25/08/2025, « not allowed »), alors que la référence le dit seulement « deprecated » et que la spec l'admet.
