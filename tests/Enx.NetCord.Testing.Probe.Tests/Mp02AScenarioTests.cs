@@ -917,6 +917,24 @@ public sealed partial class Mp02AScenarioTests
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "5.c" or "5.d");
     }
 
+    [Theory]
+    [InlineData(true, "only the starter message (type 21) is deleted")]
+    [InlineData(false, "only the message of the renaming (type 4) is deleted")]
+    public async Task Ur023_ADeletionOfOneOfTheTwoSystemMessages_NamesTheOneThatStays(bool renamingStays, string label)
+    {
+        // What a complete run reads tells the two IDs apart: the second bulk delete names the starter message, then the other one.
+        var (complete, _) = await RunAsync("UR-023");
+        var system = JsonNode.Parse(complete.Request("5.c").Body!)!["messages"]!.AsArray();
+        var left = system[renamingStays ? 1 : 0]!.GetValue<string>();
+
+        var (harness, _) = await RunAsync("UR-023", replica =>
+            replica.Overrides["5.d"] = Replies.Json(200, $$"""[{"id":"{{left}}","type":0}]""")
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["5.d"]);
+        Assert.Equal(label, harness.AlternativeOf("5.d"));
+    }
+
     [Fact]
     public async Task Ur023_ThePinMessageIsInASecondChannel_SoTheNewestMessageThereIsTheSystemMessage()
     {

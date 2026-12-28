@@ -5,7 +5,7 @@ using Enx.NetCord.Testing.Probe.Scenarios;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// The dispatch windows of UR-016 (2.b) and UR-023 (3.b, 5.c), with a scripted Gateway that says what each case says, behind the
+/// The dispatch windows of UR-016 (2.b) and UR-023 (3.b, 5.a, 5.c), with a scripted Gateway that says what each case says, behind the
 /// guard of a real run.
 /// </summary>
 public sealed class Mp02ADispatchWindowTests
@@ -42,6 +42,7 @@ public sealed class Mp02ADispatchWindowTests
     [InlineData("ordinary", "match", null)]
     [InlineData("ordinary,starter", "mismatch", "the bulk event names the kept system message too")]
     [InlineData("", "mismatch", null)]
+    [InlineData("single", "mismatch", "a MESSAGE_DELETE is sent instead")]
     public async Task Ur023_TheBulkEventOfTheMixedDeletion_IsJudged(string named, string verdict, string? alternative)
     {
         var (fixture, journal) = await RunAsync("UR-023", (request, push) =>
@@ -52,6 +53,20 @@ public sealed class Mp02ADispatchWindowTests
             }
 
             var body = JsonNode.Parse(request.Body!)!["messages"]!.AsArray();
+            if (named == "single")
+            {
+                push(
+                    "MESSAGE_DELETE",
+                    new JsonObject
+                    {
+                        ["guild_id"] = Ids.G1,
+                        ["channel_id"] = ChannelOf(request),
+                        ["id"] = body[0]!.GetValue<string>(),
+                    }
+                );
+                return;
+            }
+
             var ids = new JsonArray();
             foreach (var name in named.Split(','))
             {
@@ -80,11 +95,39 @@ public sealed class Mp02ADispatchWindowTests
         AssertWindow(fixture, journal, "5.c", verdict, alternative);
     }
 
+    [Theory]
+    [InlineData(4, "match", null)]
+    [InlineData(null, "mismatch", "no MESSAGE_CREATE for the renaming")]
+    public async Task Ur023_TheWitnessOfTheRenaming_IsJudged(int? type, string verdict, string? alternative)
+    {
+        var (fixture, journal) = await RunAsync("UR-023", (request, push) =>
+        {
+            if (request.Step == "5.a" && type is { } created)
+            {
+                push(
+                    "MESSAGE_CREATE",
+                    new JsonObject
+                    {
+                        ["id"] = "600000000000000004",
+                        ["guild_id"] = Ids.G1,
+                        ["channel_id"] = ChannelOf(request),
+                        ["type"] = created,
+                        ["author"] = new JsonObject { ["id"] = Ids.Bot },
+                    }
+                );
+            }
+        });
+
+        AssertWindow(fixture, journal, "5.a", verdict, alternative);
+    }
+
+    private static string ChannelOf(ProbeRestRequest request) => request.Path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+
     private static JsonObject Bulk(ProbeRestRequest request, JsonArray ids) =>
         new()
         {
             ["guild_id"] = Ids.G1,
-            ["channel_id"] = request.Path.Split('/', StringSplitOptions.RemoveEmptyEntries)[1],
+            ["channel_id"] = ChannelOf(request),
             ["ids"] = ids,
         };
 

@@ -53,11 +53,9 @@ internal sealed class Ur023SystemMessageDelete : IProbeScenario
             "5: the two system messages are of one thread, a bulk delete naming one channel: its starter message (type 21) and the message of type 4 that renaming it creates (5.a)"
         );
         scenario.Deviation(
-            "the bot is connected (GUILDS, GUILD_MESSAGES) for the MESSAGE_DELETE_BULK of 3.b and 5.c; that of 3.b shows that the event reaches the bot, without it the absence of 5.c proves nothing"
+            "the bot is connected (GUILDS, GUILD_MESSAGES) for the dispatches of 3.b, 5.a and 5.c; the MESSAGE_CREATE of type 4 of 5.a shows that the messages of the thread reach the bot: without it the absence of 5.c proves nothing"
         );
-        scenario.Deviation(
-            "a partial rerun (--steps) must include 1.a and 1.b for 1.c, 3 and 5, 3 with 5 for the witness of its silence, and 4.a and 4.b for 4.c"
-        );
+        scenario.Deviation("a partial rerun (--steps) must include 1.a and 1.b for 1.c, 3 and 5, and 4.a and 4.b for 4.c");
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
 
@@ -131,6 +129,10 @@ internal sealed class Ur023SystemMessageDelete : IProbeScenario
                     .Or("the bulk event names the kept system message too", other =>
                         other.InOrder(Dispatch.Named("MESSAGE_DELETE_BULK").Where("ids", Json.Holds(starter)).Observing("ids"))
                     )
+                    // One message only is deleted here.
+                    .Or("a MESSAGE_DELETE is sent instead", other =>
+                        other.InOrder(Dispatch.Named("MESSAGE_DELETE").Where("id", Json.Is(ordinary))).Never("MESSAGE_DELETE_BULK")
+                    )
             );
 
         scenario
@@ -172,7 +174,14 @@ internal sealed class Ur023SystemMessageDelete : IProbeScenario
             .Step("5.a", "rename the thread: a system message of type 4")
             .Rest(HttpMethod.Patch, $"/channels/{thread}")
             .Json($$"""{"name": "probe-ur023-thread-<run>-renamed"}""")
-            .Expect(Expect.Status(200).WithBody("id", Json.Is(thread)));
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(thread)))
+            // The witness of the silence of 5.c.
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(thread)
+                    .InOrder(Dispatch.Named("MESSAGE_CREATE").Where("type", Json.Is(4)))
+                    .Or("no MESSAGE_CREATE for the renaming", other => other.Never("MESSAGE_CREATE"))
+            );
 
         scenario
             .Step("5.b", "read the newest message of the thread: the message of the renaming (type 4)")
@@ -217,6 +226,14 @@ internal sealed class Ur023SystemMessageDelete : IProbeScenario
                     .WithBody("[0].id", Json.Is(renamed))
                     .WithBody("[1].id", Json.Is(starter))
                     .Or("both system messages are deleted", Expect.Status(200).WithBody("[0]", Json.Absent))
+                    .Or(
+                        "only the starter message (type 21) is deleted",
+                        Expect.Status(200).WithBody("[0].id", Json.Is(renamed)).WithBody("[1]", Json.Absent)
+                    )
+                    .Or(
+                        "only the message of the renaming (type 4) is deleted",
+                        Expect.Status(200).WithBody("[0].id", Json.Is(starter)).WithBody("[1]", Json.Absent)
+                    )
             )
             .Observe("messages left", "[0].type")
             .Observe("second message left", "[1].type");
