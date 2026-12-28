@@ -758,12 +758,13 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Deletes several messages of a guild channel in one commit, with <c>MANAGE_MESSAGES</c> for the bot, whoever wrote them. The age of each
-    /// requested ID is read from its snowflake, whether or not the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/>
-    /// refuses the whole request before anything is deleted. IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
-    /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that
-    /// cannot be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter message of a
-    /// thread, UR-023; the other types are extrapolated).
+    /// Deletes several messages of a guild channel in one commit, with <c>MANAGE_MESSAGES</c> for the bot, whoever wrote them.
+    /// The age of each requested ID is read from its snowflake, whether or not the message exists, and one ID older than
+    /// <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted. IDs that name no message of the
+    /// channel are ignored, as Discord does: a category, forum or media channel, which holds none, accepts the request and
+    /// deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that cannot
+    /// be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter
+    /// message of a thread, UR-023; the other types are extrapolated).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)
