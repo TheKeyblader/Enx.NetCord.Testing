@@ -108,8 +108,12 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
   sont **lues** depuis `Rest/Routes/**`, jamais modifiées par cette famille.
 - Permissions : **un seul fichier**, `State/FakeDiscordState.Permissions.cs`. Ne jamais recalculer
-  un OR de rôles ailleurs ; les overwrites (M4-REST-05C) s'y ajoutent. Une valeur **montrée** se lit par
-  `ChannelPermissionsUnderLock`, une règle **appliquée** par `EffectivePermissionsUnderLock`.
+  un OR de rôles ailleurs ; les overwrites du salon y sont lus. Une valeur **montrée** se lit par
+  `ChannelPermissionsUnderLock`, une règle **appliquée** par `EffectivePermissionsUnderLock`, et « est administrateur » par
+  `IsOwnerOrAdministrator` : le bit `ADMINISTRATOR` d'un overwrite est montré, jamais appliqué.
+- Refus faute d'une permission de l'invocateur : cause et remède viennent d'`ExplainLackedPermissionsUnderLock` (timeout, permission
+  implicite, rôle à donner, overwrite à lever, avec l'appel exact) ; ne pas écrire un autre texte. Suivre tout le remède doit
+  suffire : une cause nouvelle s'ajoute à `ChannelOverwriteInvocationTests`, qui suit le message pour chaque combinaison.
 - `CreatedAt` d'une interaction = l'instant lu par la mutation, pas `Snowflake.CreatedAt(id)` :
   les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
