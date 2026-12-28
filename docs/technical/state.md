@@ -1760,23 +1760,38 @@ comportement des messages de webhook (UR-187).
   `allowed_mentions` (envoyé ou par défaut), un message d'un **salon de guilde** dont le porteur n'a pas
   `MENTION_EVERYONE` perd `mention_everyone` et, de `mention_roles`, les rôles dont `Mentionable` est faux. Rien d'autre
   ne change : ni le contenu, ni `mentions`, ni le statut de la réponse ; **aucune erreur**. La valeur lue est la
-  **calculée** du salon du message (`ChannelPermissionsUnderLock`, overwrites compris dès 05C), relue à chaque appel,
-  donc à la création et à chaque édition qui recalcule les mentions.
+  **calculée** du salon du message (`ChannelPermissionsUnderLock`, overwrites compris dès 05C).
 
-  | Message | Porteur | Lot |
+  Le porteur vient de l'**opération qui écrit**, jamais de `MessageEntity.Interaction` ni de `MessageEntity.Webhook` :
+  un même message peut être écrit par plusieurs voies.
+
+  | Opération qui écrit | Porteur | Lot |
   | --- | --- | --- |
-  | écrit par l'appelant `Bot` sur une route de salon (envoi, réponse, forward, édition) | le bot | M1-REST-03C |
-  | webhook entrant (`MessageEntity.Webhook`, sans `Interaction`) : exécution et édition par jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot** ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | PAR-PERM-02 |
-  | message d'interaction (`MessageEntity.Interaction`) : réponse, followup, leurs éditions | `InvocationPermissionsUnderLock` (`App`) de l'interaction, la valeur rendue en `app_permissions` (HM4) | PAR-PERM-04 |
-  | écrit par `Fixture` (seed) ; salon privé | exempté | — |
+  | route de salon, appelant `Bot` : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | le bot, valeur relue à chaque appel | M1-REST-03C |
+  | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot**, valeur relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | PAR-PERM-02 |
+  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4) | PAR-PERM-04 |
+  | `Fixture` (seed) ; salon privé | exempté | — |
 
-  M1-REST-03C ajoute le porteur (ou « exempté ») aux paramètres d'`ApplyMentions` et à ses quatre appelants
-  (`Messages`, `Webhooks`, `Interactions`, `InteractionWebhooks`) ; les trois derniers passent « exempté » jusqu'à leur
-  lot. Tout webhook du fake a aujourd'hui le bot pour créateur : PAR-PERM-02 lit pourtant `CreatorId`, pour qu'un
-  webhook d'utilisateur, le jour où le seed en créera, soit exempté sans rien changer. Sans overwrite, les cas se
-  testent par `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite attendent 05C. `tts` sans
-  `SEND_TTS_MESSAGES` a le même porteur (le change-log cite ensemble `MENTION_EVERYONE`, `SEND_TTS_MESSAGES` et
-  `USE_EXTERNAL_EMOJIS`) : M1-REST-03C en décide, l'hypothèse la plus probable étant un message rendu `tts: false`.
+  - **Signatures (M1-REST-03C).** Le porteur (ou « exempté ») devient un paramètre d'`ApplyMentions`, de
+    `RebuildEditedMentions` et d'`ApplyInteractionEditUnderLock`, que leurs appelants fournissent tous : `CreateMessage`
+    et `EditMessage` passent le bot ou « exempté » selon `caller` ; les appelants de `FakeDiscordState.Webhooks.cs`,
+    `.Interactions.cs` et `.InteractionWebhooks.cs` passent « exempté » jusqu'à leur lot.
+  - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : PAR-PERM-02 ne
+    change que les deux écritures de `FakeDiscordState.Webhooks.cs` (exécution, édition par jeton de webhook) ;
+    PAR-PERM-04, celles de `.Interactions.cs` et de `.InteractionWebhooks.cs`. Les deux tâches n'ont aucune ligne
+    commune et se livrent dans n'importe quel ordre.
+  - **`app_permissions` gardée (PAR-PERM-04).** La valeur n'est aujourd'hui que dans `InteractionCreation` : la tâche
+    l'ajoute à `InteractionSnapshot` (`AppPermissions`, `init`, la valeur `App` d'`InvocationPermissionsUnderLock` à la
+    création) et la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
+    les bits d'un autre contexte, et Discord juge la réponse sur ce qu'il a envoyé.
+  - Tout webhook du fake a aujourd'hui le bot pour créateur : PAR-PERM-02 lit pourtant `CreatorId`, pour qu'un webhook
+    d'utilisateur, le jour où le seed en créera, soit exempté sans rien changer. Sans overwrite, les cas se testent par
+    `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite attendent 05C.
+  - **Autres bits du même porteur** (le change-log les cite ensemble). `tts` sans `SEND_TTS_MESSAGES` : message rendu
+    `tts: false`, sans erreur (hypothèse la plus probable), par M1-REST-03C pour le bot, PAR-PERM-02 pour un webhook
+    entrant, PAR-PERM-04 pour une interaction. `USE_EXTERNAL_EMOJIS` (emoji d'une autre guilde dans le contenu ou une
+    réaction) : aucun lot de l'ADR 0019 ; le fake ne juge pas l'origine d'un emoji du contenu, tâche à créer
+    (PAR-PERM-06).
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
@@ -3099,36 +3114,51 @@ membre, celui d'`@everyone` sans rôle.
 - **Suppression d'un rôle** : `DeleteGuildRole` retire son entrée de chaque salon de la guilde, dans son commit.
 - **Faits**, dans l'ordre : `ChannelUpdated` du salon visé, puis ceux des enfants synchronisés par ordre de création ;
   pour un rôle supprimé, les `ChannelUpdated` par ordre de création, après les `MemberUpdated` et avant `RoleDeleted`
-  (hypothèse H12). Rien si la liste ne change pas.
+  (hypothèse H12). Ne publient rien : un `PUT` qui récrit l'entrée stockée à l'identique, et un enfant synchronisé dont
+  la liste ne change pas. `UpdateChannel` garde sa règle : tout `PATCH` accepté publie le `ChannelUpdated` du salon,
+  liste inchangée comprise (UR-010).
 - **Contrôles de l'appelant `Bot`** (après la portée : accès à la guilde, accès au salon, `MANAGE_ROLES` appliqué au
-  salon), dans cet ordre : cible (H6) ; « n'accorder que ce qu'on a », ci-dessous ; 1 001ᵉ entrée ⇒
-  `MaxChannelOverwrites` (`30060`). Suppression d'une entrée absente ⇒ `UnknownOverwrite` (`10009`, H7) ; le `DELETE`
-  ne juge aucun bit.
+  salon). **Une seule passe**, entrée par entrée dans l'ordre du corps, comme les lots de positions : cible (H6), puis
+  « n'accorder que ce qu'on a », ci-dessous ; le premier refus est rendu, rien n'est écrit. Une cible inconnue citée
+  après une entrée au bit interdit répond donc `50013`. Chaque entrée se compare à l'entrée **stockée** de sa cible,
+  jamais à une entrée précédente du corps ; d'une cible répétée dans le corps, toutes les occurrences sont jugées et
+  la dernière est écrite (HO5). Après la passe : 1 001ᵉ entrée ⇒ `MaxChannelOverwrites` (`30060`). Suppression d'une
+  entrée absente ⇒ `UnknownOverwrite` (`10009`, H7) ; le `DELETE` ne juge aucun bit.
 - **« N'accorder que ce qu'on a » dans un overwrite, appelant `Bot`** (ADR 0019, § 5 ; `channel.mdx`, « Edit Channel
-  Permissions » et « Modify Channel » ; `guild.mdx`, « Create Guild Channel »). Une fonction de
-  `FakeDiscordState.Permissions.cs`, appelée pour chaque entrée écrite, dans l'ordre du corps ; le premier refus est
-  rendu, rien n'est écrit. Hypothèses HO1 à HO3 : [`rest-validation.md`](rest-validation.md).
+  Permissions » et « Modify Channel » ; `guild.mdx`, « Create Guild Channel » ; `change-log.mdx`, 2021-01-22). Une
+  fonction de `FakeDiscordState.Permissions.cs`, appelée pour chaque entrée de la passe. Hypothèses HO1 à HO5 :
+  [`rest-validation.md`](rest-validation.md).
 
   | Pas | Ce qui est lu | Issue |
   | --- | --- | --- |
   | 1. bits jugés | `granted = (allow & ~old.Allow) \| (deny & ~old.Deny)`, où `old` est l'entrée **stockée** de la même cible, `(0, 0)` si elle n'existe pas (HO1) | `granted == 0` : admis |
   | 2. dispense | le bot est le propriétaire stocké, ou `GuildPermissionsUnderLock(bot)` porte `ADMINISTRATOR` | admis |
-  | 3. `MANAGE_ROLES` | `granted` porte `MANAGE_ROLES`, accordé ou refusé | `MissingPermissions` (H17), exception du pas 4 comprise |
-  | 4. exception | une entrée **stockée** du salon, de cible le bot, un de ses rôles ou `@everyone`, porte `MANAGE_ROLES` dans `Allow` (HO3) | admis, quels que soient les bits |
+  | 3. exception | une entrée **stockée** du salon, de cible le bot, un de ses rôles ou `@everyone`, porte `MANAGE_ROLES` dans `Allow` (HO3) | admis, quels que soient les bits, **`MANAGE_ROLES` compris** (documenté : `change-log.mdx`, 2021-01-22) |
+  | 4. `MANAGE_ROLES` | `granted` porte `MANAGE_ROLES`, accordé ou refusé | `MissingPermissions` (H17) |
   | 5. base | `held = GuildPermissionsUnderLock(bot) \| ChannelPermissionsUnderLock(guild, parent, bot)`, le second terme seulement si le salon a une catégorie ; valeurs **calculées**, sans règle implicite ; la liste du salon lui-même n'est pas lue (HO2) | `granted & ~held != 0` : `MissingPermissions` (H16) ; sinon admis |
+
+  Les pas 2 et 5 sont ceux de `CheckGrantedBits(caller, granted, held, resourceId)`, livrée par M4-REST-05B dans le
+  même fichier pour les bits d'un rôle (`null` pour `Fixture`, pour un `held` qui porte `ADMINISTRATOR` ou pour
+  `granted` ⊆ `held`) : 05C la réutilise après ses pas 1, 3 et 4, en ôtant `ADMINISTRATOR` du terme de la catégorie,
+  qu'un overwrite ne donne pas, pour que seule la valeur de guilde dispense.
 
   Par écriture : `PUT …/permissions/{overwrite_id}`, une entrée ; `PATCH /channels/{channel_id}` avec
   `permission_overwrites`, chaque entrée du corps face à l'entrée stockée de sa cible, une cible absente du corps
-  (retirée) n'étant pas jugée ; `POST /guilds/{guild_id}/channels` avec `permission_overwrites`, `old = (0, 0)`, sans
-  pas 4 (aucun salon n'existe) et avec `held = GuildPermissionsUnderLock(bot)` seul, même si `parent_id` est envoyé
-  (« only permissions your bot has in the guild »). Jamais jugés : la liste copiée de la catégorie à la naissance, les
-  enfants synchronisés, la copie de `lock_permissions` (qui exige `MANAGE_ROLES`, H18), `Fixture`.
+  (retirée) n'étant pas jugée ; avec `parent_id` dans le même corps, `parent` du pas 5 est la catégorie **d'arrivée**
+  (aucune pour `null`), les contrôles d'overwrites venant après `CheckParent` dans l'ordre d'`UpdateChannel` (HO4), et
+  le pas 3 lit toujours la liste stockée du salon ; `POST /guilds/{guild_id}/channels` avec `permission_overwrites`,
+  `old = (0, 0)`, **sans pas 3** (aucun salon n'existe ; « only possible for guild administrators », `guild.mdx`) et
+  avec `held = GuildPermissionsUnderLock(bot)` seul, même si `parent_id` est envoyé (« only permissions your bot has
+  in the guild »). Jamais jugés : la liste copiée de la catégorie à la naissance, les enfants synchronisés, la copie
+  de `lock_permissions` (qui exige `MANAGE_ROLES`, H18), `Fixture`.
 
   À tester, avec un bot qui a `MANAGE_ROLES` et `SEND_MESSAGES` sans `MANAGE_MESSAGES` (`botPermissions`) : accorder
-  `SEND_MESSAGES` ⇒ 204, `MANAGE_MESSAGES` ⇒ 403 `50013` ; renvoyer un overwrite seedé qui refuse déjà
-  `MANAGE_MESSAGES` en y ajoutant `SEND_MESSAGES` ⇒ 204 ; rendre un bit au neutre et `DELETE` ⇒ 204 ; catégorie qui
-  accorde `MANAGE_MESSAGES` au bot, puis ce bit sur un enfant ⇒ 204 ; overwrite seedé du salon qui accorde
-  `MANAGE_ROLES` à un rôle du bot, puis n'importe quel bit ⇒ 204, mais `MANAGE_ROLES` ⇒ 403 ; administrateur ⇒ tout.
+  `SEND_MESSAGES` ⇒ 204, `MANAGE_MESSAGES` ⇒ 403 `50013`, `MANAGE_ROLES` ⇒ 403 `50013` ; renvoyer un overwrite seedé
+  qui refuse déjà `MANAGE_MESSAGES` en y ajoutant `SEND_MESSAGES` ⇒ 204 ; rendre un bit au neutre et `DELETE` ⇒ 204 ;
+  catégorie qui accorde `MANAGE_MESSAGES` au bot, puis ce bit sur un enfant ⇒ 204 ; overwrite seedé du salon qui
+  accorde `MANAGE_ROLES` à un rôle du bot, puis n'importe quel bit ⇒ 204, **`MANAGE_ROLES` compris** ; création d'un
+  salon avec `MANAGE_ROLES` dans un overwrite ⇒ 403 `50013` ; `PATCH` qui déplace le salon vers une catégorie
+  accordant `MANAGE_MESSAGES` au bot et pose ce bit ⇒ 200 ; administrateur ⇒ tout.
 - **`ListGuildChannels(Bot)`** : rien à changer, le filtre est en place (« Application ») et suit le calcul ; à
   tester ici : un overwrite qui retire `VIEW_CHANNEL` sort le salon de la liste, un overwrite qui ne retire que `CONNECT`
   l'y laisse.
@@ -3147,10 +3177,11 @@ membre, celui d'`@everyone` sans rôle.
 
 ### Gateway (05E)
 
-Consignes dans [`gateway.md`](gateway.md), par ce lot : obfuscation d'un salon non vu (`IsViewedUnderLock`, pas
-`IsAccessibleToBotUnderLock` : un salon vocal verrouillé reste en clair ; projection de `GUILD_CREATE`,
-`CHANNEL_CREATE`, `CHANNEL_UPDATE`), `CHANNEL_UPDATE` complet quand la vue revient ou se perd (à recalculer après tout
-fait de rôle, de membre bot ou d'overwrite), silence des events de contenu d'un salon non vu, `CONNECT` de l'op 4. 05C
+Consignes dans [`gateway.md`](gateway.md), par ce lot : obfuscation d'un salon non vu (`channel.mdx`, « Obfuscated
+Channels » : toujours dispatché, `name` `___hidden___`, drapeau `CHANNEL_OBFUSCATED`, un seul overwrite ;
+`IsViewedUnderLock`, pas `IsAccessibleToBotUnderLock` : un salon vocal verrouillé reste en clair ; projection de
+`GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`), `CHANNEL_UPDATE` complet quand la vue revient ou se perd (à recalculer après tout
+fait de rôle, de membre bot ou d'overwrite), silence des events de contenu d'un salon non vu (messages, réactions, saisie, pins), `CONNECT` de l'op 4. 05C
 note l'écart dans `gateway.md` tant que 05E n'est pas livré.
 
 Le même lot porte deux règles de plus (ADR 0019, § 7 ; hypothèses HG1 à HG4 de
@@ -3167,7 +3198,9 @@ Le même lot porte deux règles de plus (ADR 0019, § 7 ; hypothèses HG1 à HG4
 - **Events réservés** (`gateway-events.mdx`) : un fait dont l'event exige une permission n'entre pas dans la file
   Gateway quand le bot ne l'a pas **dans le commit qui le publie** ; il reste numéroté, comme un fait de salon privé
   sans le bot (`Publish`, à côté d'`IsBotAbsentChannelFactUnderLock`). La traduction ne relit toujours pas l'état, et un
-  `RESUME` rejoue ce qui a été mis en file.
+  `RESUME` rejoue ce qui a été mis en file. La condition ne se lit que pour un bot **membre** de la guilde : sans
+  adhésion (application installée sans utilisateur bot, bot parti), il n'y a pas de membre à calculer, `Publish` ne
+  conditionne rien et le fait reste soumis au filtre d'adhésion de la Gateway, comme aujourd'hui.
 
   | Fait | Condition, sur la valeur appliquée du bot |
   | --- | --- |

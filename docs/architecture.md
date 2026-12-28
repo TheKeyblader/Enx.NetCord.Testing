@@ -125,11 +125,7 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
   (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées) ; permissions :
   [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A : un calcul unique dans l'état, appliqué au
-  seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, accès au salon et filtre de la liste
-  des salons ; à implémenter : hiérarchie des rôles dans l'opération d'état (05B), overwrites de salon (05C), autres
-  familles (05D), mentions filtrées sans `MENTION_EVERYONE` (M1-REST-03C, PAR-PERM-02, PAR-PERM-04) ; côté Gateway,
-  lot 05E : obfuscation des salons non vus, op 4 sans `CONNECT` ou vers un salon plein, events de ban et d'invitation
-  réservés au bot qui en a la permission).
+  seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée ; lots à implémenter : § 8 de l'ADR).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
