@@ -69,10 +69,16 @@ internal abstract record JsonExpectation
     internal sealed record Words(ImmutableArray<string> Values, bool Held) : JsonExpectation;
 
     /// <summary>
-    /// The value is a list of roles whose role <paramref name="Role"/> holds exactly these permissions. A permission mask of fifteen
-    /// digits would read as an ID in the plan, which writes it in hexadecimal.
+    /// The value is a list (of roles, of guilds) whose element with <paramref name="Id"/> as its <c>id</c> holds exactly these
+    /// <c>permissions</c>. A permission mask of fifteen digits would read as an ID in the plan, which writes it in hexadecimal.
     /// </summary>
-    internal sealed record RolePermissions(Ref Role, ulong Value) : JsonExpectation;
+    internal sealed record ExactPermissions(Ref Id, ulong Value) : JsonExpectation;
+
+    /// <summary>
+    /// The value is a list of roles where the role <paramref name="Higher"/> has a greater <c>position</c> than the role
+    /// <paramref name="Lower"/>; false unless both are found.
+    /// </summary>
+    internal sealed record RoleAbove(Ref Higher, Ref Lower) : JsonExpectation;
 
     /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
     public IEnumerable<Ref> References =>
@@ -81,7 +87,8 @@ internal abstract record JsonExpectation
             IsReference reference => [reference.Reference],
             Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
-            RolePermissions role => [role.Role],
+            ExactPermissions exact => [exact.Id],
+            RoleAbove above => [above.Higher, above.Lower],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
             Item item => [item.Id, .. item.Value.References],
@@ -118,8 +125,9 @@ internal abstract record JsonExpectation
             IsReference reference => reference.Reference.Label,
             Holds holds => $"a list that holds {holds.Reference.Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
-            RolePermissions role =>
-                $"the role {role.Role.Label} with exactly the permissions 0x{role.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",
+            ExactPermissions exact =>
+                $"a list whose element of id {exact.Id.Label} holds exactly the permissions 0x{exact.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",
+            RoleAbove above => $"the role {above.Higher.Label} above the role {above.Lower.Label}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
             Item item => $"a list whose element of id {item.Id.Label} holds {item.Path} = {item.Value.Describe()}",
@@ -180,8 +188,11 @@ internal static class Json
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
 
-    /// <summary>In a list of roles, the role of <paramref name="role"/> holds exactly <paramref name="permissions"/>.</summary>
-    public static JsonExpectation RolePermissions(Ref role, ulong permissions) => new JsonExpectation.RolePermissions(role, permissions);
+    /// <summary>In a list, the element of <paramref name="id"/> holds exactly <paramref name="permissions"/>.</summary>
+    public static JsonExpectation ExactPermissions(Ref id, ulong permissions) => new JsonExpectation.ExactPermissions(id, permissions);
+
+    /// <summary>In a list of roles, the role <paramref name="higher"/> is above the role <paramref name="lower"/>.</summary>
+    public static JsonExpectation RoleAbove(Ref higher, Ref lower) => new JsonExpectation.RoleAbove(higher, lower);
 
     /// <summary>In a list of roles, the role of the bot <paramref name="bot"/> (<c>tags.bot_id</c>) is at <paramref name="position"/> or higher.</summary>
     public static JsonExpectation BotRoleAtLeast(Ref bot, long position) => new JsonExpectation.BotRoleAtLeast(bot, position);

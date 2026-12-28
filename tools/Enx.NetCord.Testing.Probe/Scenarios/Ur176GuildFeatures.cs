@@ -36,7 +36,9 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
         var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
 
         var channel = scenario.TempTextChannel(g5, "ur176", replaces: "CH1");
-        var community = scenario.UndoByHand("set Community of $G5 back to what it was before the run, and delete the channels it created");
+        var community = scenario.UndoByHand("set Community of $G5 back to what it was before the run");
+        // Disabling Community leaves them: no step shows them gone.
+        var communityChannels = scenario.UndoByHand("delete the channels that enabling Community created in $G5, if any remain");
 
         DeclareCostsAndDeviations(scenario);
 
@@ -57,8 +59,8 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
         RankOfRefusals(scenario, g5, plain, unknown);
         RoleFeatures(scenario, g5);
         Features(scenario, g5, plain);
-        Media(scenario, g1, media);
-        Community(scenario, bot, g5, channel, community);
+        MediaChannel(scenario, g1, media);
+        Community(scenario, bot, g5, channel, community, communityChannels);
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
     }
@@ -75,7 +77,7 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
         scenario.CostsOf(Cost.Quota("channels-create", 1, "only if Discord accepts it"), "2.a", "2.b", "3.a", "3.b", "1.d", "1.e");
         scenario.CostsOf(
             Cost.Destructive(
-                "writes the features of $G5 (invites paused and raid alerts off for a few seconds): the run only does it when $G5 held none of them, and puts them back with an empty list, not by sweep if the run is killed"
+                "writes the features of $G5 (invites paused and raid alerts off for a few seconds): the run only does it when $G5 held none of them, and puts them back with an empty list, not by sweep if the run is killed: then, in the settings of $G5, enable the invites again (Invites) and the activity alerts again (Safety Setup)"
             ),
             "6.a",
             "6.b",
@@ -162,7 +164,9 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                 "5.a",
                 "a role with a unicode_emoji, without ROLE_ICONS",
                 guild,
-                ProbeJson.FromLiteral("""{"name": "probe-ur176-emoji-<run>", "unicode_emoji": "🔥"}""")
+                ProbeJson.FromLiteral("""{"name": "probe-ur176-emoji-<run>", "unicode_emoji": "🔥"}"""),
+                Rendered(("unicode_emoji", Json.Is("🔥"))),
+                Rendered(("unicode_emoji", Json.AbsentOrNull))
             )
             .Observe("unicode_emoji of the role", "unicode_emoji");
         Role(
@@ -170,7 +174,9 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                 "5.b",
                 "a role with an icon, without ROLE_ICONS",
                 guild,
-                ProbeJson.FromLiteral("""{"name": "probe-ur176-icon-<run>", "icon": """ + $"\"{EmojiImages.Png}\"}}")
+                ProbeJson.FromLiteral("""{"name": "probe-ur176-icon-<run>", "icon": """ + $"\"{EmojiImages.Png}\"}}"),
+                Rendered(("icon", Json.Present)),
+                Rendered(("icon", Json.AbsentOrNull))
             )
             .Observe("icon of the role", "icon");
         Role(
@@ -178,7 +184,9 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                 "5.c",
                 "a role with a gradient, without ENHANCED_ROLE_COLORS",
                 guild,
-                $$"""{"name": "probe-ur176-gradient-<run>", "colors": {"primary_color": 16711680, "secondary_color": 255} }"""
+                $$"""{"name": "probe-ur176-gradient-<run>", "colors": {"primary_color": 16711680, "secondary_color": 255} }""",
+                Rendered(("colors.secondary_color", Json.Is(255))),
+                Rendered(("colors.secondary_color", Json.AbsentOrNull))
             )
             .Observe("colours of the role", "colors");
         Role(
@@ -186,7 +194,9 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                 "5.d",
                 "a holographic role, without ENHANCED_ROLE_COLORS",
                 guild,
-                $$"""{"name": "probe-ur176-holo-<run>", "colors": {"primary_color": 11127295, "secondary_color": 16759788, "tertiary_color": 16761760} }"""
+                $$"""{"name": "probe-ur176-holo-<run>", "colors": {"primary_color": 11127295, "secondary_color": 16759788, "tertiary_color": 16761760} }""",
+                Rendered(("colors.secondary_color", Json.Is(16759788)), ("colors.tertiary_color", Json.Is(16761760))),
+                Rendered(("colors.secondary_color", Json.AbsentOrNull), ("colors.tertiary_color", Json.AbsentOrNull))
             )
             .Observe("colours of the role", "colors");
         scenario
@@ -196,18 +206,30 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
             );
     }
 
-    private static StepBuilder Role(ScenarioBuilder scenario, string number, string title, Ref guild, ProbeJson body)
+    // The status alone says nothing: a field Discord ignores answers 200 too.
+    private static StepBuilder Role(
+        ScenarioBuilder scenario,
+        string number,
+        string title,
+        Ref guild,
+        ProbeJson body,
+        RestExpectation rendered,
+        RestExpectation ignored
+    )
     {
         var step = scenario.Step(number, title).Rest(HttpMethod.Post, $"/guilds/{guild}/roles").Json(body);
         step.CaptureIfCreated("id", out var role, "role" + number.Replace(".", "", StringComparison.Ordinal))
             .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/roles/{role}");
         return step.Expect(
-            Expect
-                .Status(200)
+            rendered
+                .Or("accepted, the field is ignored", ignored)
                 .Or("refused for lack of the feature, 400", Expect.Status(400))
                 .Or("refused for lack of the feature, 403", Expect.Status(403))
         );
     }
+
+    private static RestExpectation Rendered(params (string Path, JsonExpectation Value)[] values) =>
+        values.Aggregate(Expect.Status(200), (expectation, value) => expectation.WithBody(value.Path, value.Value));
 
     private static void Features(ScenarioBuilder scenario, Ref guild, Ref plain)
     {
@@ -279,20 +301,29 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
             );
     }
 
-    private static void Media(ScenarioBuilder scenario, Ref guild, Ref media)
+    private static void MediaChannel(ScenarioBuilder scenario, Ref guild, Ref media)
     {
         scenario
             .Step("4.a", "the media channel of $G1 made by hand (Channels:Media, optional)")
             .Rest(HttpMethod.Get, $"/channels/{media}")
-            .Expect(Expect.Status(200).WithBody("type", Json.Is(16)));
+            .CaptureIfMatched("id", out var proven)
+            .Expect(Expect.Status(200).WithBody("type", Json.Is(16)).WithBody("guild_id", Json.Is(guild)));
         scenario
             .Step("4.b", "the features of $G1, where a media channel exists")
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
+            .Needs(proven)
             .Expect(Expect.Status(200))
             .Observe("features of $G1", "features");
     }
 
-    private static void Community(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, ManualUndo community)
+    private static void Community(
+        ScenarioBuilder scenario,
+        GatewayHandle bot,
+        Ref guild,
+        Ref channel,
+        ManualUndo community,
+        ManualUndo communityChannels
+    )
     {
         scenario
             .Step("1.a", "you enable Community in $G5")
@@ -301,7 +332,7 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                 HumanCompletion.Event(Updated(guild, Json.Includes("COMMUNITY"))).On(bot)
             )
             .Capture("id", out var enabled)
-            .Leaves(community);
+            .Leaves(community, communityChannels);
         scenario
             .Step("1.b", "you disable Community again")
             .Human(
@@ -321,7 +352,7 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
                     .WithBody("features", Json.Includes("NEWS"))
                     .WithBody("features", Json.Lacks("COMMUNITY"))
                     .Or(
-                        "NEWS is gone with COMMUNITY: 1.d and 1.f are not sent",
+                        "NEWS is gone with COMMUNITY: 1.d to 1.f are not sent",
                         Expect.Status(200).WithBody("features", Json.Lacks("NEWS", "COMMUNITY"))
                     )
             )
@@ -330,7 +361,7 @@ internal sealed class Ur176GuildFeatures : IProbeScenario
         Creation(scenario, "1.d", "create a type 5 with NEWS alone", guild, news)
             .Json($$"""{"name": "probe-ur176-alone-<run>", "type": 5}""")
             .Expect(Expect.Status(201).Or("NEWS alone does not open it", Expect.Status(400).Code(50035)));
-        Creation(scenario, "1.e", "create a type 13 with NEWS and without COMMUNITY", guild, disabled)
+        Creation(scenario, "1.e", "create a type 13 with NEWS and without COMMUNITY", guild, news)
             .Json($$"""{"name": "probe-ur176-nostage-<run>", "type": 13}""")
             .Expect(Expect.Status(400).Code(50024).Or("created without COMMUNITY", Expect.Status(201)));
         scenario

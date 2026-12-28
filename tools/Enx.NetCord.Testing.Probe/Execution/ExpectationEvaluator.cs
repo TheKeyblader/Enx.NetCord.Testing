@@ -155,9 +155,12 @@ internal static class ExpectationEvaluator
                 && held.Any(e => e is JsonValue v && v.TryGetValue<string>(out var s) && s == wanted),
             JsonExpectation.Words words => value is JsonArray listed && HasWords(listed, words),
             JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
-            JsonExpectation.RolePermissions role => ElementOf(value as JsonArray, resolve(role.Role))?["permissions"] is JsonValue bits
+            JsonExpectation.ExactPermissions exact => ElementOf(value as JsonArray, resolve(exact.Id))?["permissions"] is JsonValue bits
                 && bits.TryGetValue<string>(out var mask)
-                && mask == role.Value.ToString(CultureInfo.InvariantCulture),
+                && mask == exact.Value.ToString(CultureInfo.InvariantCulture),
+            JsonExpectation.RoleAbove above => PositionOf(value as JsonArray, resolve(above.Higher)) is { } higher
+                && PositionOf(value as JsonArray, resolve(above.Lower)) is { } lower
+                && higher > lower,
             JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
             JsonExpectation.Entry entry => value is JsonObject keyed
                 && resolve(entry.Key) is { } key
@@ -221,6 +224,9 @@ internal static class ExpectationEvaluator
         id is null
             ? null
             : list?.OfType<JsonObject>().FirstOrDefault(e => e["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id);
+
+    private static long? PositionOf(JsonArray? roles, string? id) =>
+        ElementOf(roles, id)?["position"] is JsonValue value && value.TryGetValue<long>(out var position) ? position : null;
 
     private static bool HasWords(JsonArray list, JsonExpectation.Words words)
     {

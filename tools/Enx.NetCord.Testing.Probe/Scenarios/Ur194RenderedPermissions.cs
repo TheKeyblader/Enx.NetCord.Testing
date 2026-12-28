@@ -17,6 +17,9 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
     private const ulong EveryoneOfTheFake = 1_126_971_605_503_553UL;
     private const ulong EveryoneBefore = 1_071_698_660_929UL;
 
+    // What ADR 0019 gives an administrator: every permission defined (bits 0 to 52, bit 47 unused).
+    private const ulong Every = ((1UL << 53) - 1) & ~(1UL << 47);
+
     private const string UserOption = """[{"type":6,"name":"member","description":"The member in timeout","required":true}]""";
 
     /// <inheritdoc />
@@ -37,11 +40,12 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
         var command = scenario.TempGuildCommand(g1, "ur194-member", UserOption);
 
         var botTimeout = scenario.UndoByHand(
-            "remove the timeout of the bot in $G1 (only needed if you chose more than 60 seconds)",
+            "remove the timeout of the bot in $G1 (only needed if you chose more than 60 seconds); if the run stopped during the timeout, wait for its end, then run sweep",
             first: true
         );
 
         scenario.Costs(
+            Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
                 "1 needs Moderate Members for the bot and $Second below the bot, not timed out; 3 needs a bot that is NOT an administrator (Discord times out none); 2 answers the point only for a bot that IS one"
             )
@@ -50,7 +54,7 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
         scenario.Deviation(
             "1: the permissions of $Second are read in the resolved.members of a command you use on it, not in the member of an interaction it triggers"
         );
-        scenario.Deviation("2: the list of the guilds of the bot is observed; its permissions answer the point for an administrator");
+        scenario.Deviation("2: the expected value is that of an administrator; for another bot the step is a mismatch and answers nothing");
         scenario.Deviation("3: you time the bot out for 60 seconds, the run waits for it to end before cleaning up");
         scenario.Deviation(
             "4: create a new server, invite the bot and set Guilds:G6 to its ID (configure); without that key, 4 is inconclusive. Remove the bot afterwards"
@@ -76,11 +80,13 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
             .Needs(free)
             .Json($$"""{"communication_disabled_until": {{new FromNow(TimeSpan.FromMinutes(10))}} }""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
+            .CaptureIfMatched("user.id", out var timedSecond)
             .Expect(Expect.Status(200).Or("the bot may not time it out", Expect.Status(403).Code(50013)));
+        // The instruction names the capture of 1.a: without a timeout set, the gesture is not asked.
         scenario
             .Step("1.b", "you use the command on the member in timeout")
             .Human(
-                $"in the channel probe-ur194-… of $G1, use the slash command {command} and pick $Second as member (it will fail on screen: that is expected)",
+                $"in the channel probe-ur194-… of $G1, use the slash command {command} and pick as member $Second, whom 1.a timed out ({timedSecond}); it will fail on screen: that is expected",
                 HumanCompletion.Command(command).In(channel).On(bot)
             )
             .Observe("app permissions", "app_permissions")
@@ -97,7 +103,15 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
         scenario
             .Step("2", "list the guilds of the bot: permissions")
             .Rest(HttpMethod.Get, $"/users/@me/guilds")
-            .Expect(Expect.Status(200).WithBody("$", Json.Item(g1, "permissions", Json.Present)))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("$", Json.ExactPermissions(g1, Every))
+                    .Or(
+                        "another value: the bot is no administrator, or Discord renders other bits",
+                        Expect.Status(200).WithBody("$", Json.Item(g1, "permissions", Json.Present))
+                    )
+            )
             .Observe("guilds of the bot", "$");
 
         scenario
@@ -130,7 +144,10 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
             .Rest(HttpMethod.Get, $"/channels/{channel}/messages")
             .Needs(timedOut)
             .Expect(Expect.Status(200).Or("refused", Expect.Status(403)));
-        scenario.Step("3.d", "wait for the timeout to end").Wait(TimeSpan.FromSeconds(70), "the 60 seconds of the timeout of 3.a");
+        scenario
+            .Step("3.d", "wait for the timeout to end")
+            .Wait(TimeSpan.FromSeconds(70), "the 60 seconds of the timeout of 3.a")
+            .Needs(timedOut);
         scenario
             .Step("3.e", "post a message after the timeout")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
@@ -147,10 +164,10 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
             .Expect(
                 Expect
                     .Status(200)
-                    .WithBody("$", Json.RolePermissions(created, EveryoneOfTheFake))
+                    .WithBody("$", Json.ExactPermissions(created, EveryoneOfTheFake))
                     .Or(
                         "the value of the fake before USE_EXTERNAL_APPS",
-                        Expect.Status(200).WithBody("$", Json.RolePermissions(created, EveryoneBefore))
+                        Expect.Status(200).WithBody("$", Json.ExactPermissions(created, EveryoneBefore))
                     )
                     .Or("another value", Expect.Status(200))
             )

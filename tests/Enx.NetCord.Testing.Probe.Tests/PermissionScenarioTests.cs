@@ -6,8 +6,9 @@ using Enx.NetCord.Testing.Probe.Scenarios;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// UR-176 and UR-192 to UR-194: what keeps a run able to clean up after itself (the plans are data), and the expectations these
-/// scenarios add (a list of words, the exact permissions of a role).
+/// UR-176 and UR-192 to UR-194: what keeps a run able to clean up after itself (the plans are data), what keeps a step from matching
+/// without its hypothesis being shown, and the expectations these scenarios add (a list of words, exact permissions, a role above
+/// another).
 /// </summary>
 public sealed class PermissionScenarioTests
 {
@@ -58,13 +59,114 @@ public sealed class PermissionScenarioTests
     }
 
     [Theory]
-    [InlineData("2")]
-    [InlineData("7")]
-    [InlineData("8.b")]
-    [InlineData("8.c")]
-    [InlineData("8.d")]
-    public void Ur192_AStepThatSupposesARemovedPermission_IsHeldUntilTheRolesShowIt(string number) =>
-        Assert.NotEmpty(Step(PlanOf("UR-192"), number).Needs ?? []);
+    [InlineData("2", "{noRoles}", "A.2")]
+    [InlineData("7", "{noRoles}", "A.2")]
+    [InlineData("8.b", "{noChannels}", "B.2")]
+    [InlineData("8.c", "{noRoles}", "A.2")]
+    [InlineData("8.d", "{noRoles}", "A.2")]
+    public void Ur192_AStepThatSupposesARemovedPermission_IsHeldUntilTheRolesShowIt(string number, string capture, string read)
+    {
+        var plan = PlanOf("UR-192");
+
+        var needed = Assert.Single(Step(plan, number).Needs!, reference => reference.Label == capture);
+
+        Assert.Equal(read, plan.Steps[needed.DefinedAt].Number);
+        Assert.True(Assert.Single(plan.Steps[needed.DefinedAt].Captures).OnlyIfMatched);
+    }
+
+    [Theory]
+    [InlineData("4.a")]
+    [InlineData("4.b")]
+    [InlineData("4.c")]
+    [InlineData("6.a")]
+    [InlineData("6.b")]
+    [InlineData("6.c")]
+    public void Ur192_AHierarchyStep_IsHeldUntilTheRoleIsAboveAndTheBotStillManagesRoles(string number)
+    {
+        var plan = PlanOf("UR-192");
+
+        var producers = Step(plan, number)
+            .Needs!.Where(reference => reference.Label is "{higher}" or "{manages}")
+            .Select(reference => plan.Steps[reference.DefinedAt])
+            .ToList();
+
+        Assert.Equal(["D.2", "D.3"], producers.Select(step => step.Number));
+        Assert.All(producers, step => Assert.True(Assert.Single(step.Captures).OnlyIfMatched));
+        var above = Assert.IsType<JsonExpectation.RoleAbove>(Assert.Single(producers[0].Expectation!.Body).Value);
+        Assert.Equal(("{role3}", "{botRole}"), (above.Higher.Label, above.Lower.Label));
+        Assert.Equal((HttpMethod.Patch, "/guilds/$G1/roles/{role2}"), (producers[1].Request!.Method, producers[1].Request!.Route.Render()));
+        Assert.Contains("D.3", plan.Selection(["0", "D", "6", "4", "E"]).Steps.Select(step => step.Number));
+    }
+
+    [Theory]
+    [InlineData(3, 2, true)]
+    [InlineData(2, 2, false)]
+    [InlineData(1, 2, false)]
+    public void RoleAbove_ComparesThePositions(int higher, int lower, bool matches)
+    {
+        var builder = new ScenarioBuilder();
+        var (first, second) = (builder.User("Operator"), builder.User("Second"));
+        var roles = JsonNode.Parse($$"""[{"id": "700", "position": {{higher}} }, {"id": "701", "position": {{lower}} }]""");
+        var expected = new BodyExpectation("$", Json.RoleAbove(first, second));
+        string? Resolve(Ref reference) => reference == first ? "700" : "701";
+
+        Assert.Equal(matches, ExpectationEvaluator.CheckBody(expected, roles, Resolve) is null);
+        // A role that is not listed proves nothing.
+        Assert.NotNull(ExpectationEvaluator.CheckBody(expected, new JsonArray(), Resolve));
+    }
+
+    [Theory(Timeout = 30_000)]
+    [InlineData(false, "match")]
+    [InlineData(true, "inconclusive")]
+    public async Task Ur193_TheNonMemberOverwrite_IsOnlySentWhenTheOtherBotIsNoMember(bool member, string verdict)
+    {
+        var plan = PlanOf("UR-193");
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(plan, configuration);
+        if (member)
+        {
+            replica.Overrides["3.0"] = Replies.Json(200, """{"roles":[]}""");
+        }
+
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        var outcome = await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(["3.c"]), TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Equal(verdict, harness.Verdicts()["3.c"]);
+        Assert.Equal(!member, harness.Transport.Requests.Any(r => !r.IsCleanup && r.Step == "3.c"));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AWaitThatNeedsAMissingCapture_IsNotWaited()
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            s.Step("1", "read").Rest(HttpMethod.Get, $"/users/@me").CaptureIfMatched("id", out var me).Expect(Expect.Status(200));
+            s.Step("2", "wait").Wait(TimeSpan.FromSeconds(70), "a timeout").Needs(me);
+        });
+        var harness = ScenarioHarness.Create(_ => Replies.Json(404, "{}"));
+
+        // The clock of the harness never moves: a wait that started would not end.
+        var outcome = await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Equal("inconclusive", harness.Verdicts()["2"]);
+    }
+
+    [Theory]
+    [InlineData("5.a", """{"unicode_emoji":null}""")]
+    [InlineData("5.b", """{"icon":null}""")]
+    [InlineData("5.c", """{"colors":{"primary_color":16711680,"secondary_color":null}}""")]
+    [InlineData("5.d", """{"colors":{"primary_color":11127295,"secondary_color":null,"tertiary_color":null}}""")]
+    public void Ur176_ARoleFieldDiscordDrops_IsNotAMatch(string number, string body)
+    {
+        var expectation = Step(PlanOf("UR-176"), number).Expectation!;
+
+        var result = ExpectationEvaluator.Evaluate(expectation, Replies.Json(200, body), _ => null);
+
+        Assert.Equal((Verdict.Mismatch, "accepted, the field is ignored"), (result.Verdict, result.Alternative));
+    }
 
     [Fact]
     public void Ur176_TheFeaturesAreOnlyWrittenBehindTheGuard_AndPutBackEmpty()
@@ -97,11 +199,11 @@ public sealed class PermissionScenarioTests
     [InlineData("700", "8", true)]
     [InlineData("700", "9", false)]
     [InlineData("701", "8", false)]
-    public void RolePermissions_AreThoseOfTheNamedRole(string role, string permissions, bool matches)
+    public void ExactPermissions_AreThoseOfTheNamedElement(string role, string permissions, bool matches)
     {
         var reference = new ScenarioBuilder().Unknown;
         var roles = new JsonArray(new JsonObject { ["id"] = "700", ["permissions"] = permissions });
-        var expected = new BodyExpectation("$", Json.RolePermissions(reference, 8));
+        var expected = new BodyExpectation("$", Json.ExactPermissions(reference, 8));
 
         Assert.Equal(matches, ExpectationEvaluator.CheckBody(expected, roles, _ => role) is null);
     }

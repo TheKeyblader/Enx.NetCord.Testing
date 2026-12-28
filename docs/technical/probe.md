@@ -466,8 +466,10 @@ en dépend la cite :
 
 - à fenêtre de dispatchs : dans son `Scope(...)` (un `Scope` non résolu donne `inconclusive`, même
   pour un `Connect` ; une référence non résolue dans un `Where` donnerait un `mismatch`) ;
-- `Rest` et voie brute : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : ni la requête ni
-  l'échange ne partent, et l'étape est `inconclusive`, tant qu'une référence n'a pas de valeur.
+- `Rest`, voie brute et `Wait` : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : ni la requête,
+  ni l'échange, ni l'attente n'ont lieu, et l'étape est `inconclusive`, tant qu'une référence n'a pas de
+  valeur. Une étape `Human`, elle, n'est pas demandée si son instruction ou son fait de fin cite une
+  référence sans valeur (UR-194 1.b cite la capture de 1.a).
   Contrairement à `Precondition()`, seule cette étape est retenue : les gestes de remise en état
   restent demandés.
 
@@ -559,8 +561,10 @@ ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Seco
 - `Json.Includes(mots…)` et `Lacks(mots…)` : une liste de chaînes qui contient tous ces mots, ou aucun
   (`features` d'une guilde) ; les deux sont fausses sur ce qui n'est pas une liste.
 - `Json.RoleWithout(rôle, bits)` juge qu'un rôle d'une liste est là sans ces bits ;
-  `Json.RolePermissions(rôle, valeur)` qu'il porte exactement cette valeur. Le plan écrit celle-ci en
-  hexadécimal : un masque de quinze chiffres s'y lirait comme un ID.
+  `Json.ExactPermissions(id, valeur)` qu'un élément d'une liste (rôle, guilde) porte exactement ces
+  `permissions`. Le plan écrit la valeur en hexadécimal : un masque de quinze chiffres s'y lirait comme un
+  ID. `Json.RoleAbove(haut, bas)` juge que la `position` du premier rôle dépasse celle du second ; faux
+  si l'un des deux manque.
 - Ces formes ne changent pas ce que le journal écrit des réponses et des frames elles-mêmes : le contenu
   d'un compte connu y reste (« Payloads de tiers », limites).
 - `ExpectationEvaluator` : attendu principal, puis chaque alternative ; une alternative
@@ -1242,7 +1246,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, attentes nouvelles) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
@@ -1342,10 +1346,10 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-161 | 8 (`@everyone` dans un texte relu) et le témoin humain (`NotAutomated`) ; hors clic passé ou expiré (2 clics de l'opérateur, 7.f et 7.h sont alors `inconclusive`) ; tout ce qui suit 1 si elle n'est pas `match` | aucun contre Discord : attendus du fake jamais observés ; le bot est l'auteur cité, le témoin humain dit si la règle en dépend |
 | UR-162 | 3.b et 4.b (messages à substitut isolé : un corps illisible qui porte `\u` ne part pas sur une route de message ; à envoyer par `curl`, procédure du point) ; exige `Guilds:G1` | aucun connu, jamais observé : les attendus sont l'hypothèse E20 du fake. 3.a et 4.a portent le substitut sur un `PATCH` du salon temporaire : ils ne disent rien de `content`. Si 1, 2 ou 5 crée un message, 7 est en `mismatch` |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
-| UR-176 | 4.a sans `Channels:Media` (clé facultative) ; 5.e et 6.e (`NotAutomated`) ; 2, 3 et 6 si `$G5` a `NEWS` ou une fonctionnalité modifiable (0.a) ; 1.c à 1.f hors geste passé (2 gestes) ; 1.d et 1.f si `NEWS` part avec `COMMUNITY` ; exige `Guilds:G5` sans Community | aucun connu : 1, 2.a, 2.b, 3, 5 et 6 n'ont jamais été observées (attendus : ADR 0018, fake permissif pour 5, `features` ignoré pour 6) |
-| UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | contre le fake d'avant M4-REST-05 : les alternatives « current fake, before M4-REST-05A/B/C/D » (1, 5, 7, 9.a, 11.b, 11.c, 12.a, 12.b, 13). Contre Discord, aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024) |
-| UR-193 | 1.0 en `mismatch` : 1 et 2 ne partent pas ; 2.a à 2.f hors geste passé (4 gestes) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; le fake ne sait pas encore faire les overwrites (M4-REST-05C) |
-| UR-194 | 1.b et 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 ne juge la valeur que pour un bot administrateur (lecture des observations) |
+| UR-176 | 4.a sans `Channels:Media` (clé facultative) ; 5.e et 6.e (`NotAutomated`) ; 2, 3 et 6 si `$G5` a `NEWS` ou une fonctionnalité modifiable (0.a) ; 1.c à 1.f hors geste passé (2 gestes) ; 1.d à 1.f si `NEWS` part avec `COMMUNITY` ; exige `Guilds:G5` sans Community | aucun connu : 1, 2.a, 2.b, 3, 5 et 6 n'ont jamais été observées (attendus : ADR 0018, fake permissif pour 5, `features` ignoré pour 6) |
+| UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | contre le fake : les alternatives « current fake, before M4-REST-05B/C » (1, 7, 9.a) et « the fake before M4-REST-05A/D » (5, 11.b, 11.c, 12.a, 12.b, 13 : encore vraies tant que les overwrites ne sont pas lus). Contre Discord, aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024) |
+| UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; le fake ne sait pas encore faire les overwrites (M4-REST-05C) |
+| UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1708,40 +1712,53 @@ UR-192 mesure des refus : le bot doit manquer d'une permission **sans jamais per
 nettoyer**. Il ne retire rien à son rôle lui-même.
 
 - **Permission d'un salon** : des salons temporaires portent un overwrite qui la refuse à un rôle de
-  la run (`TempRole`), que le bot se donne après les avoir créés (0.l). Le retrait de ce rôle est le
-  dernier nettoyage inscrit, donc le premier exécuté : un `CONNECT` refusé refuse aussi
-  `MANAGE_CHANNELS` sur un salon vocal (`permissions.mdx`, « Implicit Permissions »), et seul ce
-  retrait le rend supprimable.
+  la run (`TempRole`), que le bot se donne après les avoir créés (0.l). Le retrait de ce rôle s'exécute
+  avant toute suppression de salon ou de webhook : un `CONNECT` refusé refuse aussi `MANAGE_CHANNELS`
+  sur un salon vocal (`permissions.mdx`, « Implicit Permissions »), et seul ce retrait le rend
+  supprimable.
 - **Permission de la guilde** : l'utilisateur la retire du rôle du bot puis la rend (gestes A.1, B.1,
   C.1). Chaque étape qui la suppose absente tient à une lecture des rôles (`Needs`) ; C.2 et C.3
   prouvent qu'elle est revenue et retirent les lignes « à défaire à la main ».
 - **Rôle au-dessus du bot** (4.a à 4.c, 6) : l'utilisateur y glisse un rôle de la run (D.1), puis le
-  redescend (E.1) ; sans cela, le bot ne peut pas le supprimer.
+  redescend (E.1) ; sans cela, le bot ne peut pas le supprimer. 4 et 6 tiennent à deux témoins du
+  groupe D : D.2 lit le rôle au-dessus de celui du bot (`Json.RoleAbove`), D.3 renomme un rôle resté
+  dessous. Sans `MANAGE_ROLES` (non rendue à C.1), tout 4 répondrait `50013` quelle que soit la
+  hiérarchie.
 - **Expulsions** : aucune (UR-167) ; 3 vise le snowflake `1`.
 
 Préparation d'UR-192 : le rôle géré est le seul rôle du bot (0.a), en position 2 au moins, sans
 `ADMINISTRATOR` (0.b, précondition de tout le reste), `KICK_MEMBERS`, `CREATE_INSTANT_INVITE` ni
 `MUTE_MEMBERS`, avec `VIEW_CHANNEL`, `MANAGE_CHANNELS`, `MANAGE_ROLES`, `MANAGE_WEBHOOKS`,
 `SEND_MESSAGES`, `CONNECT` et `READ_MESSAGE_HISTORY` ; `@everyone` n'a aucune des permissions que la
-run suppose absentes. **Relance** : `--steps` ajoute les préconditions, pas les gardes qui donnent un
-`Needs` : nommer le groupe (`--steps 0,A,2,7,8.c,8.d,C` ; `0,D,6,4,E` ; sans geste `0,1,5,11,12,13`).
+run suppose absentes ; `$Second` est membre de `$G1`. **Relance** : `--steps` ajoute les préconditions,
+pas les gardes qui donnent un `Needs` : nommer les groupes (`--steps 0,A,2,7,8.c,8.d,C` ;
+`0,A,B,8.b,C` ; `0,D,6,4,E` ; sans geste `0,1,3,5,8.a,9,10,11,12,13`).
 
 **UR-193** ne tente jamais de supprimer le rôle du bot : le rôle géré essayé est celui de
 `$OtherBot`, que l'utilisateur invite (permissions=1024), expulse, réinvite (permissions=0) puis
 expulse. L'entrée « retirer `$OtherBot` » reste listée tant que 1.c ou 1.g ne l'a pas montré parti.
+3.0 précède 3.c après le groupe 6 : précondition, elle ne retient ainsi que les étapes qui veulent
+`$OtherBot` absent. 2 tient au rôle invité lu sous celui du bot (1.b) et au rôle de la run créé en
+préparation (`MANAGE_ROLES`). 2.e ne distingue pas le rôle géré de la hiérarchie : le rôle du bot
+n'est pas sous lui-même.
 
 **UR-176** écrit les `features` de `$G5` (`INVITES_DISABLED`, `RAID_ALERTS_DISABLED`, `VERIFIED`)
 seulement si 0.a a prouvé qu'elle n'en a aucune modifiable : la liste vide envoyée ensuite, et au
 nettoyage, la rend telle qu'elle était. `COMMUNITY` n'est pas écrit (l'activer change des réglages
 qu'aucune requête ne rend) ni `DISCOVERABLE` (il publie la guilde). `INVITES_DISABLED` suspend les
-invitations d'une guilde de test pendant quelques secondes.
+invitations d'une guilde de test pendant quelques secondes. 5.a à 5.d jugent la valeur rendue : un 200
+qui ignore le champ est une alternative nommée. 4.b ne part qu'après un salon media de `$G1` lu par
+4.a.
 
 **Effets qui restent** : un run arrêté entre A.1 et C.1 laisse le bot sans la permission, donc le rôle
 de la run sur lui et les salons : rendre les permissions à la main, puis `sweep` **deux fois** (les
 salons passent avant les rôles, et le salon vocal ne s'efface qu'une fois le rôle supprimé). Un rôle
-resté au-dessus du bot se supprime à la main. Après un processus tué, `sweep` ne rétablit ni les
-`features` de `$G5` ni les positions de rôles. Créations : quatre rôles pour UR-192 (un de plus si 2
-est accepté), deux pour UR-193, quatre pour UR-176 ; aucun pour UR-194.
+resté au-dessus du bot se supprime à la main. Une run d'UR-194 arrêtée pendant le timeout du bot :
+attendre sa fin, puis `sweep`. Les salons créés par l'activation de Community (UR-176) peuvent rester
+après sa désactivation : ils sont listés à part, à supprimer à la main. Après un processus tué,
+`sweep` ne rétablit ni les positions de rôles ni les `features` de `$G5` : réactiver alors les
+invitations et les alertes d'activité dans ses réglages. Créations : trois rôles pour UR-192 (un
+quatrième si 2 est accepté), deux pour UR-193, quatre pour UR-176 ; aucun pour UR-194.
 
 ### `MESSAGE_CONTENT` (MP-UR128)
 
@@ -1965,9 +1982,11 @@ UR-014 attendent cet ordre, l'ancien étant nommé `FormerFake`. Restent en avan
 | UR-016 3 | `max_members` 25000000 (observé) | 500000 | PAR-REST-04B |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 
-UR-192 attend l'ADR 0019, que le fake ne suit pas encore : ses alternatives « (current fake, before
-M4-REST-05A / 05B / 05C / 05D) » nomment le fake d'aujourd'hui, qui ne juge pas ces permissions. À la
-livraison d'un de ces lots, les passer à `FormerFake`.
+UR-192 attend l'ADR 0019, que le fake ne suit qu'en partie (M4-REST-05A et 05D livrés) : ses
+alternatives « (current fake, before M4-REST-05B / 05C) » restent, celles des lots livrés disent « (the
+fake before …) ». Tant que M4-REST-05C manque, le fake ne lit pas les overwrites : là où la run refuse
+une permission par overwrite (1, 5, 11, 12, 13), il répond encore comme avant, quel que soit le
+libellé. À la livraison d'un lot, passer ses libellés à `FormerFake`.
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'observation, et le fake **doit
 changer** ; un résultat égal à la réponse actuelle du fake contredit une observation datée. À la

@@ -44,10 +44,11 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
             .Precondition()
             .Observe("roles before the run", "$");
 
-        Overwrites(scenario, g1, otherBot, unknown, channel, target);
+        Overwrites(scenario, g1, unknown, channel, target);
         Category(scenario, bot, g1, target);
         DeletedRole(scenario, bot, g1, second, channel);
-        ManagedRole(scenario, bot, g1, second, otherBot, botRole, invited);
+        NonMember(scenario, g1, otherBot, channel);
+        ManagedRole(scenario, bot, g1, second, otherBot, botRole, target, invited);
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
     }
@@ -68,15 +69,13 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
         );
         scenario.Deviation("2.a, 2.b: the role is given to and removed from $Second, who does not carry it at first");
         scenario.Deviation("3.c uses $OtherBot before it is invited, as a user that exists and is not a member");
-        scenario.Deviation("the order of the run is 3 to 6, then 1 and 2, which need four gestures: --steps 0,1,2 runs them alone");
+        scenario.Deviation(
+            "the order of the run is 3.a, 3.b and 4 to 6, then 3.0 and 3.c (which need $OtherBot absent), then 1 and 2, which need four gestures: --steps 0,1,2 runs them alone"
+        );
     }
 
-    private static void Overwrites(ScenarioBuilder scenario, Ref guild, Ref otherBot, Ref unknown, Ref channel, Ref target)
+    private static void Overwrites(ScenarioBuilder scenario, Ref guild, Ref unknown, Ref channel, Ref target)
     {
-        scenario
-            .Step("3.0", "$OtherBot is not a member of the guild")
-            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{otherBot}")
-            .Expect(Expect.Status(404).Code(10007).Or("it is a member", Expect.Status(200)));
         scenario
             .Step("3.a", "overwrite for a role that does not exist")
             .Rest(HttpMethod.Put, $"/channels/{channel}/permissions/{unknown}")
@@ -104,6 +103,20 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
                     .Or("a form error", Expect.Status(400).Code(50035))
             );
         scenario
+            .Step("4", "delete an overwrite that is not there")
+            .Rest(HttpMethod.Delete, $"/channels/{channel}/permissions/{target}")
+            .Expect(Expect.Status(404).Code(10009).Or("accepted", Expect.Status(204)));
+    }
+
+    // A precondition holds back every step after it: these come last before the steps that need $OtherBot absent too.
+    private static void NonMember(ScenarioBuilder scenario, Ref guild, Ref otherBot, Ref channel)
+    {
+        scenario
+            .Step("3.0", "$OtherBot is not a member of the guild")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{otherBot}")
+            .Expect(Expect.Status(404).Code(10007).Or("it is a member", Expect.Status(200)))
+            .Precondition("3.c");
+        scenario
             .Step("3.c", "overwrite for a user who is not a member")
             .Rest(HttpMethod.Put, $"/channels/{channel}/permissions/{otherBot}")
             .Json($$"""{"type": 1, "deny": "2048"}""")
@@ -111,10 +124,6 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
             .Expect(
                 Expect.Status(204).Or("unknown member", Expect.Status(404).Code(10007)).Or("unknown user", Expect.Status(404).Code(10013))
             );
-        scenario
-            .Step("4", "delete an overwrite that is not there")
-            .Rest(HttpMethod.Delete, $"/channels/{channel}/permissions/{target}")
-            .Expect(Expect.Status(404).Code(10009).Or("accepted", Expect.Status(204)));
     }
 
     private static void Category(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref target)
@@ -235,6 +244,7 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
         Ref second,
         Ref otherBot,
         Ref botRole,
+        Ref target,
         ManualUndo invited
     )
     {
@@ -263,43 +273,49 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
                     )
             );
         scenario
-            .Step("1.b", "read the roles: the managed role (its name in the journal against the bot's)")
+            .Step("1.b", "read the roles: the managed role is below the bot's (its name in the journal against the bot's)")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
             .Needs(managed)
-            .Expect(Expect.Status(200))
+            .CaptureIfMatched("[0].id", out var below)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("$", Json.RoleAbove(botRole, managed))
+                    .Or("the invited role is not below the bot's: 2 is not sent for it", Expect.Status(200))
+            )
             .Observe("roles with the invited bot", "$");
 
         scenario
             .Step("2.a", "give the managed role to $Second")
             .Rest(HttpMethod.Put, $"/guilds/{guild}/members/{second}/roles/{managed}")
-            .Needs(managed)
+            .Needs(managed, below, target)
             .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/members/{second}/roles/{managed}")
             .Expect(Expect.Status(403).Code(50013).Or("accepted", Expect.Status(204)))
             .Observe("error message", "message");
         scenario
             .Step("2.b", "remove it from $Second, who does not carry it")
             .Rest(HttpMethod.Delete, $"/guilds/{guild}/members/{second}/roles/{managed}")
-            .Needs(managed)
+            .Needs(managed, below, target)
             .Expect(Expect.Status(403).Code(50013).Or("nothing to change is accepted", Expect.Status(204)));
         scenario
             .Step("2.c", "give it to $OtherBot, who carries it already")
             .Rest(HttpMethod.Put, $"/guilds/{guild}/members/{otherBot}/roles/{managed}")
-            .Needs(managed)
+            .Needs(managed, below, target)
             .Expect(Expect.Status(403).Code(50013).Or("nothing to change is accepted", Expect.Status(204)));
         scenario
             .Step("2.d", "remove it from $OtherBot, who carries it")
             .Rest(HttpMethod.Delete, $"/guilds/{guild}/members/{otherBot}/roles/{managed}")
-            .Needs(managed)
+            .Needs(managed, below, target)
             .Expect(Expect.Status(403).Code(50013).Or("accepted", Expect.Status(204)));
         scenario
             .Step("2.e", "give the bot its own managed role, which it carries already")
             .Rest(HttpMethod.Put, $"/guilds/{guild}/members/{scenario.Bot}/roles/{botRole}")
-            .Needs(botRole)
+            .Needs(botRole, target)
             .Expect(Expect.Status(403).Code(50013).Or("nothing to change is accepted", Expect.Status(204)));
         scenario
             .Step("2.f", "delete the managed role of $OtherBot, below the bot's")
             .Rest(HttpMethod.Delete, $"/guilds/{guild}/roles/{managed}")
-            .Needs(managed)
+            .Needs(managed, below, target)
             .Expect(
                 Expect
                     .Status(403)

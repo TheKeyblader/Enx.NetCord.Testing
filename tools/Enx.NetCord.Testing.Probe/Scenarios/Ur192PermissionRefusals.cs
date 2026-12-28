@@ -18,9 +18,9 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur192PermissionRefusals : IProbeScenario
 {
-    private const string FakeBefore05A = "M4-REST-05A";
-    private const string FakeBefore05B = "M4-REST-05B";
-    private const string FakeBefore05D = "M4-REST-05D";
+    private const string Lot05A = "M4-REST-05A";
+    private const string Lot05B = "M4-REST-05B";
+    private const string Lot05D = "M4-REST-05D";
 
     /// <inheritdoc />
     public string Id => "UR-192";
@@ -41,8 +41,14 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         var plain = scenario.TempRole(g1, "ur192-plain");
         var above = scenario.TempRole(g1, "ur192-above");
 
-        var rolesOff = scenario.UndoByHand("turn Manage Roles back on for the role of the bot in $G1, and Save Changes", first: true);
-        var channelsOff = scenario.UndoByHand("turn Manage Channels back on for the role of the bot in $G1, and Save Changes", first: true);
+        var rolesOff = scenario.UndoByHand(
+            "turn Manage Roles back on for the role of the bot in $G1, and Save Changes; if the run stopped before its end, then run sweep twice",
+            first: true
+        );
+        var channelsOff = scenario.UndoByHand(
+            "turn Manage Channels back on for the role of the bot in $G1, and Save Changes; if the run stopped before its end, then run sweep twice",
+            first: true
+        );
         var aboveRole = scenario.UndoByHand(
             "drag the role probe-ur192-above-… back below the role of the bot in $G1, or delete it: the bot cannot remove a role above its own",
             first: true
@@ -76,7 +82,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
 
         WithoutGesture(scenario, g1, second, unknown, channels, plain, denied, noKick, noInvite, noMute);
         WithoutGuildPermissions(scenario, bot, g1, botRole, positions, plain, channels, denied, rolesOff, channelsOff);
-        AboveTheBot(scenario, bot, g1, second, unknown, above, positions, aboveRole);
+        AboveTheBot(scenario, bot, g1, second, unknown, botRole, plain, above, positions, aboveRole);
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
     }
@@ -87,7 +93,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             Cost.Quota("guild role creations", 3, "about 250 role creations per 48 h and guild, refusals included"),
             Cost.Quota("channels-create", 5, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "before the run: the bot of $G1 has ONE role (its managed one) at position 2 or higher, WITHOUT Administrator, Kick Members, Create Invite or Mute Members, and WITH View Channels, Manage Channels, Manage Roles, Manage Webhooks, Send Messages, Connect and Read Message History; @everyone of $G1 has none of Administrator, Create Invite, Kick Members, Mute Members, Manage Roles, Manage Channels"
+                "before the run: the bot of $G1 has ONE role (its managed one) at position 2 or higher, WITHOUT Administrator, Kick Members, Create Invite or Mute Members, and WITH View Channels, Manage Channels, Manage Roles, Manage Webhooks, Send Messages, Connect and Read Message History; @everyone of $G1 has none of Administrator, Create Invite, Kick Members, Mute Members, Manage Roles, Manage Channels; $Second is a member of $G1"
             )
         );
         scenario.CostsOf(Cost.Quota("guild role creations", 1, "about 250 per 48 h; only if Discord accepts it"), "2");
@@ -101,10 +107,10 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             "7"
         );
         scenario.Deviation(
-            "1, 5, 11, 12, 13: the permission is not removed from the role of the bot but denied on temporary channels (the run's $CH1 and others) for a temporary role the run gives to the bot and takes back before deleting anything"
+            "1, 5, 11, 12, 13: the permission is not removed from the role of the bot but denied on temporary channels (the run's $CH1 and others) for a temporary role the run gives to the bot and takes back before deleting any channel or webhook"
         );
         scenario.Deviation(
-            "2, 7, 8: the permission of the guild is removed by you from the role of the bot, then given back (gestures A.1, B.1 and C.1); --steps of one of these needs its group too: --steps 0,A,2,7,8.c,8.d,C"
+            "2, 7, 8: the permission of the guild is removed by you from the role of the bot, then given back (gestures A.1, B.1 and C.1); --steps of one of these needs its groups too: --steps 0,A,2,7,8.c,8.d,C or --steps 0,A,B,8.b,C"
         );
         scenario.Deviation(
             "4: kicks stay by hand (UR-167, amendment 15F of ADR 0015); 4.a to 4.c measure the hierarchy (H4) on a temporary role you drag above the bot's, which changes no member"
@@ -131,7 +137,8 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
 
     private sealed record Channels(Ref Open, Ref Deny, Ref Voice, Ref Hidden, Ref Category, Ref WebhookOfDeny, Ref WebhookOfOpen);
 
-    // Every resource is created first; the role that denies is given to the bot last, so that its cleanup runs first.
+    // Every resource is created first; the role that denies is given to the bot last, so that its removal runs before any channel or
+    // webhook is deleted.
     private static Ref Prepare(ScenarioBuilder scenario, Ref guild, Ref open, Ref deny, out Channels channels)
     {
         var closed = Channel(
@@ -234,7 +241,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Step("5", "typing without SEND_MESSAGES")
             .Rest(HttpMethod.Post, $"/channels/{channels.Deny}/typing")
             .Needs(denied)
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("accepted", FakeBefore05A), Expect.Status(204)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("accepted", Lot05A), Expect.Status(204)));
 
         scenario
             .Step("9.b", "an overwrite that allows MANAGE_ROLES, by a bot that is no administrator")
@@ -262,7 +269,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50001)
-                    .Or(CurrentFakeUntil("readable", FakeBefore05A), Expect.Status(200))
+                    .Or(FormerFake("readable", Lot05A), Expect.Status(200))
                     .Or("missing permission instead of access", Expect.Status(403).Code(50013))
             );
         scenario
@@ -273,7 +280,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50001)
-                    .Or(CurrentFakeUntil("readable", FakeBefore05A), Expect.Status(200))
+                    .Or(FormerFake("readable", Lot05A), Expect.Status(200))
                     .Or("missing permission instead of access", Expect.Status(403).Code(50013))
             );
 
@@ -286,7 +293,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                 Expect
                     .Status(403)
                     .Code(50013)
-                    .Or(CurrentFakeUntil("accepted", FakeBefore05D), Expect.Status(200))
+                    .Or(FormerFake("accepted", Lot05D), Expect.Status(200))
                     .Or("missing access instead", Expect.Status(403).Code(50001))
             )
             .Observe("error message", "message");
@@ -294,7 +301,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Step("12.b", "DELETE it without MANAGE_WEBHOOKS")
             .Rest(HttpMethod.Delete, $"/webhooks/{channels.WebhookOfDeny}")
             .Needs(denied)
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("deleted", FakeBefore05D), Expect.Status(204)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("deleted", Lot05D), Expect.Status(204)));
         scenario
             .Step("12.c", "GET it without MANAGE_WEBHOOKS: the application owns it")
             .Rest(HttpMethod.Get, $"/webhooks/{channels.WebhookOfDeny}")
@@ -306,7 +313,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Rest(HttpMethod.Patch, $"/webhooks/{channels.WebhookOfOpen}")
             .Needs(denied)
             .Json($$"""{"channel_id": {{channels.Deny}} }""")
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("moved", FakeBefore05D), Expect.Status(200)));
+            .Expect(Expect.Status(403).Code(50013).Or(FormerFake("moved", Lot05D), Expect.Status(200)));
 
         scenario
             .Step("3", "kick a member that does not exist without KICK_MEMBERS")
@@ -340,7 +347,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{plain}")
             .Needs(noMute)
             .Json($$"""{"permissions": "4194304"}""")
-            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("accepted", FakeBefore05B), Expect.Status(200)))
+            .Expect(Expect.Status(403).Code(50013).Or(CurrentFakeUntil("accepted", Lot05B), Expect.Status(200)))
             .Observe("error message", "message");
 
         scenario
@@ -410,7 +417,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
                     .Status(403)
                     .Code(50013)
                     .Or("400 like the hierarchy of the batch", Expect.Status(400).Code(50013))
-                    .Or(CurrentFakeUntil("accepted", FakeBefore05B), Expect.Status(200))
+                    .Or(CurrentFakeUntil("accepted", Lot05B), Expect.Status(200))
             );
         scenario
             .Step("8.c", "lock_permissions without MANAGE_ROLES")
@@ -428,7 +435,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("B.1", "you turn Manage Channels off too")
             .Human(
-                $"in the same role of the bot of $G1: turn Manage Channels OFF too (Manage Roles stays off) and click Save Changes",
+                $"in the same role of the bot of $G1: turn Manage Channels OFF too (leave Manage Roles as it is) and click Save Changes",
                 RoleUpdate(botRole).On(bot)
             )
             .Leaves(channelsOff);
@@ -471,6 +478,8 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         Ref guild,
         Ref second,
         Ref unknown,
+        Ref botRole,
+        Ref plain,
         Ref above,
         Ref positions,
         ManualUndo aboveRole
@@ -485,16 +494,29 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
             .Capture("role.id", out var moved)
             .Leaves(aboveRole);
         scenario
-            .Step("D.2", "read the roles: the positions (check that the role of the run is above the bot's)")
+            .Step("D.2", "read the roles: the role of the run is above the bot's")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
             .Needs(moved)
-            .Expect(Expect.Status(200))
+            .CaptureIfMatched("[0].id", out var higher)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("$", Json.RoleAbove(above, botRole))
+                    .Or("the role is not above the bot's: 4 and 6 are not sent", Expect.Status(200))
+            )
             .Observe("roles with one above the bot", "$");
+        // Without MANAGE_ROLES (not given back at C.1), every step of 4 would answer 50013 whatever the hierarchy.
+        scenario
+            .Step("D.3", "rename a role of the run below the bot: the bot has MANAGE_ROLES")
+            .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{plain}")
+            .Json($$"""{"name": "probe-ur192-plain-check-<run>"}""")
+            .CaptureIfMatched("id", out var manages)
+            .Expect(Expect.Status(200));
 
         scenario
             .Step("6.a", "a batch of positions: an unknown role, then a role above the bot")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles")
-            .Needs(moved, positions)
+            .Needs(higher, manages, positions)
             .Json($$"""[{"id": {{unknown}}, "position": 1}, {"id": {{above}}, "position": 2}]""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}/roles", $$"""{{new CapturedArray(positions)}}""")
             .Expect(
@@ -508,7 +530,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("6.b", "the same entries in the other order")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles")
-            .Needs(moved, positions)
+            .Needs(higher, manages, positions)
             .Json($$"""[{"id": {{above}}, "position": 2}, {"id": {{unknown}}, "position": 1}]""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}/roles", $$"""{{new CapturedArray(positions)}}""")
             .Expect(
@@ -523,7 +545,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("6.c", "an unknown role alone with a position above the bot's")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles")
-            .Needs(moved, positions)
+            .Needs(higher, manages, positions)
             .Json($$"""[{"id": {{unknown}}, "position": 50}]""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}/roles", $$"""{{new CapturedArray(positions)}}""")
             .Expect(
@@ -542,7 +564,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("4.a", "rename a role above the bot")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{above}")
-            .Needs(moved)
+            .Needs(higher, manages)
             .Json($$"""{"name": "probe-ur192-above-x-<run>"}""")
             .Expect(
                 Expect
@@ -555,7 +577,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("4.b", "give a role above the bot to a member")
             .Rest(HttpMethod.Put, $"/guilds/{guild}/members/{second}/roles/{above}")
-            .Needs(moved)
+            .Needs(higher, manages)
             .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/members/{second}/roles/{above}")
             .Expect(
                 Expect
@@ -567,7 +589,7 @@ internal sealed class Ur192PermissionRefusals : IProbeScenario
         scenario
             .Step("4.c", "delete a role above the bot")
             .Rest(HttpMethod.Delete, $"/guilds/{guild}/roles/{above}")
-            .Needs(moved)
+            .Needs(higher, manages)
             .Expect(
                 Expect
                     .Status(403)
