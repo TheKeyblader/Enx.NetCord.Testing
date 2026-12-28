@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
 /// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
 /// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
-/// stickers (<see cref="ExpressionDispatches"/>) and interactions (<see cref="InteractionDispatches"/>).
+/// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>) and interactions
+/// (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
@@ -85,6 +86,9 @@ internal static class GatewayDispatches
 
             GuildEmojisUpdated updated => [ExpressionDispatches.EmojisUpdateOf(updated)],
             GuildStickersUpdated updated => [ExpressionDispatches.StickersUpdateOf(updated)],
+
+            // A webhook that moves publishes two facts; one that goes with its channel publishes none (UR-187).
+            WebhooksUpdated updated => [WebhookDispatches.UpdateOf(updated)],
 
             // The internal facts, the emojis of the application among them: Discord has no event for those.
             _ => [],

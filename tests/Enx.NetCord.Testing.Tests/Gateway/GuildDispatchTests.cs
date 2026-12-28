@@ -91,6 +91,30 @@ public sealed class GuildDispatchTests
         Assert.Equal(("party", true, true), (emojis[party].Name, emojis[party].Animated, emojis[party].Available));
     }
 
+    [Fact, Parity("GUILD_CREATE"), Parity("GUILD_UPDATE")]
+    public async Task SetFeatures_GuildWithAnAnnouncementChannel_OneGuildUpdateAndNothingElse()
+    {
+        // ADR 0018, § 2: losing NEWS touches no channel, so there is no CHANNEL_UPDATE either.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.News]);
+        guild.AnnouncementChannel("news");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.All });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var before = client.SequenceNumber;
+
+        guild.SetFeatures([GuildFeatures.Community, "DISCOVERABLE"]);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(before + 1, client.SequenceNumber);
+        var frames = discord.Recorded.GatewayFrames;
+        Assert.Equal(["NEWS"], FeaturesOf(Assert.Single(frames, frame => frame.EventName == "GUILD_CREATE")));
+        Assert.Equal(["COMMUNITY", "DISCOVERABLE"], FeaturesOf(Assert.Single(frames, frame => frame.EventName == "GUILD_UPDATE")));
+
+        static IEnumerable<string?> FeaturesOf(RecordedGatewayFrame frame) =>
+            frame.Data!.Value.GetProperty("features").EnumerateArray().Select(feature => feature.GetString());
+    }
+
     [Fact, Parity("GUILD_UPDATE"), Parity("CHANNEL_DELETE")]
     public async Task DeleteChannel_DesignatedAsSystemChannel_GuildUpdateWithTheClearedSettingThenChannelDelete()
     {

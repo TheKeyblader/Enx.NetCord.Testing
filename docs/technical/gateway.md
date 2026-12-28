@@ -22,7 +22,8 @@
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
-> `GUILD_STICKERS_UPDATE` (M3-03E). Le reste est marqué « à implémenter (ID) » (dernière section).
+> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Le reste est marqué
+> « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
 
@@ -57,12 +58,13 @@
 | `CommandDispatches` | `Dispatch/CommandDispatches.cs` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` |
 | `InviteDispatches` | `Dispatch/InviteDispatches.cs` | `INVITE_CREATE` (`CreateOf`), `INVITE_DELETE` (`DeleteOf`) |
 | `ExpressionDispatches` | `Dispatch/ExpressionDispatches.cs` | `GUILD_EMOJIS_UPDATE` (`EmojisUpdateOf`), `GUILD_STICKERS_UPDATE` (`StickersUpdateOf`) |
+| `WebhookDispatches` | `Dispatch/WebhookDispatches.cs` | `WEBHOOKS_UPDATE` (`UpdateOf`) |
 | `ChannelDispatches` | `Dispatch/ChannelDispatches.cs` | `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`, `CHANNEL_PINS_UPDATE`, `TYPING_START` |
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -419,7 +421,7 @@ Limites :
 - NetCord met son cache à jour d'après l'event, l'état du fake non : après un `Dispatch` d'un event que l'état modélise,
   le REST et le cache divergent. Rien ne l'interdit, les XML docs le disent.
 - Un `d` que NetCord ne sait pas lire échoue dans son traitement : erreur dans le logger du client, aucun handler appelé,
-  session toujours prête. Un event sans mise en cache (`WEBHOOKS_UPDATE`) n'est lu que si un handler y est abonné : sans
+  session toujours prête. Un event sans mise en cache (`GUILD_INTEGRATIONS_UPDATE`) n'est lu que si un handler y est abonné : sans
   lui, rien n'est écrit non plus. Un event mis en cache (`PRESENCE_UPDATE`) est toujours lu.
 - « D'après le nom seul » : `ConcernsCurrentUser` n'est jamais posé. `THREAD_MEMBERS_UPDATE` et `GUILD_MEMBER_UPDATE`
   exigent donc `GUILD_MEMBERS` même s'ils portent sur le bot, que Discord en dispense (« Caveats »).
@@ -519,7 +521,7 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE`, `GUILD_AUDIT_LOG_ENTRY_CREATE` † | `GUILD_MODERATION` | (toujours de guilde) |
 | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, `GUILD_SOUNDBOARD_*` † | `GUILD_EXPRESSIONS` (`GatewayIntents.GuildEmojisAndStickers`) | (toujours de guilde) |
 | `GUILD_INTEGRATIONS_UPDATE`, `INTEGRATION_*` † | `GUILD_INTEGRATIONS` | (toujours de guilde) |
-| `WEBHOOKS_UPDATE` † | `GUILD_WEBHOOKS` | (toujours de guilde) |
+| `WEBHOOKS_UPDATE` | `GUILD_WEBHOOKS` | (toujours de guilde) |
 | `INVITE_CREATE`, `INVITE_DELETE` | `GUILD_INVITES` | `GUILD_INVITES` (seul intent listé ; jamais émis : le fake n'a que des invitations de guilde) |
 | `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` † | `GUILD_VOICE_STATES` | (toujours de guilde) |
 | `PRESENCE_UPDATE` | `GUILD_PRESENCES` (privilégié) | (toujours de guilde) |
@@ -589,7 +591,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `InviteCreated`, `InviteDeleted` | `INVITE_CREATE`, `INVITE_DELETE` (la guilde) |
 | `GuildEmojisUpdated`, `GuildStickersUpdated` | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (la guilde) |
 | `ApplicationEmojisUpdated` | aucun (Discord n'a pas d'event) |
-| `WebhooksUpdated` | aucun pour l'instant (`WEBHOOKS_UPDATE` : à implémenter, M3-03G) |
+| `WebhooksUpdated` | `WEBHOOKS_UPDATE` (la guilde) ; un par fait, donc deux pour un déplacement |
 | tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
@@ -714,6 +716,11 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   object ») ; NetCord le lit pourtant (`GatewayClient`, `GetGuildId`) et, sans lui, l'event échoue dans son
   traitement et n'atteint ni le cache ni `GuildUpdate`. Discord l'envoie, égal à `id` (observé, UR-092).
   NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
+- **`features`** (ADR 0018) : `GuildWire.ToGuild` écrit la liste de `GuildSnapshot.Features`, donc la même dans
+  `GUILD_CREATE` et `GUILD_UPDATE`, sans règle propre à la Gateway. Un `guild.SetFeatures(…)` publie un seul `GuildUpdated`,
+  d'où un seul `GUILD_UPDATE`, avec l'ensemble complet ; aucun salon ne change, donc aucun `CHANNEL_UPDATE`. Rien si
+  l'ensemble est le même, à l'ordre et aux doublons près ; rien pour une guilde sans le bot, qui apprend l'ensemble courant par
+  son `GUILD_CREATE` d'arrivée. État : [`state.md`](state.md), « Fonctionnalités de la guilde ».
 - Suppression d'un salon désigné par un réglage : l'état efface le réglage dans le même commit et publie
   `GuildUpdated` puis `ChannelDeleted` (`FakeDiscordState.DeleteChannel`) ; la traduction suit l'ordre des faits.
   `GUILD_UPDATE`, qui porte déjà le réglage effacé, part donc **avant** `CHANNEL_DELETE` (observé pour le salon
@@ -783,6 +790,21 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
   réservent ces events aux bots qui ont `MANAGE_CHANNELS` **sur le salon**, ce qui suppose un salon encore là ; un handler lit
   donc encore le salon dans le cache de NetCord. Règle portée par l'état ([`state.md`](state.md), « Invitations »).
 - **Permission** `MANAGE_CHANNELS` : non calculée (M4-REST-05), le bot reçoit toujours ces events.
+
+### Webhooks (`WebhookDispatches`)
+
+- **`WEBHOOKS_UPDATE`** (`WebhooksUpdatePayload`, « Webhooks Update Event Fields ») : `guild_id`, `channel_id`. L'event ne nomme
+  pas le webhook : le bot relit ceux du salon. NetCord ne met rien en cache.
+- **Un event par fait** `WebhooksUpdated` ([`state.md`](state.md), « Webhooks entrants ») : création, modification,
+  suppression, que la requête porte le jeton du bot ou celui du webhook. Un déplacement en donne deux, l'ancien salon puis le
+  nouveau ; un `PATCH` accepté qui ne change rien en donne un (hypothèses, UR-187). Exécuter un webhook, ou toucher à
+  ses messages, n'en donne aucun.
+- **Salon supprimé** : `CHANNEL_DELETE` seul, l'état retirant ses webhooks sans fait (hypothèse, UR-187), au contraire de ses
+  invitations.
+- **Guilde quittée par le bot** : le jeton du webhook permet encore de le modifier ; le fait est publié, le filtre
+  d'adhésion l'écarte.
+- **Aucune permission** : les docs n'en posent pas pour recevoir l'event. `MANAGE_WEBHOOKS` concerne les routes (M4-REST-05D,
+  [`rest.md`](../parity/rest.md)).
 
 ### Présences (`PresenceDispatches`)
 
@@ -1192,6 +1214,9 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 pour le salon système, conforme ; autres réglages : extrapolé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
+| `WEBHOOKS_UPDATE` à la création, à la modification et à la suppression d'un webhook | documenté (`webhook.mdx`, « Fires a Webhooks Update ») | — |
+| suppression d'un salon qui a des webhooks : aucun `WEBHOOKS_UPDATE` | hypothèse (`channel.mdx`, « Delete/Close Channel », ne cite que `CHANNEL_DELETE`) : à confirmer | UR-187 (6) |
+| webhook déplacé : un `WEBHOOKS_UPDATE` pour l'ancien salon, puis un pour le nouveau ; `PATCH` sans changement : un `WEBHOOKS_UPDATE` | hypothèse : à confirmer | UR-187 (7, 8) |
 | suppression d'un rôle porté : un `GUILD_MEMBER_UPDATE` par porteur, puis `GUILD_ROLE_DELETE` | observé le 2026-12-27, conforme ; ordre entre plusieurs porteurs : extrapolé | UR-024 (5) |
 | rôle créé par le bot en position 1 sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | observé le 2026-12-27 (trois fois), conforme | UR-024 (2) |
 | `@everyone` déplacé : il reste en 0, sans `GUILD_ROLE_UPDATE` pour lui ; Discord renumérote alors les autres rôles, un `GUILD_ROLE_UPDATE` chacun | observé le 2026-12-27 (une fois) ; renumérotation non reproduite | UR-024 (1) |
@@ -1250,13 +1275,11 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
-- **M3-03G** : `WEBHOOKS_UPDATE` (`guild_id`, `channel_id`, sous `GUILD_WEBHOOKS`) à partir du fait `WebhooksUpdated`,
-  que l'état publie déjà ([`state.md`](state.md), « Webhooks entrants »).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
   rôles, bans, permissions de commandes ; M3-03C livré : catégorie parente d'un salon déplacé, UR-009 ; M3-03E livré : emojis et
-  stickers ; M3-03F livré : invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
+  stickers ; M3-03F livré : invitations ; M3-03G livré : webhooks) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B (livré) ses assertions ([`assertions.md`](assertions.md)) ; M3-11 (livré) `Dispatch`.
@@ -1301,7 +1324,7 @@ gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lec
 `animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, `BurstColors` nul d'une réaction normale et `message_author_id` absent pour un message de webhook),
 `ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
 le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
-(`GUILD_UPDATE` et cache, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,
+(`GUILD_UPDATE` et cache, `features` et seul dispatch d'un `SetFeatures`, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
 `APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent, permissions posées par `guild.SetCommandPermissions`),
 `MemberDispatchTests` (ajout, mise à jour, retrait et cache,
@@ -1310,7 +1333,9 @@ passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppre
 positions, rôle créé sans mise à jour des voisins, rôle porté supprimé : un ou plusieurs porteurs, bot porteur, sans
 `GUILD_MEMBERS` ; intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
 levée, forme brute, intent), `InviteDispatchTests` (création, suppression, formes brutes, cible, réutilisation, intent,
-salon et catégorie supprimés, expiration, guilde quittée par le bot), `InteractionDispatchTests` (commande et bouton reçus, guilde du cache, octets de la
+salon et catégorie supprimés, expiration, guilde quittée par le bot), `WebhookDispatchTests` (création, modification,
+suppression, par le bot et par le jeton du webhook, déplacement, modification sans effet, exécution, forme brute, intent, guilde quittée par le bot, salon
+supprimé), `InteractionDispatchTests` (commande et bouton reçus, guilde du cache, octets de la
 voie directe, réponse du bot, session sans intent, shards, DM et group DM, guilde sans le bot, voies directe et HTTP
 sans dispatch, ordre, rejeu, `EnsureInteractionReceiver` et salon d'un message), `GatewayFrameJournalTests` (ordre des deux sens, dispatch d'une mutation REST,
 jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
@@ -1335,6 +1360,9 @@ guilde sans le bot, bot déplacé puis déconnecté, session fermée, invalidée
 
 Emojis, hors de `Gateway/` : `Rest/Emojis/EmojiGuildObjectTests` (cache après `GUILD_CREATE` puis `GUILD_UPDATE` ; faits
 d'emojis sans leur intent, l'event suivant arrive).
+
+Fonctionnalités de guilde, hors de `Gateway/` : `Rest/Guilds/GuildFeaturesTests` (`features` de `GUILD_CREATE`, un seul
+`GUILD_UPDATE` par `SetFeatures`, aucun pour le même ensemble, guilde sans le bot jusqu'à son arrivée).
 
 Présence d'un tiers par le seed (amendement 04O de l'ADR 0004), hors de `Gateway/` : `Facade/SeedPresenceGatewayTests`
 (l'exemple de l'amendement).

@@ -234,16 +234,16 @@ public sealed class FakeDiscordGateway
     /// <summary>Dispatches an event that does not come from the fake's state; the state is not changed.</summary>
     /// <remarks>
     /// <para>
-    /// For the events the fake does not produce, such as <c>VOICE_SERVER_UPDATE</c> or <c>WEBHOOKS_UPDATE</c>: NetCord raises the matching event, or
-    /// <c>UnknownEvent</c> for a name it does not know. Prefer the seed and the REST client whenever they can cause the event: REST knows nothing of
-    /// what is dispatched here, while NetCord updates its cache with it, so the two may disagree.
+    /// For the events the fake does not produce, such as <c>VOICE_SERVER_UPDATE</c> or <c>GUILD_INTEGRATIONS_UPDATE</c>: NetCord raises the matching
+    /// event, or <c>UnknownEvent</c> for a name it does not know. Prefer the seed and the REST client whenever they can cause the event: REST knows
+    /// nothing of what is dispatched here, while NetCord updates its cache with it, so the two may disagree.
     /// </para>
     /// <para>
     /// The event goes to every session of the shard that has one of the intents Discord requires for its name, whether or not the bot is a member
     /// of the guild; an event Discord ties to no intent, or does not document, goes to all of them. A session without the intent receives nothing,
     /// silently, as with Discord. The payload is sent as written: nothing is checked against the event, completed, or hidden from a client without
     /// <c>MESSAGE_CONTENT</c>. NetCord logs a payload it cannot read, to the logger of the client, and raises no event; an event it does not cache,
-    /// such as <c>WEBHOOKS_UPDATE</c>, is read only when a handler is subscribed, so that without one nothing is logged either.
+    /// such as <c>GUILD_INTEGRATIONS_UPDATE</c>, is read only when a handler is subscribed, so that without one nothing is logged either.
     /// </para>
     /// <para>
     /// It is numbered like any dispatch, after what was committed before the call. A client that lost its connection and resumes its session
@@ -257,7 +257,7 @@ public sealed class FakeDiscordGateway
     /// intact.
     /// </para>
     /// </remarks>
-    /// <param name="eventName">The exact name of the event, such as <c>WEBHOOKS_UPDATE</c>. <c>READY</c> and <c>RESUMED</c> belong to the handshake.</param>
+    /// <param name="eventName">The exact name of the event, such as <c>GUILD_INTEGRATIONS_UPDATE</c>. <c>READY</c> and <c>RESUMED</c> belong to the handshake.</param>
     /// <param name="dataJson">The JSON object of the event, its <c>d</c>.</param>
     /// <param name="guildId">
     /// The guild of the event, which chooses the shard, and the guild intent of an event that also exists in private channels;
