@@ -94,14 +94,8 @@ internal sealed partial class FakeDiscordState
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
-                channel,
-                guild,
-                member,
-                owners,
-                botId
-            );
-            var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions, channelAppPermissions);
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners);
+            var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, member, userPermissions, channelAppPermissions);
             return CommitCommandInteractionUnderLock(
                 new CommandInteractionDraft(
                     input.IsAutocomplete ? InteractionKind.Autocomplete : InteractionKind.ApplicationCommand,
@@ -172,16 +166,10 @@ internal sealed partial class FakeDiscordState
                 );
             }
 
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
-                channel,
-                guild,
-                member,
-                owners,
-                botId
-            );
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners);
             ImmutableArray<ResolvedMember> members =
                 guild is not null && _members.TryGetValue((guild.Id, target.Id), out var targetMember)
-                    ? [new ResolvedMember(targetMember.ToSnapshot(), PermissionsUnderLock(guild, targetMember))]
+                    ? [new ResolvedMember(targetMember.ToSnapshot(), ChannelPermissionsUnderLock(guild, channel, targetMember))]
                     : [];
             var resolved = new InteractionResolved([target.ToSnapshot()], members, [], [], []);
             return CommitCommandInteractionUnderLock(
@@ -259,13 +247,7 @@ internal sealed partial class FakeDiscordState
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
-                channel,
-                guild,
-                member,
-                owners,
-                botId
-            );
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners);
             var resolved = new InteractionResolved([], [], [], [], []) { Messages = [ResolveMessageUnderLock(message, channel.GuildId)] };
             return CommitCommandInteractionUnderLock(
                 new CommandInteractionDraft(
@@ -1266,6 +1248,7 @@ internal sealed partial class FakeDiscordState
         ImmutableArray<InteractionOptionInput> options,
         ChannelEntity channel,
         GuildEntity? guild,
+        MemberEntity? invoker,
         ulong userPermissions,
         ulong? channelAppPermissions
     )
@@ -1285,7 +1268,7 @@ internal sealed partial class FakeDiscordState
             users.Add(user.ToSnapshot());
             if (guild is not null && _members.TryGetValue((guild.Id, user.Id), out var member))
             {
-                members.Add(new ResolvedMember(member.ToSnapshot(), PermissionsUnderLock(guild, member)));
+                members.Add(new ResolvedMember(member.ToSnapshot(), ChannelPermissionsUnderLock(guild, channel, member)));
             }
         }
 
@@ -1351,8 +1334,16 @@ internal sealed partial class FakeDiscordState
                             );
                     if (channels.All(existing => existing.Channel.Id != target.Id))
                     {
-                        // Without channel overwrites (M4-REST-05) both values are the guild-wide ones of the user and of the bot user (if any).
-                        channels.Add(new ResolvedChannel(target.ToSnapshot(), userPermissions, channelAppPermissions));
+                        // In a guild, the values are those of the chosen channel; in a DM they are the fixed ones of the invocation.
+                        channels.Add(
+                            guild is not null && invoker is not null
+                                ? new ResolvedChannel(
+                                    target.ToSnapshot(),
+                                    ChannelPermissionsUnderLock(guild, target, invoker),
+                                    BotChannelPermissionsUnderLock(guild, target)
+                                )
+                                : new ResolvedChannel(target.ToSnapshot(), userPermissions, channelAppPermissions)
+                        );
                     }
 
                     break;

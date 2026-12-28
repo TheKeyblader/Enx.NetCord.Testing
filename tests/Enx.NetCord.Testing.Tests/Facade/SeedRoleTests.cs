@@ -146,7 +146,7 @@ public sealed class SeedRoleTests
     public async Task Role_GivenToTheBot_CountsInTheAppPermissions()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var role = guild.Role("bot", options: new() { Permissions = Permissions.KickUsers });
@@ -161,7 +161,7 @@ public sealed class SeedRoleTests
     public async Task SetRolePermissions_Everyone_ChangesWhatTheBotAndTheMembersCanDoAtOnce()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
@@ -216,7 +216,7 @@ public sealed class SeedRoleTests
     public async Task SetRolePermissions_ARoleOfTheBot_IsReadInTheGuildsOfTheBot()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var role = guild.Role("bot", options: new() { Permissions = Permissions.KickUsers });
         guild.SetMemberRoles(discord.ApplicationId, [role]);
         using var rest = discord.CreateRestClient();
@@ -314,7 +314,7 @@ public sealed class SeedRoleTests
     public async Task Role_Beyond250Roles_ThrowsWithItsMessage()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         for (var i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++)
         {
             guild.Role($"r{i}");

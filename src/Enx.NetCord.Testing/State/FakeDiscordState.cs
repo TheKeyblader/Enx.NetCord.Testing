@@ -12,8 +12,11 @@ namespace Enx.NetCord.Testing.State;
 /// </summary>
 internal sealed partial class FakeDiscordState
 {
-    /// <summary>Default <c>@everyone</c> permissions of a new guild (Discord's default bitfield).</summary>
-    internal const ulong DefaultEveryonePermissions = 1071698660929UL;
+    /// <summary>
+    /// Default <c>@everyone</c> permissions of a new guild: Discord's default bitfield, with <c>USE_EXTERNAL_APPS</c> (bit 50), which the
+    /// docs say is enabled for servers by default.
+    /// </summary>
+    internal const ulong DefaultEveryonePermissions = 1071698660929UL | (1UL << 50);
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _clock;
@@ -49,7 +52,7 @@ internal sealed partial class FakeDiscordState
         _clock = clock;
         _ids = ids;
         _messageContentIntent = messageContentIntent;
-        _access = new GuildAccess(_guilds, _channels, _members, () => _botId);
+        _access = new GuildAccess(_guilds, _channels, _members, () => _botId, IsAccessibleToBotUnderLock);
     }
 
     /// <summary>Gets the clock this state reads (the single source of the fake's time).</summary>
@@ -304,8 +307,9 @@ internal sealed partial class FakeDiscordState
     /// Creates a user and its membership of an existing guild in one commit (two ordered changes,
     /// <see cref="UserCreated"/> then <see cref="MemberAdded"/>). The member is born with what <paramref name="fixture"/> says:
     /// no <see cref="MemberUpdated"/> follows. An unknown guild, a role that is not of the guild
-    /// (<see cref="StateFailureKind.UnknownRole"/>) and a timed out administrator (<see cref="StateFailureKind.MissingPermissions"/>)
-    /// fail before anything is allocated or written; an unavailable ID throws before any write.
+    /// (<see cref="StateFailureKind.UnknownRole"/>), the managed role of the bot (<see cref="StateFailureKind.ManagedRole"/>) and a timed out
+    /// administrator (<see cref="StateFailureKind.MissingPermissions"/>) fail before anything is allocated or written; an unavailable ID
+    /// throws before any write.
     /// </summary>
     internal StateResult<MemberSnapshot> CreateUserAndMember(
         StateCaller caller,
@@ -368,8 +372,10 @@ internal sealed partial class FakeDiscordState
     /// Without <see cref="CreateGuildInput.OwnerId"/> the owner is a new ordinary user named <c>owner</c>, whose ID is allocated
     /// after the guild's and whose <see cref="UserCreated"/> comes first; with it, the existing user joins and nothing more is
     /// allocated. With <see cref="CreateGuildInput.WithBot"/> the bot's membership joins the same commit (and the
-    /// <see cref="GuildCreated"/> fact); it allocates no ID. Throws <see cref="InvalidOperationException"/> before any commit when
-    /// the bot is requested but has no identity, and <see cref="ArgumentException"/> when the bot owns a guild it does not join.
+    /// <see cref="GuildCreated"/> fact), and, when <see cref="CreateGuildInput.BotPermissions"/> is not zero, so does the bot's managed
+    /// role (ADR 0019, § 3), whose ID is allocated after the owner's: the membership itself allocates none. Throws
+    /// <see cref="InvalidOperationException"/> before any commit when the bot is requested but has no identity, and
+    /// <see cref="ArgumentException"/> when the bot owns a guild it does not join.
     /// </summary>
     internal StateResult<GuildCreation> CreateGuild(CreateGuildInput input)
     {
@@ -404,10 +410,23 @@ internal sealed partial class FakeDiscordState
                 throw new InvalidOperationException($"The snowflake {id} allocated for the owner collides with the guild's explicit ID.");
             }
 
+            ulong? botRoleId = input.WithBot && input.BotPermissions != 0 ? ResolveNewId(null, now) : null;
+            if (botRoleId == id)
+            {
+                throw new InvalidOperationException(
+                    $"The snowflake {id} allocated for the bot's role collides with the guild's explicit ID."
+                );
+            }
+
             _assigned.Add(id);
             if (syntheticOwnerId is { } newOwnerId)
             {
                 _assigned.Add(newOwnerId);
+            }
+
+            if (botRoleId is { } newRoleId)
+            {
+                _assigned.Add(newRoleId);
             }
 
             var ownerId = input.OwnerId ?? syntheticOwnerId!.Value;
@@ -425,6 +444,7 @@ internal sealed partial class FakeDiscordState
             _guilds.Add(id, guild);
             _roles.Add(id, everyone);
             guild.RoleIds.Add(id);
+            var botRole = botRoleId is { } roleId ? AddBotRoleUnderLock(guild, roleId, input.BotPermissions) : null;
 
             // The synthetic owner is an ordinary user, published before the guild that already counts it as a member.
             if (syntheticOwnerId is { } createdOwnerId)
@@ -432,16 +452,20 @@ internal sealed partial class FakeDiscordState
                 StoreUserUnderLock(createdOwnerId, new CreateUserInput("owner"));
             }
 
-            // The bot and the owner join as ordinary members (no roles, @everyone implicit), clock-dated, with no ID allocation.
+            // The bot and the owner join as ordinary members (@everyone implicit, the bot with its managed role), clock-dated, with no ID
+            // allocation.
             MemberSnapshot? botMember = null;
             if (input.WithBot && _botId is { } botId)
             {
-                botMember = AddFoundingMemberUnderLock(guild, botId, now);
+                botMember = AddFoundingMemberUnderLock(guild, botId, now, botRole?.Id);
             }
 
             var ownerMember = botMember is not null && ownerId == _botId ? botMember : AddFoundingMemberUnderLock(guild, ownerId, now);
 
-            var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), ownerMember, botMember);
+            var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), ownerMember, botMember)
+            {
+                BotRole = botRole?.ToSnapshot(),
+            };
             Publish(
                 new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember)
                 {
@@ -453,9 +477,14 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>Adds the membership of a user of a guild being created: an ordinary member, no ID allocated. Call only under the lock.</summary>
-    private MemberSnapshot AddFoundingMemberUnderLock(GuildEntity guild, ulong userId, DateTimeOffset now)
+    private MemberSnapshot AddFoundingMemberUnderLock(GuildEntity guild, ulong userId, DateTimeOffset now, ulong? roleId = null)
     {
         var membership = new MemberEntity(guild.Id, userId, now, NextOrdinal());
+        if (roleId is { } role)
+        {
+            membership.RoleIds.Add(role);
+        }
+
         _members.Add((guild.Id, userId), membership);
         guild.MemberUserIds.Add(userId);
         return membership.ToSnapshot();
@@ -485,8 +514,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Reads a channel for a caller: <see cref="StateFailureKind.UnknownChannel"/> if it does not exist,
-    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of, or is a private channel the bot
-    /// is not part of.
+    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of, is a channel of its guild that the
+    /// bot cannot access (not viewed, or a voice or stage channel without <c>CONNECT</c>), or is a private channel the bot is not part of.
     /// </summary>
     internal StateResult<ChannelSnapshot> GetChannel(StateCaller caller, ulong channelId)
     {
@@ -523,7 +552,7 @@ internal sealed partial class FakeDiscordState
 
             // Default: Discord puts a created role at position 1, just above @everyone, and renumbers nothing (observed, UR-024). The seed
             // stacks each role on top instead, so that the order of declaration gives a test its hierarchy.
-            var position = input.Position ?? (caller == StateCaller.Fixture ? guild.RoleIds.Max(roleId => _roles[roleId].Position) + 1 : 1);
+            var position = input.Position ?? (caller == StateCaller.Fixture ? SeededRolePositionUnderLock(guild, input.AboveBot) : 1);
             var role = new RoleEntity(id, guild.Id, input.Name, NextOrdinal())
             {
                 // The REST route defaults to the permissions of @everyone (guild.mdx); the seed defaults to none.
@@ -640,7 +669,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Lists the channels of a guild by ascending ID, the only tie-break Discord documents (ADR 0013, § 4); not by position.</summary>
+    /// <summary>
+    /// Lists the channels of a guild by ascending ID, the only tie-break Discord documents (ADR 0013, § 4); not by position. The
+    /// <see cref="StateCaller.Bot"/> caller only gets the channels it sees (ADR 0019, § 5): a voice channel it cannot connect to stays listed.
+    /// </summary>
     internal StateResult<ImmutableArray<ChannelSnapshot>> ListGuildChannels(StateCaller caller, ulong guildId)
     {
         lock (_gate)
@@ -651,14 +683,22 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            return guild.ChannelIds.Order().Select(id => _channels[id].ToSnapshot()).ToImmutableArray();
+            var channels = guild.ChannelIds.Order().Select(id => _channels[id]);
+            if (caller == StateCaller.Bot)
+            {
+                var bot = _members[(guild.Id, _botId!.Value)];
+                channels = channels.Where(channel => IsViewedUnderLock(guild, channel, bot));
+            }
+
+            return channels.Select(channel => channel.ToSnapshot()).ToImmutableArray();
         }
     }
 
     /// <summary>
     /// Makes an existing user join a guild. Every refusal comes before the first write, in this order: the guild, the user, a ban,
-    /// an existing membership, the first role that is not of the guild, then a timeout of an administrator. A single
-    /// <see cref="MemberAdded"/> carries the member as born (followed by <see cref="BotJoinedGuild"/> for the bot).
+    /// an existing membership, the first role that is not of the guild, the managed role of the bot
+    /// (<see cref="StateFailureKind.ManagedRole"/>), then a timeout of an administrator. A single <see cref="MemberAdded"/> carries the member
+    /// as born (followed by <see cref="BotJoinedGuild"/> for the bot).
     /// </summary>
     internal StateResult<MemberSnapshot> AddMember(StateCaller caller, AddMemberInput input)
     {

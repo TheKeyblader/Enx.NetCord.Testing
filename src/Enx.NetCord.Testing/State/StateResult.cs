@@ -17,10 +17,13 @@ internal enum StateFailureKind
     InvalidRole,
 
     /// <summary>
-    /// The action targets a member the bot may not act on: the bot itself or the guild owner (M1-REST-07, before the role hierarchy of M4-REST-05):
+    /// The action targets a member the bot may not act on: the bot itself or the guild owner (M1-REST-07, before the role hierarchy of M4-REST-05B):
     /// 403 <c>50013</c> (hypothesis). Also a timeout on the owner or on a member with <c>ADMINISTRATOR</c>, which the docs document.
     /// </summary>
     MissingPermissions,
+
+    /// <summary>The bot's managed role would be deleted, given or taken away (ADR 0019, § 4).</summary>
+    ManagedRole,
 
     /// <summary>No webhook has this ID: 404 <c>10015</c>.</summary>
     UnknownWebhook,

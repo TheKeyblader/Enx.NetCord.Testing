@@ -181,7 +181,8 @@ internal static class SeedGuard
             Permissions: (ulong)(options?.Permissions ?? 0),
             Color: options?.Color.RawValue ?? 0,
             Hoist: options?.Hoist ?? false,
-            Mentionable: options?.Mentionable ?? false
+            Mentionable: options?.Mentionable ?? false,
+            AboveBot: options?.AboveBot ?? false
         );
         return Unwrap(fake.State.CreateRole(StateCaller.Fixture, input)).Id;
     }
@@ -1045,6 +1046,7 @@ internal static class SeedGuard
             StateFailureKind.UnknownGuild => $"Guild {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownChannel => $"Channel {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownRole => $"Role {failure.ResourceId} does not exist in this guild of this fake.",
+            StateFailureKind.ManagedRole => $"Role {failure.ResourceId} is the managed role of the bot.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.EmptyMessage =>

@@ -18,8 +18,8 @@ internal sealed partial class FakeDiscordState
     /// creates no system message. A new pin commits, in this order, a <see cref="MessageEdited"/> (the <c>pinned</c> flag changed, as
     /// Discord fires <c>MESSAGE_UPDATE</c>), a <see cref="ChannelPinsUpdated"/> and a <see cref="MessageCreated"/> for the
     /// <c>CHANNEL_PINNED_MESSAGE</c> system message (type 6) that points at the pinned one and is authored by <paramref name="userId"/>.
-    /// The pin counts in the channel's <c>last_message_id</c> like any message. The permission (<c>PIN_MESSAGES</c>) is not computed
-    /// yet (M4-REST-05). The checks run in this order, as for <see cref="AddReaction"/>: the message and its type, the user
+    /// The pin counts in the channel's <c>last_message_id</c> like any message. The bot needs
+    /// <c>PIN_MESSAGES</c> (<see cref="RoutePermissions.PinMessage"/>), judged after its access and before the message. The other checks run in this order, as for <see cref="AddReaction"/>: the message and its type, the user
     /// (<see cref="StateFailureKind.UnknownUser"/>), the participants of a private channel (<see cref="StateFailureKind.NotChannelRecipient"/>),
     /// idempotence, then <see cref="StateFailureKind.MaxPins"/>.
     /// </summary>
@@ -32,7 +32,9 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (
+                !TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure, RoutePermissions.PinMessage)
+            )
             {
                 return failure;
             }
@@ -115,7 +117,9 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (
+                !TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure, RoutePermissions.PinMessage)
+            )
             {
                 return failure;
             }
@@ -156,7 +160,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Lists the pins of a channel, newest pin first (by pin time, then by message ID). <paramref name="before"/> is exclusive.
     /// A channel without chat (a category, a forum) has no message, so it answers an empty page (observed, UR-017; a media channel by
-    /// extrapolation). The <c>READ_MESSAGE_HISTORY</c> rule ("no pins will be returned") is not computed yet (M4-REST-05).
+    /// extrapolation). In a guild, the <see cref="StateCaller.Bot"/> caller without <c>READ_MESSAGE_HISTORY</c> gets an empty page
+    /// (<c>message.mdx</c>, "no pins will be returned"): a rule of this operation, not a refusal.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel.</param>
@@ -173,6 +178,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ReadHistory) is not null)
+            {
+                return new PinPage([], false);
             }
 
             var pins = channel

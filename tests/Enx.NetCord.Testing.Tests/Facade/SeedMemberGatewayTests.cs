@@ -71,7 +71,7 @@ public sealed class SeedMemberGatewayTests
     public async Task SeedGestures_WithoutTheGuildUsersIntent_OnlyTheBotsUpdateArrives()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var mods = guild.Role("mods");
         var (client, events) = await ConnectAsync(discord, GatewayIntents.Guilds);
         using var disposable = client;

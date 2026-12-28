@@ -27,7 +27,7 @@ public sealed class SeedMemberGesturesTests
         var inner = new DefaultSnowflakeGenerator();
         var ids = new ScriptedGenerator(inner.Next);
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { SnowflakeGenerator = ids });
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var mods = guild.Role("mods");
         var userId = target switch
         {
@@ -121,7 +121,7 @@ public sealed class SeedMemberGesturesTests
     public async Task SetMemberTimeout_TheBot_IsAcceptedByTheSeedWhileTheBotStillGets50013()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         using var rest = discord.CreateRestClient();
 
         guild.SetMemberTimeout(discord.ApplicationId, TimeSpan.FromMinutes(5));
@@ -240,7 +240,7 @@ public sealed class SeedMemberGesturesTests
     public async Task SetMemberRoles_AdministratorRoleGivenToTheBot_ChangesTheAppPermissionsOfTheNextInteraction()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var admins = AdministratorRole(guild);

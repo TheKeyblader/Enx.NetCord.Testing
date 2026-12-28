@@ -9,22 +9,27 @@ namespace Enx.NetCord.Testing.Rest.Routes.Roles;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). In a
 /// guild the bot is not a member of, listing the roles answers <c>10004</c> (observed, UR-001); the other operations, not observed, answer
 /// <c>50001</c>. The <c>MANAGE_ROLES</c> permission and the role hierarchy (a bot can only edit, move or delete roles below its highest
-/// one) are not computed yet (M4-REST-05).
+/// one) are not required yet (M4-REST-05B); only the bot's managed role cannot be deleted (403 <c>50013</c>).
 /// </remarks>
 internal static class RoleRoutes
 {
     // The profile is the one of the state operation of the route; every route judges its body before the access (amendment 05I).
-    private static RouteScope Hidden => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
-
     private static RouteScope Denied => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+
+    // Reading roles requires no permission.
+    private static RouteScope HiddenRead =>
+        RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
+
+    private static RouteScope DeniedRead =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}/roles", ListRoles, scope: Hidden),
+        RouteBinding.Of("GET /guilds/{guild_id}/roles", ListRoles, scope: HiddenRead),
         RouteBinding.Of("POST /guilds/{guild_id}/roles", CreateRole, RoleValidators.ValidateCreateRole, scope: Denied),
         RouteBinding.Of("PATCH /guilds/{guild_id}/roles", ModifyRolePositions, RoleValidators.ValidateRolePositions, scope: Denied),
-        RouteBinding.Of("GET /guilds/{guild_id}/roles/{role_id}", GetRole, scope: Denied),
+        RouteBinding.Of("GET /guilds/{guild_id}/roles/{role_id}", GetRole, scope: DeniedRead),
         RouteBinding.Of("PATCH /guilds/{guild_id}/roles/{role_id}", ModifyRole, RoleValidators.ValidateModifyRole, scope: Denied),
         RouteBinding.Of("DELETE /guilds/{guild_id}/roles/{role_id}", DeleteRole, scope: Denied),
     ];

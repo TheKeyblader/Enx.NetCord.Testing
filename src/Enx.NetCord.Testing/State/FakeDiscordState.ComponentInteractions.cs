@@ -73,15 +73,9 @@ internal sealed partial class FakeDiscordState
             CheckMessageable(channel);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             var component = FindMessageComponentUnderLock(message, input);
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
-                channel,
-                guild,
-                member,
-                owners,
-                botId
-            );
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners);
             var entities = input.EntityValues.Select(id => new ModalEntity(input.CustomId, input.ComponentType, id));
-            var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, userPermissions, channelAppPermissions);
+            var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, member, userPermissions, channelAppPermissions);
             if (input.ComponentType == MessageComponents.ChannelSelect)
             {
                 CheckChannelTypes(component, input.CustomId, resolved.Channels);
@@ -183,10 +177,16 @@ internal sealed partial class FakeDiscordState
                 channel,
                 guild,
                 member,
-                place.Owners,
-                botId
+                place.Owners
             );
-            var resolved = ResolveSelectedEntitiesUnderLock(submission.Entities, channel, guild, userPermissions, channelAppPermissions);
+            var resolved = ResolveSelectedEntitiesUnderLock(
+                submission.Entities,
+                channel,
+                guild,
+                member,
+                userPermissions,
+                channelAppPermissions
+            );
 
             // One attachment option per file, named by its field: the commit allocates the IDs, the projection reads them back per field.
             ImmutableArray<InteractionOptionInput> files =
@@ -367,6 +367,7 @@ internal sealed partial class FakeDiscordState
         IEnumerable<ModalEntity> entities,
         ChannelEntity channel,
         GuildEntity? guild,
+        MemberEntity? invoker,
         ulong userPermissions,
         ulong? channelAppPermissions
     )
@@ -387,7 +388,7 @@ internal sealed partial class FakeDiscordState
                 Id = entity.Id,
             }),
         ];
-        return ResolveOptionsUnderLock(options, channel, guild, userPermissions, channelAppPermissions);
+        return ResolveOptionsUnderLock(options, channel, guild, invoker, userPermissions, channelAppPermissions);
     }
 
     private static string ComponentKind(int type) =>

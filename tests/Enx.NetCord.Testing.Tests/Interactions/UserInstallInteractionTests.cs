@@ -54,8 +54,8 @@ public sealed class UserInstallInteractionTests
         var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var bob = discord.Seed.User("bob");
-        var home = discord.Seed.Guild("Home", ownerId: bob);
-        var elsewhere = discord.Seed.Guild("Elsewhere", ownerId: bob);
+        var home = discord.Seed.Guild("Home", ownerId: bob, botPermissions: 0); // the bot with what @everyone grants
+        var elsewhere = discord.Seed.Guild("Elsewhere", ownerId: bob, botPermissions: 0);
         foreach (var guild in new[] { home, elsewhere })
         {
             guild.Member(alice);

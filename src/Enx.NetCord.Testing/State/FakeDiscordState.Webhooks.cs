@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.State;
 
 // The incoming webhooks of M4-REST-02. A webhook belongs to one channel of a guild and lives and dies with it. The routes that carry the bot
 // token take a StateCaller; the ones that carry the webhook token take none, like the token routes of an interaction: the token gives the scope,
-// so neither GuildAccess nor the bot's membership is checked. MANAGE_WEBHOOKS is not computed yet (M4-REST-05).
+// so neither GuildAccess nor the bot's membership is checked. MANAGE_WEBHOOKS is not required yet (M4-REST-05D).
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The most webhooks a channel holds (<c>opcodes-and-status-codes.mdx</c>, <c>30007</c>).</summary>

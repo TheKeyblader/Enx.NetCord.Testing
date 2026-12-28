@@ -17,7 +17,7 @@ internal sealed partial class FakeDiscordState
     /// an emoji of its application, or an available emoji of a guild it is a member of (ADR 0017, § 4). It then carries the real name and
     /// <c>animated</c> of the emoji, not the name given. A new emoji on a message that already has <see cref="MaxDistinctReactions"/> is
     /// refused with <see cref="StateFailureKind.MaxReactions"/>. The permissions (<c>READ_MESSAGE_HISTORY</c>, <c>ADD_REACTIONS</c>,
-    /// <c>USE_EXTERNAL_EMOJIS</c>) and the emoji's role restriction are not computed yet (M4-REST-05).
+    /// <c>USE_EXTERNAL_EMOJIS</c>) and the emoji's role restriction are not checked yet (M4-REST-05D).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
