@@ -1,6 +1,6 @@
 # Parité REST
 
-<!-- Baseline générée le 2026-11-25 depuis discord-api-spec@65423001 et NetCord@bb5f4e13 (voir sources.md). Les agents maintiennent ensuite les colonnes Fake/Tests/Notes à la main (skill discord-parity). -->
+<!-- Baseline générée le 2026-11-25 depuis discord-api-spec@65423001 et NetCord@bb5f4e13 ; spec épinglée depuis PAR-REST-13 : discord-api-spec@1d9e9cc2 (voir sources.md). Les agents maintiennent ensuite les colonnes Fake/Tests/Notes à la main (skill discord-parity). -->
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
