@@ -180,6 +180,7 @@ public sealed class InteractionCallbackTests
     [Parity("callback:1")]
     [Parity("callback:6")]
     [Parity("callback:7")]
+    [Parity("rule:callback-type")]
     [InlineData(1)]
     [InlineData(6)]
     [InlineData(7)]
@@ -206,6 +207,7 @@ public sealed class InteractionCallbackTests
 
     [Fact]
     [Parity("callback:8")]
+    [Parity("rule:callback-type")]
     public async Task ExecuteAsync_AutocompleteResultToASlashCommand_IsRefusedWith50035()
     {
         var (discord, _, channel, alice) = Seed();
