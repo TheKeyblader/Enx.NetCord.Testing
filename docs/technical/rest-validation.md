@@ -340,6 +340,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
+| emoji d'un composant sans `name` (`{"id":…}`, ce qu'écrit `EmojiProperties.Custom(id)`), messages et modals | refusé `BASE_TYPE_REQUIRED` à `….emoji.name`, parce que la spec (`ComponentEmojiForRequest`) exige `name` ; à corriger (PAR-INT-10, UR-196) |
 
 ## Composants d'un modal
 
@@ -365,7 +366,7 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 | enfant d'une rangée | type 4 | `UNION_TYPE_CHOICES` avec `(4,)` |
 | tout composant lu | `id` entier ≥ 0, unique sauf `0` | `NUMBER_TYPE_MIN` ; `COMPONENT_ID_DUPLICATED` |
 | types 3 à 8, 19, 21 à 23 | `custom_id` requis, 1 à 100, unique dans le modal | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `COMPONENT_CUSTOM_ID_DUPLICATED` |
-| texte (10) | `content` requis, 1 à 4000 ; total des `content` ≤ 4000 (non compté quand un texte est déjà trop long) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` à `components` |
+| texte (10) | `content` requis, 1 à 4000 ; total des `content` ≤ 4000, un texte mal placé compris, comme dans un message V2 (non compté quand un texte est déjà refusé pour sa longueur, `content` vide compris) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` à `components` |
 | label (18) | `label` requis, 1 à 45 ; `description` `null` ou 1 à 100 ; `component` requis | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `component` |
 | rangée (1) | `components` requis, 1 à 5 champs de texte, sans règle de largeur | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » |
 | champ de texte (4) | `style` requis, 1 ou 2 ; `value` ≤ 4000 ; `placeholder` ≤ 100 ; `min_length` 0 à 4000 ; `max_length` 1 à 4000 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `ENUM_TYPE_COERCE` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
@@ -399,7 +400,8 @@ Rien n'est observé ; tout est à confirmer contre Discord.
 | `min_values` 0 avec `required` | `NUMBER_TYPE_MIN` | règle documentée, code hypothétique |
 | nombre de `default_values` hors bornes ; `type` d'une valeur | code des messages ; `BASE_TYPE_CHOICES` | règles documentées, codes hypothétiques |
 | `file_types` : doublon à la casse près, valeur ni groupe ni extension | `BASE_TYPE_ARRAY_UNIQUE`, `FILE_TYPE_INVALID` ; les noms de groupe sont sensibles à la casse | règles documentées (`reference.mdx`, « File Type Filtering »), codes hypothétiques ; la casse des groupes est supposée |
-| `min_values` > `max_values`, `max_values` > options, `default` en excès, `value` dupliquée (menus, groupes) | codes des messages | supposés |
+| menus : `min_values` > `max_values`, `max_values` > options, `default` en excès | codes des messages | supposés |
+| menus et groupes : `value` dupliquée | code des messages | supposé |
 | les contradictions acceptées ci-dessus | acceptées | supposé |
 
 ## `PATCH /channels/{channel_id}`
