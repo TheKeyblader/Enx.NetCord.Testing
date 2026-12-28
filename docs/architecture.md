@@ -74,8 +74,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
   interactions d'une application installée par l'utilisateur),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (acceptée ; livré par M4-REST-04A : emojis d'une guilde et
-  de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; à implémenter, M4-REST-04 : stickers, `guild.Sticker`),
-  [ADR 0018](adr/0018-guild-features.md) (proposée, à implémenter par M4-REST-10 : `features` d'une guilde, données par
+  de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; livré par M4-REST-04 : stickers d'une guilde,
+  `guild.Sticker`),
+  [ADR 0018](adr/0018-guild-features.md) (proposée, livré par M4-REST-10 : `features` d'une guilde, données par
   `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
@@ -96,11 +97,12 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   de réveil) ; emojis personnalisés et stickers ([ADR 0017](adr/0017-custom-emojis-and-stickers.md),
   acceptée : une entité d'emoji à propriétaire, guilde ou application, que toute nouvelle réaction doit
   trouver ; livré par M4-REST-04A : cette entité, la liste d'une guilde (`GET /guilds/{guild_id}/emojis`), les emojis
-  dans l'objet guilde et la règle des réactions ; à implémenter : les autres routes d'emojis, les stickers et leur
-  seed (M4-REST-04), `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (M3-03E) ; détail dans
-  [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de guilde
-  ([ADR 0018](adr/0018-guild-features.md), proposée, à implémenter par M4-REST-10 : le bot ne crée un salon d'annonces
-  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis).
+  dans l'objet guilde et la règle des réactions ; livré par M4-REST-04 : les autres routes d'emojis, de guilde et
+  d'application, les stickers de guilde, leurs routes et leur seed ; livré par M3-03E : `GUILD_EMOJIS_UPDATE` et
+  `GUILD_STICKERS_UPDATE` ; détail dans [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de
+  guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
+  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; restes à implémenter :
+  M4-REST-10B à 10E).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
@@ -148,7 +150,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) comme dans les réponses REST qui rendent un message
   (M3-04B) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
-  rôles, bans, permissions de commandes et invitations (M3-03F) ; `INTERACTION_CREATE` (M3-08) ; journal
+  rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E) et
+  invitations (M3-03F) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
@@ -158,8 +161,7 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   `voice_states` de `GUILD_CREATE`, sans serveur vocal), op 3 contrôlé et sans effet ; présence d'un tiers
   (amendement 04O de l'ADR 0004, M3-07C) : `PRESENCE_UPDATE`, `presences` de `GUILD_CREATE` et de
   `GUILD_MEMBERS_CHUNK`.
-- À implémenter : `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (M3-03E) ; le reste dans
-  [`gateway.md`](technical/gateway.md), « À implémenter ».
+- À implémenter : voir [`gateway.md`](technical/gateway.md), « À implémenter ».
 
 ### Interactions
 
