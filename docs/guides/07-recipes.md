@@ -16,7 +16,8 @@ using Xunit;
 ```
 
 - [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média
-- [Provoquer un `50013 Missing Permissions`](#provoquer-un-50013-missing-permissions)
+- [Tester les permissions](#tester-les-permissions) : [`50013`](#provoquer-un-50013-missing-permissions),
+  [réglages de salon](#permissions-par-salon), [messages](#messages)
 - [Réagir avec un emoji personnalisé](#réagir-avec-un-emoji-personnalisé)
 
 ## Tester une guilde Community
@@ -100,7 +101,14 @@ Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cance
 Détail : [ADR 0018](../adr/0018-guild-features.md),
 [`state.md`](../technical/state.md) (« Fonctionnalités de la guilde »).
 
-## Provoquer un `50013 Missing Permissions`
+## Tester les permissions
+
+Le fake calcule les permissions du bot comme Discord : rôles de la guilde, puis réglages du salon. **Par
+défaut, le bot est administrateur** : un administrateur, comme le propriétaire de la guilde, ignore les
+réglages de salon. Pour tester un refus, partez d'une guilde seedée avec `botPermissions` réduit (ou `0` :
+le bot n'a alors que ce que donne `@everyone`).
+
+### Provoquer un `50013 Missing Permissions`
 
 Le bot d'une guilde seedée est administrateur par son rôle géré (`guild.BotRoleId`). Réduisez ce rôle avec
 `botPermissions`, ou placez un rôle au-dessus de lui avec `SeededRoleOptions.AboveBot` : la hiérarchie
@@ -126,6 +134,82 @@ var tooHigh = await Assert.ThrowsAsync<RestException>(() =>
 );
 Assert.Equal(50013, tooHigh.Error!.Code);
 ```
+
+### Permissions par salon
+
+Les poignées de salon et de catégorie posent les réglages (*overwrites*) comme le ferait un administrateur :
+`SetPermissionOverwrite(cible, allow, deny)` et `RemovePermissionOverwrite(cible)`. La cible est
+`guild.Id` pour `@everyone`, l'ID d'un rôle ou celui d'un utilisateur (`discord.ApplicationId` pour le bot).
+Un appel **remplace** tout le réglage de cette cible.
+
+Ordre d'application, le dernier l'emportant :
+
+1. les permissions de la guilde (`@everyone` et les rôles) ;
+2. le réglage de `@everyone` dans le salon ;
+3. ceux des rôles du membre, réunis : une autorisation d'un rôle l'emporte sur le refus d'un autre ;
+4. celui du membre.
+
+Dans un même réglage, `allow` l'emporte sur `deny`. Un salon créé dans une catégorie sans réglages
+propres en copie ceux de la catégorie ; modifier la catégorie met à jour les salons restés **synchronisés**
+(mêmes réglages qu'elle). Un salon que le bot ne voit pas (`VIEW_CHANNEL` refusé) répond `50001` et non
+`50013`, de même qu'un salon vocal ou de stage sans `CONNECT`, sauf si le bot y est connecté.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: 0); // the bot has what @everyone grants
+var category = guild.Category("staff");
+var desk = category.TextChannel("desk");
+var speakers = guild.Role("speakers");
+guild.SetMemberRoles(discord.ApplicationId, [speakers]);
+using var rest = discord.CreateRestClient();
+
+category.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages); // desk is synced: it follows
+var muted = await Assert.ThrowsAsync<RestException>(() =>
+    rest.SendMessageAsync(desk.Id, new() { Content = "hello" }, cancellationToken: Ct)
+);
+Assert.Equal(50013, muted.Error!.Code);
+
+desk.SetPermissionOverwrite(speakers, allow: Permissions.SendMessages); // a role wins over @everyone
+await rest.SendMessageAsync(desk.Id, new() { Content = "hello" }, cancellationToken: Ct);
+
+desk.SetPermissionOverwrite(discord.ApplicationId, deny: Permissions.ViewChannel); // the member comes last
+var unseen = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(desk.Id, cancellationToken: Ct));
+Assert.Equal(50001, unseen.Error!.Code);
+```
+
+### Messages
+
+| Il manque au bot | Ce qui se passe |
+| --- | --- |
+| `SEND_MESSAGES` | envoi refusé (`50013`) |
+| `READ_MESSAGE_HISTORY` | réponse à un message refusée (`160002`) ; la liste des messages est **vide**, sans erreur ; lire un message précis donne `50013` |
+| `MENTION_EVERYONE` | **pas d'erreur** : le message est créé, mais `@everyone`, `@here` et les rôles non mentionnables ne mentionnent personne |
+
+Plusieurs de ces règles restent en partie à confirmer sur Discord (UR-210, UR-213).
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: 0);
+var general = guild.TextChannel("general");
+var question = general.Message("question", guild.Member("alice"));
+var moderators = guild.Role("moderators"); // not mentionable
+using var rest = discord.CreateRestClient();
+
+// @everyone grants both by default.
+general.SetPermissionOverwrite(guild.Id, deny: Permissions.ReadMessageHistory | Permissions.MentionEveryone);
+Assert.Empty(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct));
+
+var reply = new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(question) };
+var refused = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, reply, cancellationToken: Ct));
+Assert.Equal(160002, refused.Error!.Code);
+
+var sent = await rest.SendMessageAsync(general.Id, new() { Content = $"@everyone <@&{moderators}>" }, cancellationToken: Ct);
+Assert.False(sent.MentionEveryone);
+Assert.Empty(sent.MentionedRoleIds);
+```
+
+**Limite actuelle** : la Gateway ne tient pas encore compte de ces permissions (M4-REST-05E). Un bot
+connecté reçoit aussi les events des salons qu'il ne voit pas.
 
 ## Réagir avec un emoji personnalisé
 

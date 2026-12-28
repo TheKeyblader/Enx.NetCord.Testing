@@ -507,6 +507,8 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
+- Les permissions (rôles et [réglages de salon](07-recipes.md#permissions-par-salon)) ne filtrent pas
+  encore les events (M4-REST-05E) : le bot reçoit aussi ceux des salons qu'il ne voit pas.
 - Beaucoup d'events ne sont pas encore envoyés (threads, intégrations, événements planifiés,
   auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).

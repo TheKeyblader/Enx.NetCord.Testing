@@ -93,6 +93,56 @@ public sealed class RecipesGuideTests
         Assert.Equal(50013, tooHigh.Error!.Code);
     }
 
+    // "Permissions par salon".
+    [Fact]
+    public async Task RestRequests_ChannelOverwrites_FollowTheOrderOfDiscord()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0); // the bot has what @everyone grants
+        var category = guild.Category("staff");
+        var desk = category.TextChannel("desk");
+        var speakers = guild.Role("speakers");
+        guild.SetMemberRoles(discord.ApplicationId, [speakers]);
+        using var rest = discord.CreateRestClient();
+
+        category.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages); // desk is synced: it follows
+        var muted = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(desk.Id, new() { Content = "hello" }, cancellationToken: Ct)
+        );
+        Assert.Equal(50013, muted.Error!.Code);
+
+        desk.SetPermissionOverwrite(speakers, allow: Permissions.SendMessages); // a role wins over @everyone
+        await rest.SendMessageAsync(desk.Id, new() { Content = "hello" }, cancellationToken: Ct);
+
+        desk.SetPermissionOverwrite(discord.ApplicationId, deny: Permissions.ViewChannel); // the member comes last
+        var unseen = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(desk.Id, cancellationToken: Ct));
+        Assert.Equal(50001, unseen.Error!.Code);
+    }
+
+    // "Messages".
+    [Fact]
+    public async Task RestRequests_WithoutHistoryAndMentionEveryone_HideRefuseAndNeutralize()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        var question = general.Message("question", guild.Member("alice"));
+        var moderators = guild.Role("moderators"); // not mentionable
+        using var rest = discord.CreateRestClient();
+
+        // @everyone grants both by default.
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.ReadMessageHistory | Permissions.MentionEveryone);
+        Assert.Empty(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct));
+
+        var reply = new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(question) };
+        var refused = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, reply, cancellationToken: Ct));
+        Assert.Equal(160002, refused.Error!.Code);
+
+        var sent = await rest.SendMessageAsync(general.Id, new() { Content = $"@everyone <@&{moderators}>" }, cancellationToken: Ct);
+        Assert.False(sent.MentionEveryone);
+        Assert.Empty(sent.MentionedRoleIds);
+    }
+
     // "Réagir avec un emoji personnalisé".
     [Fact]
     public async Task AddMessageReactionAsync_CustomEmojis_ReactsWithKnownOnesAndRefusesAnUnknownOne()

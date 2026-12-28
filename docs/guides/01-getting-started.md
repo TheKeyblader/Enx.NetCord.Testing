@@ -299,7 +299,8 @@ Assert.Contains("fill it with WithUser", refused.Message, StringComparison.Ordin
 ```
 
 Le contrôle n'a lieu que si au moins une commande est enregistrée à l'endroit où elle est invoquée ; sinon
-la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est dans
+la commande est *ad hoc* : sont vérifiés sa structure et les
+[permissions qu'exige toute commande](#permissions-quexige-toute-commande). Le détail est dans
 [`interactions.md`](../technical/interactions.md) (« Validation contre le registre »).
 
 ## Cas d'erreur : une commande cachée à l'invocateur
@@ -309,7 +310,7 @@ Une commande enregistrée que Discord **ne montrerait pas** à cet utilisateur, 
 
 | Cause | Remède |
 | --- | --- |
-| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde) |
+| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas dans le salon | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde), ou lever le réglage de salon ou le timeout que nomme le message |
 | permissions de la commande ou de l'application qui le refusent, lui, un de ses rôles ou le salon | les changer avec `guild.SetCommandPermissions` |
 | commande `nsfw` dans un salon de guilde qui ne l'est pas | un salon `nsfw` (`SeededChannelOptions.Nsfw`), ou enregistrer la commande sans `nsfw` |
 
@@ -337,14 +338,32 @@ Un administrateur et le propriétaire de la guilde voient toutes les commandes, 
 Hors d'une guilde, rien n'est caché. Règles complètes : [`interactions.md`](../technical/interactions.md)
 (« Visibilité pour l'invocateur »).
 
+### Permissions qu'exige toute commande
+
+Quelle que soit sa définition, une commande (enregistrée ou *ad hoc*) est refusée de la même façon si
+l'invocateur n'a pas, **dans le salon** :
+
+| Où | Exigé |
+| --- | --- |
+| guilde où l'application est installée | `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` |
+| guilde où elle ne l'est pas (`WithUserInstall()`), commande `USER` | `SEND_MESSAGES` |
+| guilde où elle ne l'est pas, autre commande | rien ; la réponse peut être [éphémère](#réponses-éphémères-forcées) |
+
+Un timeout ou un [réglage de salon](07-recipes.md#permissions-par-salon) peut retirer ces permissions. Le
+message donne la cause, nomme le réglage en cause et donne l'appel qui corrige (`guild.SetMemberTimeout`,
+`SetPermissionOverwrite` ou `RemovePermissionOverwrite` sur le salon, ou un rôle à donner). Le
+propriétaire et les administrateurs ne sont pas concernés. Ces règles sont en partie supposées (UR-211).
+
 ## Réponses éphémères forcées
 
 Avec `request.WithUserInstall()`, dans une guilde où l'application n'est **pas installée** (par exemple
 seedée avec `withBot: false`), tout message créé en réponse est éphémère, quels que soient ses `flags`, si
-l'invocateur n'a pas `USE_EXTERNAL_APPS` (`Permissions.UseExternalApplications`) ou `SEND_MESSAGES` dans le
-salon. `result.Callback!.IsEphemeral` vaut alors `true`. Pour le reproduire, retirez l'une des deux avec
-`guild.SetRolePermissions(guild.Id, …)` (le rôle `@everyone`). Le propriétaire de la guilde et les
-administrateurs ne sont jamais concernés. Ces règles restent en partie à confirmer sur Discord (UR-199).
+l'invocateur n'a pas `USE_EXTERNAL_APPS` (`Permissions.UseExternalApplications`), `SEND_MESSAGES` ou
+`USE_APPLICATION_COMMANDS` dans le salon. `result.Callback!.IsEphemeral` vaut alors `true`. Exception : une
+commande `USER` sans `SEND_MESSAGES` est **refusée**. Pour reproduire ces cas, retirez une permission avec
+`guild.SetRolePermissions(guild.Id, …)` (le rôle `@everyone`) ou avec un réglage de salon. Le propriétaire
+de la guilde et les administrateurs ne sont jamais concernés. Ces règles restent en partie à confirmer sur
+Discord (UR-199, UR-211).
 Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forcé »).
 
 ## Limites actuelles

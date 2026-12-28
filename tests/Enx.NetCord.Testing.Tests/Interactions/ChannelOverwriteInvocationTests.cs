@@ -539,6 +539,7 @@ public sealed partial class ChannelOverwriteInvocationTests
             Assert.True(await AnswersInPrivateAsync(f.Slash(f.Alice, f.General.Id)));
             Assert.False(await AnswersInPrivateAsync(f.Slash(f.Alice, f.Random.Id)));
             Assert.False(await AnswersInPrivateAsync(f.Slash(f.Bob, f.General.Id)));
+            Assert.False(await AnswersInPrivateAsync(f.Slash(f.Carol, f.General.Id))); // nor is an administrator
 
             f.General.RemovePermissionOverwrite(f.Target(target));
             Assert.False(await AnswersInPrivateAsync(f.Slash(f.Alice, f.General.Id)));
