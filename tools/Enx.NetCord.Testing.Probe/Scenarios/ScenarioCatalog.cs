@@ -57,6 +57,10 @@ internal sealed class ScenarioCatalog
             new Ur161ReplyPingAfterEdit(),
             new Ur162InvalidUnicode(),
             new Ur163ComponentsMentions(),
+            new Ur176GuildFeatures(),
+            new Ur192PermissionRefusals(),
+            new Ur193ManagedRoleOverwrites(),
+            new Ur194RenderedPermissions(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

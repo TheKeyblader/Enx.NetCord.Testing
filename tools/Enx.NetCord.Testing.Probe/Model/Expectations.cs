@@ -62,6 +62,18 @@ internal abstract record JsonExpectation
     /// </summary>
     internal sealed record Item(Ref Id, string Path, JsonExpectation Value) : JsonExpectation;
 
+    /// <summary>
+    /// The value is a list of strings (<c>features</c>) that holds every one of <paramref name="Values"/> when
+    /// <paramref name="Held"/> is true, and none of them when it is false.
+    /// </summary>
+    internal sealed record Words(ImmutableArray<string> Values, bool Held) : JsonExpectation;
+
+    /// <summary>
+    /// The value is a list of roles whose role <paramref name="Role"/> holds exactly these permissions. A permission mask of fifteen
+    /// digits would read as an ID in the plan, which writes it in hexadecimal.
+    /// </summary>
+    internal sealed record RolePermissions(Ref Role, ulong Value) : JsonExpectation;
+
     /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
     public IEnumerable<Ref> References =>
         this switch
@@ -69,6 +81,7 @@ internal abstract record JsonExpectation
             IsReference reference => [reference.Reference],
             Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
+            RolePermissions role => [role.Role],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
             Item item => [item.Id, .. item.Value.References],
@@ -105,9 +118,12 @@ internal abstract record JsonExpectation
             IsReference reference => reference.Reference.Label,
             Holds holds => $"a list that holds {holds.Reference.Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
+            RolePermissions role =>
+                $"the role {role.Role.Label} with exactly the permissions 0x{role.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
             Item item => $"a list whose element of id {item.Id.Label} holds {item.Path} = {item.Value.Describe()}",
+            Words words => $"a list {(words.Held ? "with" : "without")} {string.Join(", ", words.Values)}",
             _ => "?",
         };
 }
@@ -164,6 +180,9 @@ internal static class Json
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
 
+    /// <summary>In a list of roles, the role of <paramref name="role"/> holds exactly <paramref name="permissions"/>.</summary>
+    public static JsonExpectation RolePermissions(Ref role, ulong permissions) => new JsonExpectation.RolePermissions(role, permissions);
+
     /// <summary>In a list of roles, the role of the bot <paramref name="bot"/> (<c>tags.bot_id</c>) is at <paramref name="position"/> or higher.</summary>
     public static JsonExpectation BotRoleAtLeast(Ref bot, long position) => new JsonExpectation.BotRoleAtLeast(bot, position);
 
@@ -178,6 +197,12 @@ internal static class Json
     /// <paramref name="path"/>; false without such an element, even for <see cref="Absent"/>.
     /// </summary>
     public static JsonExpectation Item(Ref id, string path, JsonExpectation value) => new JsonExpectation.Item(id, path, value);
+
+    /// <summary>The value is a list of strings that holds every one of <paramref name="words"/>.</summary>
+    public static JsonExpectation Includes(params string[] words) => new JsonExpectation.Words([.. words], true);
+
+    /// <summary>The value is a list of strings that holds none of <paramref name="words"/>; false when it is no list.</summary>
+    public static JsonExpectation Lacks(params string[] words) => new JsonExpectation.Words([.. words], false);
 
     /// <summary>The value is JSON <c>null</c>.</summary>
     public static JsonExpectation Null { get; } = new JsonExpectation.Null();

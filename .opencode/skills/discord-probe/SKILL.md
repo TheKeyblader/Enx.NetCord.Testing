@@ -486,6 +486,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Cost.Destructive` dit qu'elle est ajoutée. La garde lit à part de toute capture dont la suite a besoin :
   une précondition qui lit la capture d'une étape non choisie est écartée, et `plan` l'écrit
   (« left out: … »).
+- **Retirer une permission au bot** (permissions, hiérarchie) : jamais de son rôle par le bot. Permission d'un salon : des
+  salons temporaires la refusent par overwrite à un rôle temporaire que le bot se donne, et dont le retrait est le **dernier**
+  `Cleanup` inscrit (donc le premier exécuté). Permission de la guilde : un geste humain qui la retire puis la rend, chaque
+  étape tenant à une lecture des rôles (`Needs`). Jamais de `DELETE` du rôle géré du bot. Détail : `probe.md`, « Permissions
+  et fonctionnalités de guilde ».
 - **Sélection `--steps` et quotas** : `plan --steps` et `run` ajoutent d'eux-mêmes les préconditions, le
   `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
   `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une
