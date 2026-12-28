@@ -2722,7 +2722,24 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `PATCH` qui déplace le salon vers une catégorie accordant un bit au bot, et pose ce bit dans le même corps.
   5. `PATCH` d'une liste avec un bit interdit puis une cible inconnue ; puis d'une liste qui cite deux fois la même cible.
 - **Résultat attendu** : 1, 2 et 4 ⇒ accepté ; 3 ⇒ 204 deux fois, puis 403 `50013` à la création ; 5 ⇒ 403 `50013`, puis 200 avec la dernière entrée.
-- **Si différent** : « Overwrites (05C) » de [`state.md`](technical/state.md).
+- **Si différent** : « Overwrites » de [`state.md`](technical/state.md).
+- **Réponse** : _(à remplir)_
+
+### UR-212 — Permissions d'un salon : cas limites (`test-manuel`, complète UR-209)
+
+- **Statut** : Ouvert (scénario de sonde à joindre à MP-PERM-01)
+- **Origine** : M4-REST-05C (`1ab7401` à `2106df7`) ; hypothèses HO6 à HO10 de [`rest-validation.md`](technical/rest-validation.md)
+- **Concerne** : `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, `POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /guilds/{guild_id}/members/{user_id}` ; `50003`, `50013`
+- **Procédure** :
+  1. `PUT` d'un overwrite sans `type`, pour un rôle, puis pour un membre.
+  2. Créer un salon avec `permission_overwrites: []` sous une catégorie qui a des permissions propres.
+  3. `PUT`, puis `DELETE` d'un overwrite sur un DM.
+  4. Guilde où l'application est installée sans utilisateur bot : interaction dans un salon qui modifie les permissions d'`@everyone` ; relever `app_permissions`.
+  5. Membre en vocal : rendre muet quand `MUTE_MEMBERS` n'est refusé au bot que dans ce salon ; puis, avec `MUTE_MEMBERS` mais sans `CONNECT` dans ce salon.
+  6. Déplacer un membre quand `MOVE_MEMBERS` n'est refusé au bot que dans le salon de départ.
+  7. `PATCH /guilds/{guild_id}/channels` avec le `parent_id` actuel et `lock_permissions: true`, sans puis avec `MANAGE_ROLES`.
+- **Résultat attendu (fake)** : 1 ⇒ 204 deux fois ; 2 ⇒ liste vide, rien n'est copié ; 3 ⇒ 403 `50003` deux fois ; 4 ⇒ `app_permissions` reflète l'overwrite ; 5 ⇒ 403 `50013`, puis succès ; 6 ⇒ membre déplacé ; 7 ⇒ 403 `50013`, puis 204 avec une liste inchangée.
+- **Si différent** : `State/FakeDiscordState.Overwrites.cs`, `CheckMemberUpdateUnderLock` et leurs tests.
 - **Réponse** : _(à remplir)_
 
 ### UR-210 — Mentions sans `MENTION_EVERYONE`, op 4 et events réservés (`test-manuel`)
