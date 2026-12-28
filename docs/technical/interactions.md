@@ -278,7 +278,9 @@ overwrite dont la cible n'existe plus ne désigne plus ni un rôle du membre ni 
 
 Seuls les overwrites **en cause** sont nommés, chacun avec sa cause et son appel : un refus qu'un niveau supérieur (les rôles pour `@everyone`, le
 membre pour tous) ou un autre rôle autorise de nouveau n'en est pas une. L'appel porte toujours sur le salon : un salon synchronisé avec
-sa catégorie a sa propre copie de la liste, et la catégorie n'est jamais lue.
+sa catégorie a sa propre copie de la liste, et la catégorie n'est jamais lue. L'appel proposé est celui d'une poignée de seed
+(`SeededTextChannel`, `SeededVoiceChannel`…) ; pour un salon créé par le bot en REST, qui n'en a pas, passer par
+`PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`.
 
 Une commande cachée **reste enregistrée** : elle ne rend pas les autres noms *ad hoc*, et la liste du contrôle 2 la
 marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.

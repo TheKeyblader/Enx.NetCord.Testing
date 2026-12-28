@@ -277,10 +277,18 @@ public sealed partial class ChannelOverwriteInvocationTests
     [InlineData(true)]
     public async Task ExecuteAsync_EveryCombinationOfOverwrites_IsFixedByFollowingTheMessage(bool timedOut)
     {
-        // SEND_MESSAGES granted or not by @everyone, then allowed, denied or ignored by each of four overwrites.
-        string[] targets = ["everyone", "mods", "helpers", "alice"];
+        // SEND_MESSAGES granted or not by @everyone, then allowed, denied or ignored by each of four overwrites. What they say of other
+        // permissions gives the four forms of the call, and stays.
+        (string Name, Permissions Allow, Permissions Deny)[] targets =
+        [
+            ("everyone", Permissions.AddReactions, Permissions.EmbedLinks),
+            ("mods", Permissions.AddReactions, 0),
+            ("helpers", 0, Permissions.EmbedLinks),
+            ("alice", 0, 0),
+        ];
         await using var f = Seed();
         var refusals = 0;
+        var calls = new HashSet<(bool Allow, bool Deny)>();
         for (var combination = 0; combination < 2 * 81; combination++)
         {
             f.Guild.SetRolePermissions(f.Guild.Id, combination % 2 == 0 ? Default : Default & ~Permissions.SendMessages);
@@ -288,15 +296,14 @@ public sealed partial class ChannelOverwriteInvocationTests
             f.Guild.SetMemberTimeout(f.Alice, timedOut ? TimeSpan.FromMinutes(5) : null);
             var channel = f.Guild.TextChannel($"channel-{combination}");
             var states = combination / 2;
-            foreach (var target in targets)
+            var kept = new Dictionary<ulong, (Permissions Allow, Permissions Deny)>();
+            foreach (var (name, allow, deny) in targets)
             {
                 if (states % 3 != 0)
                 {
-                    channel.SetPermissionOverwrite(
-                        f.Target(target),
-                        allow: states % 3 == 1 ? Permissions.SendMessages : 0,
-                        deny: states % 3 == 2 ? Permissions.SendMessages : 0
-                    );
+                    var allowed = states % 3 == 1 ? allow | Permissions.SendMessages : allow;
+                    channel.SetPermissionOverwrite(f.Target(name), allowed, states % 3 == 2 ? deny | Permissions.SendMessages : deny);
+                    kept.Add(f.Target(name), (allowed, deny));
                 }
 
                 states /= 3;
@@ -308,18 +315,54 @@ public sealed partial class ChannelOverwriteInvocationTests
             }
 
             refusals++;
-            Follow(message, f, channel);
+            calls.UnionWith(Follow(message, f, channel));
 
             Assert.True(await InvokeAsync(f.Slash(f.Alice, channel.Id)) is null, $"Combination {combination}: {message}");
+            foreach (var (target, expected) in kept)
+            {
+                var (allow, deny) = OverwriteOf(f, channel, target);
+                Assert.Equal(expected, (allow, deny & ~Permissions.SendMessages));
+            }
         }
 
         // A timeout refuses them all, whatever the overwrites allow.
         Assert.InRange(refusals, timedOut ? 162 : 1, timedOut ? 162 : 161);
+        Assert.Equal([(false, false), (false, true), (true, false), (true, true)], calls.Order());
     }
 
-    // Does what the message of a refusal says, and nothing else.
-    private static void Follow(string message, Fixture f, SeededTextChannel channel)
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_OverwriteWithAnUnnamedPermission_IsFixedByFollowingTheMessage()
     {
+        // Discord defines no permission for the bit 47: the call writes the number, the only form that compiles.
+        const Permissions Unnamed = (Permissions)(1UL << 47);
+        await using var f = Seed();
+        f.General.SetPermissionOverwrite(f.Mods, Unnamed | Permissions.AddReactions, Permissions.SendMessages);
+
+        var message = await InvokeAsync(f.Slash(f.Alice, f.General.Id));
+
+        Assert.NotNull(message);
+        Assert.Contains(
+            $"Call SetPermissionOverwrite({f.Mods}, allow: (Permissions){(1UL << 47) | (1UL << 6)}) on the channel {f.General.Id}, or",
+            message,
+            StringComparison.Ordinal
+        );
+        Follow(message, f, f.General);
+        Assert.Null(await InvokeAsync(f.Slash(f.Alice, f.General.Id)));
+        Assert.Equal((Unnamed | Permissions.AddReactions, (Permissions)0), OverwriteOf(f, f.General, f.Mods));
+    }
+
+    private static (Permissions Allow, Permissions Deny) OverwriteOf(Fixture f, SeededTextChannel channel, ulong target)
+    {
+        var overwrite = f.Discord.State.FindChannel(channel.Id)!.Overwrites.SingleOrDefault(overwrite => overwrite.TargetId == target);
+        return overwrite is null ? (0, 0) : ((Permissions)overwrite.Allow, (Permissions)overwrite.Deny);
+    }
+
+    // Does what the message of a refusal says, and nothing else. Returns the forms of the calls on the overwrites: whether each one passes
+    // what the overwrite allows and what it denies, neither for a removal.
+    private static List<(bool Allow, bool Deny)> Follow(string message, Fixture f, SeededTextChannel channel)
+    {
+        List<(bool Allow, bool Deny)> calls = [];
         if (message.Contains($"guild.SetMemberTimeout({f.Alice}, null)", StringComparison.Ordinal))
         {
             f.Guild.SetMemberTimeout(f.Alice, null);
@@ -335,14 +378,43 @@ public sealed partial class ChannelOverwriteInvocationTests
         {
             Assert.Equal(channel.Id, ulong.Parse(removal.Groups[2].Value, CultureInfo.InvariantCulture));
             channel.RemovePermissionOverwrite(ulong.Parse(removal.Groups[1].Value, CultureInfo.InvariantCulture));
+            calls.Add((false, false));
         }
+
+        foreach (Match replacement in ReplacementFix().Matches(message))
+        {
+            var (allow, deny) = (replacement.Groups[2], replacement.Groups[3]);
+            Assert.Equal(channel.Id, ulong.Parse(replacement.Groups[4].Value, CultureInfo.InvariantCulture));
+            channel.SetPermissionOverwrite(
+                ulong.Parse(replacement.Groups[1].Value, CultureInfo.InvariantCulture),
+                ParsePermissions(allow.Value),
+                ParsePermissions(deny.Value)
+            );
+            calls.Add((allow.Success, deny.Success));
+        }
+
+        return calls;
     }
+
+    // Reads "Permissions.A | Permissions.B", "(Permissions)3" or an absent argument.
+    private static Permissions ParsePermissions(string expression) =>
+        expression.Length == 0
+            ? 0
+            : Enum.Parse<Permissions>(
+                expression
+                    .Replace("(Permissions)", string.Empty, StringComparison.Ordinal)
+                    .Replace("Permissions.", string.Empty, StringComparison.Ordinal)
+                    .Replace('|', ',')
+            );
 
     [GeneratedRegex(@"ive them a role with (\w+)")]
     private static partial Regex RoleFix();
 
     [GeneratedRegex(@"all RemovePermissionOverwrite\((\d+)\) on the channel (\d+)")]
     private static partial Regex RemovalFix();
+
+    [GeneratedRegex(@"all SetPermissionOverwrite\((\d+)(?:, allow: ([^,]+?))?(?:, deny: ([^,]+?))?\) on the channel (\d+)")]
+    private static partial Regex ReplacementFix();
 
     // ----- Timeout ------------------------------------------------------------------------------------------------------------------
 
