@@ -890,7 +890,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-02 ; PAR-ERR-01
-- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:1`, `5`, `6`, `7`, `8`, `9`, `callback:with_response`, `rule:3s-deadline`, `rule:single-ack`, `rule:modal-origin` ; `errors.md` `10062`, `40060`, `50035`, `10003` ; tests `Rest/Interactions/InteractionCallbackRouteTests`, `Interactions/InteractionCallbackTests`, `Conformance/Rest/InteractionCallbackConformanceTests`
+- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:1`, `5`, `6`, `7`, `8`, `9`, `callback:with_response`, `rule:3s-deadline`, `rule:single-ack`, `rule:modal-origin`, `rule:callback-type` ; `errors.md` `10062`, `40060`, `50035`, `10003` ; tests `Rest/Interactions/InteractionCallbackRouteTests`, `Interactions/InteractionCallbackTests`, `Conformance/Rest/InteractionCallbackConformanceTests`
 - **Hypothèse** :
   1. Interaction inconnue, jeton étranger, ou réponse 3 s ou plus après la création ⇒ 404 `10062` ;
      seconde réponse ⇒ 400 `40060`.
@@ -2297,6 +2297,47 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Renommer S2 et relire D ; supprimer S2 et relire D ; `PATCH` D `sticker_ids: [S2]`.
 - **Résultat attendu** : 1 ⇒ 400 `50080`, A inchangé, aucun `MESSAGE_UPDATE` ; 2 ⇒ 200, S1 gardé ; 3 ⇒ 400 `50080` ; 4 ⇒ 400 `50035` à `sticker_ids` ; 5 ⇒ 200, `sticker_items` absent ; 6 ⇒ 400 `50006` ; 7 ⇒ ancien nom rendu à chaque relecture, puis 200.
 - **Si différent** : `EditMessage` (`FakeDiscordState.Messages.cs`), copie des stickers, tests, `rest.md`, `errors.md`, `rest-validation.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-181 — Commande de point d'entrée (Activities) : hors périmètre (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-INT-01 (`2cf3c815`, `71951c66`) ; ADR 0007 § 3
+- **Concerne** : `interactions.md` `interaction:2/primary_entry_point`, `services:application-commands`
+- **Hypothèse / décision** : la ligne passe de ⬜ à ➖. Cette commande est réservée aux applications qui ont une Activity, un non-objectif de `vision.md`, et l'ADR 0007 exclut une requête publique pour elle. NetCord expose pourtant `EntryPointCommandInteraction`, et avec `APP_HANDLER` l'application reçoit l'interaction et peut y répondre par un message : ce cas est écarté par choix de périmètre, pas faute de support.
+- **Si différent** : ligne remise à ⬜, amendement de l'ADR 0007 et requête publique à concevoir.
+- **Réponse** : _(à remplir)_
+
+### UR-182 — API des permissions d'un rôle par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04P, ADR 0004, amendement 04P
+- **Concerne** : `SeededRoleOptions`, `SeededGuild.Role`, `SeededGuild.SetRolePermissions`
+- **Hypothèse / décision** : type d'options à quatre réglages (`Permissions`, `Color`, `Hoist`, `Mentionable`) plutôt qu'un paramètre `permissions` ; sans option, aucune permission, comme aujourd'hui ; geste `SetRolePermissions` valable pour `@everyone` (`guild.Id`), ce qui revient sur 04G ; ni bits ni hiérarchie contrôlés ; compatibilité de source seulement.
+- **Si différent** : garder `Permissions` seul, ou retirer le geste si la création suffit.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04P-ACC.
+
+### UR-183 — API des stickers d'un message seedé (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04Q, ADR 0004, amendement 04Q
+- **Concerne** : `SeededMessageOptions.StickerIds`
+- **Hypothèse / décision** : propriété plutôt que geste ; trois stickers au plus (`ArgumentException`) ; règle selon l'auteur : le bot suit la route REST, un tiers peut envoyer tout sticker disponible du fake, salon privé compris ; sticker refusé ⇒ `InvalidOperationException` ; incompatible avec `ComponentsV2`.
+- **Si différent** : règle de la route pour tous, sans changement d'état, mais sans aucun sticker en salon privé.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04P-ACC.
+
+### UR-184 — Sticker d'un tiers hors de la guilde du salon (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04Q, ADR 0004, amendement 04Q
+- **Concerne** : `gateway.md` `MESSAGE_CREATE` ; tests `SeedMessageStickersGatewayTests` (à venir, M1-06G)
+- **Hypothèse / décision** : un utilisateur peut envoyer un sticker d'une autre guilde, ou un sticker de guilde en DM, et le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde. Les docs de l'API n'en disent rien.
+- **Procédure** : manuelle (la sonde n'emploie jamais de jeton d'utilisateur), avec un compte abonné Nitro et un bot qui journalise ses dispatchs :
+  1. envoyer un sticker de la guilde A dans un salon de `$G1`, où se trouve le bot ;
+  2. envoyer le même sticker en DM au bot ;
+  3. relever les deux `MESSAGE_CREATE`.
+- **Résultat attendu** : `sticker_items` présent dans les deux cas, sans autre champ.
+- **Si différent** : règle « auteur tiers » de `ResolveMessageStickers`, ou projection du message.
 - **Réponse** : _(à remplir)_
 
 ## Traités

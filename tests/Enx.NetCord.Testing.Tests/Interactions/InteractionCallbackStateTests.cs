@@ -114,6 +114,7 @@ public sealed class InteractionCallbackStateTests
 
     [Theory]
     [Parity("rule:modal-origin")]
+    [Parity("rule:callback-type")]
     [InlineData(1, new[] { 1 })]
     [InlineData(2, new[] { 4, 5, 9, 12 })]
     [InlineData(3, new[] { 4, 5, 6, 7, 9, 12 })]

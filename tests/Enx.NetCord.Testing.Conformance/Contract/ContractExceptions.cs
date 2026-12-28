@@ -3,14 +3,14 @@ using System.Text.RegularExpressions;
 namespace Enx.NetCord.Testing.Conformance.Contract;
 
 /// <summary>
-/// The single list of properties the fake may send although the pinned spec does not declare them.
+/// The single list of properties and enumeration values the fake may send although the pinned spec does not declare them.
 /// </summary>
 /// <remarks>
-/// Rule: an undeclared property is a bug of the fake unless the official documentation (<c>discord-api-docs</c>) declares it, in which
-/// case the spec is incomplete and an entry is added here. Each entry needs a verifiable <see cref="ContractException.Reference"/>
-/// (file and line in <c>discord-api-docs</c>), the <see cref="ContractException.Operation"/> that exercises it and a
-/// <see cref="ContractException.Task"/>. <c>ContractExceptionsTests</c> fails for an entry the spec now declares, one nothing
-/// exercises any more, or one without justification: there are no dead exceptions.
+/// Rule: an undeclared property or enumeration value is a bug of the fake unless the official documentation (<c>discord-api-docs</c>)
+/// declares it, in which case the spec is incomplete and an entry is added here. Each entry needs a verifiable
+/// <see cref="ContractException.Reference"/> (file and line in <c>discord-api-docs</c>), the <see cref="ContractException.Operation"/>
+/// that exercises it and a <see cref="ContractException.Task"/>. <c>ContractExceptionsTests</c> fails for an entry the spec now
+/// declares, one nothing exercises any more, or one without justification: there are no dead exceptions.
 /// </remarks>
 internal static partial class ContractExceptions
 {
@@ -25,11 +25,21 @@ internal static partial class ContractExceptions
             Operation: "GET /channels/{channel_id}/messages/{message_id}",
             Task: "M2-15B"
         ),
+        new(
+            Schema: "MessageReferenceType",
+            Property: null,
+            Justification: "The documented Message Reference Types are DEFAULT (0) and FORWARD (1), which the fake sends on a forwarded message, but the pinned spec enumeration lists DEFAULT only.",
+            Reference: "developers/resources/message.mdx:348",
+            Operation: "GET /channels/{channel_id}/messages/{message_id}",
+            Task: "M1-T-06",
+            EnumValue: 1
+        ),
     ];
 
     /// <summary>
     /// Statically audits a list of exceptions against the contract: every field filled in, the reference pointing at a line of
-    /// <c>discord-api-docs</c>, the schema and operation present in the extract, no duplicate, and the property really undeclared by the spec.
+    /// <c>discord-api-docs</c>, the schema and operation present in the extract, no duplicate, and the property really undeclared by the
+    /// spec, or the schema really an enumeration that does not list the value.
     /// </summary>
     /// <param name="exceptions">The list to audit.</param>
     /// <param name="contract">The contract the exceptions apply to.</param>
@@ -56,12 +66,19 @@ internal static partial class ContractExceptions
         ArgumentNullException.ThrowIfNull(coversOperation);
 
         var problems = new List<string>();
-        foreach (var (schema, property, justification, reference, operation, task) in exceptions)
+        foreach (var exception in exceptions)
         {
-            var label = $"{schema}.{property}";
-            if (string.IsNullOrWhiteSpace(schema) || string.IsNullOrWhiteSpace(property))
+            var (schema, property, justification, reference, operation, task, enumValue) = exception;
+            var label = exception.Label;
+            if (string.IsNullOrWhiteSpace(schema) || (enumValue is null && string.IsNullOrWhiteSpace(property)))
             {
-                problems.Add($"{label}: schema and property are required");
+                problems.Add($"{label}: schema and property are required (or an enumeration value instead of the property)");
+                continue;
+            }
+
+            if (enumValue is not null && property is not null)
+            {
+                problems.Add($"{label}: an exception is for a property or for an enumeration value, not both");
                 continue;
             }
 
@@ -89,7 +106,18 @@ internal static partial class ContractExceptions
             {
                 problems.Add($"{label}: the spec has no schema '{schema}'");
             }
-            else if (validator.Declares(schema, property))
+            else if (enumValue is { } value)
+            {
+                if (!validator.IsEnumeration(schema))
+                {
+                    problems.Add($"{label}: the spec schema '{schema}' is not an enumeration");
+                }
+                else if (validator.DeclaresValue(schema, value))
+                {
+                    problems.Add($"{label}: the spec now declares this value, remove the exception");
+                }
+            }
+            else if (validator.Declares(schema, property!))
             {
                 problems.Add(
                     validator.AcceptsAnyProperty(schema)
@@ -101,9 +129,9 @@ internal static partial class ContractExceptions
 
         problems.AddRange(
             exceptions
-                .GroupBy(static e => (e.Schema, e.Property))
+                .GroupBy(static e => (e.Schema, e.Property, e.EnumValue))
                 .Where(static g => g.Count() > 1)
-                .Select(static g => $"{g.Key.Schema}.{g.Key.Property}: registered more than once")
+                .Select(static g => $"{g.First().Label}: registered more than once")
         );
         return problems;
     }

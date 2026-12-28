@@ -155,9 +155,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   `{user_id}` : le littéral prime, rien à faire. Une réponse commune à deux schémas de la spec = un DTO sans les
   propriétés facultatives en trop.
 - **Défaut dépendant de l'état** (permissions d'`@everyone` à la création d'un rôle) : le validateur ne lit pas
-  l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout ; le seed garde
-  « aucune permission ». Une limite se contrôle après l'accès et **avant** `ResolveNewId` (test avec
-  `ScriptedGenerator.Calls`).
+  l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout ; le seed ne le lève
+  pas (un rôle seedé n'a que les permissions données). Une limite se contrôle après l'accès et **avant**
+  `ResolveNewId` (test avec `ScriptedGenerator.Calls`).
 - **Un seul rendu de rôle** : `RoleWire.ToRole` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
   « Écrire »), jamais une reconstruction dans une autre famille. `PATCH …/roles` suit le patron du lot de
   positions des salons ; positions stockées, **jamais** de renumérotation. Un rôle créé par le bot prend la
@@ -216,8 +216,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Tests : le bot est le membre d'ID le plus petit (il ouvre tout listing trié par ID) ; chaque guilde par défaut
   compte **un membre et un utilisateur de plus** (le propriétaire) et un ID alloué juste après la sienne
   (premier fait d'une guilde = `UserCreated`) ; semer un membre avec pseudo/rôles/timeout/date d'adhésion par
-  `guild.Member("alice", options: new() { RoleIds = [role], Nickname = "Nick" })` ; un rôle administrateur par `discord.State.CreateRole(StateCaller.Fixture, new
-  CreateRoleInput(guild.Id, "Admins", Permissions: 1UL << 3))` ; un rôle par `guild.Role("Nom")` (250 rôles :
+  `guild.Member("alice", options: new() { RoleIds = [role], Nickname = "Nick" })` ; un rôle par `guild.Role("Nom")`, sans
+  permission, ou avec ses réglages par `guild.Role("Admins", options: new() { Permissions = Permissions.Administrator })`,
+  les permissions d'un rôle existant (`@everyone` : `guild.Id`) se remplaçant par `guild.SetRolePermissions`, jamais par
+  `State.CreateRole` hors des tests d'état (250 rôles :
   `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++)`) ; des membres qui rejoignent à des instants
   différents = `FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock })` avec un
   `FakeTimeProvider(VirtualTimeProvider.DefaultNow)` avancé entre deux `guild.Member(...)` ; un corps JSON
@@ -315,10 +317,10 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
 - Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
   pas en timeout » : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
   (`MemberRemovalStateTests.cs`, `MemberUpdateStateTests.cs`).
-- Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededMessageOptions` :
-  un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite (`SetMemberRoles`,
-  `SetMemberNickname`, `SetMemberTimeout` : fait seulement si une valeur change). Les deux partagent une lecture des
-  arguments dans `SeedGuard`, avant l'état.
+- Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededRoleOptions`,
+  `SeededMessageOptions` : un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite
+  (`SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetRolePermissions` : fait seulement si une valeur
+  change). Une valeur que les deux voies contrôlent se lit par une même fonction de `SeedGuard`, avant l'état.
 - Quand la valeur dépend de l'horloge, le seed passe **une durée, jamais un instant** (`TimedOutFor`) : l'état la
   compte sur sa lecture d'horloge (`UpdateMemberInput.TimeoutDuration`), aucun `TimeProvider` dans `Seed/`.
 - Un instant donné par le test (`JoinedAt`) est ramené en UTC dans l'état : les `*Wire` écrivent `ToString("O")`

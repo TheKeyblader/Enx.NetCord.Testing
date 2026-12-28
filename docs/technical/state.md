@@ -1403,8 +1403,9 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
   la règle de Discord (tous en 1) ne permettrait pas.
 - **Permissions par défaut qui dépendent de l'état** : le validateur ne lit pas l'état, il pose
   `CreateRoleInput.InheritEveryonePermissions` quand le corps n'a pas de `permissions` ; l'état copie alors
-  les permissions du rôle `@everyone` de la guilde (comportement documenté de la route). Le seed garde
-  « aucune permission » (`InheritEveryonePermissions` faux).
+  les permissions du rôle `@everyone` de la guilde (comportement documenté de la route). Le seed laisse
+  `InheritEveryonePermissions` faux : sans `SeededRoleOptions`, un rôle seedé n'a aucune permission
+  (« Permissions d'un rôle par le seed »).
 - **Couleurs** : `colors` (`RoleColorsValue(Primary, Secondary, Tertiary)`) remplace les trois couleurs et prime
   sur `color` (déprécié, qui ne change que la couleur principale) ; une principale `null` garde l'actuelle.
   L'entité porte `Color`, `SecondaryColor` et `TertiaryColor` ; la projection écrit `color` et
@@ -2165,8 +2166,8 @@ prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans i
 
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
 (texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel` (forum et media), `SeededDMChannel`,
-`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededVoiceStateOptions`,
-`SeededPresenceOptions`, `SeededActivity`, `GuildFeatures`. Décisions : ADR 0004
+`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededRoleOptions`,
+`SeededVoiceStateOptions`, `SeededPresenceOptions`, `SeededActivity`, `GuildFeatures`. Décisions : ADR 0004
 et ses amendements, ADR 0013, 0014 et 0018.
 
 - Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
@@ -2190,7 +2191,8 @@ et ses amendements, ADR 0013, 0014 et 0018.
 | `DiscordSeed.DMChannelBetween(userId, otherUserId, id)` | `GetOrCreateUserDmChannel` | `ChannelCreated` au premier appel (hors file Gateway) | `ArgumentException` : même utilisateur, le bot ; `InvalidOperationException` : utilisateur inconnu, ID attribué, `id` différent de celui du DM déjà ouvert |
 | `DiscordSeed.GroupDMChannel(recipients, name, id, withBot)` | `CreateGroupDmChannel` | `ChannelCreated` (hors file Gateway sans le bot) | voir « Salons privés » ; le seed contrôle ses arguments sous leur nom avant l'état. Sans le bot : bornes et propriétaire propres, jamais refusé pour le nombre de groupes |
 | `SeededGuild.Category`, `TextChannel`, `AnnouncementChannel`, `VoiceChannel`, `StageChannel`, `ForumChannel`, `MediaChannel` | `CreateGuildChannel` | `ChannelCreated` | voir « Seed des salons » |
-| `SeededGuild.Role(name, id)` | `CreateRole` | `RoleCreated` | guilde disparue, ID attribué |
+| `SeededGuild.Role(name, id, options)` | `CreateRole` | `RoleCreated` | guilde disparue, 250 rôles, ID attribué (« Permissions d'un rôle par le seed ») |
+| `SeededGuild.SetRolePermissions(roleId, permissions)` | `UpdateGuildRole` | `RoleUpdated` si les bits changent | guilde disparue, rôle inconnu ou d'une autre guilde |
 | `SeededGuild.Member(username, id, options)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | `ArgumentException` / `ArgumentOutOfRangeException` : options (« Rôles, pseudo et timeout d'un membre ») ; guilde disparue, rôle inconnu, administrateur en timeout, ID attribué ; rien n'est créé |
 | `SeededGuild.Member(userId, options)` | `AddMember` | `MemberAdded` (+ `BotJoinedGuild` pour le bot) | les mêmes arguments ; utilisateur ou rôle inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni, administrateur en timeout |
 | `SeededGuild.Ban(userId, reason)` | `BanGuildUser`, sans purge | `MemberRemoved` si membre, puis `BanAdded` (`BanUpdated` si la raison change) | `ArgumentException` : le bot (le seed ne lève pas de ban) ; `InvalidOperationException` : guilde ou utilisateur inconnu, propriétaire |
@@ -2233,6 +2235,7 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | permissions de commande : commande, rôle, salon inconnus | messages du tableau de « Permissions de commande posées par le seed » (`SeedGuard.SetCommandPermissions`) |
 | adhésion d'un banni | « User {id} is banned from the guild and cannot be added until the ban is lifted through REST. » |
 | 251ᵉ pin | « Channel {id} already has 250 pinned messages. » |
+| 251ᵉ rôle d'une guilde (`@everyone` compris) | « Guild {id} already has 250 roles. » |
 | nouvelle réaction avec un emoji personnalisé inconnu | « Custom emoji {id} does not exist in this fake: seed it with SeededGuild.Emoji or DiscordSeed.ApplicationEmoji before reacting with it. » |
 | nom d'emoji de longueur hors 2-32 (`ArgumentOutOfRangeException`) | « An emoji name is between 2 and 32 characters long. » |
 | nom d'emoji avec un autre caractère (`ArgumentException`) | « '{name}' is not an emoji name: only A-Z, a-z, 0-9 and _ are allowed. » |
@@ -2282,8 +2285,10 @@ retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option 
 seedé, une cible ajoutée par `EditMessage` ; d'un
 membre, `mute` et `deaf` à la création, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison
 d'audit et un instant de timeout explicite ; en vocal, la caméra et le partage d'écran, un `session_id` choisi,
-`VOICE_SERVER_UPDATE` et le statut d'un salon vocal. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un
-sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil
+`VOICE_SERVER_UPDATE` et le statut d'un salon vocal ; d'un rôle, des couleurs en dégradé, une icône, un emoji, une
+position explicite, `managed` et ses `tags`, et, une fois créé, le renommer, le recolorer, le déplacer ou le supprimer
+(amendement 04P : seules ses permissions se changent). L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un
+sticker, modifier ou supprimer un salon ou la guilde, vider l'ensemble des réactions ou des messages, le profil
 d'un tiers, et pour `EditMessage` un acteur ou d'autres champs que le contenu.
 
 ### Composants d'un message seedé
@@ -2704,6 +2709,176 @@ reçoit : [`gateway.md`](gateway.md), « Tests ».
 | forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision validée | UR-149 |
 | aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` (membres non hors ligne, sans le bot) | hypothèse | UR-151 |
 
+### Permissions d'un rôle par le seed
+
+Décision : [amendement 04P de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04p--permissions-dun-rôle-par-le-seed)
+(statut « Proposé », forme de l'API à valider, UR-182). Deux voies, comme pour un membre (04K) : des options qui décrivent
+le rôle à sa création, un geste d'administrateur sur un rôle existant, `@everyone` compris.
+
+**Surface publique** :
+
+```csharp
+// Seed/SeededRoleOptions.cs
+public sealed class SeededRoleOptions { Permissions; Color; Hoist; Mentionable; }   // four init-only properties
+
+// SeededGuild
+public ulong Role(string name, ulong? id = null, SeededRoleOptions? options = null);
+public void SetRolePermissions(ulong roleId, Permissions permissions);
+```
+
+`Role` a une seule signature, sans surcharge : deux méthodes à paramètres facultatifs rendraient `guild.Role("x")`
+ambigu. Comme `guild.Member`, elle ne se convertit pas en groupe de méthodes à un argument : écrire la lambda.
+
+Les deux méthodes délèguent à `SeedGuard` (`CreateRole`, `SetRolePermissions`).
+
+| Méthode | Ordre | Entrée de l'état |
+| --- | --- | --- |
+| `CreateRole` | `ArgumentNullException.ThrowIfNull(name)`, `ValidateId(id)`, `fake.ThrowIfDisposed()`, puis l'état | `CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, name, id, Permissions: (ulong)(options?.Permissions ?? 0), Color: options?.Color.RawValue ?? 0, Hoist: options?.Hoist ?? false, Mentionable: options?.Mentionable ?? false))` |
+| `SetRolePermissions` | `fake.ThrowIfDisposed()`, puis l'état | `UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guildId, roleId, Permissions: (ulong)permissions))` |
+
+- **Aucun refus d'argument ne vient des options.** `NetCord.Color` tient sur trois octets par construction (son
+  constructeur `Color(int)` tronque) : `RawValue` est toujours dans 0-16777215, la borne de la route. Les bits de
+  `Permissions` ne sont pas contrôlés : la route garde tout entier non négatif (`RoleValidators.ReadPermissions`), le
+  seed garde la valeur telle quelle, bits inconnus compris, et l'état la rend telle quelle. `AllPermissions` ne sert pas
+  de masque ici.
+- `InheritEveryonePermissions` reste faux et `Position` nul : sans option, le rôle n'a aucune permission, sa couleur est 0,
+  il n'est ni `hoist` ni `mentionable`, et sa position est `1 + max`. Le seed ne renseigne jamais `Colors`, `IconHash` ni
+  `UnicodeEmoji`, et ne borne pas le nom.
+- **Refus** (`InvalidOperationException` par `SeedGuard.Unwrap`, rien d'écrit, aucun fait) : guilde disparue
+  (`UnknownGuild`), ID déjà attribué (création), rôle inconnu ou d'une autre guilde (`UnknownRole`, description
+  générique « Role {id} does not exist in this guild of this fake. »), 251ᵉ rôle (`MaxGuildRoles`, « Guild {id} already
+  has 250 roles. », `SeedGuard.Describe`, borne `FakeDiscordState.MaxRolesPerGuild`).
+
+**État** : aucune opération propre au seed, `CreateRole` et `UpdateGuildRole` sont celles des routes ; `Fixture` passe
+`GuildAccess` dans une guilde sans le bot.
+
+- `CreateRole` publie **un** `RoleCreated` qui porte les quatre réglages ; `UpdateGuildRole` publie **un** `RoleUpdated`
+  si les bits changent et rien sinon ; il n'alloue aucun ID et ne lit pas l'horloge.
+- `@everyone` (`roleId == guildId`) se modifie comme un autre rôle. `SetRolePermissions(guild.Id, 0)` est accepté : la
+  guilde ne donne alors plus rien à personne, propriétaire et administrateurs exceptés.
+- Les bits entrent aussitôt dans `BasePermissionsUnderLock`, donc dans `PermissionsUnderLock` (`member.permissions`,
+  `app_permissions` et permissions des membres résolus d'une interaction), `InstalledApplicationPermissionsUnderLock`
+  (`@everyone` d'une guilde où l'application est installée sans le bot), `CurrentUserGuildOf` (`permissions` de
+  `GET /users/@me/guilds`) et `HasAdministratorUnderLock` (refus du timeout). `ADMINISTRATOR` donné par un rôle seedé vaut
+  `AllPermissions` dans une interaction.
+- Un membre en timeout dont un rôle **devient** `ADMINISTRATOR` garde son timeout : l'opération ne juge le timeout que
+  lorsqu'on le pose (« Rôles, pseudo et timeout d'un membre »).
+- Ni permission ni hiérarchie pour `Fixture`, avant comme après M4-REST-05 : le seed donne `ADMINISTRATOR`, modifie un rôle
+  placé au-dessus de ceux du bot et `@everyone`. M4-REST-05 calculera sur ces mêmes bits pour l'appelant `Bot` ; les
+  overwrites de salon relèvent aussi de M4-REST-05.
+
+**Gateway** : `RoleDispatches` rend `RoleCreated` et `RoleUpdated` (`GUILD_ROLE_CREATE`, `GUILD_ROLE_UPDATE`, sous
+`GUILDS`) avec l'objet rôle de la route, et `GuildProjection` porte les rôles dans `GUILD_CREATE`. Rien n'est dispatché
+pour une guilde sans le bot.
+
+**Tests** : `Facade/SeedRoleTests` (chaque réglage, seul et ensemble, effet sur les permissions d'une interaction et sur
+`GET /users/@me/guilds`, `@everyone`, refus et messages), `Facade/SeedRoleGatewayTests` (`GUILD_ROLE_CREATE`,
+`GUILD_ROLE_UPDATE` et `GUILD_CREATE` par un vrai `GatewayClient`), `State/RoleStateTests` (`UpdateGuildRole` en
+`Fixture` dans une guilde sans le bot).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (type d'options à quatre réglages, défaut sans permission, geste `SetRolePermissions` qui vaut pour `@everyone`, bits non contrôlés) | décision à valider | UR-182 |
+
+### Stickers d'un message seedé — à implémenter (M1-06G)
+
+Décision : [amendement 04Q de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04q--stickers-dun-message-seedé)
+(statut « Proposé » ; points utilisateur à attribuer). Rien n'est livré : le seed public n'a pas d'option de stickers. Un
+sticker est un état de la création, comme `Pinned` et `ReplyTo` : une option de `Seed/SeededMessageOptions.cs`, sur la même
+méthode `Message(content, authorId, id, options)` des trois poignées, dont la signature ne change pas.
+
+**Surface publique** : `IEnumerable<ulong>? StickerIds { get; init; }`. La XML doc des trois `Message` ajoute les deux cas
+d'exception de l'amendement (`ArgumentException`, `InvalidOperationException`).
+
+**`SeedGuard.CreateMessage`**, arguments avant l'état (un seul refus rendu, rien lu de l'état) :
+
+1. `content` nul, `ValidateId(id)`, `ReplyTo` nul (0) : inchangés.
+2. **Stickers** : `options?.StickerIds` est énuméré **une fois** et copié (`ulong[]`), ordre et doublons gardés ; `null`
+   ou vide = aucun. Plus de `FakeDiscordState.MaxMessageStickers` éléments ⇒ `ArgumentException`.
+3. `SeedComponents.Read` (inchangé).
+4. Drapeau `MessageComponents.ComponentsV2Flag` rendu par l'étape 3 **et** au moins un sticker ⇒ `ArgumentException`.
+5. `fake.ThrowIfDisposed()`, puis `CreateMessageInput(…, StickerIds: copie)` (`null` quand elle est vide) et
+   `CreateMessage(StateCaller.Fixture, …)`.
+
+Un ID nul (0) n'a pas de contrôle propre : c'est un sticker inconnu, refusé par l'état comme un autre.
+`MaxMessageStickers` (3) est une constante nouvelle de l'état (`FakeDiscordState.Messages.cs`), que
+`MessageValidators` reprend à la place de son littéral : `Seed/` ne dépend pas de `Rest/` pour une borne (même montage que
+`MaxMemberNickLength`).
+
+| Refus | Type, `paramName` | Message |
+| --- | --- | --- |
+| plus de trois stickers | `ArgumentException`, `options` | « A message has at most 3 stickers. » |
+| `ComponentsV2` avec des stickers | `ArgumentException`, `options` | « A Components V2 message shows only its components: it cannot have stickers. » |
+| sticker que le message ne peut pas prendre | `InvalidOperationException` | « Sticker {stickerId} cannot be sent in channel {channelId}: a message takes available stickers of this fake, and a message of the bot only those of the guild of its channel. » |
+
+Le troisième traduit `StateFailureKind.InvalidStickerSent` (`ResourceId` = l'ID du sticker fautif, le premier dans
+l'ordre donné) dans `CreateMessage`, avant `UnwrapInChannel`, à côté d'`UnknownMessageReference` : le message cite le
+salon, que `Describe` n'a pas.
+
+**État : la règle dépend de l'auteur** (`FakeDiscordState.Messages.cs`, seul changement d'état du lot) :
+
+```csharp
+// ownGuildOnly: caller == StateCaller.Bot || author.Id == _botId
+private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(
+    ChannelEntity channel, IReadOnlyList<ulong>? stickerIds, bool ownGuildOnly);
+```
+
+| Auteur du message | Sticker admis |
+| --- | --- |
+| le bot (toute requête REST, et un message seedé dont l'auteur est le bot) | connu, `Available`, **et** de la guilde du salon : aucun en salon privé (règle actuelle, inchangée) |
+| tout autre utilisateur (seed seulement) | connu et `Available`, quelle que soit sa guilde ; salon de guilde, DM, group DM, salon privé sans le bot |
+
+- Un seul `StateFailureKind` (`InvalidStickerSent`) pour tous les refus : inconnu, supprimé, non `Available`, hors de la
+  guilde du salon pour le bot. Le seed ne distingue pas les causes.
+- La place du contrôle ne change pas : après le salon, `CannotSendInNonTextChannel`, l'auteur, `NotChannelRecipient`, le
+  nonce imposé et la référence, **avant** le contrôle des pins et toute allocation. Un refus ne consomme aucun ID ; une
+  cible de réponse inconnue est rendue avant un sticker refusé.
+- Le reste est l'opération de M1-REST-03E, que le seed ne duplique pas : copie figée (`MessageStickerValue`), doublons
+  gardés, `sticker_items` sur tous les chemins, lisibles sans `MESSAGE_CONTENT`, `Forwarded.Stickers`. Le contrôle de
+  vide d'`EditMessage` compte les stickers que le message garde (`stickersAfterEdit`) : le geste
+  `EditMessage(messageId, "")` sur un message à stickers passe donc, et aucun geste du seed n'ajoute ni ne retire un
+  sticker.
+- **Message d'`EmptyMessage`** : un message tient désormais aussi par ses stickers. `SeedGuard.Describe` complète sa
+  phrase en « Message {id} would be left empty: a message keeps a content, an embed, an attachment, a component or a
+  sticker. », dans le code **et** dans la table des messages d'exception de « Seed » : cette table décrit le code livré,
+  sa mise à jour revient donc à M1-06G, dans la même tâche.
+- Par REST rien ne change : l'appelant `Bot` a toujours le bot pour auteur. `Rest/Messages/StickerMessageTests` doit
+  passer sans retouche.
+- Un message seedé du bot avec `Components` classiques et des stickers est accepté (la route l'accepte aussi).
+
+**Tests à écrire** :
+
+- `Facade/SeedMessageStickersTests` : sticker de la guilde par un tiers, relu par `GetMessageAsync` (`id`, `name`,
+  `format_type`) ; sticker seul avec un contenu vide ; trois stickers dans l'ordre donné ; ID répété gardé (UR-179) ;
+  sticker d'une **autre** guilde par un tiers, avec et sans le bot dans cette guilde ; en DM, en group DM et dans un
+  salon privé sans le bot ; auteur bot : sticker de la guilde accepté, sticker d'une autre guilde et tout sticker en DM
+  refusés ; refus d'un ID inconnu, de `0`, d'un sticker supprimé (par la route du bot) et d'un sticker
+  `Available = false`, chacun sans message créé ni ID consommé, avec le message exact ; quatre stickers et
+  `ComponentsV2` avec stickers ⇒ `ArgumentException`, même dans un salon inconnu (les arguments d'abord) ; cible de
+  réponse inconnue rendue avant un sticker refusé ; combinaisons avec `Pinned`, `ReplyTo` et des `Components` du bot ;
+  énumérable lu une fois et copié (le modifier ensuite ne change rien) ; sticker renommé puis supprimé : le message garde
+  sa copie (UR-180) ; sans `MESSAGE_CONTENT`, `sticker_items` lisibles alors que le contenu est vidé ;
+  `EditMessage(id, "")` accepté sur un message à stickers ; rien dans `Recorded.Requests`.
+- `Facade/SeedMessageStickersGatewayTests` (vrai `GatewayClient`, `[Parity("MESSAGE_CREATE")]`) : `Message.Stickers` reçu
+  en salon de guilde (`GUILD_MESSAGES`) et en DM (`DIRECT_MESSAGES`), sticker d'une autre guilde compris ; rien pour une
+  guilde sans le bot.
+- `State/MessageStateTests` : la règle par auteur pour `Fixture` (bot, tiers), l'appelant `Bot` inchangé, la place du
+  refus (aucune allocation).
+
+**Parité** : aucune ligne promue ni exclue. Note de `MESSAGE_CREATE` (`gateway.md`) : `sticker_items` d'un message de
+tiers, posé par le seed. Note de `POST /channels/{channel_id}/messages` (`rest.md`), qui dit « seuls les stickers
+`available` de la guilde du salon » : le seed admet pour un tiers tout sticker `available` du fake ; la règle du bot est
+inchangée. À la livraison : la phrase « le seed public n'a pas d'option de stickers » de « Messages, pins
+et réactions », la ligne `Message(…)` du tableau de « Seed » et ses messages d'exception, le « Hors du seed » (stickers
+standard, sticker ajouté ou retiré par `EditMessage`), [`rest-validation.md`](rest-validation.md), « Messages :
+stickers » (la règle du `50081` vaut pour un message **du bot**).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (`StickerIds`, trois au plus, règle par auteur, refus en `InvalidOperationException`) | décision à valider | point utilisateur à attribuer |
+| un tiers envoie un sticker d'une autre guilde, ou un sticker de guilde en salon privé ; le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde | hypothèse (docs de l'API muettes sur ce qu'un utilisateur envoie) | point utilisateur à attribuer |
+| ID répété gardé ; copie figée après renommage ou suppression | hypothèse (règles de l'opération) | UR-179, UR-180 |
+
 ## Hypothèses et observations
 
 Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
@@ -2811,6 +2986,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
+| M1-06G | amendement 04Q de l'ADR 0004 : `SeededMessageOptions.StickerIds`, règle des stickers par auteur ; consignes dans « Stickers d'un message seedé — à implémenter (M1-06G) » |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests
@@ -2828,7 +3004,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `resolved.messages`), et `Conformance/Rest/InteractionWebhookConformanceTests` leur forme contre le contrat strict.
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
-`SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
+`SeedMemberGatewayTests`, `SeedRoleTests`, `SeedRoleGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
