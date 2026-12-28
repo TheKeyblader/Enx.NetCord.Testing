@@ -71,6 +71,28 @@ public sealed class RecipesGuideTests
         Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cancellationToken: Ct));
     }
 
+    // "Provoquer un 50013 Missing Permissions".
+    [Fact]
+    public async Task RestRequests_ReducedBotRoleOrRoleAboveIt_ReturnMissingPermissions()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var limited = discord.Seed.Guild("Limited", botPermissions: Permissions.ViewChannel | Permissions.SendMessages);
+        var noPermission = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildRoleAsync(limited.Id, new() { Name = "helpers" }, cancellationToken: Ct)
+        );
+        Assert.Equal(50013, noPermission.Error!.Code);
+
+        var guild = discord.Seed.Guild("Test"); // the bot is an administrator
+        var alice = guild.Member("alice");
+        var boss = guild.Role("boss", options: new() { AboveBot = true });
+        var tooHigh = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, alice, boss, cancellationToken: Ct)
+        );
+        Assert.Equal(50013, tooHigh.Error!.Code);
+    }
+
     // "Réagir avec un emoji personnalisé".
     [Fact]
     public async Task AddMessageReactionAsync_CustomEmojis_ReactsWithKnownOnesAndRefusesAnUnknownOne()
