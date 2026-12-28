@@ -2384,11 +2384,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   1. exécuter son webhook avec `wait=true` et `avatar_url`, relire le message par `GET`, relever le `MESSAGE_CREATE` ;
   2. y répondre avec le bot, relever `mentions` ;
   3. y réagir, relever le `MESSAGE_REACTION_ADD` ;
-  4. exécuter avec un fichier, sans `wait` ;
+  4. exécuter avec un fichier, sans `wait` (facultatif : documenté depuis `webhook.mdx` @391bea7, `wait` vaut alors `true`) ;
   5. retirer le bot de la guilde, le réinviter, lister les webhooks ;
-  6. supprimer le salon d'un webhook, relever les dispatchs (`WEBHOOKS_UPDATE` ou non).
-- **Résultat attendu** : les comportements ci-dessus ; 6 ⇒ `CHANNEL_DELETE` sans `WEBHOOKS_UPDATE`.
-- **Si différent** : `MessageContentAccess`, `UserWire.ToWebhookAuthor`, `FakeDiscordState.{Messages,Reactions,Channels}.cs` et leurs tests.
+  6. (intent `GUILD_WEBHOOKS`) supprimer le salon d'un webhook, relever les dispatchs (`WEBHOOKS_UPDATE` ou non) ;
+  7. (ajout M3-03G, même intent) déplacer un webhook de `$CH1` vers un autre salon de `$G1` par `PATCH` `channel_id`,
+     relever les events et leur ordre ;
+  8. (ajout M3-03G, même intent) renvoyer le même `name` par `PATCH`, relever s'il y a un event.
+- **Résultat attendu** : les comportements ci-dessus ; 6 ⇒ `CHANNEL_DELETE` sans `WEBHOOKS_UPDATE` ; 7 ⇒ deux
+  `WEBHOOKS_UPDATE`, l'ancien salon puis le nouveau ; 8 ⇒ un `WEBHOOKS_UPDATE`.
+- **Si différent** : `MessageContentAccess`, `UserWire.ToWebhookAuthor`, `FakeDiscordState.{Messages,Reactions,Channels}.cs` et leurs tests ; 6 à 8 : `ApplyWebhookChangeUnderLock` (`FakeDiscordState.Webhooks.cs`), `WebhookDispatchTests`, `WebhookResourceRouteTests`, ligne `WEBHOOKS_UPDATE` de `gateway.md`.
 - **Réponse** : _(à remplir)_
 
 ### UR-188 — Permissions : le bot d'une guilde seedée est administrateur par défaut (`décision`)
