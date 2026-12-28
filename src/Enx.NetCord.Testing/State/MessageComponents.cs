@@ -90,6 +90,18 @@ internal static class MessageComponents
     // The properties under which a component nests others: action rows and containers (components), labels (component), sections (accessory).
     private static readonly string[] ChildProperties = ["components", "component", "accessory"];
 
+    // The integer fields of a component besides its type and id: the same name is an integer in every type that has it.
+    private static readonly string[] IntegerFields =
+    [
+        "style",
+        "min_values",
+        "max_values",
+        "min_length",
+        "max_length",
+        "spacing",
+        "accent_color",
+    ];
+
     // The fields Discord answers for the components of a message (the *ComponentResponse schemas of the spec): it rebuilds the components it
     // receives, so a field it does not know is not echoed (NetCord sends, for instance, a stray "ComponentType" on its entity menus). The
     // thumbnail "size" is a request field the response schema does not have, and a file's "name" and "size" are given by the API (reference.mdx).
@@ -272,7 +284,10 @@ internal static class MessageComponents
 
     /// <summary>
     /// Normalizes a component array as Discord answers it: an <c>id</c> for every component (document order, skipping the IDs already used),
-    /// its <c>type</c> as an integer, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Every other property is kept as sent.
+    /// its <c>type</c>, <c>id</c>, <c>style</c>, <c>min_values</c>, <c>max_values</c> and other integers as integers, whatever the spelling the form
+    /// validation accepted, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Also rewritten: the <c>spoiler</c> and
+    /// <c>divider</c> booleans, the <c>channel_types</c> of a channel select, the media items and the fields a Components V2 type must have. Every
+    /// other property that is kept, <c>disabled</c> and the <c>default</c> of an option included, is written as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
     /// <param name="keepAllFields">
@@ -361,14 +376,16 @@ internal static class MessageComponents
             ? value
             : null;
 
-    /// <summary>Reads the non-zero <c>id</c> of a component object.</summary>
+    /// <summary>
+    /// Reads the non-zero <c>id</c> of a component object: an integer, or the numeric string the form validation also accepts, which
+    /// <see cref="Normalize"/> writes as an integer.
+    /// </summary>
     /// <param name="component">The component.</param>
     /// <returns>The ID, or <see langword="null"/> when absent or zero.</returns>
     internal static int? IdOf(JsonElement component) =>
         component.ValueKind == JsonValueKind.Object
         && component.TryGetProperty("id", out var id)
-        && id.ValueKind == JsonValueKind.Number
-        && id.TryGetInt32(out var value)
+        && TryCoerceInteger(id, out var value)
         && value != 0
             ? value
             : null;
@@ -379,13 +396,14 @@ internal static class MessageComponents
             ? number
             : defaultValue;
 
-    /// <summary>Reads a boolean property, or its default when absent or not a boolean.</summary>
+    /// <summary>
+    /// Reads a boolean property, in any spelling the form validation accepts, or its default when absent or not a boolean: the <c>required</c> of a
+    /// modal field, the <c>disabled</c> of a button or a select menu, the <c>default</c> of an option or a checkbox.
+    /// </summary>
     internal static bool ReadBool(JsonElement component, string name, bool defaultValue) =>
-        component.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? value.GetBoolean()
-            : defaultValue;
+        component.TryGetProperty(name, out var value) && TryCoerceBoolean(value, out var flag) ? flag : defaultValue;
 
-    // The spellings of a boolean that the form validation accepts: true, false, 1, 0, "true", "false".
+    // The spellings of a boolean that the form validation accepts: true, false, 1, 0, "true" and "false" whatever their case, "1", "0".
     private static bool TryCoerceBoolean(JsonElement value, out bool result)
     {
         switch (value.ValueKind)
@@ -396,15 +414,39 @@ internal static class MessageComponents
             case JsonValueKind.Number when value.TryGetInt64(out var number) && number is 0 or 1:
                 result = number == 1;
                 return true;
-            case JsonValueKind.String when value.ValueEquals("true"):
+            case JsonValueKind.String when IsText(value, "true", "1"):
                 result = true;
                 return true;
-            case JsonValueKind.String when value.ValueEquals("false"):
+            case JsonValueKind.String when IsText(value, "false", "0"):
                 result = false;
                 return true;
             default:
                 result = false;
                 return false;
+        }
+
+        static bool IsText(JsonElement value, string word, string digit) =>
+            string.Equals(value.GetString(), word, StringComparison.OrdinalIgnoreCase) || value.ValueEquals(digit);
+    }
+
+    // An integer field in any spelling the form validation accepts for one, enumerations included: they also take true (1), false (0) and "_"
+    // between digits.
+    private static bool TryCoerceIntegerField(JsonElement value, out int result)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True or JsonValueKind.False:
+                result = value.GetBoolean() ? 1 : 0;
+                return true;
+            case JsonValueKind.String:
+                return int.TryParse(
+                    value.GetString()!.Trim().Replace("_", string.Empty, StringComparison.Ordinal),
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out result
+                );
+            default:
+                return TryCoerceInteger(value, out result);
         }
     }
 
@@ -528,10 +570,22 @@ internal static class MessageComponents
                 continue;
             }
 
-            // Phase 1 accepts a type sent as a string ("18"); Discord answers an integer, the only spelling NetCord reads.
+            // Phase 1 accepts an integer sent as a string ("18"); Discord answers an integer, the only spelling NetCord reads (PAR-INT-06).
             if (property.NameEquals("type"))
             {
                 writer.WriteNumber("type", type);
+                continue;
+            }
+
+            if (property.NameEquals("id") && IdOf(element) is { } id)
+            {
+                writer.WriteNumber("id", id);
+                continue;
+            }
+
+            if (Array.IndexOf(IntegerFields, property.Name) >= 0 && TryCoerceIntegerField(property.Value, out var number))
+            {
+                writer.WriteNumber(property.Name, number);
                 continue;
             }
 
@@ -572,7 +626,7 @@ internal static class MessageComponents
                 continue;
             }
 
-            // The spellings phase 1 accepts for a boolean (1, "true") or an enumeration ("2") are written as the real value, as Discord answers them.
+            // The spellings phase 1 accepts for a boolean (1, "true") are written as the real value, as Discord answers them.
             if (
                 type is Thumbnail or File or Separator or Container
                 && property.Name is "spoiler" or "divider"
@@ -583,15 +637,6 @@ internal static class MessageComponents
                 continue;
             }
 
-            if (
-                ((type == Separator && property.NameEquals("spacing")) || (type == Container && property.NameEquals("accent_color")))
-                && TryCoerceInteger(property.Value, out var number)
-            )
-            {
-                writer.WriteNumber(property.Name, number);
-                continue;
-            }
-
             // The channel types phase 1 accepts as strings ("2") are written as the integers Discord answers.
             if (type == ChannelSelect && property.NameEquals("channel_types") && property.Value.ValueKind == JsonValueKind.Array)
             {
@@ -599,7 +644,7 @@ internal static class MessageComponents
                 writer.WriteStartArray();
                 foreach (var item in property.Value.EnumerateArray())
                 {
-                    if (TryCoerceInteger(item, out var channelType))
+                    if (TryCoerceIntegerField(item, out var channelType))
                     {
                         writer.WriteNumberValue(channelType);
                     }
