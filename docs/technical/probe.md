@@ -1263,12 +1263,11 @@ Les pas seuls ne suffisent pas : `Task.Delay(1)` dure un tic du minuteur systèm
 Windows, et sept minutes virtuelles dépassaient les 25 s du garde-fou (MP-TEST-12). Ce qui reste
 plus longtemps sans toucher à l'horloge peut donc être doublé par un délai d'expiration : un calcul long,
 ou un fil prêt que la machine chargée ne planifie pas. Un test qui contient un tel travail avance
-l'horloge à la main. La reprise d'un shard après l'espacement de son `IDENTIFY` n'en fait plus
-partie : avant MP-TEST-14, le shard restait « garé » jusqu'à son envoi, l'horloge sautait alors à
-l'expiration de l'attente de `READY` et le `Connect` finissait `inconclusive` (sur UR-044, les étapes
-de la passe 2 avec lui). `GatewayWaitTests` le reproduit en retenant le fil qui réclame l'envoi
-(`OnTimestamp` pendant `IdentifyPacer.TryClaim`). Le serveur répond dans l'envoi du client
-(`WhenSent`), pas sur un autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur
+l'horloge à la main. La reprise d'un shard après l'espacement de son `IDENTIFY` est couverte : le
+lecteur est libéré au déclenchement de la minuterie, et l'horloge ne bouge plus jusqu'au traitement
+de son message. `GatewayWaitTests` le vérifie en lisant `ScriptedWorld.Settled` au moment où l'envoi
+est réclamé après l'attente (`OnTimestamp` pendant `IdentifyPacer.TryClaim`). Le serveur répond dans
+l'envoi du client (`WhenSent`), pas sur un autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur
 à déclencher est armé (`ObservedTimeProvider.ArmedAsync`) **et** qu'aucun autre fil n'a de
 travail horodaté en cours : avec plusieurs shards, l'`op 2` du premier doit aussi être au
 journal. `ObservedTimeProvider` a deux crochets, `OnArm` (création d'un minuteur) et
@@ -1302,7 +1301,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c et 4.e attendent `name: null` (le fake depuis M3-03E, selon `emoji.mdx` ; « the name is kept » nomme l'ancien), 4.f le nom gardé ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4 (image incompressible), 5.b (WebP fixe), 6.a, 6.b et 7.b (rôle inconnu au `PATCH`) n'ont jamais été observées. Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
-| UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
+| UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4.a2 n'a jamais été observée et attend la réponse du fake (`user` absent) |
 | UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d, 4.h et 4.i avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations, les suites et 7 (pack inexistant) n'ont jamais été observées : leurs attendus sont l'hypothèse du point, la spec et le fake (`user` au `POST` de 4.a et au `PATCH` de 4.f, 400 `50035` au-delà de 512 Kio en 4.h, 400 `50046` pour le JPEG de 4.i, 404 `10061` en 7). Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 n'est en `mismatch` « current fake, before PAR-REST-04B » que si Discord rend `max_members` 500000 comme le fake ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
@@ -1856,8 +1855,9 @@ Chaque emoji, rôle et sticker créés par UR-077, UR-078, UR-079, UR-080 et UR-
 fin, y compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni
 sticker antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
 créations comptées dans le quota propre aux routes d'emojis et de stickers (UR-080 : douze demandes de
-création au plus, dont trois attendues refusées), et le sticker déposé à la main pour UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
-listé « à défaire à la main » tant que `7.e` n'a pas lu son absence (7.a passé : `7.e` n'a pas d'ID
+création au plus ; refus attendus : 4.d, 4.h, 4.i et la dernière de 5), et le sticker déposé à la
+main pour UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il
+reste alors listé « à défaire à la main » tant que `7.e` n'a pas lu son absence (7.a passé : `7.e` n'a pas d'ID
 et la ligne reste).
 
 **Lecture d'UR-081 2, 3 et 7.a** : seul l'élément `[0]` de `emojis` ou `stickers` est contrôlé, et

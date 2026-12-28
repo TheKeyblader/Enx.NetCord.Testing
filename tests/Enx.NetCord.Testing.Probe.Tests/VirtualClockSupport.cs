@@ -76,6 +76,7 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
             dueTime,
             period
         );
+        // Only once the timer exists: until then the reader counts as busy and the clock stays, so the callback's Unpark cannot come first.
         held?.Park();
         lock (_lock)
         {
