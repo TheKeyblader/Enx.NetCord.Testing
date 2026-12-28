@@ -352,7 +352,10 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)). Un
 `id` en chaîne compte donc comme déjà présent (`IdOf`), et `TryCoerceIntegerField` lit toutes les écritures que
 `FormValidation.ReadEnumeration` accepte (`" 3 "`, `"+3"`, `"0_3"`, `true`). Un modal reste gardé tel qu'envoyé : ses entiers
-sont normalisés à la soumission (`ModalSubmissions.FromModal`), où `ReadBool` lit de même `"false"` ou `0` pour `required` ;
+sont normalisés à la soumission (`ModalSubmissions.FromModal`). `ReadBool` lit de même les booléens dans toutes les écritures
+de la phase 1 (`"false"`, `0`…) : `required` d'un champ de modal, `disabled` d'un bouton ou d'un menu (`"disabled":"true"` est donc
+refusé au clic), `default` d'une option ou d'une case à cocher ; `disabled` et `default` restent rendus tels qu'envoyés, donc
+illisibles pour NetCord quand ce ne sont pas des booléens JSON ;
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
@@ -1333,8 +1336,8 @@ followup, la complétion d'un 5, les deux éditions, pièce conservée comprise 
 `ComponentsUnknownToNetCordTests` (24, 25, 26 à chaque position : callback 4, followup, `@original` ; un test échoue quand
 `ComponentType` de NetCord gagne 24, 25, 26 ou 28) et `ModalComponentTypesTests` (types d'un modal au callback 9, 28 compris,
 modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté), `ComponentIntegerSpellingTests` (entiers
-d'un composant écrits en chaîne : relus en entiers par `GET` et par NetCord, `id` gardé, bornes d'un modal appliquées à la
-soumission).
+d'un composant écrits en chaîne, V2 imbriqués compris : relus en entiers par `GET` et par NetCord, `id` gardé et sauté par les
+`id` générés, bornes d'un modal appliquées à la soumission ; `disabled` en chaîne et `required` à `0`).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.

@@ -285,7 +285,9 @@ internal static class MessageComponents
     /// <summary>
     /// Normalizes a component array as Discord answers it: an <c>id</c> for every component (document order, skipping the IDs already used),
     /// its <c>type</c>, <c>id</c>, <c>style</c>, <c>min_values</c>, <c>max_values</c> and other integers as integers, whatever the spelling the form
-    /// validation accepted, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Every other property is kept as sent.
+    /// validation accepted, and the default <c>min_values</c> and <c>max_values</c> of a select menu. Also rewritten: the <c>spoiler</c> and
+    /// <c>divider</c> booleans, the <c>channel_types</c> of a channel select, the media items and the fields a Components V2 type must have. Every
+    /// other property that is kept, <c>disabled</c> and the <c>default</c> of an option included, is written as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
     /// <param name="keepAllFields">
@@ -394,7 +396,10 @@ internal static class MessageComponents
             ? number
             : defaultValue;
 
-    /// <summary>Reads a boolean property, in any spelling the form validation accepts, or its default when absent or not a boolean.</summary>
+    /// <summary>
+    /// Reads a boolean property, in any spelling the form validation accepts, or its default when absent or not a boolean: the <c>required</c> of a
+    /// modal field, the <c>disabled</c> of a button or a select menu, the <c>default</c> of an option or a checkbox.
+    /// </summary>
     internal static bool ReadBool(JsonElement component, string name, bool defaultValue) =>
         component.TryGetProperty(name, out var value) && TryCoerceBoolean(value, out var flag) ? flag : defaultValue;
 
@@ -435,7 +440,7 @@ internal static class MessageComponents
                 return true;
             case JsonValueKind.String:
                 return int.TryParse(
-                    value.GetString()!.Replace("_", string.Empty, StringComparison.Ordinal),
+                    value.GetString()!.Trim().Replace("_", string.Empty, StringComparison.Ordinal),
                     System.Globalization.NumberStyles.Integer,
                     System.Globalization.CultureInfo.InvariantCulture,
                     out result
