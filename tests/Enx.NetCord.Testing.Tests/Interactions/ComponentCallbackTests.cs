@@ -4,6 +4,7 @@ using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Interactions.ComponentInteractionTests;
+using static Enx.NetCord.Testing.Tests.Rest.Users.UsersTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Interactions;
 
@@ -517,6 +518,8 @@ public sealed class ComponentCallbackTests
                         )
                     );
                     Assert.Equal(50035, refused.Error!.Code);
+                    var error = Assert.Single(FieldErrors(refused, "type"));
+                    Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (4, 5, 6, 7, 12)."), (error.Code, error.Message));
                 },
                 cancellationToken: Ct
             );
