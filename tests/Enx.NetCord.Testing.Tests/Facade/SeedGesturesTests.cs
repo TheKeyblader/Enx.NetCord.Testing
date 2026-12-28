@@ -418,7 +418,7 @@ public sealed class SeedGesturesTests
         var refused = Assert.Throws<InvalidOperationException>(() => general.EditMessage(message, string.Empty));
 
         Assert.Equal(
-            $"Message {message} would be left empty: a message keeps a content, an embed, an attachment or a component.",
+            $"Message {message} would be left empty: a message keeps a content, an embed, an attachment, a component or a sticker.",
             refused.Message
         );
         Assert.Empty(Drain(subscription));

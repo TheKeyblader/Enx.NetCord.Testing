@@ -110,7 +110,7 @@ internal static class MessageValidators
             var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
             var reference = ReadReference(root, errors);
             var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
-            var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 3, false, errors);
+            var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, FakeDiscordState.MaxMessageStickers, false, errors);
             var mode = ComponentValidation.ModeOf(flags, creating: true);
             var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
             var poll = PollValidation.ReadPoll(root, errors);

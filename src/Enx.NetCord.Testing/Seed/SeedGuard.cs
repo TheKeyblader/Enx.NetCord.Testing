@@ -68,9 +68,9 @@ internal static class SeedGuard
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
-    /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
+    /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, they are set by an author who is not the bot, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content, without components or with stickers, or there are more than three stickers.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, or the replied-to message is not a message of the channel or is a system message.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, the replied-to message is not a message of the channel or is a system message, or a sticker is not one the author can send in this channel.</exception>
     public static ulong CreateMessage(
         FakeDiscord fake,
         ulong channelId,
@@ -88,7 +88,19 @@ internal static class SeedGuard
             throw new ArgumentOutOfRangeException(nameof(options), 0UL, "The message a reply targets has a nonzero ID.");
         }
 
+        // Read once and copied, order and duplicates kept: the caller may change their collection afterwards.
+        var stickers = options?.StickerIds?.ToArray() ?? [];
+        if (stickers.Length > FakeDiscordState.MaxMessageStickers)
+        {
+            throw new ArgumentException($"A message has at most {FakeDiscordState.MaxMessageStickers} stickers.", nameof(options));
+        }
+
         var (components, flags) = SeedComponents.Read(fake, content, authorId, options);
+        if ((flags & MessageComponents.ComponentsV2Flag) != 0 && stickers.Length > 0)
+        {
+            throw new ArgumentException("A Components V2 message shows only its components: it cannot have stickers.", nameof(options));
+        }
+
         fake.ThrowIfDisposed();
 
         var input = new CreateMessageInput(
@@ -98,7 +110,8 @@ internal static class SeedGuard
             id,
             Pinned: options?.Pinned ?? false,
             Flags: flags,
-            Components: components
+            Components: components,
+            StickerIds: stickers.Length > 0 ? stickers : null
         );
         if (replyTo is { } target)
         {
@@ -131,6 +144,13 @@ internal static class SeedGuard
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.CannotReplyToSystemMessage)
         {
             throw new InvalidOperationException($"Message {replyTo} is a system message: Discord refuses a reply to it.");
+        }
+
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.InvalidStickerSent)
+        {
+            throw new InvalidOperationException(
+                $"Sticker {result.Failure.ResourceId} cannot be sent in channel {channelId}: a message takes available stickers of this fake, and a message of the bot only those of the guild of its channel."
+            );
         }
 
         return UnwrapInChannel(fake, result).Id;
@@ -1028,7 +1048,7 @@ internal static class SeedGuard
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.EmptyMessage =>
-                $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment or a component.",
+                $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment, a component or a sticker.",
             StateFailureKind.InvalidChannelParent =>
                 $"Category {failure.ResourceId} does not exist in this guild of this fake (it may have been deleted).",
             StateFailureKind.ChannelParentNotCategory => $"Channel {failure.ResourceId} is not a category.",

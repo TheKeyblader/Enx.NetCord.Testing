@@ -40,6 +40,42 @@ public sealed class MessageStateTests
         Assert.Equal(0, state.FindMessage(channel.Id, message.Id)!.Components.GetArrayLength());
     }
 
+    // The stickers a message takes depend on its author (amendment 04Q of ADR 0004): a message of the bot takes those of the guild of
+    // its channel, whoever asks; another author any of them, and the Bot caller judges as for the bot.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void CreateMessage_StickerOfAnotherGuild_DependsOnTheAuthorAndTheCaller(bool botCaller, bool botAuthor, bool refused)
+    {
+        var generator = new ScriptedGenerator(new DefaultSnowflakeGenerator().Next);
+        var state = NewState(ids: generator);
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User;
+        var (guild, channel, alice) = Seed(state);
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot.Id)).ValueOrThrow();
+        var other = state.CreateGuild(new CreateGuildInput("other")).Value.Guild;
+        var sticker = state.CreateGuildSticker(StateCaller.Fixture, new CreateGuildStickerInput(other.Id, "away", null, "tag", 1)).Value;
+        var (calls, change) = (generator.Calls, state.TakeProjection().LastChangeNumber);
+        var caller = botCaller ? StateCaller.Bot : StateCaller.Fixture;
+
+        var result = state.CreateMessage(
+            caller,
+            new CreateMessageInput(channel.Id, botAuthor ? bot.Id : alice.Id, "hi", StickerIds: [sticker.Id])
+        );
+
+        if (refused)
+        {
+            Assert.False(result.TryGetValue(out _));
+            Assert.Equal((StateFailureKind.InvalidStickerSent, sticker.Id), (result.Failure.Kind, result.Failure.ResourceId));
+            Assert.Equal((calls, change), (generator.Calls, state.TakeProjection().LastChangeNumber));
+        }
+        else
+        {
+            Assert.Equal([sticker.Id], result.Value.Stickers.Select(item => item.Id));
+        }
+    }
+
     [Fact]
     public void CreateMessage_SameNonceFromAnotherAuthor_IsNotADuplicate()
     {

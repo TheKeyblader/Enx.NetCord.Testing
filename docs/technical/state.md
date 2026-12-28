@@ -1769,9 +1769,11 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   relit jamais `_stickers` : un sticker renommé ou supprimé ensuite ne change ni ne casse aucune projection, et aucune
   projection n'a à le chercher (les payloads d'interaction et la Gateway travaillent sur des valeurs détachées). Que
   Discord garde l'ancien nom est une **hypothèse** (UR-180). `CreateMessage` résout
-  `CreateMessageInput.StickerIds` sous le verrou par `ResolveMessageStickers` (sticker de la guilde du salon et
-  `Available`, sinon `StateFailureKind.InvalidStickerSent`, avant toute allocation d'ID), pour tout appelant ; le seed
-  public n'a pas d'option de stickers. Une édition ne sait que les retirer (`EditMessageInput.StickerIds` vide) :
+  `CreateMessageInput.StickerIds` sous le verrou par `ResolveMessageStickers` (sticker `Available`, et de la guilde du
+  salon pour un message du bot : « Stickers d'un message seedé » ; sinon `StateFailureKind.InvalidStickerSent`, avant
+  toute allocation d'ID), pour la route comme pour le seed (`SeededMessageOptions.StickerIds`). La borne de trois
+  (`FakeDiscordState.MaxMessageStickers`) est lue par `MessageValidators` et par `SeedGuard`, non par l'état. Une édition
+  ne sait que les retirer (`EditMessageInput.StickerIds` vide) :
   `null` veut dire « non envoyé », la liste du message (mêmes IDs, même ordre, lue sur sa copie) est acceptée sans
   effet, et toute autre liste rend `StateFailureKind.CannotEditStickers` (`50080`), après `CannotEditOtherAuthor` et
   avant toute écriture. Le callback 7 et les éditions par jeton ne les touchent pas : un message qui en a n'y est
@@ -2205,7 +2207,7 @@ et ses amendements, ADR 0013, 0014 et 0018.
 | `SeededGuild.SetMemberMute(userId, mute)`, `SetMemberDeaf(userId, deaf)` | `UpdateGuildMember` | `MemberUpdated` puis `VoiceStateUpdated` si la valeur change | guilde ou utilisateur inconnu, non-membre, membre hors vocal |
 | `SeededGuild.InstallApplication()` | `InstallApplication` | `ApplicationInstalled` si l'application n'était pas installée | guilde disparue |
 | `SeededGuild.SetCommandPermissions(commandId, permissions)` | `SetCommandPermissions` | `CommandPermissionsUpdated` si la liste change | voir « Permissions de commande posées par le seed » : `ArgumentException` (null, type indéfini, doublon, plus de 100) avant l'état ; `InvalidOperationException` : guilde, commande, rôle, utilisateur ou salon inconnu |
-| `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, ID attribué, 250 pins, participant d'un salon privé |
+| `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé »), plus de trois stickers ou `ComponentsV2` avec des stickers ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, sticker que l'auteur ne peut pas envoyer là (« Stickers d'un message seedé »), ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, emoji personnalisé d'une nouvelle réaction inconnu, 20 emojis |
 | `SeededGuild.Emoji`, `DiscordSeed.ApplicationEmoji` | `CreateGuildEmoji`, `CreateApplicationEmoji` | `GuildEmojisUpdated`, `ApplicationEmojisUpdated` | voir « Seed des emojis et stickers » |
 | `SeededGuild.Sticker` | `CreateGuildSticker` | `GuildStickersUpdated` | voir « Seed des emojis et stickers » |
@@ -2246,7 +2248,10 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | tags de sticker hors 1-200 (`ArgumentOutOfRangeException`) | « The tag list of a sticker is between 1 and 200 characters long. » |
 | format de sticker hors de l'énumération (`ArgumentOutOfRangeException`) | « This is not a sticker format. » |
 | message système épinglé ou supprimé | « Message {id} is a system message: this action does not apply to it. » |
-| édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » |
+| édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment, a component or a sticker. » |
+| plus de trois stickers (`ArgumentException`) | « A message has at most 3 stickers. » |
+| `ComponentsV2` avec des stickers (`ArgumentException`) | « A Components V2 message shows only its components: it cannot have stickers. » |
+| sticker que le message ne peut pas prendre | « Sticker {stickerId} cannot be sent in channel {channelId}: a message takes available stickers of this fake, and a message of the bot only those of the guild of its channel. » |
 | contenu donné à un message Components V2 | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » |
 | réponse à `ReplyTo = 0` (`ArgumentOutOfRangeException`) | « The message a reply targets has a nonzero ID. » |
 | cible d'une réponse inconnue, d'un autre salon, supprimée ou éphémère | « Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one. » |
@@ -2282,7 +2287,8 @@ Les refus propres au propriétaire (bannir, retirer) ne se distinguent que par `
 nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
 retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; le forward
 (`message_snapshots`), une réponse à une cible absente ou d'un autre salon, le filtrage des autres mentions d'un message
-seedé, une cible ajoutée par `EditMessage` ; d'un
+seedé, une cible ajoutée par `EditMessage` ; les stickers standard (packs, absents du fake), un sticker ajouté ou retiré
+par `EditMessage`, l'abonnement d'un utilisateur ; d'un
 membre, `mute` et `deaf` à la création, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison
 d'audit et un instant de timeout explicite ; en vocal, la caméra et le partage d'écran, un `session_id` choisi,
 `VOICE_SERVER_UPDATE` et le statut d'un salon vocal ; d'un rôle, des couleurs en dégradé, une icône, un emoji, une
@@ -2345,11 +2351,9 @@ dans l'ordre d'ajout, avec la même coupure par les erreurs de conversion que `R
 | NetCord lève à l'écriture | « The components could not be written by NetCord: {message}. » |
 | structure refusée | « The components are not a structure Discord accepts: {path}: {code} ({message}); … » (toutes les erreurs, dans l'ordre du lecteur ; pas de point final) |
 
-**`SeedGuard.CreateMessage`** : `content` nul, `ValidateId(id)`, `ReplyTo` nul (0), `SeedComponents.Read`
-(arguments), puis `ThrowIfDisposed`, puis `CreateMessageInput(…, Pinned, Flags: flags, Components: components)`
-(complété pour une réponse, ci-dessous) et `CreateMessage(StateCaller.Fixture, …)`. Les refus de l'état (salon ou
-auteur inconnu, cible d'une réponse, ID attribué, 250 pins, non participant) restent des `InvalidOperationException` et
-viennent **après** : des composants refusés dans un salon inconnu lèvent `ArgumentException`.
+**Dans `SeedGuard.CreateMessage`**, `SeedComponents.Read` passe avec les contrôles d'arguments, **avant** tout refus de
+l'état : des composants refusés dans un salon inconnu lèvent `ArgumentException`. L'ordre complet est dans « Stickers
+d'un message seedé ».
 
 **État** (aucun fait, aucun `StateFailureKind` de plus ; `CreateMessage` ne rejuge pas les composants, la route et le
 seed les ont lus avant) :
@@ -2384,7 +2388,7 @@ Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.m
 `ulong? ReplyTo { get; init; }` et `bool MentionRepliedUser { get; init; }` (vrai par défaut), sur la même méthode
 `Message(content, authorId, id, options)` des trois poignées.
 
-`SeedGuard.CreateMessage` ne complète l'entrée que si `ReplyTo` est renseigné (`MentionRepliedUser` seul est sans effet) :
+`SeedGuard.CreateMessage` n'ajoute la référence que si `ReplyTo` est renseigné (`MentionRepliedUser` seul est sans effet) :
 
 - `Reference: new MessageReferenceInput(replyTo, ChannelId: null, FailIfNotExists: true)` : une réponse (jamais un
   forward), dans le salon du message ;
@@ -2474,7 +2478,7 @@ celui de l'auteur, ou d'un modérateur pour la suppression.
 | `Typing` | `UnknownUser` | description générique |
 | `Typing` | `NotChannelRecipient` | description générique (« … write or react in it. ») |
 | `EditMessage`, `DeleteMessage`, `RemoveReaction` | `UnknownMessage` (absent, déjà supprimé, d'un autre salon, éphémère) | description générique |
-| `EditMessage` | `EmptyMessage` : contenu vide et rien d'autre à montrer (un message seedé par un tiers n'a que son contenu) | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » (`SeedGuard.Describe`) |
+| `EditMessage` | `EmptyMessage` : contenu vide et rien d'autre à montrer (un message seedé par un tiers n'a que son contenu et ses stickers) | « Message {id} would be left empty: a message keeps a content, an embed, an attachment, a component or a sticker. » (`SeedGuard.Describe`) |
 | `EditMessage` | `InvalidMessageComponents` : contenu non vide sur un message `IS_COMPONENTS_V2` (seul cas atteignable, l'entrée n'ayant ni composants ni drapeaux) | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » (testé sur `Failure.Kind` avant `Unwrap`) |
 | `DeleteMessage` | `CannotExecuteOnSystemMessage` (types 1 à 5 et 21, `IsDeletableMessageType`) | description générique |
 | `RemoveReaction` | l'utilisateur n'a pas cette réaction de ce type sur le message (jamais posée, déjà retirée, autre type, utilisateur inconnu du fake) | « User {userId} has no reaction {emoji} on message {messageId}. », « no super reaction » quand `burst` ; `{emoji}` est l'argument tel que reçu |
@@ -2780,15 +2784,12 @@ pour une guilde sans le bot.
 | --- | --- | --- |
 | forme de l'API (type d'options à quatre réglages, défaut sans permission, geste `SetRolePermissions` qui vaut pour `@everyone`, bits non contrôlés) | décision à valider | UR-182 |
 
-### Stickers d'un message seedé — à implémenter (M1-06G)
+### Stickers d'un message seedé
 
 Décision : [amendement 04Q de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04q--stickers-dun-message-seedé)
-(statut « Proposé » ; points utilisateur à attribuer). Rien n'est livré : le seed public n'a pas d'option de stickers. Un
-sticker est un état de la création, comme `Pinned` et `ReplyTo` : une option de `Seed/SeededMessageOptions.cs`, sur la même
-méthode `Message(content, authorId, id, options)` des trois poignées, dont la signature ne change pas.
-
-**Surface publique** : `IEnumerable<ulong>? StickerIds { get; init; }`. La XML doc des trois `Message` ajoute les deux cas
-d'exception de l'amendement (`ArgumentException`, `InvalidOperationException`).
+(statut « Proposé », forme de l'API à valider, UR-183). Un sticker est un état de la création, comme `Pinned` et
+`ReplyTo` : une option de `Seed/SeededMessageOptions.cs`, `IEnumerable<ulong>? StickerIds { get; init; }`, sur la même
+méthode `Message(content, authorId, id, options)` des trois poignées.
 
 **`SeedGuard.CreateMessage`**, arguments avant l'état (un seul refus rendu, rien lu de l'état) :
 
@@ -2801,9 +2802,8 @@ d'exception de l'amendement (`ArgumentException`, `InvalidOperationException`).
    `CreateMessage(StateCaller.Fixture, …)`.
 
 Un ID nul (0) n'a pas de contrôle propre : c'est un sticker inconnu, refusé par l'état comme un autre.
-`MaxMessageStickers` (3) est une constante nouvelle de l'état (`FakeDiscordState.Messages.cs`), que
-`MessageValidators` reprend à la place de son littéral : `Seed/` ne dépend pas de `Rest/` pour une borne (même montage que
-`MaxMemberNickLength`).
+`MaxMessageStickers` (3) est une constante de l'état (`FakeDiscordState.Messages.cs`), lue aussi par
+`MessageValidators` : `Seed/` ne dépend pas de `Rest/` pour une borne (même montage que `MaxMemberNickLength`).
 
 | Refus | Type, `paramName` | Message |
 | --- | --- | --- |
@@ -2815,7 +2815,7 @@ Le troisième traduit `StateFailureKind.InvalidStickerSent` (`ResourceId` = l'ID
 l'ordre donné) dans `CreateMessage`, avant `UnwrapInChannel`, à côté d'`UnknownMessageReference` : le message cite le
 salon, que `Describe` n'a pas.
 
-**État : la règle dépend de l'auteur** (`FakeDiscordState.Messages.cs`, seul changement d'état du lot) :
+**État : la règle dépend de l'auteur** (`FakeDiscordState.Messages.cs`) :
 
 ```csharp
 // ownGuildOnly: caller == StateCaller.Bot || author.Id == _botId
@@ -2825,58 +2825,33 @@ private StateResult<ImmutableArray<MessageStickerValue>> ResolveMessageStickers(
 
 | Auteur du message | Sticker admis |
 | --- | --- |
-| le bot (toute requête REST, et un message seedé dont l'auteur est le bot) | connu, `Available`, **et** de la guilde du salon : aucun en salon privé (règle actuelle, inchangée) |
+| le bot (toute requête REST, et un message seedé dont l'auteur est le bot) | connu, `Available`, **et** de la guilde du salon : aucun en salon privé |
 | tout autre utilisateur (seed seulement) | connu et `Available`, quelle que soit sa guilde ; salon de guilde, DM, group DM, salon privé sans le bot |
 
 - Un seul `StateFailureKind` (`InvalidStickerSent`) pour tous les refus : inconnu, supprimé, non `Available`, hors de la
   guilde du salon pour le bot. Le seed ne distingue pas les causes.
-- La place du contrôle ne change pas : après le salon, `CannotSendInNonTextChannel`, l'auteur, `NotChannelRecipient`, le
+- La place du contrôle : après le salon, `CannotSendInNonTextChannel`, l'auteur, `NotChannelRecipient`, le
   nonce imposé et la référence, **avant** le contrôle des pins et toute allocation. Un refus ne consomme aucun ID ; une
   cible de réponse inconnue est rendue avant un sticker refusé.
-- Le reste est l'opération de M1-REST-03E, que le seed ne duplique pas : copie figée (`MessageStickerValue`), doublons
+- Le reste est l'opération de la route, que le seed ne duplique pas : copie figée (`MessageStickerValue`), doublons
   gardés, `sticker_items` sur tous les chemins, lisibles sans `MESSAGE_CONTENT`, `Forwarded.Stickers`. Le contrôle de
   vide d'`EditMessage` compte les stickers que le message garde (`stickersAfterEdit`) : le geste
   `EditMessage(messageId, "")` sur un message à stickers passe donc, et aucun geste du seed n'ajoute ni ne retire un
   sticker.
-- **Message d'`EmptyMessage`** : un message tient désormais aussi par ses stickers. `SeedGuard.Describe` complète sa
-  phrase en « Message {id} would be left empty: a message keeps a content, an embed, an attachment, a component or a
-  sticker. », dans le code **et** dans la table des messages d'exception de « Seed » : cette table décrit le code livré,
-  sa mise à jour revient donc à M1-06G, dans la même tâche.
-- Par REST rien ne change : l'appelant `Bot` a toujours le bot pour auteur. `Rest/Messages/StickerMessageTests` doit
-  passer sans retouche.
+- Un message tient aussi par ses stickers, ce que dit le message d'`EmptyMessage` de `SeedGuard.Describe`.
+- Par REST, l'appelant `Bot` a toujours le bot pour auteur : la règle du bot.
 - Un message seedé du bot avec `Components` classiques et des stickers est accepté (la route l'accepte aussi).
 
-**Tests à écrire** :
-
-- `Facade/SeedMessageStickersTests` : sticker de la guilde par un tiers, relu par `GetMessageAsync` (`id`, `name`,
-  `format_type`) ; sticker seul avec un contenu vide ; trois stickers dans l'ordre donné ; ID répété gardé (UR-179) ;
-  sticker d'une **autre** guilde par un tiers, avec et sans le bot dans cette guilde ; en DM, en group DM et dans un
-  salon privé sans le bot ; auteur bot : sticker de la guilde accepté, sticker d'une autre guilde et tout sticker en DM
-  refusés ; refus d'un ID inconnu, de `0`, d'un sticker supprimé (par la route du bot) et d'un sticker
-  `Available = false`, chacun sans message créé ni ID consommé, avec le message exact ; quatre stickers et
-  `ComponentsV2` avec stickers ⇒ `ArgumentException`, même dans un salon inconnu (les arguments d'abord) ; cible de
-  réponse inconnue rendue avant un sticker refusé ; combinaisons avec `Pinned`, `ReplyTo` et des `Components` du bot ;
-  énumérable lu une fois et copié (le modifier ensuite ne change rien) ; sticker renommé puis supprimé : le message garde
-  sa copie (UR-180) ; sans `MESSAGE_CONTENT`, `sticker_items` lisibles alors que le contenu est vidé ;
-  `EditMessage(id, "")` accepté sur un message à stickers ; rien dans `Recorded.Requests`.
-- `Facade/SeedMessageStickersGatewayTests` (vrai `GatewayClient`, `[Parity("MESSAGE_CREATE")]`) : `Message.Stickers` reçu
-  en salon de guilde (`GUILD_MESSAGES`) et en DM (`DIRECT_MESSAGES`), sticker d'une autre guilde compris ; rien pour une
-  guilde sans le bot.
-- `State/MessageStateTests` : la règle par auteur pour `Fixture` (bot, tiers), l'appelant `Bot` inchangé, la place du
-  refus (aucune allocation).
-
-**Parité** : aucune ligne promue ni exclue. Note de `MESSAGE_CREATE` (`gateway.md`) : `sticker_items` d'un message de
-tiers, posé par le seed. Note de `POST /channels/{channel_id}/messages` (`rest.md`), qui dit « seuls les stickers
-`available` de la guilde du salon » : le seed admet pour un tiers tout sticker `available` du fake ; la règle du bot est
-inchangée. À la livraison : la phrase « le seed public n'a pas d'option de stickers » de « Messages, pins
-et réactions », la ligne `Message(…)` du tableau de « Seed » et ses messages d'exception, le « Hors du seed » (stickers
-standard, sticker ajouté ou retiré par `EditMessage`), [`rest-validation.md`](rest-validation.md), « Messages :
-stickers » (la règle du `50081` vaut pour un message **du bot**).
+**Tests** : `Facade/SeedMessageStickersTests` (stickers relus par un vrai `RestClient`, ordre et doublons, règle par
+auteur, salons privés avec et sans le bot, chaque refus sans ID consommé et son message, les arguments avant l'état,
+copie figée, combinaisons avec `Pinned`, `ReplyTo` et des composants), `Facade/SeedMessageStickersGatewayTests`
+(`MESSAGE_CREATE` par un vrai `GatewayClient`, rien pour une guilde sans le bot), `State/MessageStateTests` (règle par
+auteur et par appelant).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`StickerIds`, trois au plus, règle par auteur, refus en `InvalidOperationException`) | décision à valider | point utilisateur à attribuer |
-| un tiers envoie un sticker d'une autre guilde, ou un sticker de guilde en salon privé ; le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde | hypothèse (docs de l'API muettes sur ce qu'un utilisateur envoie) | point utilisateur à attribuer |
+| forme de l'API (`StickerIds`, trois au plus, règle par auteur, refus en `InvalidOperationException`) | décision à valider | UR-183 |
+| un tiers envoie un sticker d'une autre guilde, ou un sticker de guilde en salon privé ; le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde | hypothèse (docs de l'API muettes sur ce qu'un utilisateur envoie) | UR-184 |
 | ID répété gardé ; copie figée après renommage ou suppression | hypothèse (règles de l'opération) | UR-179, UR-180 |
 
 ## Hypothèses et observations
@@ -2986,7 +2961,6 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
-| M1-06G | amendement 04Q de l'ADR 0004 : `SeededMessageOptions.StickerIds`, règle des stickers par auteur ; consignes dans « Stickers d'un message seedé — à implémenter (M1-06G) » |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 
 ## Tests
@@ -3005,6 +2979,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedRoleTests`, `SeedRoleGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
+`SeedMessageStickersTests`, `SeedMessageStickersGatewayTests`,
 `SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
