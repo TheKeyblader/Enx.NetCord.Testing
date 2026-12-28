@@ -490,6 +490,7 @@ public sealed class ComponentCallbackTests
     [Fact]
     [Parity("interaction:5")]
     [Parity("rule:modal-origin")]
+    [Parity("rule:callback-type")]
     public async Task Modal_OnAModalSubmission_IsRefusedWith50035()
     {
         await using var discord = FakeDiscord.Create();
