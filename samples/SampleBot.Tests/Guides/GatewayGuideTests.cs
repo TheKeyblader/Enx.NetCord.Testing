@@ -380,26 +380,25 @@ public sealed class GatewayGuideTests
 
     // "Envoyer un event à la main avec Dispatch".
     [Fact]
-    public async Task Dispatch_WebhooksUpdate_TheHandlerReceivesIt()
+    public async Task Dispatch_GuildIntegrationsUpdate_TheHandlerReceivesIt()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var general = guild.TextChannel("general");
 
-        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildWebhooks });
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildIntegrations });
         var updated = new List<ulong>();
-        client.WebhooksUpdate += args =>
+        client.GuildIntegrationsUpdate += args =>
         {
-            updated.Add(args.ChannelId);
+            updated.Add(args.GuildId);
             return default;
         };
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""", guild.Id);
+        discord.Gateway.Dispatch("GUILD_INTEGRATIONS_UPDATE", $$"""{"guild_id":"{{guild.Id}}"}""", guild.Id);
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([general.Id], updated);
+        Assert.Equal([guild.Id], updated);
     }
 
     // "Lire et affirmer les frames Gateway", on the fake and the seed of the first section.

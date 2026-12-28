@@ -381,25 +381,25 @@ Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des mod
 ## Envoyer un event à la main avec `Dispatch`
 
 `discord.Gateway.Dispatch(eventName, dataJson, guildId)` envoie aux clients un event que le test écrit
-lui-même. Il sert pour ce que l'état du fake ne modélise pas (`WEBHOOKS_UPDATE`,
+lui-même. Il sert pour ce que l'état du fake ne modélise pas (`GUILD_INTEGRATIONS_UPDATE`,
 `VOICE_SERVER_UPDATE`…) : NetCord lève l'event correspondant, ou `UnknownEvent` pour un nom qu'il ne
 connaît pas. (À ne pas confondre avec `DispatchAsync`, qui envoie une interaction.)
 
 ```csharp
-using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildWebhooks });
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildIntegrations });
 var updated = new List<ulong>();
-client.WebhooksUpdate += args =>
+client.GuildIntegrationsUpdate += args =>
 {
-    updated.Add(args.ChannelId);
+    updated.Add(args.GuildId);
     return default;
 };
 await client.StartAsync(cancellationToken: Ct);
 await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-discord.Gateway.Dispatch("WEBHOOKS_UPDATE", $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""", guild.Id);
+discord.Gateway.Dispatch("GUILD_INTEGRATIONS_UPDATE", $$"""{"guild_id":"{{guild.Id}}"}""", guild.Id);
 await discord.Gateway.FlushAsync(Ct);
 
-Assert.Equal([general.Id], updated);
+Assert.Equal([guild.Id], updated);
 ```
 
 `Dispatch` rend la main sans attendre le client : appelez `FlushAsync` avant d'asserter. Plusieurs
@@ -507,9 +507,17 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
-- Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, webhooks, événements
-  planifiés, auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
+- Beaucoup d'events ne sont pas encore envoyés (threads, intégrations, événements planifiés,
+  auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Emojis et stickers : `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (intent
+  `GuildEmojisAndStickers`) suivent leur création, leur modification et leur suppression par REST, ainsi
+  que `guild.Emoji` et `guild.Sticker`. Ils portent la liste complète de la guilde. Un emoji
+  d'application n'envoie rien.
+- Webhooks : `WEBHOOKS_UPDATE` (intent `GuildWebhooks`) suit leur création, leur modification et leur
+  suppression par REST. La suppression d'un salon n'envoie que `CHANNEL_DELETE`, sans `WEBHOOKS_UPDATE`
+  pour ses webhooks (à confirmer). Le suivi d'un salon d'annonces, qui l'envoie aussi sur Discord, n'est
+  pas livré.
 - Invitations : `INVITE_CREATE` et `INVITE_DELETE` (intent `GuildInvites`) suivent la création et la
   suppression par REST, suppression du salon comprise. Une invitation réutilisée (même salon, mêmes
   réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
