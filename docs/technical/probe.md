@@ -1286,13 +1286,13 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
-| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 2.f, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.f a été observée par UR-019 (étape 8) ; 2.d, 2.e, 2.g à 2.j, 10 et 11 n'ont jamais été observés (2.g à 2.j attendent la réponse du fake, 403 `50001`) |
+| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 2.f, 4.b, 9.a et 9.b attendent l'observé du 2026-12-10, et 10.7 l'ordre de l'amendement 05I, que le fake suit (PAR-ERR-02A et 03D ; anciennes réponses nommées `FormerFake`) ; 2.f a été observée par UR-019 (étape 8) ; 2.d, 2.e, 2.g à 2.j, 10 et 11 n'ont jamais été observés (2.g à 2.j attendent la réponse du fake, 403 `50001`) |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
-| UR-003 | 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; 2.b n'a jamais été observée (attendu du point, 403 `50007`, exception `self-dm`) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
+| UR-003 | 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; 2.b n'a jamais été observée (attendu du fake, 400 `50007` comme pour tout bot, exception `self-dm` ; le 403 `50007` du point est nommé) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake suit depuis PAR-REST-01A (anciennes réponses nommées `FormerFake`) ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-005 | aucun, hors geste passé ou expiré (3 gestes) | aucun connu ; lire le nom d'auteur et le salon de 1.e, et les `since_interaction_ms` de 1.a à 1.c (< 3 000) |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
-| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : les attendus sont l'observé du 2026-12-10 ; le fake ne le suit pas sur 4 (M3-03C, « current fake ») et sur 6.a (volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
+| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : les attendus sont l'observé du 2026-12-10, que le fake suit (4 depuis M3-03C, ancienne réponse nommée `FormerFake`), sauf 6.a (volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
 | UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m, 10.a, 10.d (forum et stage absents) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus de 0 à 9 sont l'observé du 2026-12-10 ; 4, 6.d et le groupe 10 n'ont jamais été observés (10 attend l'extrapolation du fake). Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
 | UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
@@ -1303,7 +1303,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 n'est en `mismatch` « current fake, before PAR-REST-04B » que si Discord rend `max_members` 500000 comme le fake ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») n'est en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.a attend l'observé (404 `10004`), que le fake suit depuis PAR-ERR-02A ; 19.b et 19.c n'ont jamais été observées et attendent la réponse du fake, 403 `50001` (« the guild is hidden » nomme 404 `10004`) |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c, 3 et 5 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») ; 5.c et 5.d si le renommage de 5.a n'a créé aucun message (5.b) | aucun connu. 1.a à 4.c attendent l'observé du 2026-12-10 (le fake le suit depuis PAR-REST-08A) ; 5 n'a jamais été observée (hypothèse du fake). La fenêtre de 3.b n'a jamais été observée : un `MESSAGE_DELETE` à la place du `MESSAGE_DELETE_BULK` (un seul message supprimé) y est une alternative nommée. Le silence de 5.c (ni `MESSAGE_DELETE_BULK`, ni `MESSAGE_DELETE`) ne prouve quelque chose que si la fenêtre de 5.a a reçu le `MESSAGE_CREATE` de type 4 du renommage, son témoin (1 `IDENTIFY`, `GUILDS` et `GUILD_MESSAGES`) |
 | UR-024 | 1.b, 4.b, 4.c, 7.b, 7.c si le rôle du bot est sous la position 3 (0.b) ; 3.a et 3.b sans `--steps 3` ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle propre est en haut de la liste | aucun connu ; 3.a s'arrête au premier refus (rôles que `$G1` avait = 250 − créations acceptées), 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
@@ -1417,9 +1417,10 @@ le niveau à remettre sont dans la réponse de 22.a au journal ; seul le niveau 
 Sauf mention contraire ci-dessus, les attendus des étapes 14 à 24 sont des hypothèses du fake, pas des observations.
 UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé, et le fake depuis PAR-REST-02A) et
 nomme « CHANNEL_PARENT_INVALID (the fake before PAR-REST-02A) ».
-UR-010 : les étapes 0 à 9 attendent l'observé, que le fake suit depuis PAR-REST-02C et 02D (anciennes
-réponses nommées `FormerFake`), sauf ce que seule une guilde avec `NEWS` rend (« guild without NEWS
-(the fake has no other) »). Le groupe 10 attend ce que le fake **extrapole** : `topic` ignoré sur un
+UR-010 : les étapes 0 à 9 attendent l'observé, que le fake suit depuis PAR-REST-02C, 02D et M4-REST-10
+(anciennes réponses nommées `FormerFake`, dont le salon media que le fake créait). Le fake répond comme
+`$G1` quand sa guilde a `NEWS` et `COMMUNITY` (ADR 0018) ; « guild without NEWS » nomme la réponse d'une
+guilde sans la fonctionnalité, chez Discord comme dans le fake. Le groupe 10 attend ce que le fake **extrapole** : `topic` ignoré sur un
 stage (10.a) et à la création d'un salon vocal (10.b), slowmode appliqué à la création d'une annonce
 (10.c), 64000 au plus pour le bitrate d'un stage (10.d), pas de `nsfw` sur une catégorie au `GET`
 (10.e) ni dans le `GUILD_CREATE` d'une seconde connexion (10.f, 2ᵉ `IDENTIFY`).
@@ -1890,33 +1891,21 @@ Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 | `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, que l'observation a fait changer |
 | `FormerHypothesis(label, date)` | `… (the hypothesis before the run of AAAA-MM-JJ)` | ce que le point supposait d'une route que le fake ne faisait pas encore, avant l'observation |
 | `CurrentFakeUntil(label, task)` | `… (current fake, before PAR-…)` | réponse actuelle du fake, l'attendu principal étant une observation qu'il ne suit pas encore |
-| `CurrentFakeGuild(label)` | `… (current fake, before PAR-ERR-03D)` | routes `/guilds/{guild_id}`, sans `RouteScope` |
 
-Depuis PAR-ERR-03C, les routes sous `/channels/{channel_id}` jugent la forme du chemin et de la
-query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'ancien étant nommé
-`FormerFake`. Restent en avance sur le fake :
+Le fake juge la forme des ID du chemin et de la query avant tout (400 `50035` seul) ; sous
+`/channels/{channel_id}` (PAR-ERR-03C), le salon passe ensuite avant le corps ; `/guilds/{guild_id}`
+juge l'accès avant le corps, ses sous-ressources le corps d'abord (PAR-ERR-03D). UR-001, UR-011 et
+UR-014 attendent cet ordre, l'ancien étant nommé `FormerFake`. Restent en avance sur le fake :
 
 | Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
 | --- | --- | --- | --- |
-| UR-001 2.b, 2.c, 2.f | 404 `10004` (observé ; 2.f par UR-019 8) | 403 `50001` | PAR-ERR-02A |
-| UR-001 4.b | 403 `50001` (observé) | 404 `10004` | PAR-ERR-02A |
-| UR-001 9.a, 9.b | 404 `10004` (observé) | 400 `50035` | PAR-ERR-03D |
-| UR-001 10.7 | `50035` sur `role_id` seul (hypothèse, amendement 05I) | `50035` sur `role_id` et `color` | PAR-ERR-03D |
-| UR-003 1 | 400 `50033` (observé) | 403 `50025` | PAR-REST-01A |
-| UR-003 2.a | 400 `50033` (observé) | 404 `10013` | PAR-REST-01A |
-| UR-003 2.c | 400 `50007`, aucun salon (observé) | 200, DM créé (refermé à la fin) | PAR-REST-01A |
-| UR-009 4 | deux `CHANNEL_UPDATE`, le salon puis sa nouvelle catégorie (observé) | un seul, le salon | M3-03C |
 | UR-009 6.a | 500 code 0 (observé) | 400 `50035` `BASE_TYPE_REQUIRED` | aucune : divergence volontaire |
 | UR-016 3 | `max_members` 25000000 (observé) | 500000 | PAR-REST-04B |
-| UR-010 1.b, 1.c, 7.k, 9.e | guilde avec `NEWS` : conversion acceptée, slowmode gardé, « (0, 5) » (observé) | refus « (0,) » : le fake n'a pas de guilde avec `NEWS` (« guild without NEWS ») | aucune : voulu (UR-065, UR-067) |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
-| UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
-| UR-004 24.g, UR-010 0.e, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | UR-010 : M4-ADR-10 |
 
-Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation ou
-l'observation, et le fake **doit changer** ; un résultat égal à la réponse actuelle du fake
-dit qu'elle est juste pour une extrapolation (UR-001 10.7), mais contredit une observation datée
-pour les lignes « (observé) ». À la livraison d'une de ces tâches, passer son libellé à `FormerFake`.
+Lecture à l'analyse : un `match` sur l'attendu principal confirme l'observation, et le fake **doit
+changer** ; un résultat égal à la réponse actuelle du fake contredit une observation datée. À la
+livraison d'une de ces tâches, passer son libellé à `FormerFake`.
 
 ## Hypothèses et observations
 

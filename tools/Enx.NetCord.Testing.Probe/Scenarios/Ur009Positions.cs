@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// Discord answered on 2026-12-10 (the "Réponse" of the point, two runs): no neighbour is renumbered, a move keeps the position and
 /// publishes the channel and then its new category, two entries with a <c>parent_id</c> in one batch are 400 <c>40009</c> even when
 /// one keeps its parent, an unknown channel is ignored and an entry without an ID is a 500. The named alternative "(the fake before
-/// PAR-REST-02B)" is what the fake answered before it was aligned, "(current fake, before M3-03C)" what it still publishes on a move;
+/// PAR-REST-02B)" is what the fake answered before it was aligned, "(the fake before M3-03C)" what it published on a move;
 /// for an entry without an ID the fake differs on purpose. The procedure assumes a new guild, which <c>$G1</c> is not: the
 /// positions the run reads depend on the channels $G1 already has, so the default positions are observed, not compared.
 /// </summary>
@@ -168,7 +168,7 @@ internal sealed class Ur009Positions : IProbeScenario
                     .Scope(t1, t2, voice, category, category2)
                     .InOrder(Updated(t1).Where("parent_id", Json.Is(category)), Updated(category))
                     .Never(Updated(t2), Updated(voice), Updated(category2))
-                    .Or(CurrentFakeUntil("only the moved channel is published", "M3-03C"), other =>
+                    .Or(FormerFake("only the moved channel is published", "M3-03C"), other =>
                         other.InOrder(Updated(t1).Where("parent_id", Json.Is(category))).Never(Updated(category))
                     )
             )

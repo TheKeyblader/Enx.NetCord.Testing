@@ -532,7 +532,7 @@ public sealed class RawBodyAndOptionalCaptureTests
         await AssertNamedAlternativeAsync(
             "24.g",
             Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":16}"""),
-            "the media channel is created (the fake creates it in any guild)"
+            "the media channel is created (the fake before M4-REST-10)"
         );
     }
 
