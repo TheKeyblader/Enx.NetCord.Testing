@@ -580,8 +580,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `DELETE` du message système type 6 créé par un pin.
   5. (ajout PAR-REST-08A) `bulk-delete` de deux messages système non supprimables, sans message
      ordinaire. Attendu : 204, rien de supprimé, aucun `MESSAGE_DELETE_BULK` (hypothèse du fake).
-- **Résultat attendu** : 1 ⇒ 400 `50021` ; 2 ⇒ 403 `50003` ; 3 ⇒ noter statut, `code` et
-  messages réellement supprimés ; 4 ⇒ 204.
+- **Résultat attendu** : 1 ⇒ 403 `50021` (observé le 2026-12-10) ; 2 ⇒ 403 `50003` ; 3 ⇒ 204, seul
+  le message ordinaire est supprimé (observé) ; 4 ⇒ 204 (observé) ; 5 ⇒ 204, rien de supprimé,
+  aucun `MESSAGE_DELETE_BULK` (hypothèse). Relance : MP-RUN-16.
 - **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
   le bulk-delete, `errors.md`, `rest.md` et les tests.
 - **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `fce5072f`, nettoyage complet) :
