@@ -319,8 +319,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or a poll, or
-    /// that changes none of the three, or a message that keeps its components or has stickers (which an edit through a token cannot remove), is
-    /// never refused.
+    /// that changes none of the three, or a message that keeps its components or has stickers or a poll (which an edit through a token cannot
+    /// remove), is never refused.
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {

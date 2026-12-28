@@ -1015,9 +1015,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether a callback 7 would leave the message with no content, embed, attachment, component or sticker, as the edits through the token and
-    /// the channel routes are refused (<c>50006</c>). An update that changes none of them is never refused, nor is one of a message with stickers,
-    /// which a callback cannot remove.
+    /// Whether a callback 7 would leave the message with no content, embed, attachment, component, sticker or poll, as the edits through the token
+    /// and the channel routes are refused (<c>50006</c>). An update that changes none of them is never refused, nor is one of a message with
+    /// stickers or a poll, which a callback cannot remove.
     /// Every message has a list of components (<c>[]</c> when none); an update that sends none keeps the stored ones, as
     /// <see cref="MessageComponents.HasAny"/> reads them.
     /// </summary>
