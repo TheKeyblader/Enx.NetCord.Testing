@@ -134,6 +134,33 @@ public sealed class InteractionComponentValidationTests
         Assert.Equal((1, 2, "a"), (row.Id, button.Id, button.CustomId));
     }
 
+    /// <summary>
+    /// Without <c>flags</c> the state judges the top level: it reads a type written as a string as phase 1 does (hypothesis: UR-098).
+    /// </summary>
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity("component:1")]
+    [Parity("component:2")]
+    public async Task SendRequest_PatchWithoutFlagsWithTypesWrittenAsStrings_ReplacesTheComponents()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel);
+        using var body = Json("""{"components":[{"type":"1","components":[{"type":"2","style":1,"label":"A","custom_id":"a"}]}]}""");
+
+        await rest.SendRequestAsync(
+            HttpMethod.Patch,
+            body,
+            $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original",
+            cancellationToken: Ct
+        );
+
+        var response = discord.Interactions.GetResult(first.InteractionId).Response!;
+        var row = Assert.IsType<ActionRow>(Assert.Single(response.Components));
+        Assert.Equal("a", Assert.IsType<Button>(Assert.Single(row.Components)).CustomId);
+    }
+
     [Fact]
     [Parity(CallbackRoute)]
     [Parity("callback:4")]

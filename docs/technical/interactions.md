@@ -347,7 +347,8 @@ par le message est celle du fake. Le contenu du composant refusé n'est pas lu.
 
 `MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
 document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
-`type` écrit en entier, même envoyé en chaîne (`"1"`, que la phase 1 accepte et que NetCord ne sait pas relire) ;
+`type` écrit en entier (schémas `*ComponentResponse`), même envoyé en chaîne (`"1"`, que la phase 1 accepte et que NetCord
+ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)) ;
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
@@ -569,7 +570,8 @@ de composants est permis, ne juge que le `type` de chaque composant, par positio
 
 Refus, ceux d'un composant de message (`rest-validation.md`, « Règles ») : composant non objet `MODEL_TYPE_CONVERT` ; `type`
 absent ou `null` `BASE_TYPE_REQUIRED`, non entier `NUMBER_TYPE_COERCE`, hors de la liste `UNION_TYPE_CHOICES`. Un entier écrit
-en chaîne (`"18"`) est accepté, comme pour tout entier : `MessageComponents.TypeOf` le lit et la soumission rend l'entier.
+en chaîne (`"18"`) est accepté (extrapolé du `type` d'un salon (UR-004), à confirmer (UR-098)) : `MessageComponents.TypeOf` le
+lit et la soumission rend l'entier.
 
 Les listes sont celles de la spec (`ModalInteractionCallbackRequestData`, `LabelComponentForModalRequest`,
 `ActionRowComponentForModalRequest`) sans le Color Picker (28) du `Label` : NetCord ne l'a pas, et `ModalSubmit` ne
@@ -863,6 +865,7 @@ Aucun ne change une décision.
 | type de callback interdit ⇒ 400 `50035` sur `type` ; autocomplétion : 8 seul | hypothèse | UR-041 |
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
+| `type` d'un composant (message ou modal) écrit en chaîne (`"1"`) accepté, rendu en entier | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |

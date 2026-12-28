@@ -349,7 +349,8 @@ internal static class MessageComponents
 
     /// <summary>
     /// Reads the <c>type</c> of a component object: an integer, or the numeric string the form validation also accepts, which
-    /// <see cref="Normalize"/> writes as an integer.
+    /// <see cref="Normalize"/> writes as an integer. Spaces around the number are read here too, but never reach the state from a request: the
+    /// form validation refuses them first.
     /// </summary>
     /// <param name="component">The element.</param>
     /// <returns>The type, or <see langword="null"/> when the element is not a component object.</returns>
