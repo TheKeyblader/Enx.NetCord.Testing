@@ -117,7 +117,7 @@ internal sealed class InteractionGuildPayload
     [JsonPropertyName("id")]
     public required string Id { get; init; }
 
-    /// <summary>Gets the guild features; always empty (features are not modeled).</summary>
+    /// <summary>Gets the features of the guild when the interaction is created.</summary>
     [JsonPropertyName("features")]
     public required List<string> Features { get; init; }
 

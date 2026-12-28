@@ -90,6 +90,46 @@ public sealed class InteractionPayloadTests
         Assert.Equal(JsonValueKind.String, data.GetProperty("id").ValueKind);
     }
 
+    [Theory]
+    [Parity("field:guild-context")]
+    [InlineData(InteractionTransport.Gateway)]
+    [InlineData(InteractionTransport.Http)]
+    public async Task ExecuteAsync_GuildWithFeatures_ThePartialGuildCarriesThemAtExecution(InteractionTransport transport)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", features: [GuildFeatures.News, "SOMETHING_NEW_2"]);
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+
+        var seeded = await ReadGuildAsync();
+        guild.SetFeatures([GuildFeatures.Community]);
+        var replaced = await ReadGuildAsync();
+        guild.SetFeatures([]);
+        var removed = await ReadGuildAsync();
+
+        Assert.Equal(guild.Id, seeded.Id);
+        Assert.Equal([GuildFeatures.News, "SOMETHING_NEW_2"], seeded.Features);
+        Assert.Equal([GuildFeatures.Community], replaced.Features);
+        Assert.Empty(removed.Features);
+
+        async Task<InteractionGuildReference> ReadGuildAsync()
+        {
+            InteractionGuildReference? read = null;
+            await discord
+                .Interactions.SlashCommand("ping", alice, general.Id)
+                .ExecuteAsync(
+                    interaction =>
+                    {
+                        read = interaction.GuildReference;
+                        return Task.CompletedTask;
+                    },
+                    new InteractionExecutionOptions { Transport = transport },
+                    TestContext.Current.CancellationToken
+                );
+            return read!;
+        }
+    }
+
     [Fact]
     [Parity("field:dm-context")]
     public async Task Materialize_DMCommand_WritesTheUserAndNoGuildField()
