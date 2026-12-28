@@ -259,7 +259,7 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 ### Permission d'une route
 
 Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
-(M4-REST-05A), et les routes qui déclarent (05A, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
+(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
 hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
 
 - **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
@@ -272,9 +272,9 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
   `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (`M4-REST-05B`, `05C`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
-  lot (`PATCH …/members/{user_id}` : 05B ; `PATCH /guilds/{guild_id}/channels` : 05C). Chaque lot retire ses lignes
-  en déclarant. La garde échoue pour une liaison qui ne
+  (`M4-REST-05C`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
+  lot (`PATCH /guilds/{guild_id}/channels` : 05C). Chaque lot retire ses lignes en déclarant. La garde échoue pour une
+  liaison qui ne
   déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
   le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
   sur toute route de salon.
@@ -299,7 +299,9 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   rend une page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération), saisie (`SEND_MESSAGES`, hypothèse),
   réactions (`PUT` : `READ_MESSAGE_HISTORY` ; les trois retraits autres que `…/@me` : `MANAGE_MESSAGES`), réglages de
   guilde (`MANAGE_GUILD`), création d'emoji et de sticker (`CREATE_GUILD_EXPRESSIONS`) et routes de webhooks à portée
-  (`MANAGE_WEBHOOKS`). Tests dans `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon
+  (`MANAGE_WEBHOOKS`), rôles et rôles d'un membre (`MANAGE_ROLES`), ajout d'un membre (`CREATE_INSTANT_INVITE`,
+  hypothèse), expulsion (`KICK_MEMBERS`), lecture des bans (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`), ban et déban
+  (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`). Tests dans `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon
   (`50001`), filtre de `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
   `*PermissionTests.cs` par famille.
 

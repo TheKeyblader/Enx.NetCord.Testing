@@ -252,7 +252,7 @@ public sealed class ModifyMemberTests
         );
 
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
-        AssertError(bot, HttpStatusCode.Forbidden, 50013); // provisional rule, a hypothesis (UR-019, UR-030)
+        AssertError(bot, HttpStatusCode.Forbidden, 50013); // the bot is not below itself, a hypothesis (UR-030)
         AssertError(administrator, HttpStatusCode.Forbidden, 50013);
         Assert.Equal("Missing Permissions", owner.Error!.Message);
         Assert.Null(discord.State.FindMember(guild.Id, guild.OwnerId)!.CommunicationDisabledUntil);
@@ -260,15 +260,19 @@ public sealed class ModifyMemberTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
-    public async Task ModifyGuildUserAsync_NicknameOfTheOwner_IsAllowed()
+    public async Task ModifyGuildUserAsync_NicknameOfTheOwner_Returns50013AndChangesNothing()
     {
+        // The owner is below nobody, whatever the bot's permissions (ADR 0019, § 4; permissions.mdx, "Permission Hierarchy").
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var updated = await rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.Nickname = "Boss", cancellationToken: Ct);
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.Nickname = "Boss", cancellationToken: Ct)
+        );
 
-        Assert.Equal("Boss", updated.Nickname);
+        AssertError(exception, HttpStatusCode.Forbidden, 50013);
+        Assert.Null(discord.State.FindMember(guild.Id, guild.OwnerId)!.Nick);
     }
 
     [Fact]
