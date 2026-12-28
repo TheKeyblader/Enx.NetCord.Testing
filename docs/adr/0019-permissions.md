@@ -73,8 +73,8 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
 - **Deux lectures**. La valeur **calculée** est celle qui est rendue (interactions, salons et membres résolus ; `GET
   /users/@me/guilds` rend celle de la guilde, propriétaire et `ADMINISTRATOR` compris) : sans permission implicite,
   comme le documente Discord. La valeur **effective** est celle qui est appliquée : sans `VIEW_CHANNEL`, rien dans le
-  salon ; sans `CONNECT`, rien dans un salon vocal ou un stage ; sans `SEND_MESSAGES`, ni `MENTION_EVERYONE`, ni
-  `SEND_TTS_MESSAGES`, ni `ATTACH_FILES`, ni `EMBED_LINKS`.
+  salon ; sans `CONNECT`, rien d'autre dans un salon vocal ou un stage ; sans `SEND_MESSAGES`, ni `MENTION_EVERYONE`,
+  ni `SEND_TTS_MESSAGES`, ni `ATTACH_FILES`, ni `EMBED_LINKS`.
 - Hors guilde, rien ne change : les valeurs fixes d'un salon privé restent celles de l'amendement 07D de l'ADR 0007 (§ 2).
 
 ### 2. Application aux routes
@@ -85,7 +85,7 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
 
   | Contrôle | Ce qu'il juge | Où | Réponse |
   | --- | --- | --- | --- |
-  | Vue | `VIEW_CHANNEL` du salon de la portée (et `CONNECT` pour un salon vocal ou un stage) ; sont vus aussi une catégorie dont un enfant est vu et le salon vocal où le bot est connecté (`permissions.mdx`, « Channel Visibility ») | avec l'accès, par le même helper | 403 `50001` |
+  | Accès au salon | le salon de la portée est **vu** (`VIEW_CHANNEL`, ou bot connecté à ce salon, ou catégorie dont un enfant est vu : `permissions.mdx`, « Channel Visibility ») et, s'il est vocal ou stage, **accessible** (`CONNECT`, ou bot connecté) | avec l'accès à la guilde, par le même helper | 403 `50001` |
   | Permission de la route | ce que la route exige toujours (`MANAGE_CHANNELS` pour supprimer un salon) | déclarée par la liaison, jugée au pas de la portée, juste après l'accès | 403 `50013` |
   | Permission conditionnelle, hiérarchie | ce qui dépend du corps ou de la cible (`MANAGE_ROLES` si `roles` est envoyé, rôle le plus haut) | dans l'opération d'état, après l'existence de la cible | 403 `50013` ; **400** pour le lot de positions de rôles |
 
@@ -94,28 +94,28 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
   juge l'accès puis cette permission : avant le corps sous `/channels/{channel_id}` et sur `/guilds/{guild_id}`, après le
   corps pour les sous-ressources d'une guilde. Une permission refusée ne consomme pas de règle `Intercept`, comme une
   portée refusée. L'opération d'état rejuge le tout sous son verrou, comme elle le fait pour l'accès. **Transition** :
-  une liaison dont la famille attend son lot figure dans une liste de la garde (clé d'opération, tâche attendue) et ne
-  juge rien ; chaque lot retire les siennes, et la déclaration devient obligatoire quand la liste est vide.
+  une liaison dont une permission attend son lot figure dans une liste de la garde (clé d'opération, tâche attendue) et
+  n'en juge aucune ; chaque lot retire les siennes, et la déclaration devient obligatoire quand la liste est vide.
 - **Helper unique** pour le reste : les contrôles conditionnels et la hiérarchie passent par les fonctions du § 1 et du
-  § 4. Un handler ne calcule jamais une permission.
-- **Codes et statuts** : 403 `50001` quand le bot ne voit pas le salon ; 403 `50013` quand il le voit sans la
+  § 4, comme la permission d'une route de bot sans portée (`/webhooks/{webhook_id}`). Un handler n'en calcule jamais.
+- **Codes et statuts** : 403 `50001` quand le salon n'est pas accessible au bot ; 403 `50013` quand il l'est sans la
   permission, statut **supposé** (les docs ne l'écrivent que pour le timeout du propriétaire ou d'un administrateur) ;
   **400** `50013` pour la hiérarchie du lot de positions de rôles, seul refus de permission **observé** (UR-024) ; 403
   `50001` pour le déplacement d'un salon sans les droits (documenté).
-- **Ordre** : forme du chemin et de la query, préalable, accès, vue, permission de la route, corps (ou corps d'abord,
-  selon la liaison), interception, existence de la cible, permission conditionnelle et hiérarchie, règles métier. Ceci
-  **révise** l'ordre posé en hypothèse par l'amendement 04B (§ 2), qui plaçait toute permission après l'existence de la
-  cible. **Exception** : les deux lots de positions (rôles, salons) jugent **entrée par entrée**, existence puis droits
-  de l'entrée ; un rôle hors d'atteinte cité avant un ID inconnu répond donc `50013`, non `10011` (observé, à confirmer :
-  UR-024, reste 4). *Rejetés* : tout juger dans l'opération d'état (le `50013` suivrait le `50035` du corps là où le
-  `50001` le précède, deux ordres pour une même couche d'autorisation) ; un contrôle écrit dans chaque handler.
+- **Ordre** : forme du chemin et de la query, préalable, accès à la guilde puis au salon, permission de la route, corps
+  (ou corps d'abord, selon la liaison), interception, existence de la cible, permission conditionnelle et hiérarchie,
+  règles métier. Ceci **révise** l'ordre posé en hypothèse par l'amendement 04B (§ 2), qui plaçait toute permission
+  après l'existence de la cible. **Exception** : les deux lots de positions (rôles, salons) jugent **entrée par
+  entrée**, existence puis droits ; un rôle hors d'atteinte cité avant un ID inconnu répond donc `50013`, non `10011`
+  (observé, à confirmer : UR-024, reste 4). *Rejetés* : tout juger dans l'opération d'état (le `50013` suivrait le
+  `50035` du corps là où le `50001` le précède, deux ordres pour une même autorisation) ; un contrôle par handler.
 
 ### 3. Le bot d'une guilde seedée
 
 - `Seed.Guild(…, withBot: true)` crée, dans le commit de la guilde, le **rôle géré du bot**, que le bot porte : son nom,
   `managed: true` et `tags.bot_id`, comme le rôle que Discord crée quand un bot est invité avec des permissions.
 - **`botPermissions`** dit ce que ce rôle donne : `Permissions.Administrator` par défaut. La valeur zéro décrit un bot
-  invité sans permission : **aucun rôle n'est créé**, le bot n'a qu'`@everyone`, l'état d'avant cette ADR. Le paramètre
+  invité sans permission : **aucun rôle n'est créé**, le bot n'a qu'`@everyone`, comme avant cette ADR. Le paramètre
   est sans effet avec `withBot: false`. Un bot ajouté ensuite par `guild.Member(discord.ApplicationId, options)` est un
   membre ordinaire, sans rôle géré : ses rôles sont ceux des options.
 - **Au sommet.** Le rôle du bot naît au dernier rang d'une guilde pleine (position 249) ; la pile des rôles seedés, qui
@@ -130,10 +130,11 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
   plus dans les listes de rôles, `GUILD_CREATE` et les `roles` du bot, qui prend **une des 250 places** de la guilde ;
   **un ID de plus par guilde**, alloué après celui du propriétaire ; le seed ne met plus le bot en timeout tant qu'il est
   administrateur. Ceci **révise** les amendements 04B (§ 1 : adhésion sans rôle ni ID), 04D (§ 2 : allocation) et 04K
-  (« le bot, lui, s'y met par le seed » ne vaut plus par défaut). `botPermissions: 0` rend l'ancien état.
-- *Rejetés* : un défaut dans `FakeDiscordOptions` en plus (deux réglages pour une chose ; il s'ajoutera sans rupture) ;
-  une classe d'options de guilde (un paramètre nommé se lit mieux dans le test qui prépare un `50013`) ; le bot
-  propriétaire par défaut (écarté par 04D) ; `ADMINISTRATOR` sur `@everyone`.
+  (« le bot, lui, s'y met par le seed » ne vaut plus par défaut). `botPermissions: 0` rend l'ancien état, à ceci près :
+  `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` (bit 50, « enabled for servers by default », `change-log.mdx`),
+  donc `1071698660929` devient `1126971605503553` dans toute valeur rendue, quel que soit `botPermissions`.
+- *Rejetés* : un défaut dans `FakeDiscordOptions` en plus (deux réglages pour une chose) ; une classe d'options de
+  guilde (un paramètre nommé se lit mieux dans le test) ; le bot propriétaire par défaut (écarté par 04D).
 
 ### 4. Hiérarchie des rôles
 
@@ -172,8 +173,8 @@ Une seule fonction de l'état, sous son verrou, pour tout ce qui rend ou appliqu
   membre qui part reste.
 - **Faits** : aucun type nouveau. Tout changement d'overwrites publie le `ChannelUpdated` du salon ; un enfant
   synchronisé ou un salon qui perd un rôle supprimé publie le sien.
-- **Vue** : `GET /guilds/{guild_id}/channels` omet les salons que le bot ne voit pas (règle de vue du § 2). Les quatre
-  routes `…/permissions/member|role/…` restent ➖ (NetCord ne les expose pas).
+- **Liste** : `GET /guilds/{guild_id}/channels` omet les salons **non vus** (§ 2), pas les salons vus sans `CONNECT` : un
+  salon vocal verrouillé y reste. Les quatre routes `…/permissions/member|role/…` restent ➖ (NetCord ne les expose pas).
 
 ### 6. Seed des overwrites
 
@@ -199,10 +200,10 @@ pourvoit, et le geste suit d'une ligne) ; `PermissionOverwriteProperties` de Net
 
 | ID | Agent | Contenu | Dépend de |
 | --- | --- | --- | --- |
-| M4-REST-05A | rest-implementer | calcul (§ 1), rôle géré du bot, `botPermissions`, `BotRoleId`, `AboveBot` (§ 3), `USE_EXTERNAL_APPS` d'`@everyone`, valeurs rendues ; mécanisme du § 2 (déclaration, pas de la portée, helpers, garde et sa liste transitoire) et **vue du salon** (`50001`, toutes les routes de salon, sans overwrite), prouvés sur les pins et la saisie ; migration des tests | M4-ADR-19 |
-| M4-REST-05B | rest-implementer | rôles, membres et bans : permissions, hiérarchie, rôle géré (§ 4) ; retire la règle provisoire ; vide sa part de la liste | 05A |
-| M4-REST-05C | rest-implementer | overwrites : état, routes, création, synchronisation, seed (§ 5, § 6) ; filtre de la liste des salons, `MANAGE_CHANNELS` des routes de salon ; vide sa part de la liste | 05A |
-| M4-REST-05D | rest-implementer | reste des routes livrées : réactions, réglages de guilde, emojis et stickers ; vide sa part de la liste | 05A |
+| M4-REST-05A | rest-implementer | calcul (§ 1), rôle géré du bot **et sa protection** (ni supprimé, ni donné, ni retiré), `botPermissions`, `BotRoleId`, `AboveBot` (§ 3), `USE_EXTERNAL_APPS` d'`@everyone`, valeurs rendues ; mécanisme du § 2 (déclaration, pas de la portée, helpers, garde et sa liste transitoire), **accès au salon** (`50001`, toutes les routes de salon) et **filtre de la liste des salons**, sans overwrite, prouvés sur les pins et la saisie ; migration des tests | M4-ADR-19 |
+| M4-REST-05B | rest-implementer | rôles, membres et bans : permissions, hiérarchie (§ 4) ; retire la règle provisoire ; vide sa part de la liste | 05A |
+| M4-REST-05C | rest-implementer | overwrites : état, routes, création, synchronisation, seed (§ 5, § 6) ; `MANAGE_CHANNELS` des routes de salon, lot de positions de salons ; vide sa part de la liste | 05A |
+| M4-REST-05D | rest-implementer | reste des routes livrées : réactions, réglages de guilde, emojis et stickers, webhooks (`MANAGE_WEBHOOKS`) ; vide sa part de la liste | 05A |
 | M4-REST-05E | gateway-implementer | § 7 : obfuscation, events d'un salon non vu, `CONNECT` de l'op 4 | 05C |
 
 M1-REST-03C (messages), M2-11B, M2-13E et M4-REST-03C (invitations) ne dépendent plus que de 05A ; leurs cas par
@@ -302,12 +303,11 @@ async Task SendMessage_ChannelOverwrites_DecideWhatTheBotMayDo()     // needs M4
   les contrôles d'un bot sur son cache disent la même chose que les routes. Une fonction de calcul, une déclaration par
   liaison ; la règle provisoire et ses traductions dans le seed disparaissent. Un paramètre, deux propriétés et deux
   gestes publics ; aucun type NetCord hérité, aucune dépendance.
-- **Négatif.** Changements visibles par défaut (§ 3) : permissions rendues du bot, un rôle et un ID de plus par guilde ;
-  les tests qui les lisent ou comptent sur l'absence de rôle du bot passent `botPermissions: 0` ou s'adaptent. La
-  position 249 du rôle du bot est un choix du fake, comme la pile des rôles seedés. Sixième paramètre de `Guild`, là
-  où l'ADR 0018 annonçait une classe d'options : le paramètre nommé est gardé (§ 3). La place de la permission de
-  route et plusieurs codes sont des hypothèses. Jusqu'à 05E, la Gateway montre au bot des salons qu'il ne voit pas par
-  REST.
+- **Négatif.** Changements visibles par défaut (§ 3) : permissions rendues du bot, un rôle et un ID de plus par guilde,
+  `USE_EXTERNAL_APPS` dans `@everyone` ; les tests qui les lisent passent `botPermissions: 0` ou s'adaptent, ceux qui
+  citent la valeur d'`@everyone` changent tous. La position 249 du rôle du bot est un choix du fake, comme la pile des
+  rôles seedés. Sixième paramètre de `Guild`, là où l'ADR 0018 annonçait une classe d'options. La place de la permission
+  de route et plusieurs codes sont des hypothèses. Jusqu'à 05E, la Gateway montre au bot des salons qu'il ne voit pas.
 - **ADR antérieures.** À l'acceptation, le « Statut » des amendements 04B, 04D et 04K de l'ADR 0004 reçoit « remplacé
   en partie par l'ADR 0019 » (§ 2 et § 3) ; leur texte ne change pas.
 - **AOT, déterminisme.** Des entiers 64 bits dans des DTO déjà source-generated ; le timeout se lit sur l'horloge de
