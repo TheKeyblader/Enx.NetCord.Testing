@@ -347,8 +347,12 @@ par le message est celle du fake. Le contenu du composant refusé n'est pas lu.
 
 `MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
 document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
-`type` écrit en entier (schémas `*ComponentResponse`), même envoyé en chaîne (`"1"`, que la phase 1 accepte et que NetCord
-ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)) ;
+`type`, `id` et les champs entiers (`IntegerFields` : `style`, `min_values`, `max_values`, `min_length`, `max_length`,
+`spacing`, `accent_color`) écrits en entiers (schémas `*ComponentResponse`), même envoyés en chaîne (`"1"`, que la phase 1
+accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)). Un
+`id` en chaîne compte donc comme déjà présent (`IdOf`), et `TryCoerceIntegerField` lit toutes les écritures que
+`FormValidation.ReadEnumeration` accepte (`" 3 "`, `"+3"`, `"0_3"`, `true`). Un modal reste gardé tel qu'envoyé : ses entiers
+sont normalisés à la soumission (`ModalSubmissions.FromModal`), où `ReadBool` lit de même `"false"` ou `0` pour `required` ;
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
@@ -868,7 +872,7 @@ Aucun ne change une décision.
 | type de callback interdit ⇒ 400 `50035` sur `type` ; autocomplétion : 8 seul | hypothèse | UR-041 |
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
-| `type` d'un composant (message ou modal) écrit en chaîne (`"1"`) accepté, rendu en entier | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
+| `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
@@ -1328,7 +1332,9 @@ octet de trop ou corps de plus de 25 Mio refusés sur le callback, l'entrée inl
 followup, la complétion d'un 5, les deux éditions, pièce conservée comprise ; nom inconnu laissé tel quel),
 `ComponentsUnknownToNetCordTests` (24, 25, 26 à chaque position : callback 4, followup, `@original` ; un test échoue quand
 `ComponentType` de NetCord gagne 24, 25, 26 ou 28) et `ModalComponentTypesTests` (types d'un modal au callback 9, 28 compris,
-modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté).
+modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté), `ComponentIntegerSpellingTests` (entiers
+d'un composant écrits en chaîne : relus en entiers par `GET` et par NetCord, `id` gardé, bornes d'un modal appliquées à la
+soumission).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.
