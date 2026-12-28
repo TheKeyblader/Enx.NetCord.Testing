@@ -2603,7 +2603,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Donner, puis retirer à un membre un rôle au-dessus du bot ; donner un tel rôle à un membre qui l'a déjà.
   6. `PATCH …/roles` `[{"id":"<rôle au-dessus>"}]`, sans `position`.
   7. Bannir `$Haut`, puis `bulk-ban` de `$Haut` avec un compte ordinaire.
-- **Résultat attendu (fake)** : 403 `50013` partout, sauf 6 ⇒ 400 `50013`.
+- **Résultat attendu (fake)** : 403 `50013` partout, sauf 6 ⇒ 400 `50013`, et le `bulk-ban` de 7 ⇒ 200 avec `$Haut` dans `failed_users` (le compte ordinaire est banni).
 - **Si différent** : `CheckMemberUpdateUnderLock`, `UpdateRolePositions`, `FakeDiscordState.Bans.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
