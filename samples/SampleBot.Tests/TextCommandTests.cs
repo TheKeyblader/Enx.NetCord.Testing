@@ -148,7 +148,7 @@ public sealed class TextCommandTests
         // The bot is already connected. A message does not say what a role grants: NetCord reads that in the guild it
         // caches, which GUILD_ROLE_UPDATE keeps up to date. The bot receives that event before the next message, so the
         // test needs no other wait than WaitForCommandAsync.
-        harness.Guild.SetRolePermissions(harness.ModeratorRole, default);
+        harness.Guild.SetRolePermissions(harness.ModeratorRole, permissions: default);
         var refused = await harness.Bot.WaitForCommandAsync(harness.SendMessage(harness.Moderator, "!say Free cake!"), Ct);
 
         refused.ShouldHaveFailed<MissingPermissionsResult>();
