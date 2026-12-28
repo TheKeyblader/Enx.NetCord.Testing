@@ -261,7 +261,7 @@ public sealed class GestureDependencyTests
             GatewayFixture.Plan(s =>
             {
                 s.Step("1", "create").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").Capture("id", out var id);
-                s.Step("2", "wait").Wait(TimeSpan.FromSeconds(1), "why").Needs(id);
+                s.Step("2", "gesture").Human($"do it", HumanCompletion.Enter()).Needs(id);
             })
         );
 

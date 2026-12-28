@@ -486,6 +486,14 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Cost.Destructive` dit qu'elle est ajoutée. La garde lit à part de toute capture dont la suite a besoin :
   une précondition qui lit la capture d'une étape non choisie est écartée, et `plan` l'écrit
   (« left out: … »).
+- **Retirer une permission au bot** (permissions, hiérarchie) : jamais de son rôle par le bot. Permission d'un salon : des
+  salons temporaires la refusent par overwrite à un rôle temporaire que le bot se donne, et dont le retrait s'exécute
+  **avant toute suppression de salon ou de webhook**. Permission de la guilde : un geste humain qui la retire puis la rend,
+  chaque étape tenant à une lecture des rôles (`Needs`). Jamais de `DELETE` du rôle géré du bot. Détail : `probe.md`,
+  « Permissions et fonctionnalités de guilde ».
+- **Un `match` doit démontrer l'hypothèse** : quand un autre état donne la même réponse (un refus faute d'une permission non
+  rendue, un 204 sur un compte déjà membre, un 200 qui ignore le champ), l'étape tient à un témoin (`CaptureIfMatched` puis
+  `Needs`, ou précondition) ou juge la valeur rendue, avec une alternative nommée.
 - **Sélection `--steps` et quotas** : `plan --steps` et `run` ajoutent d'eux-mêmes les préconditions, le
   `Connect` des clients lus et la lecture `GET` d'un `Needs` (« added: … », comptés dans les coûts) ;
   `Precondition("7")` restreint l'ajout aux sélections qui nomment ces étapes. `.OnRequest()` sort une

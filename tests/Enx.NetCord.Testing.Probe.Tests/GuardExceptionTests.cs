@@ -950,6 +950,7 @@ public sealed partial class GuardExceptionTests
             new("Guilds:G3", (ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) + (1UL << 22)).ToString(CultureInfo.InvariantCulture)),
             new("Guilds:G4", "100000000000000004"),
             new("Guilds:G5", "100000000000000005"),
+            new("Guilds:G6", "100000000000000006"),
             new("Channels:Media", "500000000000000009"),
             new("Channels:Join", "500000000000000010"),
             new("Stickers:G2Sticker", "600000000000000020"),
