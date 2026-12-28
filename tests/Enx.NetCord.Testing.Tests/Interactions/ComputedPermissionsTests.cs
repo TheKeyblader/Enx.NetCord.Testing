@@ -79,6 +79,30 @@ public sealed class ComputedPermissionsTests
 
     [Fact]
     [Parity("field:app_permissions")]
+    [Parity("field:member")]
+    [Parity("field:resolved")]
+    public async Task ExecuteAsync_ChannelWithOverwrites_RendersWhatTheyLeaveToEachOne()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        guild.SetRolePermissions(guild.Id, Everyone);
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages);
+        general.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.SendMessages | Permissions.AddReactions);
+        general.SetPermissionOverwrite(bob, allow: Permissions.ManageMessages);
+
+        var slash = await RunAsync(discord.Interactions.SlashCommand("ping", alice, general.Id).WithUser("target", bob));
+
+        var read = Permissions.ViewChannel | Permissions.ReadMessageHistory;
+        Assert.Equal(Everyone | Permissions.AddReactions, slash.AppPermissions);
+        Assert.Equal(read, ((GuildInteractionUser)slash.User).Permissions);
+        Assert.Equal(read | Permissions.ManageMessages, ((GuildInteractionUser)slash.Data.ResolvedData!.Users![bob]).Permissions);
+    }
+
+    [Fact]
+    [Parity("field:app_permissions")]
     public async Task ExecuteAsync_BotWithoutPermissions_RendersTheEveryonePermissionsWithNoImplicitRule()
     {
         await using var discord = FakeDiscord.Create();

@@ -116,6 +116,39 @@ public sealed class MemberPermissionTests
         await Missing(() => Modify(r, alice, o => o.ChannelId = second.Id)); // MOVE_MEMBERS without CONNECT (hypothesis, UR-201)
     }
 
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    public async Task ModifyGuildUserAsync_MuteAndDeafen_AreJudgedInTheVoiceChannelOfTheMember()
+    {
+        await using var r = Ranks.Create(Permissions.MuteUsers);
+        var alice = r.Member("alice");
+        var voice = r.Guild.VoiceChannel("voice");
+        voice.Join(alice);
+        voice.SetPermissionOverwrite(r.Bot, allow: Permissions.DeafenUsers, deny: Permissions.MuteUsers);
+
+        // The overwrites of the channel the member is in count, both ways (hypothesis).
+        await Missing(() => Modify(r, alice, o => o.Muted = true));
+        await Modify(r, alice, o => o.Deafened = true);
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    public async Task ModifyGuildUserAsync_Move_IsJudgedInTheChannelOfArrivalOnly()
+    {
+        await using var r = Ranks.Create(Permissions.MoveUsers | Permissions.Connect);
+        var alice = r.Member("alice");
+        var first = r.Guild.VoiceChannel("first");
+        var second = r.Guild.VoiceChannel("second");
+        var third = r.Guild.VoiceChannel("third");
+        first.Join(alice);
+        first.SetPermissionOverwrite(r.Bot, deny: Permissions.MoveUsers);
+        third.SetPermissionOverwrite(r.Bot, deny: Permissions.Connect);
+
+        // Hypothesis: the channel the member leaves is not judged, the one they join is.
+        await Missing(() => Modify(r, alice, o => o.ChannelId = third.Id));
+        await Modify(r, alice, o => o.ChannelId = second.Id);
+    }
+
     [Theory]
     [InlineData("higher")]
     [InlineData("equal")]
