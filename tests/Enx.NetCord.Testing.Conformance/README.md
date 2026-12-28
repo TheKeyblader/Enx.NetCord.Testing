@@ -11,7 +11,7 @@ produced is validated against the **Discord OpenAPI spec** pinned in `docs/parit
 | `Contract/openapi-contract.json` | Checked-in extract of the pinned spec: 2xx response schemas of **every** operation + the `$ref` closure + the error envelopes (`ErrorResponse`, and `RatelimitedResponse` for 429). Embedded in the assembly; CI needs no checkout of `discord-api-spec`. |
 | `Contract/extract-openapi-contract.py` | Generates the extract (offline, reproducible; the spec SHA is in the extract's `source` object). |
 | `Contract/JsonSchemaValidator.cs` | Small **strict** validator for the subset of JSON Schema the spec uses (undeclared properties are rejected). It **throws** on an unsupported keyword. |
-| `Contract/ContractExceptions.cs` + `ContractException.cs` | The single list of justified undeclared properties (empty today) and its static audit. |
+| `Contract/ContractExceptions.cs` + `ContractException.cs` | The single list of justified undeclared properties and enumeration values, and its static audit. |
 | `Contract/ContractAssert.cs` | `ContractAssert.Conforms(discord, "METHOD /template"…)`. |
 | `Contract/ContractInfrastructureTests.cs` | Guards: pinned commit, inventory ↔ extract in sync, supported keywords, one scenario per implemented operation, validator oracle. |
 | `Contract/StrictContractTests.cs` | Strict mode: `$ref`, `allOf`, `oneOf`/`anyOf`, nested, arrays, `additionalProperties`, exceptions. |
@@ -70,14 +70,20 @@ When the fake sends an undeclared property, decide:
   `Property`, `Justification`, `Reference` (`developers/…mdx:line` of `discord-api-docs`), `Operation` (the route whose
   success response carries it) and `Task` (roadmap task or `UR-NNN`). Never register an exception to silence a bug.
 
+**Enumeration values.** The same rule applies to a value an enumeration does not list (a component with `enum`, or with
+`oneOf`/`anyOf` branches that are all `const`, the usual form in this spec). The entry has `Property: null` and
+`EnumValue: <integer>`, and `Schema` names the enumeration itself (`MessageReferenceType`), not the object holding it. It
+accepts that one value of that one component, wherever it is referenced; `type` and `format` still apply, and every other
+unlisted value stays rejected. Inline enumerations and string values are not covered.
+
 `ContractExceptionsTests` keeps the list honest: it fails for a malformed entry, for a property the spec now declares or
-accepts through `additionalProperties` (after a `/parity/sync`), and for an **unused** exception. Dead rule: an exception is
-judged only if at least one validated **success** response of its `Operation` contained an object evaluated against its
+accepts through `additionalProperties`, for a value the spec now lists or a schema that is not (or no longer) an
+enumeration (after a `/parity/sync`), and for an **unused** exception. Dead rule: an exception is judged only if at least
+one validated **success** response of its `Operation` contained a value (object, number or string) evaluated against its
 `Schema` (counted per (operation, schema) pair while validating); if that happened and no response needed the exception, it
 is dead. A filtered run that never reached the pair judges nothing. The collection runs after all the others
 (`ExceptionsLastCollectionOrderer`, also in sequential runs), so every scenario has recorded its use first.
 An empty schema `{}` (annotations only) is the `true` schema and accepts any value; `{"type":"object","properties":{}}` stays closed.
-The list is empty today: no response of the fake carries an undeclared property.
 
 ## Limits
 

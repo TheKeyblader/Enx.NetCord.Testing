@@ -23,6 +23,11 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 /// <c>oneOf</c>/<c>anyOf</c> branch <i>that validates</i>; <c>additionalProperties</c> (<see langword="true"/> or a schema) declares all the others.
 /// The only way to accept a property the spec does not declare is a justified entry of <see cref="ContractException"/>.
 /// </para>
+/// <para>
+/// Such an entry is also the only way to accept a value an <b>enumeration</b> does not list: a component schema with <c>enum</c>, or with
+/// <c>oneOf</c>/<c>anyOf</c> branches that are all <c>const</c> (the form of the Discord spec). The exception accepts that one value on
+/// that one component; its <c>type</c> and <c>format</c> still apply.
+/// </para>
 /// </remarks>
 internal sealed class JsonSchemaValidator(
     IReadOnlyDictionary<string, JsonElement> schemas,
@@ -90,7 +95,7 @@ internal sealed class JsonSchemaValidator(
     /// <returns>The violations, as <c>$.path: message</c>; empty when the instance conforms.</returns>
     public IReadOnlyList<string> Validate(JsonElement instance, JsonElement schema) => Validate(instance, schema, null);
 
-    /// <summary>Validates an instance against a schema node, recording which component schemas its objects were evaluated against.</summary>
+    /// <summary>Validates an instance against a schema node, recording which component schemas its values were evaluated against.</summary>
     /// <param name="instance">The JSON instance.</param>
     /// <param name="schema">The schema (inline or a <c>$ref</c>).</param>
     /// <param name="operation">The <c>METHOD /template</c> key of the success response being validated, or <see langword="null"/>.</param>
@@ -131,21 +136,34 @@ internal sealed class JsonSchemaValidator(
     }
 
     /// <summary>
-    /// Returns whether a validated success response of an operation contained an object evaluated against a component schema
-    /// (directly, through <c>$ref</c>, <c>allOf</c> or a branch): the only situation where an exception on that schema could have been needed.
+    /// Returns whether a validated success response of an operation contained an object, number or string evaluated against a component
+    /// schema (directly, through <c>$ref</c>, <c>allOf</c> or a branch): the only situation where an exception on that schema could have
+    /// been needed.
     /// </summary>
     /// <param name="operation">The <c>METHOD /template</c> key.</param>
     /// <param name="schemaName">The component schema name.</param>
-    /// <returns><see langword="true"/> when such an object was evaluated.</returns>
+    /// <returns><see langword="true"/> when such a value was evaluated.</returns>
     public bool WasEvaluated(string operation, string schemaName) => _evaluated.ContainsKey((operation, schemaName));
 
-    /// <summary>Gets the exceptions that accepted at least one undeclared property since this validator was created.</summary>
+    /// <summary>Gets the exceptions that accepted at least one undeclared property or value since this validator was created.</summary>
     public IReadOnlyCollection<ContractException> UsedExceptions => [.. _hits.Keys];
 
     /// <summary>Returns whether the extract has a component schema.</summary>
     /// <param name="schemaName">The component schema name.</param>
     /// <returns><see langword="true"/> when the schema exists.</returns>
     public bool HasSchema(string schemaName) => schemas.ContainsKey(schemaName);
+
+    /// <summary>Returns whether a component schema is an enumeration: <c>enum</c>, or <c>oneOf</c>/<c>anyOf</c> branches that are all <c>const</c>.</summary>
+    /// <param name="schemaName">The component schema name.</param>
+    /// <returns><see langword="true"/> when the schema lists the values it accepts.</returns>
+    public bool IsEnumeration(string schemaName) => EnumerationValues(Resolve(SchemaPrefix + schemaName)) is not null;
+
+    /// <summary>Returns whether an enumeration of the spec lists an integer value.</summary>
+    /// <param name="schemaName">The component schema name.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the schema is an enumeration that lists the value.</returns>
+    public bool DeclaresValue(string schemaName, long value) =>
+        EnumerationValues(Resolve(SchemaPrefix + schemaName)) is { } values && values.Any(v => IsValue(v, value));
 
     /// <summary>Returns whether the spec itself declares a property on a component schema, directly or through <c>$ref</c>, <c>allOf</c>, <c>oneOf</c> or <c>anyOf</c>.</summary>
     /// <param name="schemaName">The component schema name.</param>
@@ -322,6 +340,61 @@ internal sealed class JsonSchemaValidator(
     private static bool SameJson(JsonElement a, JsonElement b) =>
         JsonNode.DeepEquals(JsonNode.Parse(a.GetRawText()), JsonNode.Parse(b.GetRawText()));
 
+    private static bool IsValue(JsonElement instance, long value) =>
+        instance.ValueKind == JsonValueKind.Number && instance.TryGetDecimal(out var number) && number == value;
+
+    /// <summary>The values an enumeration schema lists, or <see langword="null"/> when the schema is not an enumeration.</summary>
+    private static List<JsonElement>? EnumerationValues(JsonElement schema)
+    {
+        if (schema.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (schema.TryGetProperty("enum", out var values))
+        {
+            return [.. values.EnumerateArray()];
+        }
+
+        return ConstBranches(schema, "oneOf") ?? ConstBranches(schema, "anyOf");
+    }
+
+    private static List<JsonElement>? ConstBranches(JsonElement schema, string combinator)
+    {
+        if (!schema.TryGetProperty(combinator, out var branches) || branches.GetArrayLength() == 0)
+        {
+            return null;
+        }
+
+        var values = new List<JsonElement>();
+        foreach (var branch in branches.EnumerateArray())
+        {
+            if (branch.ValueKind != JsonValueKind.Object || !branch.TryGetProperty("const", out var constant))
+            {
+                return null;
+            }
+
+            values.Add(constant);
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Returns whether a registered exception accepts a value the enumeration of a component does not list, and records its use.
+    /// </summary>
+    private bool AcceptsUnlistedValue(JsonElement instance, JsonElement schema, string component)
+    {
+        var exception = _exceptions.FirstOrDefault(e => e.Schema == component && e.EnumValue is { } value && IsValue(instance, value));
+        if (exception is null || EnumerationValues(schema) is not { } listed || listed.Any(v => SameJson(v, instance)))
+        {
+            return false; // A listed value needs no exception: it must stay dead when the spec declares it.
+        }
+
+        _hits.AddOrUpdate(exception, 1, static (_, n) => n + 1);
+        return true;
+    }
+
     private JsonElement Resolve(string reference)
     {
         if (!reference.StartsWith(SchemaPrefix, StringComparison.Ordinal))
@@ -362,12 +435,11 @@ internal sealed class JsonSchemaValidator(
             evaluation.Open = true; // {} / annotations only / true, as the schema of the node itself: any value, so any property.
         }
 
-        if (instance.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        if (_currentOperation is { } operation)
+        // Objects for the property exceptions, numbers and strings for the enumeration ones; null and arrays can need neither.
+        if (
+            _currentOperation is { } operation
+            && instance.ValueKind is JsonValueKind.Object or JsonValueKind.Number or JsonValueKind.String
+        )
         {
             foreach (var name in evaluation.Schemas)
             {
@@ -375,7 +447,7 @@ internal sealed class JsonSchemaValidator(
             }
         }
 
-        if (!evaluation.Open)
+        if (instance.ValueKind == JsonValueKind.Object && !evaluation.Open)
         {
             ReportUndeclared(instance, path, errors, evaluation);
         }
@@ -437,7 +509,15 @@ internal sealed class JsonSchemaValidator(
         }
     }
 
-    private void Evaluate(JsonElement instance, JsonElement schema, string path, List<string> errors, Evaluation evaluation)
+    // component is set when the schema is the root of a component reached through a $ref: the scope of an enumeration exception.
+    private void Evaluate(
+        JsonElement instance,
+        JsonElement schema,
+        string path,
+        List<string> errors,
+        Evaluation evaluation,
+        string? component = null
+    )
     {
         if (schema.ValueKind == JsonValueKind.True)
         {
@@ -461,8 +541,9 @@ internal sealed class JsonSchemaValidator(
         if (schema.TryGetProperty("$ref", out var reference))
         {
             var target = reference.GetString()!;
-            evaluation.Schemas.Add(target[SchemaPrefix.Length..]);
-            Evaluate(instance, Resolve(target), path, errors, evaluation);
+            var name = target[SchemaPrefix.Length..];
+            evaluation.Schemas.Add(name);
+            Evaluate(instance, Resolve(target), path, errors, evaluation, name);
         }
 
         if (schema.TryGetProperty("type", out var type) && !CheckType(instance, type, path, errors))
@@ -470,8 +551,12 @@ internal sealed class JsonSchemaValidator(
             return; // The other keywords are meaningless on a value of the wrong type.
         }
 
-        CheckValue(instance, schema, path, errors);
-        CheckCombinators(instance, schema, path, errors, evaluation);
+        // An excepted value skips only the list of values: the type above and the format below still apply.
+        if (component is null || !AcceptsUnlistedValue(instance, schema, component))
+        {
+            CheckValue(instance, schema, path, errors);
+            CheckCombinators(instance, schema, path, errors, evaluation);
+        }
 
         switch (instance.ValueKind)
         {
