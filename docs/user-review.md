@@ -2760,6 +2760,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : « Permissions de mention » et « Gateway (05E) » de [`state.md`](technical/state.md).
 - **Réponse** : _(à remplir)_
 
+### UR-213 — Permissions des messages : refus selon le contenu (`test-manuel`, complète UR-210)
+
+- **Statut** : Ouvert (scénario de sonde à joindre à MP-PERM-01)
+- **Origine** : M1-REST-03C (`c1de33b`) ; hypothèses HM5 à HM9 de [`rest-validation.md`](technical/rest-validation.md), « Permissions des messages »
+- **Concerne** : routes `/channels/{channel_id}/messages` ; `50013` ; `MessagePermissionTests`
+- **Procédure**, avec un bot sans `ADMINISTRATOR`, la permission visée étant refusée par un overwrite du salon :
+  1. Envoyer un embed (sans `EMBED_LINKS`), un fichier (sans `ATTACH_FILES`), un sondage (sans `SEND_POLLS`), un message vocal (sans `SEND_VOICE_MESSAGES`).
+  2. Envoyer avec `tts: true` sans `SEND_TTS_MESSAGES`.
+  3. Sans `SEND_MESSAGES`, modifier le texte d'un message du bot ; puis, sans `EMBED_LINKS`, y ajouter un embed.
+  4. `PATCH` du message d'un autre avec `{}`, sans `MANAGE_MESSAGES`.
+  5. Sans `READ_MESSAGE_HISTORY`, répondre à un message, puis en transférer un depuis ce salon.
+  6. Guilde neuve : relever si `@everyone` a `SEND_POLLS` et `SEND_VOICE_MESSAGES` par défaut.
+- **Résultat attendu (fake)** : 1 ⇒ 403 `50013` à chaque fois ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ 403 `50013`, puis 200 ; 6 ⇒ absents dans le fake, à comparer.
+- **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
+- **Réponse** : _(à remplir)_
+
 ### UR-211 — Permissions qu'exige toute commande : `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` (`test-manuel`)
 
 - **Statut** : Ouvert
