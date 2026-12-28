@@ -49,23 +49,17 @@ public sealed class UserInstallInteractionTests
         public ValueTask DisposeAsync() => Discord.DisposeAsync();
     }
 
-    private static async Task<Fixture> SeedAsync()
+    private static Fixture Seed()
     {
         var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var bob = discord.Seed.User("bob");
-        using var rest = discord.CreateRestClient();
         var home = discord.Seed.Guild("Home", ownerId: bob);
         var elsewhere = discord.Seed.Guild("Elsewhere", ownerId: bob);
         foreach (var guild in new[] { home, elsewhere })
         {
             guild.Member(alice);
-            await rest.ModifyGuildRoleAsync(
-                guild.Id,
-                guild.Id,
-                role => role.Permissions = (Permissions)InvokerPermissions,
-                cancellationToken: Ct
-            );
+            guild.SetRolePermissions(guild.Id, (Permissions)InvokerPermissions);
         }
 
         elsewhere.RemoveMember(discord.ApplicationId);
@@ -216,7 +210,7 @@ public sealed class UserInstallInteractionTests
         ulong appPermissions
     )
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         SlashCommandRequest Request()
         {
             var request = f.Discord.Interactions.SlashCommand("game", f.Alice, f.Channel(place));
@@ -258,7 +252,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:channel")]
     public async Task Materialize_GuildWithoutTheBot_WritesTheGuildFieldsAndTheMember()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
 
         var payload = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel).WithUserInstall());
 
@@ -289,7 +283,7 @@ public sealed class UserInstallInteractionTests
     [Parity("interaction:5")]
     public async Task Materialize_ChannelChosenInAGuildWithoutTheBot_HasNoAppPermissions()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var interactions = f.Discord.Interactions;
         var panel = await interactions
             .SlashCommand("panel", f.Alice, f.ElsewhereChannel)
@@ -328,10 +322,9 @@ public sealed class UserInstallInteractionTests
     public async Task Materialize_UserInstallOnlyCommandInAGuildOfTheBot_PartialChannelsHaveTheBotsPermissions()
     {
         // The root follows the installations, a partial channel the bot user: the literal reading of channel.mdx (hypothesis, UR-135).
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         using var rest = f.Discord.CreateRestClient();
-        var badge = f.Home.Role("bot");
-        await rest.ModifyGuildRoleAsync(f.Home.Id, badge, role => role.Permissions = Permissions.ManageMessages, cancellationToken: Ct);
+        var badge = f.Home.Role("bot", options: new() { Permissions = Permissions.ManageMessages });
         f.Home.SetMemberRoles(f.Discord.ApplicationId, [badge]);
         await rest.CreateGlobalApplicationCommandAsync(
             f.Discord.ApplicationId,
@@ -363,7 +356,7 @@ public sealed class UserInstallInteractionTests
     [Parity("option:7")]
     public async Task ExecuteAsync_GroupDM_SendsTheUserAndThePartialGroupChannel()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         SlashCommandRequest Request() =>
             f.Discord.Interactions.SlashCommand("game", f.Alice, f.Group).WithChannel("where", f.Group).WithUserInstall();
 
@@ -405,7 +398,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:authorizing_integration_owners")]
     public async Task WithUserInstall_OtherRequests_AreAuthorizedByTheUserInAGuildWithoutTheBot()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         using var rest = f.Discord.CreateRestClient();
         f.Elsewhere.Member(f.Discord.ApplicationId);
         var target = await rest.SendMessageAsync(f.ElsewhereChannel, "hello", cancellationToken: Ct);
@@ -444,7 +437,7 @@ public sealed class UserInstallInteractionTests
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_PlaceWithoutInstallation_IsRefusedAndSaysHowToFixTheRequest()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
 
         var guild = await RefusedAsync(f.Discord.Interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel));
         var group = await RefusedAsync(f.Discord.Interactions.SlashCommand("game", f.Alice, f.Group));
@@ -466,7 +459,7 @@ public sealed class UserInstallInteractionTests
     [Parity("interaction:5")]
     public async Task WithUserInstall_ComponentOrDisplayedModal_ThrowsAtTheCall()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "home", userInstall: false);
         var opened = await OpenModalAsync(f, "home", userInstall: false);
 
@@ -495,7 +488,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:app_permissions")]
     public async Task Button_ClickedByAnotherUserOnAUserInstalledResponse_KeepsTheOwnersAndTheClickersPermissions()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true);
 
         var clicked = await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id));
@@ -516,7 +509,7 @@ public sealed class UserInstallInteractionTests
     [InlineData("dm", 1)]
     public async Task Button_InAPrivateChannel_KeepsTheOwnersOfItsMessage(string place, int context)
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, place, userInstall: true);
 
         var clicked = await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Alice, panel.Response!.Id));
@@ -530,7 +523,7 @@ public sealed class UserInstallInteractionTests
     [Parity("rule:ephemeral")]
     public async Task Button_OnAnEphemeralUserInstalledResponse_IsStillReservedToItsUser()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true, MessageFlags.Ephemeral);
 
         AssertOwners(
@@ -550,7 +543,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:authorizing_integration_owners")]
     public async Task Button_OnAMessageNoInteractionCreated_HasTheGuildInstallationOfItsChannel()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         using var rest = f.Discord.CreateRestClient();
         var properties = new MessageProperties
         {
@@ -574,7 +567,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:authorizing_integration_owners")]
     public async Task ModalSubmit_DisplayedInAGuildWithoutTheBot_IsAuthorizedLikeItsOpener()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var opened = await OpenModalAsync(f, "elsewhere", userInstall: true);
 
         var submitted = await ReceiveAsync<ModalInteraction>(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice"));
@@ -593,7 +586,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:app_permissions")]
     public async Task Button_AfterTheBotLeftTheGuild_KeepsTheUserInstallationAlone()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "home", userInstall: true);
         AssertOwners(
             await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)),
@@ -621,7 +614,7 @@ public sealed class UserInstallInteractionTests
     [Parity("interaction:3/button")]
     public async Task Button_GuildInstalledMessageAfterTheBotLeft_IsRefused()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "home", userInstall: false);
         f.Home.RemoveMember(f.Discord.ApplicationId);
 
@@ -638,7 +631,7 @@ public sealed class UserInstallInteractionTests
     public async Task Button_BotJoinsAfterAUserInstalledResponse_DoesNotGainTheGuildKey()
     {
         // Hypothesis, to confirm (UR-125).
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true);
         f.Elsewhere.Member(f.Discord.ApplicationId);
 
@@ -654,7 +647,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:authorizing_integration_owners")]
     public async Task ModalSubmit_AfterTheBotLeftTheGuild_KeepsTheUserInstallationAlone()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var opened = await OpenModalAsync(f, "home", userInstall: true);
         f.Home.RemoveMember(f.Discord.ApplicationId);
 
@@ -668,7 +661,7 @@ public sealed class UserInstallInteractionTests
     [Parity("interaction:5")]
     public async Task ModalSubmit_GuildInstalledOpenerAfterTheBotLeft_IsRefused()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var opened = await OpenModalAsync(f, "home", userInstall: false);
         f.Home.RemoveMember(f.Discord.ApplicationId);
 
@@ -684,7 +677,7 @@ public sealed class UserInstallInteractionTests
     [Parity("rule:ephemeral")]
     public async Task EphemeralResponse_InAGroupDMTheBotLeaves_IsRemovedWithTheGroup()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         using var rest = f.Discord.CreateRestClient();
         var secret = await PanelAsync(f, f.Alice, "group", userInstall: true, MessageFlags.Ephemeral);
         var elsewhere = await PanelAsync(f, f.Alice, "dm", userInstall: true, MessageFlags.Ephemeral);
@@ -702,7 +695,7 @@ public sealed class UserInstallInteractionTests
     [Parity("field:authorizing_integration_owners")]
     public async Task Response_MessageOfAnInteraction_KeepsTheOwnersOfItsInteractionAndOfTheModalOpener()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true);
         var opened = await OpenModalAsync(f, "home", userInstall: true);
         f.Home.RemoveMember(f.Discord.ApplicationId);
@@ -741,7 +734,7 @@ public sealed class UserInstallInteractionTests
         bool userKey
     )
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         using var rest = f.Discord.CreateRestClient();
         using var client = f.Discord.CreateGatewayClient(
             new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages }
@@ -788,7 +781,7 @@ public sealed class UserInstallInteractionTests
     [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/@original")]
     public async Task MessageOfAnInteraction_InAGuildWithoutTheBot_ShowsTheUserInstallationThroughTheToken()
     {
-        await using var f = await SeedAsync();
+        await using var f = Seed();
         RestMessage? original = null;
 
         await f

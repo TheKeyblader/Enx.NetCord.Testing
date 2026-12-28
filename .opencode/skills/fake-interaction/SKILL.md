@@ -121,8 +121,9 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
 - **Piège de test** : pour une guilde installée sans le bot qui en a eu un, retirer le bot **puis** appeler
   `guild.InstallApplication()` : le départ du bot met fin à l'installation.
 - **Piège de test** : `@everyone` a par défaut les quatre bits de `ResponsePermissions` ; pour savoir de qui
-  dérive `app_permissions`, réduire ce rôle par `ModifyGuildRoleAsync(guild.Id, guild.Id, …)` **avant** de
-  retirer le bot (`UserInstallInteractionTests.SeedAsync`). Une commande enregistrée sans `IntegrationTypes`
+  dérive `app_permissions`, réduire ce rôle par `guild.SetRolePermissions(guild.Id, …)`, bot membre ou non
+  (`UserInstallInteractionTests.Seed`) ; un rôle propre au bot reçoit ses permissions à sa création
+  (`SeededRoleOptions`). Jamais par le REST du bot : c'est du décor. Une commande enregistrée sans `IntegrationTypes`
   vaut `[0]` : invisible dans une guilde où l'application n'est pas installée.
 
 ## 3. Exécution et capture (`Interactions/`)
