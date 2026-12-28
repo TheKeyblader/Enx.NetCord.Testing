@@ -177,7 +177,7 @@ public sealed class ExecuteWebhookTests
 
     [Fact]
     [Parity(ExecuteRoute)]
-    [Parity("MESSAGE_CONTENT")]
+    [Parity("message-content")]
     // That the messages of a webhook of the application are its own for MESSAGE_CONTENT is a hypothesis.
     public async Task ExecuteAsync_WithoutTheMessageContentIntent_TheApplicationStillReadsItsWebhookMessages()
     {
@@ -238,6 +238,28 @@ public sealed class ExecuteWebhookTests
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         Assert.Single(FieldErrors(exception, field));
         Assert.Empty(await rest.GetMessagesAsync(channelId).ToListAsync(Ct));
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("50035")]
+    public async Task ExecuteWebhook_PollThatIsNoObject_ReportsItOnce()
+    {
+        var (discord, rest, _, _, webhook) = await SetupAsync();
+        await using var _ = discord;
+        using var __ = rest;
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"content":"x","poll":"nope"}"""),
+                $"/webhooks/{webhook.Id}/{webhook.Token}",
+                cancellationToken: Ct
+            )
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "poll")).Code);
     }
 
     [Fact]

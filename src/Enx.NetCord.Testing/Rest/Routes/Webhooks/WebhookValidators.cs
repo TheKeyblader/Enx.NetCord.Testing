@@ -92,11 +92,12 @@ internal static class WebhookValidators
         using (document)
         {
             var root = document.RootElement;
-            var message = ReadMessage(root, files, creating: true, errors);
+            var isApplication = request.State.IsApplicationWebhook(route.WebhookId);
+            var message = ReadMessage(root, files, creating: true, errors, pollReadByExecution: !isApplication);
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
 
             ExecuteWebhookInput? incoming = null;
-            if (request.State.IsApplicationWebhook(route.WebhookId))
+            if (isApplication)
             {
                 // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds,
                 // so that a value Discord ignores is not refused (ADR 0007, § 5: ignore rather than refuse).
@@ -177,12 +178,14 @@ internal static class WebhookValidators
         return new WebhookRoute(webhookId, request.RouteParameters["webhook_token"], messageId);
     }
 
-    // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags.
+    // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags. An incoming webhook execution
+    // reads and judges its poll itself (WebhookResourceValidators.ReadExecution): only its presence matters here then.
     private static InteractionWebhookMessageInput ReadMessage(
         JsonElement root,
         IReadOnlyDictionary<int, MultipartPart> files,
         bool creating,
-        FormErrors errors
+        FormErrors errors,
+        bool pollReadByExecution = false
     )
     {
         var content = MessageFormReaders.ReadContent(root, errors, out var changeContent);
@@ -207,7 +210,9 @@ internal static class WebhookValidators
             hasOtherParts = components.GetArrayLength() > 0;
         }
 
-        var hasPoll = FormValidation.TryReadObject(root, "poll", errors, out _);
+        var hasPoll = pollReadByExecution
+            ? root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object
+            : FormValidation.TryReadObject(root, "poll", errors, out _);
         if (hasPoll)
         {
             hasOtherParts = true;

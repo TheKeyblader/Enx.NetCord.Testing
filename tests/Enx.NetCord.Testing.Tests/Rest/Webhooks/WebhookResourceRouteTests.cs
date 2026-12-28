@@ -312,6 +312,123 @@ public sealed class WebhookResourceRouteTests
     }
 
     [Fact]
+    [Parity(ModifyRoute)]
+    public async Task ModifyWebhook_NullChannelId_KeepsTheChannel()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+
+        // NetCord omits a null channel_id: the body is written by hand.
+        await rest.SendRequestAsync(
+            HttpMethod.Patch,
+            Json("""{"name":"renamed","channel_id":null}"""),
+            $"/webhooks/{webhook.Id}",
+            cancellationToken: Ct
+        );
+
+        var read = await rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct);
+        Assert.Equal(("renamed", general.Id), (read.Name, read.ChannelId));
+    }
+
+    [Fact]
+    [Parity(ModifyRoute)]
+    [Parity("30007")]
+    public async Task ModifyWebhookAsync_MoveToAChannelThatHas15Webhooks_Returns30007AndKeepsTheChannel()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var full = guild.TextChannel("full");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        for (var i = 0; i < 15; i++)
+        {
+            await rest.CreateWebhookAsync(full.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        }
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyWebhookAsync(webhook.Id, o => o.ChannelId = full.Id, cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 30007);
+        Assert.Equal(general.Id, (await rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct)).ChannelId);
+    }
+
+    [Fact]
+    [Parity(GuildListRoute)]
+    [Parity(GetRoute)]
+    [Parity(ModifyRoute)]
+    [Parity(DeleteRoute)]
+    [Parity("50001")]
+    public async Task BotRoutes_AfterTheBotLeftTheGuild_Return50001AndKeepTheWebhook()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+
+        Func<Task>[] calls =
+        [
+            () => rest.GetGuildWebhooksAsync(guild.Id, cancellationToken: Ct),
+            () => rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct),
+            () => rest.ModifyWebhookAsync(webhook.Id, o => o.Name = "x", cancellationToken: Ct),
+            () => rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct),
+        ];
+
+        foreach (var call in calls)
+        {
+            AssertError(await Assert.ThrowsAsync<RestException>(call), HttpStatusCode.Forbidden, 50001);
+        }
+
+        Assert.Equal("hook", (await rest.GetWebhookWithTokenAsync(webhook.Id, webhook.Token, cancellationToken: Ct)).Name);
+    }
+
+    [Fact]
+    [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
+    [Parity(GetByTokenRoute)]
+    [Parity(ModifyByTokenRoute)]
+    [Parity(DeleteByTokenRoute)]
+    [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    [Parity("PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    [Parity("DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    public async Task TokenRoutes_AnonymousCallerAfterTheBotLeft_StillWork()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var anonymous = discord.CreateAnonymousRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+
+        var sent = await anonymous.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "still here" },
+            wait: true,
+            cancellationToken: Ct
+        );
+        var read = await anonymous.GetWebhookMessageAsync(webhook.Id, webhook.Token, sent!.Id, cancellationToken: Ct);
+        var edited = await anonymous.ModifyWebhookMessageAsync(
+            webhook.Id,
+            webhook.Token,
+            sent.Id,
+            o => o.Content = "edited",
+            cancellationToken: Ct
+        );
+        await anonymous.DeleteWebhookMessageAsync(webhook.Id, webhook.Token, sent.Id, cancellationToken: Ct);
+        await anonymous.GetWebhookWithTokenAsync(webhook.Id, webhook.Token, cancellationToken: Ct);
+        await anonymous.ModifyWebhookWithTokenAsync(webhook.Id, webhook.Token, o => o.Name = "renamed", cancellationToken: Ct);
+        await anonymous.DeleteWebhookWithTokenAsync(webhook.Id, webhook.Token, cancellationToken: Ct);
+
+        Assert.Equal(("still here", "edited"), (read.Content, edited.Content));
+    }
+
+    [Fact]
     [Parity(DeleteRoute)]
     public async Task DeleteWebhookAsync_Webhook_IsGoneAndPublishes()
     {

@@ -166,7 +166,7 @@ internal sealed partial class FakeDiscordState
             var attachments = AllocateAttachments(input.Attachments, now);
 
             var type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type;
-            // A webhook is no user: a reply to its message pings nobody (hypothesis, UR to assign, M4-REST-02).
+            // A webhook is no user: a reply to its message pings nobody (hypothesis, UR-187).
             var repliedAuthorId = type == ReplyMessageType && referenced?.Webhook is null ? referenced?.AuthorId : null;
             var message = new MessageEntity(id, channel.Id, author.Id, NextOrdinal())
             {

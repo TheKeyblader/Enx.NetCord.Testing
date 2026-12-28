@@ -164,7 +164,8 @@ internal static class WebhookResourceValidators
             var name = root.TryGetProperty("name", out _) ? ReadName(root, "name", errors) : null;
             var avatar = GuildValidators.ReadImage(root, "avatar", errors);
             ulong? channelId = null;
-            if (!withToken && root.TryGetProperty("channel_id", out var channel))
+            // channel_id is nullable in the spec: null moves nothing, as when it is absent.
+            if (!withToken && root.TryGetProperty("channel_id", out var channel) && channel.ValueKind != JsonValueKind.Null)
             {
                 channelId = FormValidation.TryReadSnowflake(channel, "channel_id", errors, out var id) ? id : null;
             }

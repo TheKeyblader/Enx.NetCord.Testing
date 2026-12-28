@@ -156,8 +156,8 @@ public sealed class WebhookMessageRouteTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
-    [Parity("PUT /channels/{channel_id}/pins/{message_id}")]
-    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_id}/@me")]
+    [Parity("PUT /channels/{channel_id}/messages/pins/{message_id}")]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     public async Task ChannelRoutes_ReplyPinAndReactionOnAWebhookMessage_Work()
     {
         var (discord, rest, channelId, webhook, sent) = await SetupAsync();
@@ -214,6 +214,106 @@ public sealed class WebhookMessageRouteTests
         var updated = await rest.GetMessageAsync(general.Id, panel.Id, cancellationToken: Ct);
         Assert.Equal(("Gone", webhook.Id, "hook"), (updated.Content, updated.Author.Id, updated.Author.Username));
         Assert.Equal(webhook.Id, updated.WebhookId);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task SendMessageAsync_ForwardOfAWebhookMessage_CopiesIt()
+    {
+        var (discord, rest, channelId, _, sent) = await SetupAsync();
+        await using var _d = discord;
+        using var _r = rest;
+
+        var forward = await rest.SendMessageAsync(
+            channelId,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(channelId, sent.Id) },
+            cancellationToken: Ct
+        );
+
+        Assert.Equal("first", Assert.Single(forward.MessageSnapshots).Message.Content);
+        Assert.Null(forward.WebhookId);
+        Assert.Equal(discord.ApplicationId, forward.Author.Id);
+    }
+
+    [Fact]
+    [Parity("interaction:2/message")]
+    public async Task MessageCommand_OnAWebhookMessage_ResolvesTheWebhookAsItsAuthor()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var sent = await rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "quote me" },
+            wait: true,
+            cancellationToken: Ct
+        );
+        RestMessage? target = null;
+
+        await discord
+            .Interactions.MessageCommand("Quote", alice, sent!.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    target = Assert.IsType<MessageCommandInteraction>(i).Data.TargetMessage;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
+
+        Assert.Equal(("quote me", webhook.Id), (target!.Content, target.WebhookId));
+        Assert.Equal((webhook.Id, "hook", true), (target.Author.Id, target.Author.Username, target.Author.IsBot));
+    }
+
+    [Fact]
+    [Parity(GetRoute)]
+    [Parity("MESSAGE_UPDATE")]
+    public async Task EditMessage_SeededOnAWebhookMessage_KeepsTheWebhookAsAuthorAndPublishes()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var sent = await rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "first" },
+            wait: true,
+            cancellationToken: Ct
+        );
+        using var subscription = discord.State.SubscribeGateway();
+
+        general.EditMessage(sent!.Id, "edited by the test");
+
+        var edited = Assert.IsType<MessageEdited>(Assert.Single(Drain(subscription)));
+        Assert.Equal((webhook.Id, "hook"), (edited.Author.Id, edited.Author.Username));
+        var read = await rest.GetWebhookMessageAsync(webhook.Id, webhook.Token, sent.Id, cancellationToken: Ct);
+        Assert.Equal(("edited by the test", webhook.Id), (read.Content, read.Author.Id));
+    }
+
+    [Fact]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task ChannelRoutes_AfterTheWebhookIsDeleted_StillReadAndReplyToItsMessage()
+    {
+        var (discord, rest, channelId, webhook, sent) = await SetupAsync();
+        await using var _d = discord;
+        using var _r = rest;
+
+        await rest.DeleteWebhookAsync(webhook.Id, cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(channelId, sent.Id, cancellationToken: Ct);
+        var reply = await rest.SendMessageAsync(
+            channelId,
+            new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(sent.Id) },
+            cancellationToken: Ct
+        );
+
+        Assert.Equal((webhook.Id, "Robin", "first"), (read.Author.Id, read.Author.Username, read.Content));
+        Assert.Equal((webhook.Id, "Robin"), (reply.ReferencedMessage!.Author.Id, reply.ReferencedMessage.Author.Username));
     }
 
     [Fact]

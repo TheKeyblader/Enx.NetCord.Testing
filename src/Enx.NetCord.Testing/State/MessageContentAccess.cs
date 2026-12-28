@@ -37,7 +37,7 @@ internal static class MessageContentAccess
 
     /// <summary>
     /// Tells whether an app without the intent reads the content of a message: one it sent (itself or through a webhook it owns, hypothesis,
-    /// UR to assign, M4-REST-02), one of a DM, or one that mentions it. A reply that
+    /// UR-187), one of a DM, or one that mentions it. A reply that
     /// pings the bot mentions it, but not a reply to an interaction response (<c>you-might-not-need-a-privileged-intent.mdx</c>), a fact the
     /// message keeps when that response is deleted (<see cref="MessageSnapshot.RepliesToInteractionResponse"/>). Not documented, to confirm
     /// (UR-128): a group DM counts as a DM (hypothesis); a reply to an interaction response is readable again when its content names the bot

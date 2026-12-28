@@ -1029,7 +1029,8 @@ internal sealed partial class FakeDiscordState
             || update.RetainedAttachments is not null
             || update.Attachments.Count > 0
             || update.Components is not null;
-        if (!touches || message.Stickers.Length > 0)
+        // A message with a poll is never emptied: the poll cannot be edited, so it still shows it.
+        if (!touches || message.Stickers.Length > 0 || message.Poll is not null)
         {
             return false;
         }
