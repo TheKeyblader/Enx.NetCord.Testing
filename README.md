@@ -11,7 +11,7 @@ Aucun paquet NuGet publié.
 - Démarrage (tester un bot avec `samples/SampleBot`) : [`docs/guides/01-getting-started.md`](docs/guides/01-getting-started.md)
 - Gateway : [`docs/guides/03-gateway.md`](docs/guides/03-gateway.md)
 - Harnais `NetCord.Services` : [`docs/guides/05-services.md`](docs/guides/05-services.md)
-- Recettes (guilde Community, emojis personnalisés) : [`docs/guides/07-recipes.md`](docs/guides/07-recipes.md)
+- Recettes (guilde Community, permissions, emojis personnalisés) : [`docs/guides/07-recipes.md`](docs/guides/07-recipes.md)
 - Vision : [`docs/vision.md`](docs/vision.md)
 - Architecture : [`docs/architecture.md`](docs/architecture.md) · ADR : [`docs/adr/`](docs/adr/)
 - Roadmap / tableau de bord : [`docs/roadmap.md`](docs/roadmap.md)

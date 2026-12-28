@@ -86,6 +86,9 @@ var general = guild.TextChannel("general").Id; // ulong: the ID of the channel
 - `FakeDiscord.Create(FakeDiscordOptions? options = null)` crée un fake isolé ; `await using` le ferme.
 - `discord.Seed.Guild(name)` crée une guilde dont le bot est membre ; `guild.Member(username)` ajoute
   un membre et rend son ID ; `guild.TextChannel(name)` crée un salon.
+- La guilde a deux rôles : `@everyone` et un rôle géré propre au bot (`guild.BotRoleId`), qui le fait
+  **administrateur** par défaut. Pour tester un refus, voir
+  [provoquer un `50013`](07-recipes.md#provoquer-un-50013-missing-permissions).
 - Les IDs sont des Snowflakes (`ulong`) déterministes.
 
 ## Le harnais `NetCord.Services`
@@ -299,6 +302,51 @@ Le contrôle n'a lieu que si au moins une commande est enregistrée à l'endroit
 la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est dans
 [`interactions.md`](../technical/interactions.md) (« Validation contre le registre »).
 
+## Cas d'erreur : une commande cachée à l'invocateur
+
+Une commande enregistrée que Discord **ne montrerait pas** à cet utilisateur, à cet endroit, lève aussi une
+`InvalidOperationException`. Le message donne la cause et le remède :
+
+| Cause | Remède |
+| --- | --- |
+| `default_member_permissions` (`DefaultGuildPermissions` chez NetCord) que l'invocateur n'a pas | lui donner un rôle avec la permission (avec `"0"`, seul un rôle administrateur suffit), ou l'autoriser avec `guild.SetCommandPermissions` (sans effet si l'application n'est pas installée dans la guilde) |
+| permissions de la commande ou de l'application qui le refusent, lui, un de ses rôles ou le salon | les changer avec `guild.SetCommandPermissions` |
+| commande `nsfw` dans un salon de guilde qui ne l'est pas | un salon `nsfw` (`SeededChannelOptions.Nsfw`), ou enregistrer la commande sans `nsfw` |
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general").Id;
+using var rest = discord.CreateRestClient();
+var command = new SlashCommandProperties("ban", "Bans a user") { DefaultGuildPermissions = Permissions.BanUsers };
+await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command, cancellationToken: Ct);
+
+var hidden = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+    discord.Interactions.SlashCommand("ban", alice, general).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+);
+Assert.Contains("default_member_permissions", hidden.Message, StringComparison.Ordinal);
+
+var moderator = guild.Role("moderator", options: new() { Permissions = Permissions.BanUsers });
+guild.SetMemberRoles(alice, [moderator]);
+await discord.Interactions.SlashCommand("ban", alice, general).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+```
+
+Un administrateur et le propriétaire de la guilde voient toutes les commandes, sauf la restriction `nsfw`
+(à confirmer pour un administrateur, UR-197).
+Hors d'une guilde, rien n'est caché. Règles complètes : [`interactions.md`](../technical/interactions.md)
+(« Visibilité pour l'invocateur »).
+
+## Réponses éphémères forcées
+
+Avec `request.WithUserInstall()`, dans une guilde où l'application n'est **pas installée** (par exemple
+seedée avec `withBot: false`), tout message créé en réponse est éphémère, quels que soient ses `flags`, si
+l'invocateur n'a pas `USE_EXTERNAL_APPS` (`Permissions.UseExternalApplications`) ou `SEND_MESSAGES` dans le
+salon. `result.Callback!.IsEphemeral` vaut alors `true`. Pour le reproduire, retirez l'une des deux avec
+`guild.SetRolePermissions(guild.Id, …)` (le rôle `@everyone`). Le propriétaire de la guilde et les
+administrateurs ne sont jamais concernés. Ces règles restent en partie à confirmer sur Discord (UR-199).
+Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forcé »).
+
 ## Limites actuelles
 
 - **Pas de paquet NuGet** : références de projets uniquement.
@@ -328,6 +376,6 @@ La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadma
 | Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
 | Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
-| Guilde Community, emojis personnalisés | [recettes](07-recipes.md) |
+| Guilde Community, permissions (`50013`), emojis personnalisés | [recettes](07-recipes.md) |
 | Hosting | pas encore livré (M5) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |
