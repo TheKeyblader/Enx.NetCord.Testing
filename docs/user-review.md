@@ -580,8 +580,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `DELETE` du message système type 6 créé par un pin.
   5. (ajout PAR-REST-08A) `bulk-delete` de deux messages système non supprimables, sans message
      ordinaire. Attendu : 204, rien de supprimé, aucun `MESSAGE_DELETE_BULK` (hypothèse du fake).
-- **Résultat attendu** : 1 ⇒ 400 `50021` ; 2 ⇒ 403 `50003` ; 3 ⇒ noter statut, `code` et
-  messages réellement supprimés ; 4 ⇒ 204.
+- **Résultat attendu** : 1 ⇒ 403 `50021` (observé le 2026-12-10) ; 2 ⇒ 403 `50003` ; 3 ⇒ 204, seul
+  le message ordinaire est supprimé (observé) ; 4 ⇒ 204 (observé) ; 5 ⇒ 204, rien de supprimé,
+  aucun `MESSAGE_DELETE_BULK` (hypothèse). Relance : MP-RUN-16.
 - **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
   le bulk-delete, `errors.md`, `rest.md` et les tests.
 - **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `fce5072f`, nettoyage complet) :
@@ -2353,6 +2354,41 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py`, `ContractInfrastructureTests` ; les 12 lignes « Schema drift @1d9e9cc » de `rest.md`
 - **Hypothèse / décision** : dans la spec de Discord, `CollapsibleComponentResponse` et `OverflowMenuComponentResponse` ne déclarent que `id` ; ils correspondent donc à tout composant et chaque `oneOf` qui les liste échoue. Le contrat de test leur ajoute leur `type` obligatoire (24 et 25, documentés dans `components/reference.mdx`). Le script échoue dès que la spec change ces schémas, pour qu'on retire l'erratum. Rien n'est signalé à Discord.
 - **Si différent** : garder l'ancien pin, ou signaler le défaut en amont.
+- **Réponse** : _(à remplir)_
+
+### UR-186 — Webhooks : refus des routes (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-02 (`50ea038`, `fb71adc`)
+- **Concerne** : `rest.md`, routes de webhooks ; `errors.md` `30007`, `220001` à `220003`, `10015`, `50027`, `50003`, `50024`, `50035` ; tests `Rest/Webhooks/*`, `WebhooksConformanceTests`
+- **Hypothèse** : `30007` et `220001` à `220003` en 400 ; webhook inconnu ⇒ 404 `10015`, jugé avant un jeton faux ⇒ 401 `50027` ; nom contenant « clyde » ou « discord » ⇒ `50035` `USERNAME_INVALID_CONTAINS` ; salon privé ⇒ `50003`, catégorie ⇒ `50024` ; déplacement vers une autre guilde ⇒ `10003` ; `channel_id: null` ignoré ; `…/messages/@original` d'un webhook entrant ⇒ `10008`.
+- **Procédure** (G1, bot avec `MANAGE_WEBHOOKS`) :
+  1. créer 16 webhooks dans `$CH1` ;
+  2. `POST /webhooks/{id}/{faux jeton}`, puis avec un `{id}` inconnu ;
+  3. créer un webhook nommé « discord bot », puis « clyde » ;
+  4. exécuter un webhook de forum sans fil, puis avec `thread_id` et `thread_name` ensemble ; exécuter celui de `$CH1` avec `thread_name` ;
+  5. `POST /channels/{catégorie}/webhooks`, puis sur un DM du bot ;
+  6. `PATCH /webhooks/{id}` avec le `channel_id` d'une autre guilde du bot, puis `{"channel_id": null}` ;
+  7. `GET /webhooks/{id}/{jeton}/messages/@original`.
+- **Résultat attendu** : les statuts et codes ci-dessus ; 6, second cas ⇒ 200 sans déplacement.
+- **Si différent** : `DiscordError`, ordre des contrôles de `FakeDiscordState.Webhooks.cs`, tests et matrices.
+- **Réponse** : _(à remplir)_
+
+### UR-187 — Webhooks : comportement des messages (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-02 (`50ea038`, `c7d7a18`)
+- **Concerne** : `rest.md`, exécution et messages d'un webhook, `POST`/`GET …/messages` ; `gateway.md` `message-content`, `MESSAGE_CREATE`, `MESSAGE_REACTION_ADD` ; tests `ExecuteWebhookTests`, `WebhookMessageRouteTests`, `MessageContentTests`, `ReactionDispatchTests`
+- **Hypothèse** : auteur avec `discriminator` « 0000 » et hash d'avatar tiré de `avatar_url` ; contenu lisible sans `MESSAGE_CONTENT` par l'application qui possède le webhook ; répondre à ce message ne notifie personne ; `MESSAGE_REACTION_ADD` sans `message_author_id` ; un fichier fait répondre 200 même sans `wait` ; les webhooks restent quand le bot quitte la guilde.
+- **Procédure** (G1, bot connecté **sans** l'intent `MESSAGE_CONTENT`, qui journalise ses dispatchs) :
+  1. exécuter son webhook avec `wait=true` et `avatar_url`, relire le message par `GET`, relever le `MESSAGE_CREATE` ;
+  2. y répondre avec le bot, relever `mentions` ;
+  3. y réagir, relever le `MESSAGE_REACTION_ADD` ;
+  4. exécuter avec un fichier, sans `wait` ;
+  5. retirer le bot de la guilde, le réinviter, lister les webhooks ;
+  6. supprimer le salon d'un webhook, relever les dispatchs (`WEBHOOKS_UPDATE` ou non).
+- **Résultat attendu** : les comportements ci-dessus ; 6 ⇒ `CHANNEL_DELETE` sans `WEBHOOKS_UPDATE`.
+- **Si différent** : `MessageContentAccess`, `UserWire.ToWebhookAuthor`, `FakeDiscordState.{Messages,Reactions,Channels}.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
 ## Traités

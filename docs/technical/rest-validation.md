@@ -12,7 +12,7 @@
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
 > les membres, les rôles, les bans, la recherche de membres, la structure des composants d'un message
 > (toutes les routes qui en envoient), des messages, le sondage, le forward et les limites d'envoi, et les
-> réactions. Les autres familles (guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
+> réactions, et les webhooks. Les autres familles (guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
 > d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
 > [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
 > que la place dans l'ordre d'une tentative.
@@ -873,6 +873,44 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
   servi : `50109`.
 - Le `X-Audit-Log-Reason` est accepté, rien n'est stocké (aucun journal d'audit).
 - Le code de l'invitation est **dérivé du générateur de Snowflakes** (voir `state.md`), pas d'un `Random`.
+
+## Webhooks
+
+Validateurs : `WebhookResourceValidators` (ressource et champs propres à un webhook entrant) et `WebhookValidators`
+(routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations : `FakeDiscordState.Webhooks.cs`
+([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent `RouteScope.Channel()` (accès avant
+le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations ; les routes `/webhooks/…` n'en
+ont pas. Les refus du tableau sont à confirmer (UR-186) là où aucune source ne les établit.
+
+| Route | Phase 1 | Phase 2, dans l'ordre |
+| --- | --- | --- |
+| `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
+| `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
+| `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) |
+| `GET`/`DELETE /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
+| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; salon visé : `10003` (inconnu ou d'une autre guilde), `50001`, `50003`, `50024`, `30007` |
+| `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
+| `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
+| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media ⇒ `NotSupportedException` (aucun fil avant M4-REST-01) |
+| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` ⇒ `10003` ; `10008` ; puis, à l'édition, pièce inconnue, composants, `50006` |
+
+- **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
+  « clyde » ni « discord », casse ignorée : `USERNAME_INVALID_CONTAINS` « Username cannot contain "x" ». La règle est
+  documentée (`webhook.mdx`), la longueur aussi ; le code et le message sont des hypothèses. Les autres règles d'un
+  pseudo ne sont pas contrôlées.
+- **Champs d'une exécution** (`ReadExecution`) : `avatar_url` ≤ 2048, URL absolue `http` ou `https`
+  (`URL_TYPE_INVALID_URL` « Not a well formed URL. »), vide ignorée ; `thread_name` 1-100 ; `applied_tags` ≤ 5 ; `poll`
+  par `PollValidation`, seule à le juger (`ReadMessage` n'en note alors que la présence, pour la règle du message vide :
+  un `poll` qui n'est pas un objet n'est signalé qu'une fois). `attachments`, `embeds`, `allowed_mentions`, `components`,
+  `flags` suivent les lecteurs des messages.
+- **`channel_id: null`** au `PATCH` (nullable dans la spec) : comme absent, rien ne bouge.
+- **Une seule clé, deux lecteurs.** `WebhookValidators.ValidateExecute` demande à l'état
+  `IsApplicationWebhook(webhook_id)`, seul fait qu'il lit, immuable : pour l'application (followup), `username`,
+  `avatar_url`, `thread_name` et `applied_tags` sont lus par leur type seulement, puis ignorés ; pour un webhook entrant
+  ils sont bornés. Les handlers de `WebhookRoutes` choisissent l'opération d'état sur le même fait.
+- Un `PATCH /webhooks/…` d'un webhook inconnu dont le corps est invalide répond `50035` : la phase 1 passe avant.
+- `@original` sur un webhook entrant ⇒ `10008` (hypothèse). Les routes de la ressource appelées avec l'ID de
+  l'application ⇒ `10015` (hypothèse).
 
 ## Recherche de membres
 

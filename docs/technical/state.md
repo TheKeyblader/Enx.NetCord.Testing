@@ -577,6 +577,7 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
 | DM et group DM | salon absent : 404 `10003` | salon sans le bot (`BotAbsent`) : 403 `50001` ; sinon aucun contrôle |
 | `GET /users/{user_id}` | — | aucun contrôle d'adhésion |
 | Routes à jeton (callback d'interaction, `/webhooks/{webhook_id}/{webhook_token}…`) | — | aucun contrôle d'adhésion ; pas de `StateCaller` |
+| `/webhooks/{webhook_id}` avec le jeton du bot | webhook inconnu : 404 `10015` | 403 `50001` (profil `Denied`, guilde du webhook) |
 
 - **Salon privé** : il n'a pas d'adhésion à tester ; le bot y accède exactement s'il en fait partie, ce qui est
   fixé à sa création (`ChannelEntity.BotAbsent`, « Salon privé sans le bot »).
@@ -1582,6 +1583,54 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - Faits : `InviteCreated` ⇒ `INVITE_CREATE`, `InviteDeleted` ⇒ `INVITE_DELETE` ([`gateway.md`](gateway.md),
   « Invitations »). Permissions (`CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`) : M4-REST-05.
 
+### Webhooks entrants
+
+Un webhook entrant (type 1) est une ligne de `_webhooks` (clé : son Snowflake), qui appartient à un salon de guilde et
+vit avec lui. Fichiers : `State/Webhooks.cs` (`WebhookEntity`, `WebhookSnapshot`, `WebhookDetails`,
+`MessageWebhookValue`, `CreateWebhookInput`, `ModifyWebhookInput`, `ExecuteWebhookInput`) et
+`State/FakeDiscordState.Webhooks.cs`. Les hypothèses notées ci-dessous sont à confirmer : refus des routes (UR-186),
+comportement des messages de webhook (UR-187).
+
+- **`WebhookEntity`** : `Id`, `GuildId`, `ApplicationId`, `CreatorId`, `Token`, `Ordinal` fixés à la création ;
+  `ChannelId`, `Name`, `AvatarHash` modifiables. Seul le bot en crée : `ApplicationId` est toujours le sien. Types 2
+  (suivi d'annonces) et 3 (application) non modélisés. Pas de seed (API publique à décider par l'`architect`).
+- **Jeton** : 68 caractères base64url, les premiers de deux SHA-256 de l'ID du webhook. Déterministe avec le
+  générateur d'IDs, sans consommer d'ID supplémentaire ; ce n'est pas un secret fort, le fake n'en a pas besoin.
+- **Salons** (`ResolveWebhookChannel`) : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
+  `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType` (50024). Texte, annonces,
+  voix, stage, forum et media en prennent. 15 au plus par salon (`MaxWebhooks`, 30007).
+- **Deux accès.** Les opérations des routes du bot prennent un `StateCaller` : `ListChannelWebhooks`,
+  `ListGuildWebhooks` (profil `Denied`), `CreateWebhook`, `GetWebhook`, `ModifyWebhook`, `DeleteWebhook` ; les trois
+  dernières refusent `UnknownWebhook`, puis l'accès à la guilde du webhook (`Denied`). Celles des routes à jeton n'en
+  prennent pas (`…ByToken`, `ExecuteWebhook`, `GetWebhookMessage`, `EditWebhookMessage`, `DeleteWebhookMessage`,
+  inscrites dans `AllowedUnguardedMembers`) : `UnknownWebhook`, puis `InvalidWebhookToken` (50027), sans adhésion du
+  bot. `IsApplicationWebhook(id)` dit à `Rest/` si un `webhook_id` est l'application, donc un jeton d'interaction.
+- **Déplacement** (`ModifyWebhook` seulement) : le salon visé est résolu comme à la création ; d'une autre guilde ⇒
+  `UnknownChannel` ; puis sa limite de 15. Le jeton ne change pas. `ModifyWebhookByToken` force `ChannelId` à `null`.
+- **Exécution** (`ExecuteWebhook`) : refus dans l'ordre, jeton, `thread_id` avec `thread_name`
+  (`WebhookThreadConflict`), `thread_id` (`UnknownChannel`, aucun fil avant M4-REST-01), `thread_name` hors forum et
+  media (`WebhookThreadNameOutsideForum`), forum ou media sans fil (`WebhookThreadRequired`). Un `thread_name` en forum
+  ou media lève `NotSupportedException` (le fil est à M4-REST-01). Publie `MessageCreated` sans adhésion.
+- **Message d'un webhook.** `MessageEntity.Webhook` (`MessageWebhookValue(ApplicationId, Author)`, repris par le
+  snapshot) ; `AuthorId` est l'ID du webhook, qui **n'est pas un utilisateur** de `_users`. L'auteur synthétique est
+  fixé à l'envoi (nom, avatar, `bot`, `discriminator` « 0000 ») : un changement du webhook ne réécrit pas ses messages.
+  - Toute lecture de l'auteur passe par `AuthorOf(message)` (`FakeDiscordState.Messages.cs`) ou par
+    `MessageSnapshot.Webhook` (`MessageWire`), jamais par `_users[message.AuthorId]`.
+  - Pas de `MessageInteractionValue` : mentions par défaut « tout ».
+  - Une réponse à ce message ne mentionne pas son auteur (hypothèse) ; la purge d'un ban ne le touche pas.
+  - `ReactionAdded.MessageAuthorId` est `null` pour lui (hypothèse), l'ID du bot pour le message d'une interaction.
+  - Ses composants sont ceux d'une application : une interaction de composant sur lui est admise
+    (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`, hypothèse).
+  - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId`, où qu'il soit : il reste lisible
+    après un déplacement. `EditWebhookMessage` partage `ApplyInteractionEditUnderLock` et ses refus.
+- **Suppression.** `DeleteWebhook` garde les messages. La suppression d'un salon retire ses webhooks dans
+  `RemoveChannelUnderLock` (`RemoveWebhooksOfChannelUnderLock`), **sans fait** (hypothèse) ; leurs messages partent
+  avec le salon. Le départ du bot ne supprime rien (hypothèse).
+- **Fait** : `WebhooksUpdated(Number, GuildId, ChannelId)`, pour une création, une modification et une suppression ;
+  un déplacement en publie deux, l'ancien salon d'abord. La pompe n'en tire aucun dispatch (`WEBHOOKS_UPDATE` à
+  implémenter, [`gateway.md`](gateway.md)).
+- `MANAGE_WEBHOOKS` n'est pas calculé (M4-REST-05).
+
 ## Messages, pins et réactions
 
 - **`CreateMessage(caller, CreateMessageInput)`** (`FakeDiscordState.Messages.cs`). Ordre : accès au salon ;
@@ -1623,7 +1672,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   l'ordre) et l'`expiry` (`now` de la mutation + `DurationHours`, sur le `TimeProvider`) : `MessageEntity.Poll` est un
   `PollValue`, fixé à la création, jamais édité. Aucun vote : `MessageWire` écrit `results` à
   `{answer_counts: [], is_finalized: false}` (votes, fin anticipée et `MESSAGE_POLL_VOTE_*` : M4-REST-06). Un message
-  à sondage n'est jamais vide à l'édition (`50006`) ; seuls ses autres champs s'éditent.
+  à sondage n'est jamais vide à l'édition (pas de `50006`, même avec `content: ""` et `components: []`), par la route de
+  salon comme par un jeton (`WouldBeEmpty`) ou un callback 7 (`WouldUpdateBeEmpty`) ; seuls ses autres champs
+  s'éditent.
 - **`attachment://`** (`AttachmentLinks`, `State/AttachmentLinks.cs`). À l'écriture des embeds (création, édition),
   `AttachmentLinks.Rewrite` remplace l'URL `attachment://nom` de l'image, de la miniature, de l'icône du pied et de
   l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
@@ -1639,7 +1690,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   session ; le reste sur ceux de l'**application** (ADR 0009) : `FakeDiscordState.Create` lit
   `FakeDiscordOptions.PrivilegedIntents` (le constructeur suppose l'intent). `AsReadByApplication(message)` rend
   ce qu'une réponse REST montre (la même instance avec l'intent) ; c'est une projection sans `StateCaller`, dans
-  la liste blanche de `RestIsolationTests`. Sans l'intent, `ResolveForward` refuse en dernier, à l'appelant
+  la liste blanche de `RestIsolationTests`. Le message d'un webhook de l'application compte comme le sien
+  (« Webhooks entrants »), et la mention du bot dans une réponse se cherche, pour un message `IS_COMPONENTS_V2`, dans
+  ses Text Display (`NamesInContent`). Sans l'intent, `ResolveForward` refuse en dernier, à l'appelant
   `StateCaller.Bot` seulement, le forward d'un message que `CanRead` ne laisse pas lire
   (`CannotForwardUnreadableMessage`, `160014` : [`rest-validation.md`](rest-validation.md), « Forward »).
   `MessageEntity.RepliesToInteractionResponse` (`init`, copié dans `MessageSnapshot`) dit que le message répond à un
@@ -1691,8 +1744,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   | tout autre (route de salon, seed) | nul | `AllowedMentionsValue.Everything` : `parse: ["users","roles","everyone"]` |
 
   `Interaction` est fixé à la création : la règle vaut donc à l'identique à la création et à chaque édition, quelle que
-  soit la route. Un webhook entrant (type 1, M4-REST-02), même possédé par une application, garde tout : son message ne
-  doit pas porter d'`Interaction`. Un `allowed_mentions` présent décide seul. Tests :
+  soit la route. Un webhook entrant (type 1, « Webhooks entrants »), même possédé par une application, garde tout : son
+  message ne porte pas d'`Interaction`. Un `allowed_mentions` présent décide seul. Tests :
   `Interactions/InteractionDefaultMentionsTests`.
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
   création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas

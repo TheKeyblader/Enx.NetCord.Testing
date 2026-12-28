@@ -110,9 +110,9 @@ d'un éphémère n'est pas proposé, à confirmer (UR-086)) ; puis 2 sur **le sa
 nom contre les commandes visibles (5).
 
 `CreateComponentInteraction` (`State/FakeDiscordState.ComponentInteractions.cs`) : 1 ; le message
-existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot (seuls les messages de
-l'application portent ses composants) ; un éphémère n'est cliqué que par son destinataire
-(`EphemeralRecipientUnderLock` : l'utilisateur de l'interaction dont il est la réponse ou un followup) ;
+existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot ou un webhook entrant de
+l'application (seuls les messages de l'application portent ses composants) ; un éphémère n'est cliqué
+que par son destinataire (`EphemeralRecipientUnderLock` : l'utilisateur de l'interaction dont il est la réponse ou un followup) ;
 le salon du message, avec les installations **héritées du message** à la place de celles du lieu
 (« Composants et modals »), et 3 ; puis `FindMessageComponentUnderLock`, pour **tout** message (l'état
 garde les composants de chacun, `[]` s'il n'en a aucun, seedé compris) : composant trouvé par
@@ -614,7 +614,7 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
 | 6 | `UnknownAttachment` | callback 7 qui veut conserver une pièce (`data.attachments[].id`) que le message n'a pas ; la première seulement (`UnknownAttachmentIndex`) | 400 `50035` sur `data.attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 7 | `InvalidComponents` | callback 7 : premier niveau des composants, ou champs hérités, incompatibles avec le drapeau `IS_COMPONENTS_V2` du message après la mise à jour (`MessageComponents.CheckEdited`) | 400 `50035` sous `data` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
-| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
+| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) ; un message à sondage ou à stickers, que le callback ne peut pas retirer, n'est jamais vide | 400 `50006` « Cannot send an empty message » |
 
 `AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
 modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
@@ -683,14 +683,17 @@ Un embed non renvoyé par une édition garde l'URL déjà réécrite.
 ## Routes à jeton
 
 Sept clés `…/webhooks/{webhook_id}/{webhook_token}…` (`WebhookRoutes`), un handler par clé,
-partagées avec les webhooks ordinaires (M4-REST-02). Anonyme admis, pas de portée, pas de
-`StateCaller`. Les opérations d'état (`GetInteractionWebhookMessage`, `Edit…`, `Delete…`,
-`CreateInteractionFollowup`) résolvent d'abord le jeton par `ResolveInteractionTokenUnderLock`,
-dans cet ordre :
+partagées avec les webhooks entrants : `IsApplicationWebhook(webhook_id)` départage, dans le
+validateur et le handler ([`rest-validation.md`](rest-validation.md), « Webhooks » ; état :
+[`state.md`](state.md), « Webhooks entrants »). Ce qui suit ne vaut que pour une interaction.
+
+Anonyme admis, pas de portée, pas de `StateCaller`. Les opérations d'état
+(`GetInteractionWebhookMessage`, `Edit…`, `Delete…`, `CreateInteractionFollowup`) résolvent d'abord le
+jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
 
 | Ordre | Refus | Condition | Réponse |
 | --- | --- | --- | --- |
-| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application | 404 `10015` « Unknown Webhook » (aucun webhook ordinaire avant M4-REST-02, UR-054) |
+| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application : garde de l'état, que les routes n'atteignent pas. Elles envoient tout autre `webhook_id` aux opérations des webhooks entrants (`ExecuteWebhook`, `GetWebhookMessage`…), qui ne rendent `10015` que si aucun webhook n'a cet ID | 404 `10015` « Unknown Webhook » |
 | 2 | `InvalidToken` | jeton jamais émis, ou `Δ ≥ 15 min` (`InteractionTokenLifetime`, borne exclusive) | 401 `50027` « Invalid Webhook Token » |
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
@@ -698,7 +701,7 @@ dans cet ordre :
 | 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
 | 5 | `UnknownAttachment` | édition qui veut conserver une pièce (`attachments[].id`) que le message n'a pas ; la première seulement | 400 `50035` sur `attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 6 | `InvalidComponents` | édition : même contrôle que le callback 7 (`MessageComponents.CheckEdited`) | 400 `50035` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
-| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
+| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde ; un message à sondage ou à stickers, que l'édition ne peut pas retirer, n'est jamais vide (même règle au callback 7) | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :

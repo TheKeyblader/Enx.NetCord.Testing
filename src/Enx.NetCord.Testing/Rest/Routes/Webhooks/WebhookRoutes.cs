@@ -8,16 +8,17 @@ using Enx.NetCord.Testing.State;
 namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
 
 /// <summary>
-/// The handlers of the token-scoped webhook routes, in their interaction part (M2-03; ADR 0007, § 3 and 5; amendment 07B, § 4): the original
-/// response (<c>GET</c>, <c>PATCH</c>, <c>DELETE …/messages/@original</c>), the followups (<c>POST /webhooks/{webhook_id}/{webhook_token}</c>)
-/// and the messages of the interaction (<c>GET</c>, <c>PATCH</c>, <c>DELETE …/messages/{message_id}</c>).
+/// The handlers of the token-scoped webhook routes that carry a message: the original response of an interaction (<c>GET</c>,
+/// <c>PATCH</c>, <c>DELETE …/messages/@original</c>), the followups and the execution of an incoming webhook
+/// (<c>POST /webhooks/{webhook_id}/{webhook_token}</c>) and the messages of either (<c>GET</c>, <c>PATCH</c>,
+/// <c>DELETE …/messages/{message_id}</c>).
 /// </summary>
 /// <remarks>
-/// One handler per key, shared with the ordinary webhooks of M4-REST-02: when <c>webhook_id</c> is the application ID, the token is an
-/// interaction token; otherwise it names a webhook, and since the fake has none yet, the answer is 404 <c>10015</c>. The routes are
-/// token-scoped (ADR 0004, amendment 04B): the handlers resolve nothing through <c>GuildAccess</c>, pass no <see cref="StateCaller"/>, accept
-/// the anonymous caller and do not check the bot's membership. The rules that depend on the state are applied by the state operations, in
-/// order: webhook, token (<c>50027</c>), initial response (<c>10015</c>), then channel (<c>10003</c>, followup) or message (<c>10008</c>).
+/// One handler per key (ADR 0007): when <c>webhook_id</c> is the application ID, the token is an interaction token (M2-03; amendment 07B,
+/// § 4); otherwise it names an incoming webhook (M4-REST-02). The routes are token-scoped (ADR 0004, amendment 04B): the handlers resolve
+/// nothing through <c>GuildAccess</c>, pass no <see cref="StateCaller"/>, accept the anonymous caller and do not check the bot's membership.
+/// The rules that depend on the state are applied by the state operations, in order: webhook, token (<c>50027</c>), then for an interaction
+/// the initial response (<c>10015</c>), then channel (<c>10003</c>) or message (<c>10008</c>).
 /// </remarks>
 internal static class WebhookRoutes
 {
@@ -65,10 +66,19 @@ internal static class WebhookRoutes
             ? request.State.FindWebhookRouteInteraction(webhookId, request.RouteParameters["webhook_token"])
             : null;
 
-    // A followup: "wait is always true" (receiving-and-responding.mdx:477), so the message is returned whatever the query says.
+    // A followup: "wait is always true" (receiving-and-responding.mdx:477), so the message is returned whatever the query says. An incoming
+    // webhook returns it only when asked to (or with a file), otherwise 204.
     private static RestResult Execute(FakeRestRequest request)
     {
         var payload = request.GetPayload<WebhookMessageRequest>();
+        if (payload.Execution is { } execution)
+        {
+            var sent = request.State.ExecuteWebhook(payload.Route.WebhookId, payload.Route.Token, execution.Input);
+            return !sent.TryGetValue(out var message) ? DiscordError.FromStateFailure(sent.Failure)
+                : execution.Wait ? ToMessage(request, message)
+                : RestResult.NoContent();
+        }
+
         var outcome = request.State.CreateInteractionFollowup(payload.Route.WebhookId, payload.Route.Token, payload.Message);
         return ToMessageResult(request, outcome);
     }
@@ -76,27 +86,44 @@ internal static class WebhookRoutes
     private static RestResult GetMessage(FakeRestRequest request)
     {
         var route = request.GetPayload<WebhookRoute>();
-        return ToMessageResult(request, request.State.GetInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId));
+        return request.State.IsApplicationWebhook(route.WebhookId)
+            ? ToMessageResult(request, request.State.GetInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId))
+            : ToMessageResult(request, request.State.GetWebhookMessage(route.WebhookId, route.Token, route.MessageId, route.ThreadId));
     }
 
     private static RestResult EditMessage(FakeRestRequest request)
     {
         var payload = request.GetPayload<WebhookMessageRequest>();
-        var outcome = request.State.EditInteractionWebhookMessage(
-            payload.Route.WebhookId,
-            payload.Route.Token,
-            payload.Route.MessageId,
-            payload.Message
-        );
-        return ToMessageResult(request, outcome);
+        var route = payload.Route;
+        return request.State.IsApplicationWebhook(route.WebhookId)
+            ? ToMessageResult(
+                request,
+                request.State.EditInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId, payload.Message)
+            )
+            : ToMessageResult(
+                request,
+                request.State.EditWebhookMessage(route.WebhookId, route.Token, route.MessageId, route.ThreadId, payload.Message)
+            );
     }
 
     private static RestResult DeleteMessage(FakeRestRequest request)
     {
         var route = request.GetPayload<WebhookRoute>();
+        if (!request.State.IsApplicationWebhook(route.WebhookId))
+        {
+            var deleted = request.State.DeleteWebhookMessage(route.WebhookId, route.Token, route.MessageId, route.ThreadId);
+            return deleted.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(deleted.Failure);
+        }
+
         var outcome = request.State.DeleteInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId);
         return outcome.Refusal is { } refusal ? ToError(refusal) : RestResult.NoContent();
     }
+
+    private static RestResult ToMessageResult(FakeRestRequest request, StateResult<MessageSnapshot> result) =>
+        result.TryGetValue(out var message) ? ToMessage(request, message) : DiscordError.FromStateFailure(result.Failure);
+
+    private static RestResult ToMessage(FakeRestRequest request, MessageSnapshot message) =>
+        RestResult.Ok(MessageWire.ToRestResponse(message, request.State), FakeDiscordJsonContext.Default.MessageResponse);
 
     private static RestResult ToMessageResult(FakeRestRequest request, InteractionWebhookOutcome outcome)
     {
@@ -106,7 +133,7 @@ internal static class WebhookRoutes
         }
 
         var message = outcome.Message ?? throw new InvalidOperationException("An accepted token route carries its message.");
-        return RestResult.Ok(MessageWire.ToRestResponse(message, request.State), FakeDiscordJsonContext.Default.MessageResponse);
+        return ToMessage(request, message);
     }
 
     /// <summary>Gets the catalog error of a refusal of a token-scoped route (statuses and codes: see <c>docs/parity/errors.md</c>).</summary>

@@ -754,8 +754,15 @@ interaction (`InteractionCompletion`) : sans auteur, elle est `ignored`. `skip` 
 Entrée passe l'étape ; la ligne est lue par `IProbeConsole.WaitLineAsync`, et le fait l'emporte sur
 une ligne arrivée en même temps. Avant la consigne, `IProbeConsole.DiscardTypedLines` jette les
 lignes déjà complètes, pour qu'une Entrée tapée entre deux gestes ne réponde pas au suivant.
-`WriterConsole` lit tant qu'une ligne vient en moins de 100 ms (temps réel, sur la vraie entrée),
-garde la lecture qui attend et ne jette pas la fin de l'entrée. Passée, expirée ou sans handle
+`WriterConsole` lit tant qu'une ligne vient tout de suite, garde la lecture qui attend et ne jette
+pas la fin de l'entrée. Chaque lecture a son fil, et `WriterConsole.Read` ne rend la main qu'une fois
+ce fil démarré : un démarrage tardif (machine chargée) n'est pas pris pour une entrée vide
+(`HumanStepTests.WriterConsole_Discard_DecidesOnlyOnReadsWhoseThreadRuns` lit l'état de chaque
+lecture jugée). « Tout de
+suite » est jugé par une fonction injectable du constructeur (`returnsAtOnce`) : par défaut 100 ms
+de temps réel, seul moyen de savoir si une vraie entrée a une ligne ; les tests répondent d'après ce
+qu'ils ont tapé, sans horloge. Limite : un fil démarré puis suspendu plus de 100 ms avant de rendre
+une ligne déjà tapée laisse cette ligne à la prochaine consigne. Passée, expirée ou sans handle
 connecté : `inconclusive`, et les étapes qui citent ses captures le sont aussi. Ctrl+C interrompt la
 run, nettoyage fait.
 
@@ -1227,7 +1234,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1279,7 +1286,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
-| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 2.f, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.f a été observée par UR-019 (étape 8) ; 2.d, 2.e, 10 et 11 n'ont jamais été observés |
+| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 2.f, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.f a été observée par UR-019 (étape 8) ; 2.d, 2.e, 2.g à 2.j, 10 et 11 n'ont jamais été observés (2.g à 2.j attendent la réponse du fake, 403 `50001`) |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-003 | 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; 2.b n'a jamais été observée (attendu du point, 403 `50007`, exception `self-dm`) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
@@ -1294,10 +1301,10 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
 | UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
-| UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
+| UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 n'est en `mismatch` « current fake, before PAR-REST-04B » que si Discord rend `max_members` 500000 comme le fake ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
-| UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
+| UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c, 3 et 5 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») ; 5.c et 5.d si le renommage de 5.a n'a créé aucun message (5.b) | aucun connu. 1.a à 4.c attendent l'observé du 2026-12-10 (le fake le suit depuis PAR-REST-08A) ; 5 n'a jamais été observée (hypothèse du fake). La fenêtre de 3.b n'a jamais été observée : un `MESSAGE_DELETE` à la place du `MESSAGE_DELETE_BULK` (un seul message supprimé) y est une alternative nommée. Le silence de 5.c (ni `MESSAGE_DELETE_BULK`, ni `MESSAGE_DELETE`) ne prouve quelque chose que si la fenêtre de 5.a a reçu le `MESSAGE_CREATE` de type 4 du renommage, son témoin (1 `IDENTIFY`, `GUILDS` et `GUILD_MESSAGES`) |
 | UR-024 | 1.b, 4.b, 4.c, 7.b, 7.c si le rôle du bot est sous la position 3 (0.b) ; 3.a et 3.b sans `--steps 3` ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle propre est en haut de la liste | aucun connu ; 3.a s'arrête au premier refus (rôles que `$G1` avait = 250 − créations acceptées), 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : amendement 15F, § 4), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
@@ -1467,7 +1474,9 @@ Relances ciblées : `--steps 0,10` (UR-011, 10.c et 10.f ; `0.b` ne sert pas à 
 `0` prépare `$M`), `--steps 11` (UR-129 et UR-011D, autonome : 1 `IDENTIFY`), `--steps 12` (UR-159 ; 12.b seule :
 `--steps 12.b`) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140), `--steps 11` (UR-160) ;
 `--steps 2` (UR-153, 2.d) et `--steps 3` (UR-153 3, avec `Channels:Join`), `--steps 2,10,11`
-(UR-001 : sous-ressources non observées et UR-132), `--steps 0,1,3` (UR-009,
+(UR-001 : sous-ressources non observées et UR-132), `--steps 2.d,2.e,2.g,2.h,2.i,2.j` (UR-001, étape
+10 du point : lectures seules), `--steps 1.a,1.b,3,5` (UR-023 : la fenêtre de 3.b et l'étape 5, jamais observées ; `0.connect`
+ajouté d'office ; `--steps 1.a,1.b,5` suffit à l'étape 5, qui porte son témoin), `--steps 0,1,3` (UR-009,
 tri du listing), `--steps 0,4,6` (UR-010 avec `Channels:Media` : salon media et secondes
 observations de `topic`).
 
@@ -1898,6 +1907,7 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-003 2.c | 400 `50007`, aucun salon (observé) | 200, DM créé (refermé à la fin) | PAR-REST-01A |
 | UR-009 4 | deux `CHANNEL_UPDATE`, le salon puis sa nouvelle catégorie (observé) | un seul, le salon | M3-03C |
 | UR-009 6.a | 500 code 0 (observé) | 400 `50035` `BASE_TYPE_REQUIRED` | aucune : divergence volontaire |
+| UR-016 3 | `max_members` 25000000 (observé) | 500000 | PAR-REST-04B |
 | UR-010 1.b, 1.c, 7.k, 9.e | guilde avec `NEWS` : conversion acceptée, slowmode gardé, « (0, 5) » (observé) | refus « (0,) » : le fake n'a pas de guilde avec `NEWS` (« guild without NEWS ») | aucune : voulu (UR-065, UR-067) |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 | UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
@@ -2190,8 +2200,9 @@ l'ID a été capturé.
   envoient `"x"`.
 - Rôles d'un membre, suppressions (salon, rôle, message, emoji, sticker, webhook), départ d'une
   guilde (`DELETE /users/@me/guilds/{g}`, UR-025) : l'effet est celui du nom.
-- Épingle (UR-017), création d'un fil, renommage d'un salon, instance de stage (déjà sans
-  notification) : un message système sans mention ni notification, dans un salon que la run nomme.
+- Épingle (UR-017), création d'un fil, renommage d'un salon ou d'un fil (UR-023 5.a, sur le fil que
+  la run a créé : `CHANNEL_NAME_CHANGE`, `threads.mdx`), instance de stage (déjà sans notification) :
+  un message système sans mention ni notification, dans un salon que la run nomme.
 - `PATCH /guilds/{g}` (UR-016, UR-092) : `system_channel_id` change le salon des messages
   d'arrivée ; la valeur est remise au nettoyage.
 - Un `poll` dans un message : son résultat mentionne l'auteur, c'est-à-dire le bot.
@@ -2388,6 +2399,12 @@ garde sur ce qui partirait.
 
 ## À implémenter
 
+- **UR-088** n'a pas de scénario (MP-07). Son étape 8 (suppression d'un salon qui porte une
+  invitation et que la guilde désigne, puis d'un salon AFK occupé) demande la Gateway avec `GUILDS`,
+  `GUILD_INVITES` et `GUILD_VOICE_STATES`, une fenêtre ordonnée `INVITE_DELETE`, `GUILD_UPDATE`,
+  `CHANNEL_DELETE`, puis `VOICE_STATE_UPDATE`, et, pour la seconde moitié, un geste humain (un membre
+  qui rejoint le salon vocal, comme UR-144). La première moitié ne demande que le bot, sur des salons
+  temporaires, avec `system_channel_id` rendu ensuite (comme UR-016 0.a).
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
   UR-017 3.d, UR-001 7, UR-023 2), qui remplacent leur `NotAutomated` **sans toucher à leur
   attendu**. Un `INTERACTION_CREATE` arrive quels que soient les intents. UR-019 4 et UR-027 4

@@ -137,7 +137,9 @@ internal sealed record ReactionSnapshot(ReactionEmoji Emoji, int NormalCount, in
 /// <param name="GuildId">The guild of the channel, or <see langword="null"/> in a DM.</param>
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="MessageId">The message ID.</param>
-/// <param name="MessageAuthorId">The author of the message.</param>
+/// <param name="MessageAuthorId">
+/// The author of the message, or <see langword="null"/> when an incoming webhook sent it: a webhook is no user (hypothesis, UR-187).
+/// </param>
 /// <param name="UserId">The user who reacted.</param>
 /// <param name="Member">The membership of that user in the guild, or <see langword="null"/> (DM, or not a member).</param>
 /// <param name="Emoji">The emoji.</param>
@@ -147,7 +149,7 @@ internal sealed record ReactionAdded(
     ulong? GuildId,
     ulong ChannelId,
     ulong MessageId,
-    ulong MessageAuthorId,
+    ulong? MessageAuthorId,
     ulong UserId,
     MemberSnapshot? Member,
     ReactionEmoji Emoji,

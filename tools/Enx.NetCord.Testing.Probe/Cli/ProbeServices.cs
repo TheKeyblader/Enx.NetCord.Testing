@@ -165,13 +165,14 @@ internal sealed class GuardedConsole(IProbeConsole inner, Func<Redactor?> redact
 }
 
 /// <summary>Writes to a <see cref="TextWriter"/>; the commands reach it through <see cref="GuardedConsole"/>.</summary>
-internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, TimeSpan? typedGrace = null) : IProbeConsole
+internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, Func<Task, bool>? returnsAtOnce = null) : IProbeConsole
 {
     // A blocking read cannot be cancelled: the one in flight is kept, and whoever reads next takes its line.
     private Task<string?>? _pending;
 
-    // How long a read may take to return a line that is already in the input. It is real time, spent on the real input only.
-    private readonly TimeSpan _typedGrace = typedGrace ?? TimeSpan.FromMilliseconds(100);
+    // Says whether a read that has begun returns at once, which is how a line already in the input is found. Only time can tell on a
+    // real input; a test knows what it has typed and answers without a clock.
+    private readonly Func<Task, bool> _returnsAtOnce = returnsAtOnce ?? (static read => read.Wait(TimeSpan.FromMilliseconds(100)));
 
     /// <inheritdoc />
     public void WriteLine(string text) => output.WriteLine(text);
@@ -203,7 +204,7 @@ internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, T
         while (true)
         {
             var pending = _pending ??= Read();
-            if (!pending.Wait(_typedGrace) || pending.Result is null)
+            if (!_returnsAtOnce(pending) || pending.Result is null)
             {
                 return;
             }
@@ -212,7 +213,22 @@ internal sealed class WriterConsole(TextWriter output, Func<string?> readLine, T
         }
     }
 
-    // A thread of its own: the read blocks for as long as nothing is typed.
-    private Task<string?> Read() =>
-        Task.Factory.StartNew(readLine, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    // A thread of its own: the read blocks for as long as nothing is typed. Returns once that thread runs, so that a late start is never
+    // taken for an input with nothing in it.
+    private Task<string?> Read()
+    {
+        var begun = new TaskCompletionSource();
+        var read = Task.Factory.StartNew(
+            () =>
+            {
+                begun.SetResult();
+                return readLine();
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default
+        );
+        begun.Task.Wait();
+        return read;
+    }
 }

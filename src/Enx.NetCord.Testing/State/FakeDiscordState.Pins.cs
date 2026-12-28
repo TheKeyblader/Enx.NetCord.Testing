@@ -148,7 +148,7 @@ internal sealed partial class FakeDiscordState
             new MessageEdited(
                 NextChangeNumber(),
                 Snapshot(message, channel.GuildId),
-                _users[message.AuthorId].ToSnapshot(),
+                AuthorOf(message),
                 AuthorMemberOf(channel, message.AuthorId)
             )
         );

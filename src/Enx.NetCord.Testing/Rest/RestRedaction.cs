@@ -1,3 +1,5 @@
+using Enx.NetCord.Testing.Recording;
+
 namespace Enx.NetCord.Testing.Rest;
 
 /// <summary>Masks secrets before anything reaches the journal or an exception message.</summary>
@@ -14,6 +16,20 @@ internal static class RestRedaction
     /// <param name="name">The name.</param>
     /// <returns><see langword="true"/> when the value must be masked.</returns>
     public static bool IsTokenName(string name) => name.EndsWith("token", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Masks the <c>token</c> of a webhook object in the journaled copy of a response body: the webhook routes are the only ones that answer
+    /// with a secret. The client still receives it.
+    /// </summary>
+    /// <param name="template">The route template of the attempt, or <see langword="null"/>.</param>
+    /// <param name="body">The response body, or <see langword="null"/>.</param>
+    /// <returns>The body to journal.</returns>
+    public static byte[]? RedactResponseBody(string? template, byte[]? body) =>
+        body is { Length: > 0 }
+        && template is not null
+        && (template.StartsWith("/webhooks/", StringComparison.Ordinal) || template.EndsWith("/webhooks", StringComparison.Ordinal))
+            ? GatewayFrameRedaction.MaskTokens(body)
+            : body;
 
     /// <summary>Masks route parameter values identified as tokens.</summary>
     /// <param name="parameters">The decoded parameters.</param>

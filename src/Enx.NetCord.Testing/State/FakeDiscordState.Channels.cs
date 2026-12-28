@@ -523,14 +523,15 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, in the same commit
-    /// (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild channel, a
-    /// category, a group DM the bot leaves, and later a thread or a deleted guild, channel by channel) goes through it, so that every
-    /// message, in either dictionary, always has its channel in the state. The function publishes no fact, for the channel or for a message:
-    /// the caller publishes what it needs (a <see cref="ChannelDeleted"/> for a deleted channel or a group DM left), and Discord sends no event
-    /// per message. A guild channel may have invites, which never outlive it and are announced: its caller deletes them first
-    /// (<see cref="DeleteInvitesOfChannelUnderLock"/>); a private channel has none. The IDs stay in <see cref="_assigned"/>, so they are
-    /// never reused. The interactions that answered in the channel are kept; their message IDs just designate nothing any more. Call only under the lock.
+    /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, and its webhooks, in the
+    /// same commit (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild
+    /// channel, a category, a group DM the bot leaves, and later a thread or a deleted guild, channel by channel) goes through it, so that
+    /// every message, in either dictionary, always has its channel in the state. The function publishes no fact, for the channel or for a
+    /// message: the caller publishes what it needs (a <see cref="ChannelDeleted"/> for a deleted channel or a group DM left), and Discord
+    /// sends no event per message. A guild channel may have invites, which never outlive it and are announced: its caller deletes them
+    /// first (<see cref="DeleteInvitesOfChannelUnderLock"/>); a private channel has none. The IDs stay in <see cref="_assigned"/>, so they
+    /// are never reused. The interactions that answered in the channel are kept; their message IDs just designate nothing any more.
+    /// Call only under the lock.
     /// </summary>
     /// <param name="channel">The channel to remove.</param>
     private void RemoveChannelUnderLock(ChannelEntity channel)
@@ -557,6 +558,8 @@ internal sealed partial class FakeDiscordState
                 _ephemeralMessages.Remove(messageId);
             }
         }
+
+        RemoveWebhooksOfChannelUnderLock(channel.Id);
 
         _channels.Remove(channel.Id);
         if (channel.GuildId is { } guildId && _guilds.TryGetValue(guildId, out var guild))
