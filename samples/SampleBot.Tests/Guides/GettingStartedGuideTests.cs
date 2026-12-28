@@ -120,6 +120,28 @@ public sealed class GettingStartedGuideTests
         Assert.Contains("fill it with WithUser", refused.Message, StringComparison.Ordinal);
     }
 
+    // "Cas d'erreur : une commande cachée à l'invocateur".
+    [Fact]
+    public async Task ExecuteAsync_CommandHiddenFromTheInvoker_ThrowsUntilARoleShowsIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general").Id;
+        using var rest = discord.CreateRestClient();
+        var command = new SlashCommandProperties("ban", "Bans a user") { DefaultGuildPermissions = Permissions.BanUsers };
+        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command, cancellationToken: Ct);
+
+        var hidden = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.SlashCommand("ban", alice, general).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
+        Assert.Contains("default_member_permissions", hidden.Message, StringComparison.Ordinal);
+
+        var moderator = guild.Role("moderator", options: new() { Permissions = Permissions.BanUsers });
+        guild.SetMemberRoles(alice, [moderator]);
+        await discord.Interactions.SlashCommand("ban", alice, general).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+    }
+
     // "ModalSubmit(customId, user, channel) tests a handler without going through the click."
     [Fact]
     public async Task ModalSubmit_WithoutAnOpenedModal_ReachesTheHandler()

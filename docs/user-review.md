@@ -1305,7 +1305,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** :
   - **Globale inutilisable** : une commande globale enregistrée mais inutilisable dans le salon (ses `contexts` n'admettent pas `GUILD` (0) en guilde ou `BOT_DM` (1) en DM, ou `dm_permission: false` en DM) est **refusée** avec un message explicite (`InvalidOperationException`), au lieu d'être traitée comme absente.
   - **`contexts` absent** vaut `[0, 1, 2]`. Les deux champs sont appliqués ensemble ; c'est une hypothèse, car les docs donnent `contexts` comme remplaçant de `dm_permission` sans dire comment ils se combinent.
-  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). Pas appliqués : `USE_APPLICATION_COMMANDS` (M2-11C), `file_types` (filtre côté client).
+  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` de l'invocateur (M2-11C, UR-211). Pas appliqué : `file_types` (filtre côté client).
 - **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
 - **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
 - **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-19, telle que livrée (globale inutilisable refusée, `contexts` absent = `[0, 1, 2]`, les deux champs appliqués ensemble, le reste reporté à M2-11B et M2-13). Reste l'observation ; le point se ferme avec elle.
@@ -2547,13 +2547,13 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M2-11B (`d97ce4b`)
 - **Concerne** : `interaction:2/*`, `interaction:4`, `services:application-commands` ; `CommandVisibilityTests`
-- **Hypothèse** : `default_member_permissions` vaut aussi dans une guilde où l'application n'est pas installée ; une installation par l'utilisateur ne contourne pas un refus de la guilde ; une commande de guilde cachée ne laisse pas voir la globale de même nom ; un membre en timeout garde les commandes sans permission requise.
+- **Hypothèse** : `default_member_permissions` vaut aussi dans une guilde où l'application n'est pas installée ; une installation par l'utilisateur ne contourne pas un refus de la guilde ; une commande de guilde cachée ne laisse pas voir la globale de même nom ; un membre en timeout n'a plus aucune commande d'une application installée dans la guilde (M2-11C : le timeout retire `USE_APPLICATION_COMMANDS`), mais garde celles d'une application installée par lui seulement.
 - **Procédure**, avec un membre ordinaire qui a installé l'application ; relever si le sélecteur propose la commande :
   1. commande globale `default_member_permissions: "0"`, dans une guilde sans l'application ;
   2. commande refusée à `@everyone` (Paramètres du serveur > Intégrations), dans une guilde qui a l'application ;
   3. commande de guilde à `"0"`, de même nom qu'une globale ouverte à tous ;
-  4. commande sans permission requise, pendant un timeout.
-- **Résultat attendu** : 1, 2 et 3 absente ; 4 présente.
+  4. commande sans permission requise, pendant un timeout : dans une guilde qui a l'application, puis dans une guilde qui ne l'a pas.
+- **Résultat attendu** : 1, 2 et 3 absente ; 4 absente, puis présente.
 - **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et ses tests.
 - **Réponse** : _(à remplir)_
 
@@ -2564,8 +2564,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `rule:ephemeral`, `callback:4`, `callback:5` ; `ForcedEphemeralTests`
 - **Hypothèse** : dans une guilde sans l'application, la réponse et les followups sont éphémères si l'invocateur n'a pas `USE_EXTERNAL_APPS` ou `SEND_MESSAGES`, sans erreur ; pour un composant, c'est celui qui clique qui est jugé ; le jugement est figé à la création de l'interaction ; un membre en timeout est concerné.
 - **Procédure** (guilde sans l'application, le bot répond sans drapeau éphémère) ; relever `flags` du message, ou l'erreur :
-  1. invocateur sans `SEND_MESSAGES` ;
-  2. invocateur en timeout ;
+  1. invocateur sans `SEND_MESSAGES`, avec une commande slash ou `MESSAGE` (`USER` est refusée, UR-211) ;
+  2. invocateur en timeout, de même ;
   3. un membre sans `USE_EXTERNAL_APPS` clique sur un bouton d'un message public de l'application, qui répond par un message ;
   4. rendre `USE_EXTERNAL_APPS` à l'invocateur entre la réponse et un followup.
 - **Résultat attendu** : drapeau 64 dans les quatre cas.
@@ -2740,6 +2740,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. `PATCH` d'un membre vers un salon vocal plein, bot avec `MOVE_MEMBERS` et `CONNECT`.
 - **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ filtré, puis tout retenu ; 3 ⇒ `mention_everyone` faux ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
 - **Si différent** : « Permissions de mention » et « Gateway (05E) » de [`state.md`](technical/state.md).
+- **Réponse** : _(à remplir)_
+
+### UR-211 — Permissions qu'exige toute commande : `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11C (`8cdfbb7`)
+- **Concerne** : `interaction:2/*`, `interaction:4`, `rule:ephemeral`, `services:application-commands` ; `CommandInvocationPermissionTests`
+- **Hypothèse / décision** : si l'application est installée dans la guilde, un membre sans `USE_APPLICATION_COMMANDS` ou sans `SEND_MESSAGES` n'a aucune commande ; si elle n'est installée que par lui, la commande passe et répond en éphémère, sauf une commande `USER` sans `SEND_MESSAGES`, refusée (« Permission Denied », documenté). `SEND_MESSAGES` pour les commandes slash et `MESSAGE` ne vient que d'un mainteneur de Discord (`discord-api-docs`, discussion 5097, 2022) ; la différence entre application installée et externe, que du centre d'aide. Ni l'installation par l'utilisateur ni une permission de commande ne remplacent `USE_APPLICATION_COMMANDS`.
+- **Procédure**, avec un membre ordinaire et une commande de chaque type (slash, `USER`, `MESSAGE`) qui répond publiquement :
+  1. guilde avec l'application, sans `USE_APPLICATION_COMMANDS` ;
+  2. même cas, le membre ayant aussi installé l'application, puis étant autorisé dans Paramètres du serveur > Intégrations ;
+  3. guilde avec l'application, sans `SEND_MESSAGES` ; cliquer aussi sur un bouton de l'application ;
+  4. guilde sans l'application (installée par le membre), sans `USE_APPLICATION_COMMANDS` ;
+  5. même guilde, sans `SEND_MESSAGES`.
+- **Résultat attendu** : 1 et 2 ⇒ aucune commande ; 3 ⇒ aucune commande, mais le bouton répond ; 4 ⇒ réponses avec le drapeau 64 ; 5 ⇒ drapeau 64 pour slash et `MESSAGE`, « Permission Denied » pour `USER`.
+- **Si différent** : `State/FakeDiscordState.CommandVisibility.cs` et `CommandInvocationPermissionTests`.
 - **Réponse** : _(à remplir)_
 
 ## Traités

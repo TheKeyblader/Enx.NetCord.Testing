@@ -169,7 +169,7 @@ public sealed class ReactionPermissionTests
         var guild = discord.Seed.Guild("Test"); // an administrator: no permission replaces the role (hypothesis)
         var general = guild.TextChannel("general");
         var role = guild.Role("vip");
-        var emoji = guild.Emoji("vip", options: new() { Roles = [role] });
+        var emoji = guild.Emoji("vip", options: new() { Roles = [role, guild.Role("staff")] }); // one of them is enough
         var open = guild.Emoji("open", options: new() { Roles = [guild.Id] }); // @everyone: every member has it
         var message = general.Message("hello", discord.ApplicationId);
         using var rest = discord.CreateRestClient();
