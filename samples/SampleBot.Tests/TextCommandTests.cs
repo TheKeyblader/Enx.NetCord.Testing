@@ -129,6 +129,40 @@ public sealed class TextCommandTests
     }
 
     [Fact]
+    public async Task Say_ModeratorWhoIsNotTheOwner_RepeatsTheText()
+    {
+        await using var harness = await SampleBotHarness.CreateWithTextCommandsAsync(new LoadedDice(1));
+
+        var message = harness.SendMessage(harness.Moderator, "!say Please keep it friendly.");
+        var result = await harness.Bot.WaitForCommandAsync(message, Ct);
+
+        result.ShouldHaveSucceeded();
+        AssertReplied(harness, message, "Please keep it friendly.");
+    }
+
+    [Fact]
+    public async Task Say_RolePermissionsChangeWhileTheBotRuns_FollowsThem()
+    {
+        await using var harness = await SampleBotHarness.CreateWithTextCommandsAsync(new LoadedDice(1));
+
+        // The bot is already connected. A message does not say what a role grants: NetCord reads that in the guild it
+        // caches, which GUILD_ROLE_UPDATE keeps up to date. The bot receives that event before the next message, so the
+        // test needs no other wait than WaitForCommandAsync.
+        harness.Guild.SetRolePermissions(harness.ModeratorRole, permissions: default);
+        var refused = await harness.Bot.WaitForCommandAsync(harness.SendMessage(harness.Moderator, "!say Free cake!"), Ct);
+
+        refused.ShouldHaveFailed<MissingPermissionsResult>();
+        harness.Discord.Recorded.ShouldNotHaveRequested(SendMessageRoute);
+
+        harness.Guild.SetRolePermissions(harness.ModeratorRole, Permissions.ManageMessages);
+        var message = harness.SendMessage(harness.Moderator, "!say The cake is gone.");
+        var allowed = await harness.Bot.WaitForCommandAsync(message, Ct);
+
+        allowed.ShouldHaveSucceeded();
+        AssertReplied(harness, message, "The cake is gone.");
+    }
+
+    [Fact]
     public async Task Say_MemberWithoutManageMessages_IsRefused()
     {
         await using var harness = await SampleBotHarness.CreateWithTextCommandsAsync(new LoadedDice(1));
