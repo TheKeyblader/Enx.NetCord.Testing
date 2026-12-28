@@ -288,6 +288,7 @@ Implémentation :
 - [x] M4-REST-05D — Fait (merge M4-REST-05D, commits `f42e604`, `00bc3fd`, `be6c54d`, `947d7cb` ; APPROVE, MINOR/NIT traités ; UR-200) — ADR 0019 : permissions des réactions, réglages de guilde, emojis, stickers et webhooks (`MANAGE_WEBHOOKS`) — rest-implementer — M4-REST-05A
 - [ ] PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-04 — `AppPermissions` gardée dans `InteractionSnapshot`, mentions et `tts` de toutes les écritures d'une interaction (réponse, followup, éditions) filtrées par cette valeur (`state.md`, « Permissions de mention ») — interactions-implementer — M1-REST-03C, PAR-PERM-03
+- [ ] M4-REST-10E-A — `docs/architecture.md` : « de 10E, … reste le guide des recettes » devient faux avec la fusion de DOC-INT-05 ; à joindre au prochain lot d'architecte (PAR-PERM-06) — architect — DOC-INT-05
 - [ ] PAR-PERM-05 — Notes de `gateway.md` (`op 4`, `GUILD_BAN_*`, `INVITE_*`) renvoyées à M4-REST-05E, et `execute_webhook` de `rest.md` à PAR-PERM-02 — parity-auditor — PAR-PERM-03
 - [ ] MP-PERM-01 — Scénarios de sonde d'UR-209 et UR-210 (HO1 à HO5, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
 - [ ] MP-ALIGN-08 — Passer en `FormerFake` les alternatives « before M4-REST-05… » d'UR-192 à UR-194 et UR-176 — discord-prober — MP-UR192, M4-REST-05B, 05C, 05D
