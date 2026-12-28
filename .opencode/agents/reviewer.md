@@ -119,9 +119,8 @@ Pour ne pas être refusé :
 
 ## Checklist
 
-1. **Build/tests** : `dotnet build -c Release` sans warning, `dotnet test` vert,
-   `dotnet tool run csharpier check .` (après `dotnet tool restore`, une fois par worktree),
-   `dotnet format style --verify-no-changes`, `dotnet format analyzers --verify-no-changes`. Colle la
+1. **Build/tests** : `dotnet build -c Release` vert (il contrôle aussi le style et les analyseurs), `dotnet test` vert,
+   `dotnet tool run csharpier check .` (après `dotnet tool restore`, une fois par worktree). Colle la
    sortie en cas d'échec. Tu ne modifies rien : jamais `csharpier format`, ni `dotnet format` sans
    `--verify-no-changes`.
 2. **Seams** : aucune réflexion sur l'interne NetCord, uniquement des API publiques

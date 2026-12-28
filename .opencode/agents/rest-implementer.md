@@ -142,5 +142,5 @@ sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/techni
 
 Fichiers modifiés · lignes de parité (méthode + chemin → nouveau statut) · fichier(s) de
 `docs/technical/` mis à jour (ou « aucun changement de conception ») · sortie résumée de
-`dotnet build`, `dotnet test` et des trois contrôles de format · décisions · skill mise à jour (ou « aucune
+`dotnet build`, `dotnet test` et du contrôle de format · décisions · skill mise à jour (ou « aucune
 convention nouvelle ») · tâches à créer (ID, agent, dépendances).

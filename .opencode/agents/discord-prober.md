@@ -197,7 +197,7 @@ qui fait foi pour les décisions, et `docs/technical/probe.md` pour la conceptio
    sur tes deux dossiers (`tools/Enx.NetCord.Testing.Probe`,
    `tests/Enx.NetCord.Testing.Probe.Tests`) et, si tu les as modifiés, sur
    `Enx.NetCord.Testing.slnx` et `Directory.Packages.props`, `dotnet build -c Release`,
-   `dotnet test`, les trois contrôles de format (AGENTS.md, « Commandes »), puis
+   `dotnet test`, le contrôle de format (AGENTS.md, « Commandes »), puis
    `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` pour chaque scénario
    touché ; la sortie de `plan` va dans ton rapport.
 2. **Analyser** (lecture seule, sans worktree) : lire le résumé puis le JSONL d'un journal que

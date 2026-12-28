@@ -9,9 +9,9 @@ Réalise les tâches `M0-*` de `docs/roadmap.md` qui ne sont pas encore cochées
 Contraintes (lis d'abord `AGENTS.md`, `docs/architecture.md`, `docs/adr/*.md`) :
 
 - `git init` si le dépôt n'existe pas, `.gitignore` .NET, `.editorconfig` (style C#),
-  `global.json` (SDK .NET 10, `rollForward: latestFeature`).
+  `global.json` (SDK .NET 11, `rollForward: latestFeature`).
 - `Enx.NetCord.Testing.slnx`, `Directory.Build.props` (net10.0, Nullable, ImplicitUsings,
-  LangVersion latest, TreatWarningsAsErrors + GenerateDocumentationFile + IsAotCompatible pour
+  LangVersion latest, EnforceCodeStyleInBuild + TreatWarningsAsErrors partout, GenerateDocumentationFile + IsAotCompatible pour
   `src/`, métadonnées NuGet, MinVer), `Directory.Packages.props` (versions centralisées :
   NetCord, NetCord.Services, NetCord.Hosting, NetCord.Hosting.Services,
   NetCord.Hosting.AspNetCore — version de `docs/parity/sources.md` (1.0.0-beta.30 au 2026-11-25,
