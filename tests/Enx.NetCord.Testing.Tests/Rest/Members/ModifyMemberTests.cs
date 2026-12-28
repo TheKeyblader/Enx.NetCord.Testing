@@ -412,8 +412,9 @@ public sealed class ModifyMemberTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("50035")]
-    public async Task SendRequest_PatchWithABadIdAndABadField_ReportsBoth()
+    public async Task SendRequest_PatchWithABadIdAndABadField_ReportsOnlyTheId()
     {
+        // The form of the path is judged before the body (ADR 0005, amendment 05I; to confirm, UR-132).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
@@ -428,7 +429,7 @@ public sealed class ModifyMemberTests
         );
 
         Assert.Single(FieldErrors(exception, "user_id"));
-        Assert.Single(FieldErrors(exception, "mute"));
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "mute"));
     }
 
     [Fact]

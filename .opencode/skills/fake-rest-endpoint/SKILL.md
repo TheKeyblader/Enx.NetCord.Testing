@@ -131,10 +131,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   de repli sur `object` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Écrire »).
 - Réponse 201 : `RestResult.Json(HttpStatusCode.Created, dto, typeInfo)` (`RestResult.Ok` est 200).
 - Conformité stricte : une propriété **requise** nullable de la spec (`icon`, `description`…) s'écrit `null`
-  (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media), documenté mais absent
-  de `ChannelTypes` dans la spec, n'a pas encore de scénario : un scénario qui le rend exige une entrée `EnumValue`
-  dans `ContractExceptions` (voir « Sondage, forward… ») ; en attendant, il est couvert par les tests du fake (salon
-  semé).
+  (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media), documenté mais absent de
+  `ChannelTypes` et de l'`enum` inline de `GuildChannelResponse.type` dans la spec, est couvert en conformité (`GET`,
+  `PATCH`, `DELETE /channels/{channel_id}`, `GET /guilds/{guild_id}/channels`) grâce à deux entrées `EnumValue` de
+  `ContractExceptions` (skill `dotnet-test-conventions`, « Conformité »).
 - Pièges NetCord : `GetGuildAsync` écrit `?with_counts=True`/`False` (lire sans tenir compte de la casse) ; un
   JPEG part en `data:image/jpg;base64,` (`ImageData.TryGetHash` accepte les deux, ne rien normaliser dans un
   validateur) ; `GuildOptions`/`GuildChannelProperties` n'envoient jamais `null` ; `ForumLayoutType` :
@@ -629,27 +629,33 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   (`attachments.N`, préfixé `data.` pour un callback). Une erreur d'édition se teste sur les quatre voies : salon,
   `@original`, followup, callback 7.
 
-### Portée d'une route (amendement 05C de l'ADR 0005)
+### Portée d'une route (amendements 05C et 05I de l'ADR 0005)
 
-Une route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` juge la forme de son chemin et de sa query, puis
-résout son salon ou sa guilde, **accès compris, avant de lire le corps** (`10003`/`10004`/`50001` passent avant
-les `50035`/`50109`/`50006` du corps). Description :
+**Toute** route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` déclare sa portée : le pipeline juge la forme
+de son chemin et de sa query, puis résout son salon ou sa guilde, accès compris, **avant** le corps (salons,
+guilde elle-même) ou **après** lui (sous-ressources d'une guilde). Description :
 [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Portée » ; ordre des refus :
 [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Ordre des refus ».
 
 - **Déclarer** : `RouteBinding.Of(key, handler, validator, scope: RouteScope.Channel())` ou `scope:
-  RouteScope.Guild(GuildAccessProfile.Hidden | Denied)` (`Hidden` pour `/guilds/{guild_id}`, `…/preview` et les
-  sous-ressources **observées** comme elles, `Denied` pour le reste ; le profil est **propre à chaque opération**,
-  pas à la famille de routes : tableau de [`state.md`](../../../docs/technical/state.md), `GuildAccess`). Le nom du
-  paramètre doit être dans le template. Une route à jeton, une commande d'application ou `/users/…` **n'a pas** de portée. Les routes des
-  deux préfixes non encore migrées figurent dans `NotYetScoped`
-  (`Architecture/RouteScopeArchitectureTests`) : **retirer la clé** dans le commit qui déclare la portée.
+  RouteScope.Guild(profile, RouteScopeOrder.AfterValidation)` pour toute sous-ressource d'une guilde (l'ordre par
+  défaut, `BeforeValidation`, est celui de `/guilds/{guild_id}`). `profile` : `Hidden` pour `/guilds/{guild_id}`,
+  `…/preview` et les sous-ressources **observées** comme elles, `Denied` pour le reste ; il est **propre à chaque
+  opération**, pas à la famille de routes (tableau de [`state.md`](../../../docs/technical/state.md),
+  `GuildAccess`). Le nom du paramètre doit être dans le template. Une route à jeton, une commande d'application
+  ou `/users/…` **n'a pas** de portée. Une nouvelle route `Hidden` s'ajoute à
+  `RouteScopeArchitectureTests.HiddenGuildOperations` avec le point UR qui la justifie.
+- **Après le corps** : dans le validateur d'une portée `AfterValidation`, `request.Scope` **lève** (pas encore
+  résolue) : lire `request.GetRouteId("guild_id")`. Le handler lit `Scope.Id` ou `GetRouteId`. Une route sans
+  corps ni query n'a pas de validateur.
+- **Tests d'une nouvelle route de guilde** : ajouter son cas aux théories de
+  `Rest/GuildRouteRefusalOrderTests` (guilde inconnue et sans le bot, corps invalide puis valide).
 - **Query** : `queryReader:` sur la liaison (`object ReadWindow(FakeRestRequest request, FormErrors errors)`)
   lit **toute** la query et rend un record (`MessageWindow`) ; il ne lit ni le corps ni l'état. Sur une liaison
   sans portée, la table le refuse.
-- **Lire** : le validateur lit **`request.Scope.Id`** (`ResolvedRouteScope(Id, ChannelSchema?)`), les autres ID
-  par **`request.GetRouteId("message_id")`** (déjà jugés, pas de `50035` à écrire) et la query par
-  `request.GetQueryPayload<T>()` ; ni `ReadRouteSnowflake` ni `request.Query`. Un validateur qui n'a plus rien à
+- **Lire** : le validateur d'une portée résolue avant lui lit **`request.Scope.Id`** (`ResolvedRouteScope(Id,
+  ChannelSchema?)`), les autres ID par **`request.GetRouteId("message_id")`** (déjà jugés, pas de `50035` à
+  écrire) et la query par `request.GetQueryPayload<T>()` ; ni `ReadRouteSnowflake` ni `request.Query`. Un validateur qui n'a plus rien à
   juger assemble seulement sa charge utile (le handler reste inchangé) ; sans charge utile, pas de validateur.
   Pour un salon, `request.Scope.ChannelSchema` (`Guild`, `Dm`, `GroupDm`) choisit le schéma : un
   validateur par schéma, `ChannelPatch` a des valeurs par défaut pour tout sauf l'ID (un schéma réduit construit

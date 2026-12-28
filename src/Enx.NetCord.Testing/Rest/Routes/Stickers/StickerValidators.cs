@@ -78,7 +78,7 @@ internal static class StickerValidators
         }
 
         return ReadFormat(file!) is { } format
-            ? RestValidation.Valid(new CreateGuildStickerInput(request.Scope.Id, name!, description, tags!, format))
+            ? RestValidation.Valid(new CreateGuildStickerInput(request.GetRouteId("guild_id"), name!, description, tags!, format))
             : DiscordError.InvalidFileUploaded();
     }
 
@@ -115,7 +115,7 @@ internal static class StickerValidators
             }
 
             var input = new UpdateGuildStickerInput(
-                request.Scope.Id,
+                request.GetRouteId("guild_id"),
                 request.GetRouteId("sticker_id"),
                 name,
                 described ? Change<string>.To(description) : default,

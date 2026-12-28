@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Invites;
 /// <summary>The handlers of the invite resource: <c>/channels/{channel_id}/invites</c>, <c>/guilds/{guild_id}/invites</c> and <c>/invites/{code}</c> (M4-REST-03).</summary>
 /// <remarks>
 /// Every lookup goes through the state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): the routes under a channel or a
-/// guild resolve it, access included, before the validation (amendment 05C of ADR 0005, <c>10003</c>/<c>10004</c>/<c>50001</c>); <c>GET
+/// guild resolve it, access included (amendments 05C and 05I of ADR 0005, <c>10003</c>/<c>10004</c>/<c>50001</c>); <c>GET
 /// /invites/{code}</c> is public and <c>DELETE /invites/{code}</c> needs the bot to be a member of the guild of the invite. The state
 /// publishes <see cref="InviteCreated"/> and <see cref="InviteDeleted"/>, which the Gateway translates. The permissions
 /// (<c>CREATE_INSTANT_INVITE</c>, <c>MANAGE_CHANNELS</c>, <c>MANAGE_GUILD</c>) are not computed yet (M4-REST-05). The
@@ -33,8 +33,7 @@ internal static class InviteRoutes
         RouteBinding.Of(
             "GET /guilds/{guild_id}/invites",
             ListGuildInvites,
-            InviteValidators.ValidateScopeId,
-            scope: RouteScope.Guild(GuildAccessProfile.Denied)
+            scope: RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation)
         ),
         RouteBinding.Of("GET /invites/{code}", GetInvite, InviteValidators.ValidateGetInvite),
         RouteBinding.Of("DELETE /invites/{code}", DeleteInvite, InviteValidators.ValidateDeleteInvite),
@@ -44,7 +43,7 @@ internal static class InviteRoutes
         RenderList(request.State.ListChannelInvites(StateCaller.Bot, request.GetPayload<ulong>()));
 
     private static RestResult ListGuildInvites(FakeRestRequest request) =>
-        RenderList(request.State.ListGuildInvites(StateCaller.Bot, request.GetPayload<ulong>()));
+        RenderList(request.State.ListGuildInvites(StateCaller.Bot, request.Scope.Id));
 
     private static RestResult CreateChannelInvite(FakeRestRequest request)
     {

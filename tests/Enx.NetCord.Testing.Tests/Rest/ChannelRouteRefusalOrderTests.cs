@@ -207,9 +207,6 @@ public sealed class ChannelRouteRefusalOrderTests
     [Theory]
     [Parity("50035")]
     // Routes without a scope read their path and query in their validator: the same rule (UR-160, extrapolated).
-    [InlineData("GET", "/guilds/abc/members", "?limit=abc", "guild_id")]
-    [InlineData("GET", "/guilds/abc/members/search", "?limit=abc", "guild_id")]
-    [InlineData("GET", "/guilds/abc/bans", "?limit=abc", "guild_id")]
     [InlineData("GET", "/applications/abc/commands", "?with_localizations=abc", "application_id")]
     [InlineData("GET", "/webhooks/abc/token/messages/@original", "?thread_id=abc", "webhook_id")]
     [InlineData("POST", "/interactions/abc/token/callback", "?with_response=abc", "interaction_id")]

@@ -13,33 +13,40 @@ namespace Enx.NetCord.Testing.Rest.Routes.Members;
 /// </remarks>
 internal static class MemberRoutes
 {
+    // The profile is the one of the state operation of the route; every route judges its body before the access (amendment 05I).
+    private static RouteScope Hidden => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
+
+    private static RouteScope Denied => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}/members", ListMembers, MemberValidators.ValidateListMembers),
-        RouteBinding.Of("GET /guilds/{guild_id}/members/search", SearchMembers, MemberValidators.ValidateSearchMembers),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/members/@me", ModifyCurrentMember, MemberValidators.ValidateModifyCurrentMember),
-        RouteBinding.Of("POST /guilds/{guild_id}/members-search", SearchMemberInfos, MemberSearchValidators.ValidateSearch),
-        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, MemberValidators.ValidateMemberRoute),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember),
-        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember),
-        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}", RemoveMember, MemberValidators.ValidateMemberRoute),
+        RouteBinding.Of("GET /guilds/{guild_id}/members", ListMembers, scope: Denied, queryReader: MemberValidators.ReadListMembersQuery),
         RouteBinding.Of(
-            "PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
-            AddMemberRole,
-            MemberValidators.ValidateMemberRoleRoute
+            "GET /guilds/{guild_id}/members/search",
+            SearchMembers,
+            scope: Hidden,
+            queryReader: MemberValidators.ReadSearchMembersQuery
         ),
         RouteBinding.Of(
-            "DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
-            RemoveMemberRole,
-            MemberValidators.ValidateMemberRoleRoute
+            "PATCH /guilds/{guild_id}/members/@me",
+            ModifyCurrentMember,
+            MemberValidators.ValidateModifyCurrentMember,
+            scope: Denied
         ),
+        RouteBinding.Of("POST /guilds/{guild_id}/members-search", SearchMemberInfos, MemberSearchValidators.ValidateSearch, scope: Denied),
+        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: Hidden),
+        RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember, scope: Hidden),
+        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember, scope: Hidden),
+        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}", RemoveMember, scope: Denied),
+        RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}", AddMemberRole, scope: Hidden),
+        RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}", RemoveMemberRole, scope: Denied),
     ];
 
     private static RestResult ListMembers(FakeRestRequest request)
     {
-        var query = request.GetPayload<ListMembersRequest>();
-        var result = request.State.ListGuildMembersPage(StateCaller.Bot, query.GuildId, query.Limit, query.After);
+        var query = request.GetQueryPayload<ListMembersQuery>();
+        var result = request.State.ListGuildMembersPage(StateCaller.Bot, request.Scope.Id, query.Limit, query.After);
         return result.TryGetValue(out var members)
             ? RestResult.Ok([.. members.Select(MemberWire.ToMember)], FakeDiscordJsonContext.Default.ListGuildMemberResponse)
             : DiscordError.FromStateFailure(result.Failure);
@@ -47,8 +54,8 @@ internal static class MemberRoutes
 
     private static RestResult SearchMembers(FakeRestRequest request)
     {
-        var query = request.GetPayload<SearchMembersRequest>();
-        var result = request.State.SearchGuildMembers(StateCaller.Bot, query.GuildId, query.Query, query.Limit);
+        var query = request.GetQueryPayload<SearchMembersQuery>();
+        var result = request.State.SearchGuildMembers(StateCaller.Bot, request.Scope.Id, query.Query, query.Limit);
         return result.TryGetValue(out var members)
             ? RestResult.Ok([.. members.Select(MemberWire.ToMember)], FakeDiscordJsonContext.Default.ListGuildMemberResponse)
             : DiscordError.FromStateFailure(result.Failure);
@@ -63,11 +70,8 @@ internal static class MemberRoutes
             : DiscordError.FromStateFailure(result.Failure);
     }
 
-    private static RestResult GetMember(FakeRestRequest request)
-    {
-        var route = request.GetPayload<MemberRoute>();
-        return Render(request.State.GetGuildMember(StateCaller.Bot, route.GuildId, route.UserId));
-    }
+    private static RestResult GetMember(FakeRestRequest request) =>
+        Render(request.State.GetGuildMember(StateCaller.Bot, request.Scope.Id, request.GetRouteId("user_id")));
 
     private static RestResult ModifyMember(FakeRestRequest request) =>
         Render(request.State.UpdateGuildMember(StateCaller.Bot, request.GetPayload<UpdateMemberInput>()));
@@ -80,29 +84,35 @@ internal static class MemberRoutes
         // Discord adds the user named by an OAuth2 access token granted with `guilds.join`, or answers 204 when they are already a
         // member (guild.mdx), but it reads the token first (observed, UR-019). The fake has no OAuth2 grants, so no token it could be
         // given is valid: neither success can happen.
-        var route = request.GetPayload<MemberRoute>();
-        var check = request.State.CheckGuildMemberAdd(StateCaller.Bot, route.GuildId, route.UserId);
+        var check = request.State.CheckGuildMemberAdd(StateCaller.Bot, request.Scope.Id, request.GetRouteId("user_id"));
         return check.IsSuccess ? DiscordError.InvalidOAuth2AccessToken() : DiscordError.FromStateFailure(check.Failure);
     }
 
     private static RestResult RemoveMember(FakeRestRequest request)
     {
-        var route = request.GetPayload<MemberRoute>();
-        var result = request.State.RemoveGuildMember(StateCaller.Bot, route.GuildId, route.UserId);
+        var result = request.State.RemoveGuildMember(StateCaller.Bot, request.Scope.Id, request.GetRouteId("user_id"));
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 
     private static RestResult AddMemberRole(FakeRestRequest request)
     {
-        var route = request.GetPayload<MemberRoleRoute>();
-        var result = request.State.AddMemberRole(StateCaller.Bot, route.GuildId, route.UserId, route.RoleId);
+        var result = request.State.AddMemberRole(
+            StateCaller.Bot,
+            request.Scope.Id,
+            request.GetRouteId("user_id"),
+            request.GetRouteId("role_id")
+        );
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 
     private static RestResult RemoveMemberRole(FakeRestRequest request)
     {
-        var route = request.GetPayload<MemberRoleRoute>();
-        var result = request.State.RemoveMemberRole(StateCaller.Bot, route.GuildId, route.UserId, route.RoleId);
+        var result = request.State.RemoveMemberRole(
+            StateCaller.Bot,
+            request.Scope.Id,
+            request.GetRouteId("user_id"),
+            request.GetRouteId("role_id")
+        );
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 

@@ -13,20 +13,25 @@ namespace Enx.NetCord.Testing.Rest.Routes.Roles;
 /// </remarks>
 internal static class RoleRoutes
 {
+    // The profile is the one of the state operation of the route; every route judges its body before the access (amendment 05I).
+    private static RouteScope Hidden => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
+
+    private static RouteScope Denied => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}/roles", ListRoles, RoleValidators.ValidateGuildId),
-        RouteBinding.Of("POST /guilds/{guild_id}/roles", CreateRole, RoleValidators.ValidateCreateRole),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/roles", ModifyRolePositions, RoleValidators.ValidateRolePositions),
-        RouteBinding.Of("GET /guilds/{guild_id}/roles/{role_id}", GetRole, RoleValidators.ValidateRoleRoute),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/roles/{role_id}", ModifyRole, RoleValidators.ValidateModifyRole),
-        RouteBinding.Of("DELETE /guilds/{guild_id}/roles/{role_id}", DeleteRole, RoleValidators.ValidateRoleRoute),
+        RouteBinding.Of("GET /guilds/{guild_id}/roles", ListRoles, scope: Hidden),
+        RouteBinding.Of("POST /guilds/{guild_id}/roles", CreateRole, RoleValidators.ValidateCreateRole, scope: Denied),
+        RouteBinding.Of("PATCH /guilds/{guild_id}/roles", ModifyRolePositions, RoleValidators.ValidateRolePositions, scope: Denied),
+        RouteBinding.Of("GET /guilds/{guild_id}/roles/{role_id}", GetRole, scope: Denied),
+        RouteBinding.Of("PATCH /guilds/{guild_id}/roles/{role_id}", ModifyRole, RoleValidators.ValidateModifyRole, scope: Denied),
+        RouteBinding.Of("DELETE /guilds/{guild_id}/roles/{role_id}", DeleteRole, scope: Denied),
     ];
 
     private static RestResult ListRoles(FakeRestRequest request)
     {
-        var result = request.State.ListGuildRoles(StateCaller.Bot, request.GetPayload<ulong>());
+        var result = request.State.ListGuildRoles(StateCaller.Bot, request.Scope.Id);
         return result.TryGetValue(out var roles)
             ? RestResult.Ok([.. roles.Select(RoleWire.ToRole)], FakeDiscordJsonContext.Default.ListGuildRoleResponse)
             : DiscordError.FromStateFailure(result.Failure);
@@ -48,19 +53,15 @@ internal static class RoleRoutes
             : DiscordError.FromStateFailure(result.Failure);
     }
 
-    private static RestResult GetRole(FakeRestRequest request)
-    {
-        var route = request.GetPayload<RoleRoute>();
-        return Render(request.State.GetGuildRole(StateCaller.Bot, route.GuildId, route.RoleId));
-    }
+    private static RestResult GetRole(FakeRestRequest request) =>
+        Render(request.State.GetGuildRole(StateCaller.Bot, request.Scope.Id, request.GetRouteId("role_id")));
 
     private static RestResult ModifyRole(FakeRestRequest request) =>
         Render(request.State.UpdateGuildRole(StateCaller.Bot, request.GetPayload<UpdateRoleInput>()));
 
     private static RestResult DeleteRole(FakeRestRequest request)
     {
-        var route = request.GetPayload<RoleRoute>();
-        var result = request.State.DeleteGuildRole(StateCaller.Bot, route.GuildId, route.RoleId);
+        var result = request.State.DeleteGuildRole(StateCaller.Bot, request.Scope.Id, request.GetRouteId("role_id"));
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 

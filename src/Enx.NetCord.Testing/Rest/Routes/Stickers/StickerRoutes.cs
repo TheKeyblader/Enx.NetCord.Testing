@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Stickers;
 /// </remarks>
 internal static class StickerRoutes
 {
-    private static RouteScope Guild => RouteScope.Guild(GuildAccessProfile.Denied);
+    private static RouteScope Guild => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =

@@ -30,7 +30,7 @@ internal delegate void RestRefusalRecorder(FakeRestRequest request, HttpStatusCo
 internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
 
 /// <summary>
-/// Reads the whole query of a route that declares a scope, at step 2 bis a, before the scope is resolved (ADR 0005, amendment 05I, § 1):
+/// Reads the whole query of a route that declares a scope, at step 2 bis a, before the body and the scope (ADR 0005, amendment 05I, § 1):
 /// types, bounds and required parameters. Reads neither the body nor the state.
 /// </summary>
 /// <param name="request">The detached request.</param>
@@ -50,9 +50,9 @@ internal delegate object? RestQueryReader(FakeRestRequest request, FormErrors er
 /// that keep no such observation, which is every operation but the interaction callback (ADR 0007, amendment 07B, § 5).
 /// </param>
 /// <param name="Scope">
-/// The guild or channel the route resolves, access included, at step 2 bis, before the validator runs (ADR 0005, amendment 05C);
-/// <see langword="null"/> for a route that has none (every route that is not under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c>,
-/// and, until PAR-ERR-03D, most of the routes under the latter).
+/// The guild or channel the route resolves, access included, before or after the validator runs (<see cref="RouteScope.Order"/>; ADR 0005,
+/// amendments 05C and 05I); <see langword="null"/> for a route that has none (every route that is not under <c>/channels/{channel_id}</c> or
+/// <c>/guilds/{guild_id}</c>).
 /// </param>
 /// <param name="InteractionAttacher">
 /// Names the interaction an answered attempt belongs to (see <see cref="RestInteractionAttacher"/>); <see langword="null"/> for the operations
@@ -78,9 +78,12 @@ internal sealed record RouteBinding(
     /// <param name="handler">The handler.</param>
     /// <param name="validator">The optional structural validator whose payload the handler reads with <see cref="FakeRestRequest.GetPayload{T}"/>.</param>
     /// <param name="refusalRecorder">The optional note of an attempt the pipeline refused before the handler.</param>
-    /// <param name="scope">The optional scope the pipeline resolves before it validates; the validator then reads <see cref="FakeRestRequest.Scope"/>.</param>
+    /// <param name="scope">
+    /// The optional scope the pipeline resolves. Before the validation, the validator reads <see cref="FakeRestRequest.Scope"/>; after it
+    /// (<see cref="RouteScopeOrder.AfterValidation"/>), the validator reads <see cref="FakeRestRequest.GetRouteId"/>.
+    /// </param>
     /// <param name="interactionAttacher">The optional note of the interaction an answered attempt belongs to.</param>
-    /// <param name="queryReader">The optional reader of the query of a scoped route, run before the scope is resolved.</param>
+    /// <param name="queryReader">The optional reader of the query of a scoped route, run before the body and the scope.</param>
     /// <returns>The binding.</returns>
     public static RouteBinding Of(
         string key,

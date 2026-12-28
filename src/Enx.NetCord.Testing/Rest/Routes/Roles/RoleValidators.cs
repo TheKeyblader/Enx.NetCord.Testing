@@ -5,19 +5,15 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Roles;
 
-/// <summary>The validated route of a request on one role.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
-/// <param name="RoleId">The role ID of the route.</param>
-internal sealed record RoleRoute(ulong GuildId, ulong RoleId);
-
 /// <summary>The validated request of <c>PATCH /guilds/{guild_id}/roles</c>.</summary>
 /// <param name="GuildId">The guild ID of the route.</param>
 /// <param name="Placements">The entries, in order of the array.</param>
 internal sealed record RolePositionsRequest(ulong GuildId, IReadOnlyList<RolePlacement> Placements);
 
 /// <summary>
-/// Structural validators of the role routes (ADR 0005, step 3): no state is read. Whether the guild and the roles exist, the 250-role limit
-/// and what <c>@everyone</c> allows are decided by the state.
+/// Structural validators of the role routes (ADR 0005, step 3): no state is read. The IDs of the path are already judged by the pipeline,
+/// since every route declares a scope. Whether the guild and the roles exist, the 250-role limit and what <c>@everyone</c> allows are
+/// decided by the state.
 /// </summary>
 internal static class RoleValidators
 {
@@ -33,21 +29,6 @@ internal static class RoleValidators
     internal const int HolographicSecondary = 16759788;
     internal const int HolographicTertiary = 16761760;
 
-    /// <summary>Validates <c>GET /guilds/{guild_id}/roles</c>: the route parameter must be a snowflake.</summary>
-    /// <param name="request">The request.</param>
-    /// <returns>The parsed guild ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateGuildId(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "guild_id");
-
-    /// <summary>Validates <c>GET</c> and <c>DELETE</c> of <c>/guilds/{guild_id}/roles/{role_id}</c>: the two IDs.</summary>
-    /// <param name="request">The request.</param>
-    /// <returns>A <see cref="RoleRoute"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateRoleRoute(FakeRestRequest request)
-    {
-        var errors = new FormErrors();
-        var route = ReadRoleRoute(request, errors);
-        return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
-    }
-
     /// <summary>
     /// Validates <c>POST /guilds/{guild_id}/roles</c> with the spec's <c>CreateRoleRequest</c>: every field is optional. <c>name</c> is 1-100
     /// characters (<c>new role</c> by default), <c>permissions</c> a string (or integer) bitfield (the permissions of <c>@everyone</c> by default),
@@ -58,20 +39,19 @@ internal static class RoleValidators
     /// <returns>A <see cref="CreateRoleInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateCreateRole(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var fields = ReadFields(document.RootElement, errors);
             return errors.IsEmpty
                 ? RestValidation.Valid(
                     new CreateRoleInput(
-                        guildId,
+                        request.GetRouteId("guild_id"),
                         fields.Name ?? DefaultName,
                         Permissions: fields.Permissions ?? 0,
                         Color: fields.Color ?? 0,
@@ -96,21 +76,20 @@ internal static class RoleValidators
     /// <returns>An <see cref="UpdateRoleInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateModifyRole(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var route = ReadRoleRoute(request, errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var fields = ReadFields(document.RootElement, errors);
             return errors.IsEmpty
                 ? RestValidation.Valid(
                     new UpdateRoleInput(
-                        route.GuildId,
-                        route.RoleId,
+                        request.GetRouteId("guild_id"),
+                        request.GetRouteId("role_id"),
                         fields.Name,
                         fields.Permissions,
                         fields.Color,
@@ -134,20 +113,19 @@ internal static class RoleValidators
     /// <returns>A <see cref="RolePositionsRequest"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateRolePositions(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
         if (request.Body is null)
         {
-            return errors.IsEmpty ? DiscordError.InvalidJson() : DiscordError.InvalidFormBody(errors);
+            return DiscordError.InvalidJson();
         }
 
         if (!request.Body.TryParseJson(out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             if (document.RootElement.ValueKind != JsonValueKind.Array)
             {
                 FormValidation.AddBadType(errors, string.Empty, "array");
@@ -181,13 +159,10 @@ internal static class RoleValidators
             }
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new RolePositionsRequest(guildId, placements))
+                ? RestValidation.Valid(new RolePositionsRequest(request.GetRouteId("guild_id"), placements))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
-
-    private static RoleRoute ReadRoleRoute(FakeRestRequest request, FormErrors errors) =>
-        new(FormValidation.ReadRouteSnowflake(request, "guild_id", errors), FormValidation.ReadRouteSnowflake(request, "role_id", errors));
 
     // The fields `CreateRoleRequest` and `UpdateRoleRequestPartial` share, read once.
     private sealed record RoleFields(

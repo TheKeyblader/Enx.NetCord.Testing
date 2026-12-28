@@ -34,7 +34,7 @@ internal static class EmojiValidators
             var animated = ReadRequiredImage(root, errors);
             var roles = FormValidation.ReadSnowflakeArray(root, "roles", 0, MaxRoles, unique: true, errors);
             return errors.IsEmpty
-                ? RestValidation.Valid(new CreateGuildEmojiInput(request.Scope.Id, name!, RoleIds: roles, Animated: animated))
+                ? RestValidation.Valid(new CreateGuildEmojiInput(request.GetRouteId("guild_id"), name!, RoleIds: roles, Animated: animated))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -56,7 +56,7 @@ internal static class EmojiValidators
             var name = ReadOptionalName(root, errors);
             var roles = FormValidation.ReadSnowflakeArray(root, "roles", 0, MaxRoles, unique: true, errors);
             var input = new UpdateGuildEmojiInput(
-                request.Scope.Id,
+                request.GetRouteId("guild_id"),
                 request.GetRouteId("emoji_id"),
                 name,
                 // `roles` sent as null removes the restriction (`emoji.mdx`: ?array).

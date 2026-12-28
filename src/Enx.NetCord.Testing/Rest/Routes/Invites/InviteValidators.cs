@@ -10,8 +10,8 @@ internal sealed record GetInviteRequest(string Code, bool WithCounts);
 
 /// <summary>
 /// Structural validators of the invite routes (ADR 0005, step 3): no state is read. Whether the channel accepts invites, the target user
-/// exists and the code is live is decided by the state. The channel and guild routes declare a scope (amendment 05C), so their ID is read
-/// from <see cref="FakeRestRequest.Scope"/> and was resolved, access included, before these validators run.
+/// exists and the code is live is decided by the state. The channel and guild routes declare a scope (amendment 05C); the ID of a channel
+/// route is read from <see cref="FakeRestRequest.Scope"/>, resolved, access included, before these validators run.
 /// </summary>
 internal static class InviteValidators
 {
@@ -20,7 +20,7 @@ internal static class InviteValidators
 
     private static readonly int[] TargetTypes = [1, 2];
 
-    /// <summary>Validates the routes that only carry the ID of their scope (<c>GET /channels/{channel_id}/invites</c>, <c>GET /guilds/{guild_id}/invites</c>).</summary>
+    /// <summary>Validates <c>GET /channels/{channel_id}/invites</c>, which only carries the ID of its scope.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The scope ID as payload.</returns>
     public static RestValidation ValidateScopeId(FakeRestRequest request) => RestValidation.Valid(request.Scope.Id);
