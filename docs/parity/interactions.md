@@ -1,6 +1,6 @@
 # Parité Interactions
 
-<!-- Sources épinglées (sync 2026-12-20) : discord-api-docs@f97af66 (developers/interactions/*.mdx, developers/components/reference.mdx) et NetCord@92e737c (InteractionType.cs, ApplicationCommandType.cs, ApplicationCommandOptionType.cs, Rest/InteractionCallbackType.cs, Components/ComponentType.cs, *Interaction.cs, NetCord.Services) ; baseline initiale 2026-11-25 : docs@62ab2d50, NetCord@bb5f4e13. Maintenue par les agents (skill discord-parity). -->
+<!-- Sources épinglées (sync 2026-12-28) : discord-api-docs@391bea7 (developers/interactions/*.mdx, developers/components/reference.mdx) et NetCord@92e737c (InteractionType.cs, ApplicationCommandType.cs, ApplicationCommandOptionType.cs, Rest/InteractionCallbackType.cs, Components/ComponentType.cs, *Interaction.cs, NetCord.Services) ; baseline initiale 2026-11-25 : docs@62ab2d50, NetCord@bb5f4e13. Maintenue par les agents (skill discord-parity). -->
 
 Progression `Fake` (hors ➖) : ✅ **31** · 🟡 **62** · ⬜ **6** · ⛔ **0** — ➖ **7**
 
