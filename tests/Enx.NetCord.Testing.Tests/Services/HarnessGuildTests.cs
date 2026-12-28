@@ -15,7 +15,8 @@ namespace Enx.NetCord.Testing.Tests.Services;
 /// </summary>
 public sealed class HarnessGuildTests
 {
-    // The seeded guild: one channel, @everyone, and only the bot in the members of GUILD_CREATE (NetCord's default intents).
+    // The seeded guild: one channel, @everyone (botPermissions: 0 creates no managed role for the bot), and only the bot in the members of
+    // GUILD_CREATE (NetCord's default intents).
     private const string TestGuild = "Test: 1 channels, 1 roles, 1 cached users";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -50,7 +51,7 @@ public sealed class HarnessGuildTests
     public async Task ExecuteAsync_GatewayApplicationCommands_ContextGuildIsTheCachedGuild()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
@@ -180,7 +181,7 @@ public sealed class HarnessGuildTests
     public async Task ExecuteAsync_GatewayButtonAndModal_ContextGuildIsTheCachedGuild()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var panel = await ComponentInteractionTests.PanelAsync(
