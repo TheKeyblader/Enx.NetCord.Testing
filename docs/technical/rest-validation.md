@@ -11,7 +11,7 @@
 >
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
 > les membres, les rôles, les bans, la recherche de membres, la structure des composants d'un message
-> (toutes les routes qui en envoient), des messages, le sondage, le forward et les limites d'envoi, et les
+> (toutes les routes qui en envoient) et d'un modal, des messages, le sondage, le forward et les limites d'envoi, et les
 > réactions, et les webhooks. Les autres familles (guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
 > d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
 > [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
@@ -269,7 +269,7 @@ ne comptent pas (un texte y est déjà refusé au premier niveau). Deux étages,
 
 **Hypothèses** (aucune source ne donne le code ni le chemin ; UR-098) : `BASE_TYPE_MAX_LENGTH` à `components`, calqué sur la borne des 40
 composants (la même racine, la même phrase) ; que l'erreur d'un total de `components` soit rendue en plus d'une autre erreur de champ du même
-corps ; que le total d'un modal (« in a message or modal ») soit jugé de même (les modals ne sont pas lus par ce lecteur : non jugé).
+corps. Le total d'un modal (« in a message or modal ») suit le même décompte et la même erreur (« Composants d'un modal »).
 
 ### Champs hérités d'un message V2
 
@@ -307,7 +307,7 @@ Hors du contrôle : les composants du type 24 (Collapsible) et le menu de débor
 nomme, mais que les listes du fake n'admettent pas (absents de NetCord, PAR-INT-03) ; la
 **structure** de `shared_client_theme` (couleurs, angle, mélange, thème de base : le champ n'est lu que pour sa présence avec V2, ailleurs il
 est accepté et ignoré, et il ne compte pas pour la règle « message vide » `50006`, bien que `message.mdx` le compte parmi les parties
-suffisantes) ; le total de 4000 caractères des textes d'un modal.
+suffisantes).
 
 ### Hypothèses de la structure des composants
 
@@ -340,6 +340,67 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
+
+## Composants d'un modal
+
+`ComponentValidation.ReadModalComponents(root, name, errors)` (`Rest/ComponentValidation.Modals.cs`) juge la structure des
+composants d'un modal avec le même parcours que les messages (`Walk` en mode modal). **Le callback 9 ne l'appelle pas
+encore** : `InteractionCallbackValidators.ReadModal` ne juge que les types par position (`ModalComponentTypes`) ; le
+branchement est à implémenter (PAR-INT-05B).
+
+Contrat : `root` est l'objet `data`, `errors` est déjà `errors.Scope("data")`. Le lecteur rend le tableau **tel qu'envoyé**
+(ni normalisé ni cloné), et `null` (erreur ajoutée) s'il est absent, `null`, d'un autre type ou de taille hors bornes. Un
+tableau rendu n'est pas forcément valide : l'appelant teste `IsEmpty` de sa vue. `custom_id` et `title` du modal ne sont pas
+lus ici.
+
+Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de NetCord), un champ facultatif peut être omis ou
+`null`, un entier et un `type` peuvent être écrits en chaîne (UR-098). Chemins sous `data` : `components`,
+`components.N.label`, `components.N.component.…`, `components.N.components.M.…` (rangée).
+
+| Où | Règle | Refus |
+| --- | --- | --- |
+| `components` | requis, 1 à 40 (la spec ; les docs disent 1 à 5, UR-041) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 40 in length. » |
+| premier niveau | types 1, 10, 18 | `UNION_TYPE_CHOICES` avec `(1, 10, 18)` |
+| `component` d'un label | types 3, 4, 5, 6, 7, 8, 19, 21, 22, 23 (pas 28, absent de NetCord) | `UNION_TYPE_CHOICES` avec cette liste |
+| enfant d'une rangée | type 4 | `UNION_TYPE_CHOICES` avec `(4,)` |
+| tout composant lu | `id` entier ≥ 0, unique sauf `0` | `NUMBER_TYPE_MIN` ; `COMPONENT_ID_DUPLICATED` |
+| types 3 à 8, 19, 21 à 23 | `custom_id` requis, 1 à 100, unique dans le modal | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `COMPONENT_CUSTOM_ID_DUPLICATED` |
+| texte (10) | `content` requis, 1 à 4000 ; total des `content` ≤ 4000 (non compté quand un texte est déjà trop long) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` à `components` |
+| label (18) | `label` requis, 1 à 45 ; `description` `null` ou 1 à 100 ; `component` requis | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `component` |
+| rangée (1) | `components` requis, 1 à 5 champs de texte, sans règle de largeur | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » |
+| champ de texte (4) | `style` requis, 1 ou 2 ; `value` ≤ 4000 ; `placeholder` ≤ 100 ; `min_length` 0 à 4000 ; `max_length` 1 à 4000 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `ENUM_TYPE_COERCE` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
+| champ de texte, `label` | dans une rangée : `null` ou 1 à 45 ; dans un label : `null` seulement | `BASE_TYPE_BAD_LENGTH` ; `TEXT_INPUT_COMPONENT_LABEL_NOT_ALLOWED` « This field is not allowed for a text input inside a label » |
+| menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25, options du type 3, `channel_types`, nombre de `default_values`) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
+| menus, 19, 22 | `min_values` ≥ 1 si `required` est absent, `null` ou vrai (un `required` illisible n'a que son erreur) | `NUMBER_TYPE_MIN` « int value should be greater than or equal to 1. » à `min_values` |
+| `default_values.K` (5 à 8) | objet ; `id` requis, Snowflake (chaîne ou nombre) ; `type` requis : 5 `user`, 6 `role`, 7 `user` ou `role`, 8 `channel` | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_CHOICES` « Value must be one of ('user',). » |
+| téléversement (19) | `min_values` 0 à 10, `max_values` 1 à 10, `required` booléen | `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
+| `file_types` (19) | ≤ 10 (au-delà, les éléments ne sont pas lus) ; chacun 1 à 16, `image`, `video`, `audio` ou `.extension` ; uniques sans tenir compte de la casse (jugé quand chaque élément est valide) | `BASE_TYPE_MAX_LENGTH` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` ; `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » ; `BASE_TYPE_ARRAY_UNIQUE` à `file_types` |
+| groupe de boutons radio (21) | `options` requis, 2 à 10 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` |
+| groupe de cases (22) | `options` requis, 1 à 10 ; `min_values` 0 à 10, `max_values` 1 à 10 ; `required` booléen | idem |
+| option (21, 22) | `label` et `value` requis, 1 à 100 ; `description` ≤ 100 ; `default` booléen ; `value` unique ; pas d'`emoji` | les codes des options d'un menu de chaînes |
+| case (23) | `default` booléen | `BOOLEAN_TYPE_CONVERT` |
+
+Acceptés faute de source qui les refuse : `min_length` > `max_length` ; plusieurs `default` d'un groupe de boutons radio ;
+`min_values` > `max_values` d'un téléversement ou d'un groupe de cases ; `max_values` ou nombre de `default` d'un groupe de
+cases supérieur au nombre d'options. Le contenu de `default_values` d'un **message** n'est pas jugé (PAR-INT-07).
+
+### Hypothèses des composants d'un modal
+
+Rien n'est observé ; tout est à confirmer contre Discord.
+
+| Sujet | Réponse du fake | Statut |
+| --- | --- | --- |
+| bornes, champs requis, types par position | ceux du tableau | documentés (spec, `components/reference.mdx`) ; codes génériques du fake |
+| type hors de sa position ; 28 refusé | `UNION_TYPE_CHOICES` | code hypothétique (UR-098) ; refus du 28 : choix du fake |
+| `id` ou `custom_id` dupliqué | `COMPONENT_ID_DUPLICATED`, `COMPONENT_CUSTOM_ID_DUPLICATED` | unicité documentée, code hypothétique |
+| total des textes > 4000 | `BASE_TYPE_MAX_LENGTH` à `components` | règle documentée, code et chemin hypothétiques (UR-098) |
+| `label` d'un champ de texte dans un label | refusé, `TEXT_INPUT_COMPONENT_LABEL_NOT_ALLOWED` | hypothèse : le `change-log.mdx` (25/08/2025) dit « not allowed », la référence « deprecated » et la spec l'admet |
+| `disabled` vrai d'un menu | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` | règle documentée, code et message hypothétiques |
+| `min_values` 0 avec `required` | `NUMBER_TYPE_MIN` | règle documentée, code hypothétique |
+| nombre de `default_values` hors bornes ; `type` d'une valeur | code des messages ; `BASE_TYPE_CHOICES` | règles documentées, codes hypothétiques |
+| `file_types` : doublon à la casse près, valeur ni groupe ni extension | `BASE_TYPE_ARRAY_UNIQUE`, `FILE_TYPE_INVALID` ; les noms de groupe sont sensibles à la casse | règles documentées (`reference.mdx`, « File Type Filtering »), codes hypothétiques ; la casse des groupes est supposée |
+| `min_values` > `max_values`, `max_values` > options, `default` en excès, `value` dupliquée (menus, groupes) | codes des messages | supposés |
+| les contradictions acceptées ci-dessus | acceptées | supposé |
 
 ## `PATCH /channels/{channel_id}`
 
