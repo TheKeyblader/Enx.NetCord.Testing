@@ -28,6 +28,9 @@ Certains salons dépendent des **fonctionnalités** de la guilde. Donnez-les à 
 | `GuildFeatures.News` (`NEWS`) | créer un salon d'annonces, convertir un salon texte en salon d'annonces |
 | `GuildFeatures.Community` (`COMMUNITY`) | créer un salon de stage |
 
+La répartition entre `NEWS` et `COMMUNITY` reste à confirmer sur Discord (UR-176) : seules les deux
+ensemble y ont été observées.
+
 Une guilde « Community » ordinaire a les deux. Les autres noms (majuscules, chiffres et `_`) sont
 gardés et rendus, sans effet sur le fake.
 
@@ -54,8 +57,8 @@ Assert.IsType<AnnouncementGuildChannel>(converted);
 
 Sans la fonctionnalité, le bot reçoit l'erreur de Discord : `50035` pour un salon d'annonces, `50024`
 pour un salon de stage. `guild.SetFeatures` **remplace** la liste en cours de test (une liste vide les
-retire toutes) ; les salons déjà créés restent. Un client connecté reçoit `GUILD_UPDATE` si l'ensemble
-change.
+retire toutes) ; les salons déjà créés restent. Un client connecté avec l'intent `Guilds` reçoit
+`GUILD_UPDATE` si l'ensemble change.
 
 ```csharp
 await using var discord = FakeDiscord.Create();
@@ -141,6 +144,9 @@ ou seedé avec `new SeededEmojiOptions { Available = false }`, est refusé (`100
 demande seulement que l'emoji existe. Rejoindre une réaction déjà posée ne vérifie pas l'emoji. Les
 rôles auxquels un emoji est réservé (`SeededEmojiOptions.Roles`) ne restreignent pas les réactions dans
 le fake. Les emojis Unicode (`"👍"`) n'ont besoin de rien.
+
+Ces règles d'utilisation des emojis restent à confirmer sur Discord (UR-077) : seul le refus d'un emoji
+inconnu y a été observé.
 
 ### Migrer un test existant
 

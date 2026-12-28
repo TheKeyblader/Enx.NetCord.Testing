@@ -515,8 +515,9 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
   que `guild.Emoji` et `guild.Sticker`. Ils portent la liste complète de la guilde. Un emoji
   d'application n'envoie rien.
 - Webhooks : `WEBHOOKS_UPDATE` (intent `GuildWebhooks`) suit leur création, leur modification et leur
-  suppression par REST. Le suivi d'un salon d'annonces, qui l'envoie aussi sur Discord, n'est pas
-  livré.
+  suppression par REST. La suppression d'un salon n'envoie que `CHANNEL_DELETE`, sans `WEBHOOKS_UPDATE`
+  pour ses webhooks (à confirmer). Le suivi d'un salon d'annonces, qui l'envoie aussi sur Discord, n'est
+  pas livré.
 - Invitations : `INVITE_CREATE` et `INVITE_DELETE` (intent `GuildInvites`) suivent la création et la
   suppression par REST, suppression du salon comprise. Une invitation réutilisée (même salon, mêmes
   réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
