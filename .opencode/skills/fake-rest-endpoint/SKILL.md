@@ -454,7 +454,7 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   `[]` au minimum, y compris pour le seed et le message système d'un pin), une entrée d'**édition** passe `null` pour
   « inchangés ». Tout contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`, paramètre
   `JsonElement?` à cause des entrées d'édition). Une nouvelle écriture de composants dans l'état passe par
-  `ResolveComponentMedia` (surcharge `JsonElement` quand la liste est connue). Le **seed** de composants
+  `CompleteComponents` (surcharge `JsonElement` quand la liste est connue). Le **seed** de composants
   (`SeededMessageOptions.Components`, `Seed/SeedComponents.cs`) écrit les types de NetCord par `WriteTo`, puis juge par
   **le même lecteur** en mode création ; un test de refus du seed compare `Calls` d'un `ScriptedGenerator` et le
   nombre de messages avant/après ([`state.md`](../../../docs/technical/state.md), « Composants d'un message seedé »).
@@ -496,9 +496,11 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - **Composants d'un message** (détail : `rest-validation.md`, « Composants des messages » ; `state.md`, « Médias des
   composants V2 »). Une règle de structure se code **une fois** dans `ComponentValidation` (lecteur partagé par toutes les
   routes de messages) ; un champ que la réponse exige et que la requête omet se pose par défaut dans
-  `MessageComponents.Normalize` (table `Defaults`), jamais dans `MessageWire`. Ce qui exige un ID ou une pièce du message
-  (média `id`, `attachment://`) se complète **dans l'état**, par `ResolveComponentMedia`, **à chaque site qui écrit des
-  composants** (six aujourd'hui : un nouveau site l'appelle aussi) et après le règlement des pièces jointes. Une règle qui
+  `MessageComponents.Normalize` (table `Defaults`), jamais dans `MessageWire`. Ce qui exige un ID, une pièce du message
+  ou une ressource de l'état (média `id`, `attachment://`, nom d'un emoji désigné par son seul `id`) se complète **dans
+  l'état**, par `CompleteComponents`, **à chaque site qui écrit des composants** (un nouveau site l'appelle aussi) et après
+  le règlement des pièces jointes. Avant d'exiger un champ parce que la spec le dit requis, vérifier ce que les
+  constructeurs de NetCord écrivent (`EmojiProperties.Custom(id)` n'écrit que `id`, `WhenWritingNull`). Une règle qui
   dépend de ce que le message **a après** une édition (champs hérités d'un message V2) se juge dans
   `MessageComponents.CheckEdited`, jamais dans le validateur ; la création la juge en phase 1
   (`ComponentValidation.CheckLegacyFields`). Une borne **globale** du message (40 composants, 4000 caractères de texte) a **un seul

@@ -282,7 +282,7 @@ internal sealed partial class FakeDiscordState
                 Content = sent.Content ?? string.Empty,
                 Tts = sent.Tts,
                 Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
-                Components = ResolveComponentMedia(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                Components = CompleteComponents(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
                 Webhook = new MessageWebhookValue(webhook.ApplicationId, author),
             };

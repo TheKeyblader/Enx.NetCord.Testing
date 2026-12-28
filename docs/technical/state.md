@@ -298,8 +298,8 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   composant qu'un message n'a pas est donc toujours refusé. Le callback 7 et
   les éditions par jeton jugent le premier niveau avec le drapeau stocké et les champs hérités d'un message V2
   (`MessageComponents.CheckEdited`, avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et
-  réactions »). Les éléments médias des composants V2 (miniature, galerie, fichier) sont complétés **à l'écriture**
-  par `FakeDiscordState.ResolveComponentMedia` (voir « Médias des composants V2 »). Détail :
+  réactions »). Les éléments médias des composants V2 (miniature, galerie, fichier) et les emojis désignés par leur seul
+  `id` sont complétés **à l'écriture** par `FakeDiscordState.CompleteComponents` (voir « Médias des composants V2 »). Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
 - **Champs d'interaction du message** (M2-15) : `MessageEntity.Interaction` /
   `MessageSnapshot.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), `null` pour
@@ -1648,7 +1648,7 @@ comportement des messages de webhook (UR-187).
   `last_message_id` (le plus grand ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
   vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
-  stocké après `ResolveComponentMedia` : la route et le seed envoient le tableau normalisé ; une entrée sans composants
+  stocké après `CompleteComponents` : la route et le seed envoient le tableau normalisé ; une entrée sans composants
   (`null`, comme celle du message système d'un pin) stocke `MessageComponents.Empty`. Les entrées d'**édition**
   (`EditMessageInput`, `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, « inchangés ».
 - **Forward** (`message_reference.type` 1, `FakeDiscordState.ForwardReferenceType`). À la place de la
@@ -1838,9 +1838,11 @@ comportement des messages de webhook (UR-187).
   élément de galerie, fichier) que son `url` et pose les défauts que les schémas de réponse exigent (séparateur :
   `divider` vrai et `spacing` 1 ; conteneur : `accent_color` `null`, `spoiler` faux ; miniature, galerie :
   `description` `null`, `spoiler` faux ; fichier : `name` et `size` `null`). Une miniature n'écrit pas `size` (le
-  schéma de réponse ne l'a pas). `FakeDiscordState.ResolveComponentMedia` — appelée par les **six** sites qui
+  schéma de réponse ne l'a pas). `FakeDiscordState.CompleteComponents` — appelée par les sites qui
   écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
-  le followup, `ApplyInteractionEditUnderLock`), **après** le règlement des pièces jointes — appelle
+  le followup, `ApplyInteractionEditUnderLock`, l'exécution d'un webhook), **après** le règlement des pièces jointes —
+  complète d'abord les emojis désignés par leur seul `id` (`MessageComponents.HasUnnamedEmoji`, `NameEmojis`, voir le
+  point suivant), puis appelle
   `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
   un seul appel par média, aucun pour des composants sans média : la suite d'IDs d'un test sans V2 ne change pas),
   `proxy_url`, `width`/`height` `null`, `flags` 0 ; une URL `attachment://nom` qui désigne une pièce du message
@@ -1849,6 +1851,12 @@ comportement des messages de webhook (UR-187).
   désigne aucune pièce reste tel qu'envoyé (hypothèse, comme les embeds, UR-107) ; pour un lien externe,
   `proxy_url` vaut l'URL (hypothèse : Discord passe par `images-ext-N.discordapp.net`). Les composants sont
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
+- **Emoji d'un composant désigné par son seul `id`** (PAR-INT-10, UR-196) : `MessageComponents.NameEmojis` parcourt les
+  composants et donne à chaque `emoji` qui a un `id` sans `name` (bouton, option de menu) le nom de l'`EmojiEntity` du
+  fake, avec `animated` s'il est vrai ; pour un `id` inconnu, `name` `""` (hypothèse). Ni le propriétaire de l'emoji ni
+  le droit du bot à l'utiliser ne sont contrôlés, comme pour un emoji envoyé avec son nom. Le nom est lu à l'écriture :
+  un renommage ne réécrit pas le message. Règles et hypothèses : [`rest-validation.md`](rest-validation.md), « Emoji
+  d'un composant ».
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType` ; la route de suppression le traduit en 403 `50021`, `DiscordError.CannotDeleteSystemMessage`,
@@ -2413,10 +2421,10 @@ seed les ont lus avant) :
 - Les listes de composants ne sont jamais `null` : `MessageEntity.Components`, `MessageSnapshot.Components` et
   `ForwardedMessageValue.Components` sont des `JsonElement` non nuls (`MessageComponents.Empty` par défaut). Un message
   seedé sans option et le message système d'un pin ont `[]`, rendu `components: []`. `CreateMessage` stocke
-  `ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
+  `CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (la résolution des
   médias, « Médias des composants V2 », vaut pour le seed comme pour une route : un message seedé V2 qui a une miniature,
   une galerie ou un fichier **consomme des IDs du générateur**, un par média après l'ID du message, dans l'ordre du
-  document ; sans média, aucun ; un refus n'en consomme aucun). `ResolveComponentMedia` a deux surcharges, `JsonElement?`
+  document ; sans média, aucun ; un refus n'en consomme aucun). `CompleteComponents` a deux surcharges, `JsonElement?`
   (entrée d'une création) et `JsonElement` (liste déjà connue, écrite par une édition).
 - `FindMessageComponentUnderLock` rend toujours le composant ou lève : un clic sur un composant que le message n'a pas
   est refusé pour **tout** message, seedé compris (`InvalidOperationException`, « it has no component » quand la liste est

@@ -446,6 +446,47 @@ public sealed partial class ComponentValidationTests
 
     [Theory]
     [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void ReadModalComponents_MinValuesAboveTheDefaultMaxValues_IsRefused(int type)
+    {
+        var options = type == 3 ? ""","options":[{"label":"A","value":"a"},{"label":"B","value":"b"},{"label":"C","value":"c"}]""" : "";
+        var menu = $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m"{{options}}""";
+        string[] expected = ["components.0.component.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES"];
+
+        Assert.Equal(expected, InLabel(menu + ""","min_values":3}"""));
+        Assert.Equal(expected, InLabel(menu + ""","min_values":2,"max_values":null}"""));
+        Assert.Empty(InLabel(menu + ""","min_values":1}"""));
+        Assert.Empty(InLabel(menu + ""","min_values":3,"max_values":3}"""));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [InlineData("""{"id":"1"}""")]
+    [InlineData("""{"id":"1","name":null}""")]
+    public void ReadModalComponents_OptionEmojiNamedByItsId_IsAccepted(string emoji)
+    {
+        var menu = $$"""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a","emoji":{{emoji}}}]}""";
+
+        Assert.Empty(InLabel(menu));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadModalComponents_OptionEmojiWithNeitherIdNorName_IsRefused()
+    {
+        var menu = """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a","emoji":{}}]}""";
+
+        Assert.Equal(["components.0.component.options.0.emoji.name=BASE_TYPE_REQUIRED"], InLabel(menu));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
     [InlineData(5, "('user',)")]
     [InlineData(6, "('role',)")]
     [InlineData(7, "('user', 'role')")]

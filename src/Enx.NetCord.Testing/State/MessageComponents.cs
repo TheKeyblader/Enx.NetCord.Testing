@@ -735,6 +735,128 @@ internal static class MessageComponents
         writer.WriteEndArray();
     }
 
+    /// <summary>
+    /// Whether a component array holds a custom emoji named by its <c>id</c> alone, on a button or an option: what <see cref="NameEmojis"/>
+    /// completes.
+    /// </summary>
+    /// <param name="components">The normalized array.</param>
+    /// <returns><see langword="true"/> when an <c>emoji</c> object has an <c>id</c> and no <c>name</c>.</returns>
+    internal static bool HasUnnamedEmoji(JsonElement components) =>
+        components.ValueKind switch
+        {
+            JsonValueKind.Array => components.EnumerateArray().Any(HasUnnamedEmoji),
+            JsonValueKind.Object => components
+                .EnumerateObject()
+                .Any(property => property.NameEquals("emoji") ? IsUnnamedEmoji(property.Value) : HasUnnamedEmoji(property.Value)),
+            _ => false,
+        };
+
+    /// <summary>
+    /// Gives a <c>name</c> to every custom emoji named by its <c>id</c> alone, as the response schema requires (<c>ComponentEmojiResponse</c>):
+    /// the name of the emoji the fake has, with <c>animated</c> when it is animated; for an ID the fake does not have, which it accepts as it does
+    /// one sent with a name, an empty name (hypothesis, UR-196). The other emojis are written as sent.
+    /// </summary>
+    /// <param name="components">The normalized components.</param>
+    /// <param name="find">Gives the name of an emoji and whether it is animated, or <see langword="null"/> for an unknown ID.</param>
+    /// <returns>A detached copy.</returns>
+    internal static JsonElement NameEmojis(JsonElement components, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        ArgumentNullException.ThrowIfNull(find);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteNamed(writer, components, find);
+        }
+
+        return Parse(buffer.WrittenSpan);
+    }
+
+    private static bool IsUnnamedEmoji(JsonElement emoji) =>
+        emoji.ValueKind == JsonValueKind.Object
+        && emoji.TryGetProperty("id", out var id)
+        && id.ValueKind != JsonValueKind.Null
+        && (!emoji.TryGetProperty("name", out var name) || name.ValueKind == JsonValueKind.Null);
+
+    private static void WriteNamed(Utf8JsonWriter writer, JsonElement element, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStartArray();
+            foreach (var item in element.EnumerateArray())
+            {
+                WriteNamed(writer, item, find);
+            }
+
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            element.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        foreach (var property in element.EnumerateObject())
+        {
+            writer.WritePropertyName(property.Name);
+            if (property.NameEquals("emoji") && IsUnnamedEmoji(property.Value))
+            {
+                WriteNamedEmoji(writer, property.Value, find);
+            }
+            else
+            {
+                WriteNamed(writer, property.Value, find);
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteNamedEmoji(Utf8JsonWriter writer, JsonElement emoji, Func<ulong, (string Name, bool Animated)?> find)
+    {
+        var id = emoji.GetProperty("id");
+        var known = TryReadSnowflake(id, out var value) ? find(value) : null;
+
+        writer.WriteStartObject();
+        writer.WritePropertyName("id");
+        id.WriteTo(writer);
+        writer.WriteString("name", known?.Name ?? string.Empty);
+        foreach (var property in emoji.EnumerateObject())
+        {
+            // The fake describes its own emoji: what the request said about it is replaced.
+            if (!property.NameEquals("id") && !property.NameEquals("name") && !(known is not null && property.NameEquals("animated")))
+            {
+                property.WriteTo(writer);
+            }
+        }
+
+        if (known is { Animated: true })
+        {
+            writer.WriteBoolean("animated", true);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    // A snowflake sent as a string or as a number, the two spellings the form validation accepts.
+    private static bool TryReadSnowflake(JsonElement value, out ulong result)
+    {
+        result = 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => ulong.TryParse(
+                value.GetString(),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out result
+            ),
+            JsonValueKind.Number => value.TryGetUInt64(out result),
+            _ => false,
+        };
+    }
+
     /// <summary>Whether a component array holds a component that carries an unfurled media item (thumbnail, media gallery, file).</summary>
     /// <param name="components">The normalized array.</param>
     /// <returns><see langword="true"/> when <see cref="ResolveMedia"/> has something to give an ID to.</returns>

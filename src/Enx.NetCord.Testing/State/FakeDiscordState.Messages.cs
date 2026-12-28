@@ -185,7 +185,7 @@ internal sealed partial class FakeDiscordState
                 Stickers = stickers,
                 Nonce = input.Nonce,
                 NumericNonce = input.NumericNonce,
-                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
             };
             if (input.Embeds is not null)
@@ -564,7 +564,7 @@ internal sealed partial class FakeDiscordState
             if (input.Components is { } newComponents)
             {
                 // The attachments are settled first: a file component names one the message has once the edit is applied.
-                message.Components = ResolveComponentMedia(newComponents, channel.Id, message.Attachments, now);
+                message.Components = CompleteComponents(newComponents, channel.Id, message.Attachments, now);
             }
 
             message.Flags = EditedFlags(message, input.Flags);
@@ -772,22 +772,30 @@ internal sealed partial class FakeDiscordState
             _botId
         );
 
-    // The components to store: the media items of Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components
-    // without media, or none, are stored as given and consume no ID.
-    private JsonElement? ResolveComponentMedia(
+    // The components to store: a custom emoji named by its ID alone gets its name (MessageComponents.NameEmojis), and the media items of
+    // Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components that need neither, or none, are stored as
+    // given and consume no ID. Call only under the lock.
+    private JsonElement? CompleteComponents(
         JsonElement? components,
         ulong channelId,
         IReadOnlyList<AttachmentValue> attachments,
         DateTimeOffset now
-    ) => components is { } value ? ResolveComponentMedia(value, channelId, attachments, now) : null;
+    ) => components is { } value ? CompleteComponents(value, channelId, attachments, now) : null;
 
-    private JsonElement ResolveComponentMedia(
+    private JsonElement CompleteComponents(
         JsonElement components,
         ulong channelId,
         IReadOnlyList<AttachmentValue> attachments,
         DateTimeOffset now
     )
     {
+        if (MessageComponents.HasUnnamedEmoji(components))
+        {
+            components = MessageComponents.NameEmojis(components, id =>
+                _emojis.TryGetValue(id, out var emoji) ? (emoji.Name, emoji.Animated) : null
+            );
+        }
+
         if (!MessageComponents.HasMedia(components))
         {
             return components;

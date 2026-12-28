@@ -868,7 +868,7 @@ internal sealed partial class FakeDiscordState
             // Known, even when none: a component interaction on this message is checked against them (M2-05).
             Components = deferred
                 ? MessageComponents.Empty
-                : ResolveComponentMedia(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                : CompleteComponents(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
             Reference = ResponseReference(interaction.Snapshot, channel),
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
@@ -998,7 +998,7 @@ internal sealed partial class FakeDiscordState
 
         if (data.Components is { } components)
         {
-            message.Components = ResolveComponentMedia(components, channel.Id, message.Attachments, now);
+            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
         }
 
         message.Flags = EditedFlags(message, data.Flags);
