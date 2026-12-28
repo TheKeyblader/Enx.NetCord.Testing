@@ -200,7 +200,10 @@ public sealed partial class ComponentValidationTests
         """{"type":2,"style":1,"custom_id":"a","emoji":{"id":"x","name":"y"}}""",
         "components.0.components.0.emoji.id=NUMBER_TYPE_COERCE"
     )]
-    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"1"}}""", "components.0.components.0.emoji.name=BASE_TYPE_REQUIRED")]
+    // UR-196: a name is only required of an emoji that has no id.
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{}}""", "components.0.components.0.emoji.name=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":null}}""", "components.0.components.0.emoji.name=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"x"}}""", "components.0.components.0.emoji.id=NUMBER_TYPE_COERCE")]
     [InlineData("""{"type":2,"style":1,"custom_id":"a","disabled":"x"}""", "components.0.components.0.disabled=BOOLEAN_TYPE_CONVERT")]
     public void ReadMessageComponents_Button_IsJudgedByItsStyle(string button, string expected)
     {
@@ -318,6 +321,53 @@ public sealed partial class ComponentValidationTests
     public void ReadMessageComponents_SelectMenu_IsJudged(string menu, string expected)
     {
         Assert.Equal([expected], Errors(Array(RowOf(menu))));
+    }
+
+    // PAR-INT-07: the items of default_values are judged in a message as in a modal.
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData(5, """["x"]""", "default_values.0=MODEL_TYPE_CONVERT")]
+    [InlineData(5, """[{"type":"user"}]""", "default_values.0.id=BASE_TYPE_REQUIRED")]
+    [InlineData(5, """[{"id":"x","type":"user"}]""", "default_values.0.id=NUMBER_TYPE_COERCE")]
+    [InlineData(5, """[{"id":"1"}]""", "default_values.0.type=BASE_TYPE_REQUIRED")]
+    [InlineData(5, """[{"id":"1","type":1}]""", "default_values.0.type=BASE_TYPE_BAD_TYPE")]
+    [InlineData(5, """[{"id":"1","type":"role"}]""", "default_values.0.type=BASE_TYPE_CHOICES")]
+    [InlineData(6, """[{"id":"1","type":"user"}]""", "default_values.0.type=BASE_TYPE_CHOICES")]
+    [InlineData(7, """[{"id":"1","type":"channel"}]""", "default_values.0.type=BASE_TYPE_CHOICES")]
+    [InlineData(8, """[{"id":"1","type":"user"}]""", "default_values.0.type=BASE_TYPE_CHOICES")]
+    public void ReadMessageComponents_DefaultValueItems_AreJudged(int type, string defaults, string expected)
+    {
+        var menu = $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m","default_values":{{defaults}}}""";
+
+        Assert.Equal([$"components.0.components.0.{expected}"], Errors(Array(RowOf(menu))));
+    }
+
+    // PAR-INT-09: max_values defaults to 1 (reference.mdx), so a min_values above it contradicts an absent or null max_values.
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void ReadMessageComponents_MinValuesAboveTheDefaultMaxValues_IsRefused(int type)
+    {
+        var options = type == 3 ? ""","options":[{"label":"A","value":"a"},{"label":"B","value":"b"},{"label":"C","value":"c"}]""" : "";
+        var menu = $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m"{{options}}""";
+        string[] expected = ["components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES"];
+
+        Assert.Equal(expected, Errors(Array(RowOf(menu + ""","min_values":3}"""))));
+        Assert.Equal(expected, Errors(Array(RowOf(menu + ""","min_values":2,"max_values":null}"""))));
+        Assert.Empty(Errors(Array(RowOf(menu + ""","min_values":1}"""))));
+        Assert.Empty(Errors(Array(RowOf(menu + ""","min_values":0}"""))));
+        Assert.Empty(Errors(Array(RowOf(menu + ""","min_values":null,"max_values":null}"""))));
+        Assert.Empty(Errors(Array(RowOf(menu + ""","min_values":3,"max_values":3}"""))));
+        Assert.Equal(
+            ["components.0.components.0.max_values=NUMBER_TYPE_MIN"],
+            Errors(Array(RowOf(menu + ""","min_values":3,"max_values":0}""")))
+        );
     }
 
     [Fact]

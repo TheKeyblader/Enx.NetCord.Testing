@@ -33,8 +33,8 @@ internal enum ComponentMode
 /// <para>
 /// Also judged (M2-06): the fields of the V2 types 11 to 14 and 17 (media items, gallery size, separator spacing, file references), the
 /// uniqueness of the component <c>id</c>, the options of a string select against <c>max_values</c> and duplicate option values, the
-/// <c>default_values</c> of an entity select against <c>min_values</c>/<c>max_values</c>, and, when a message is created as Components V2, the legacy
-/// fields next to it (<see cref="CheckLegacyFields"/>).
+/// <c>default_values</c> of an entity select (their number against <c>min_values</c>/<c>max_values</c>, and the <c>id</c> and <c>type</c> of each),
+/// and, when a message is created as Components V2, the legacy fields next to it (<see cref="CheckLegacyFields"/>).
 /// </para>
 /// <para>
 /// Also judged (M2-06B): the <c>channel_types</c> of a channel select (the channel types, each once), the options of a string select marked
@@ -538,7 +538,11 @@ internal static partial class ComponentValidation
 
         var min = FormValidation.ReadOptionalInteger(select, "min_values", 0, MaxSelectValues, scope);
         var max = FormValidation.ReadOptionalInteger(select, "max_values", 1, MaxSelectValues, scope);
-        if (min is { } low && max is { } high && low > high)
+
+        // Both bounds default to 1 (reference.mdx); a bound that was refused is null here and not judged again.
+        var floor = min ?? (Has(select, "min_values") ? null : 1);
+        var ceiling = max ?? (Has(select, "max_values") ? null : 1);
+        if (floor > ceiling)
         {
             scope.Add("min_values", "SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES", "min_values cannot be greater than max_values");
         }
@@ -568,10 +572,8 @@ internal static partial class ComponentValidation
                 );
             }
 
-            // The options shown as selected cannot outnumber what the menu lets a user choose; max_values defaults to 1, and a bound that was
-            // refused above is not judged again (hypothesis code and path: UR-098).
-            var ceiling = max ?? (Has(select, "max_values") ? null : 1);
-            if (ceiling is { } allowed && defaultCount > allowed)
+            // The options shown as selected cannot outnumber what the menu lets a user choose (hypothesis code and path: UR-098).
+            if (defaultCount > ceiling)
             {
                 scope.Add(
                     "options",
@@ -589,12 +591,9 @@ internal static partial class ComponentValidation
             && defaults.GetArrayLength() > 0
         )
         {
-            // "Number of default values must be in the range defined by min_values and max_values" (reference.mdx); both default to 1. A bound
-            // that was refused above is not judged again.
+            // "Number of default values must be in the range defined by min_values and max_values" (reference.mdx).
             var count = defaults.GetArrayLength();
-            var lowest = min ?? (Has(select, "min_values") ? null : 1);
-            var highest = max ?? (Has(select, "max_values") ? null : 1);
-            if ((lowest is { } floor && count < floor) || (highest is { } ceiling && count > ceiling))
+            if (count < floor || count > ceiling)
             {
                 scope.Add(
                     "default_values",
@@ -603,11 +602,7 @@ internal static partial class ComponentValidation
                 );
             }
 
-            // The items of default_values are only judged for a modal (messages: PAR-INT-07).
-            if (walk.IsModal)
-            {
-                ReadDefaultValues(defaults, type, scope);
-            }
+            ReadDefaultValues(defaults, type, scope);
         }
 
         if (type == 8)
@@ -958,6 +953,8 @@ internal static partial class ComponentValidation
         }
     }
 
+    // A custom emoji may be named by its id alone: that is all NetCord's EmojiProperties.Custom(id) writes, although ComponentEmojiForRequest
+    // requires a name (UR-196). The state completes it when it stores a message (MessageComponents.CompleteEmojis).
     private static void ReadEmoji(JsonElement parent, FormErrors scope)
     {
         if (!FormValidation.TryReadObject(parent, "emoji", scope, out var emoji))
@@ -966,16 +963,20 @@ internal static partial class ComponentValidation
         }
 
         var emojiScope = scope.Scope("emoji");
-        if (!Has(emoji, "name"))
+        var hasId = Has(emoji, "id");
+        if (Has(emoji, "name"))
+        {
+            if (FormValidation.ReadOptionalString(emoji, "name", emojiScope) is { } name)
+            {
+                FormValidation.CheckMaxLength(name, "name", MaxEmojiNameLength, emojiScope);
+            }
+        }
+        else if (!hasId)
         {
             FormValidation.AddRequired(emojiScope, "name");
         }
-        else if (FormValidation.ReadOptionalString(emoji, "name", emojiScope) is { } name)
-        {
-            FormValidation.CheckMaxLength(name, "name", MaxEmojiNameLength, emojiScope);
-        }
 
-        if (Has(emoji, "id"))
+        if (hasId)
         {
             _ = FormValidation.TryReadSnowflake(emoji.GetProperty("id"), "id", emojiScope, out _);
         }

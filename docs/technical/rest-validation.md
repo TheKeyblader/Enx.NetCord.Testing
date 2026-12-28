@@ -237,12 +237,13 @@ chemin.
 | chaque composant | `type` absent ou `null` ; pas un entier ; hors des types permis à cette position | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `UNION_TYPE_CHOICES` « Value of field "type" must be one of (1,). » à `….type` (la liste est celle de la position) |
 | tout composant lu | `id` : entier ≥ 0 | `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN` |
 | rangée (1) | `components` requis, 1 à 5 éléments ; enfants permis : 2, 3, 5, 6, 7, 8 ; largeur : un bouton vaut 1, un menu 5, total 5 au plus | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » ; `UNION_TYPE_CHOICES` (rangée, texte et champ de modal dans une rangée) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` « The specified component exceeds the maximum width » à `components.N.components.M` sur le premier enfant qui dépasse |
-| bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (`name` requis ≤ 32, `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
+| bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (« Emoji d'un composant », plus bas : `name` ≤ 32, requis seulement sans `id` ; `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
 | bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
 | `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
-| menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
+| menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values`, chaque borne valant 1 quand elle est absente ou `null` (une borne refusée n'est pas rejugée ; `{"min_values":3}` seul est donc refusé) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
 | menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique ; nombre d'options `default: true` ≤ `max_values` (1 si absent ou `null` ; non jugé si `max_values` est refusé) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default options cannot be greater than max_values » à `options` |
 | menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
+| `default_values.K` (5 à 8), dans un message comme dans un modal | objet ; `id` requis, Snowflake (chaîne ou nombre) ; `type` requis : 5 `user`, 6 `role`, 7 `user` ou `role`, 8 `channel` ; non lus quand le tableau dépasse 25 ; l'existence de l'entité n'est pas contrôlée | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_CHOICES` « Value must be one of ('user',). » |
 | menu de salons (8) | `channel_types` : tableau (`TryReadArray`) de types de l'énumération `ChannelTypes` (`FormValidation.ChannelTypeEnumeration` : 0-6, 10-17, 20 et 21, **l'énumération observée pour le `type` d'un salon**, 6, 17, 20 et 21 compris, UR-004 3ᵉ et 4ᵉ exécutions ; le même `$ref`, donc la même liste, extrapolation), lus comme un `int32` d'un `$ref` d'énumération (`ReadEnumerationValue` : `"2"` accepté, rendu `2`), sans doublon (`uniqueItems`, jugé quand chaque valeur est valide) | `BASE_TYPE_BAD_TYPE` à `channel_types` ; `NUMBER_TYPE_COERCE` « Value "x" is not int32. » puis `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » à `channel_types.I` ; `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » à `channel_types` |
 | message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) ; `id` non nul unique dans tout le message (`0` = « aucun », Discord le génère) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant ; `COMPONENT_ID_DUPLICATED` « Component id cannot be duplicated » à `id` du **second** |
 | section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
@@ -253,6 +254,20 @@ chemin.
 | séparateur (14) | `divider` booléen ; `spacing` 1 ou 2 | `BOOLEAN_TYPE_CONVERT` ; `ENUM_TYPE_COERCE` |
 | conteneur (17) | `components` 1 à 40 ; enfants permis : 1, 9, 10, 12, 13, 14 (pas de conteneur dans un conteneur) ; `accent_color` 0 à 16777215 ; `spoiler` booléen | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | média (`media`, `file`) | objet ; `url` requis, ≤ 2048, URL absolue **avec schéma écrit** (celle du bouton lien) | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `BASE_TYPE_MAX_LENGTH` ; `URL_TYPE_INVALID_URL` « Not a well formed URL. » à `….media.url` |
+
+### Emoji d'un composant
+
+L'`emoji` d'un bouton ou d'une option de menu de chaînes (`ReadEmoji`, messages et modals) doit avoir un `id` ou un `name`.
+`{"id":…}` seul est ce qu'écrit `EmojiProperties.Custom(id)` de NetCord : il est accepté, bien que la spec
+(`ComponentEmojiForRequest`) exige `name` (UR-196). Sans `id` ni `name` (`{}`, `{"id":null}`) : `BASE_TYPE_REQUIRED` à
+`….emoji.name`.
+
+La réponse (`ComponentEmojiResponse`) exige un `name` et veut l'`id` en chaîne : `MessageComponents.Normalize` écrit les
+Snowflakes en chaîne, puis l'état complète les messages **à l'écriture** (`MessageComponents.CompleteEmojis`, voir
+[`state.md`](state.md), « Emojis et Snowflakes des composants ») avec le nom (s'il n'a pas été envoyé) et
+`animated` de l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). L'`animated` de la
+requête n'est ni jugé ni repris. Un `id` inconnu n'est pas refusé, qu'un `name` l'accompagne ou non. Les composants d'un
+modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés.
 
 ### Total des textes d'un message V2
 
@@ -323,7 +338,8 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `custom_id` dupliqué | `COMPONENT_CUSTOM_ID_DUPLICATED` sur le second `custom_id` |
 | champ interdit selon le style | `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` au champ ; champ requis absent : `BASE_TYPE_REQUIRED` |
 | schéma d'un lien | `http`, `https`, `discord` ; `BUTTON_COMPONENT_INVALID_URL` |
-| `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` |
+| `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` ; de même quand `max_values` est absent ou `null` et que `min_values` dépasse 1, son défaut documenté (`components/reference.mdx` ; que Discord refuse la paire est supposé, UR-098). NetCord n'écrit aucune des deux bornes si le bot ne la pose pas |
+| éléments de `default_values` | règles de la référence (« default value objects ») ; codes supposés (UR-098) |
 | plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
@@ -340,7 +356,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
-| emoji d'un composant sans `name` (`{"id":…}`, ce qu'écrit `EmojiProperties.Custom(id)`), messages et modals | refusé `BASE_TYPE_REQUIRED` à `….emoji.name`, parce que la spec (`ComponentEmojiForRequest`) exige `name` ; à corriger (PAR-INT-10, UR-196) |
+| emoji d'un composant désigné par son seul `id`, messages et modals | accepté malgré le `required: ["name"]` de la spec (NetCord l'écrit ainsi) ; rendu avec le nom et `animated` (écrit seulement s'il est vrai) de l'emoji connu, lus à l'écriture et non réécrits par un renommage ; `id` inconnu : accepté, `name` `""`. Un `name` envoyé avec l'`id` est gardé même s'il diffère du vrai nom (UR-196, étape 7). **Hypothèses** (UR-196) : Discord refuse peut-être un `id` inconnu, ou rend le vrai nom |
 
 ## Composants d'un modal
 
@@ -371,9 +387,8 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 | rangée (1) | `components` requis, 1 à 5 champs de texte, sans règle de largeur | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » |
 | champ de texte (4) | `style` requis, 1 ou 2 ; `value` ≤ 4000 ; `placeholder` ≤ 100 ; `min_length` 0 à 4000 ; `max_length` 1 à 4000 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `ENUM_TYPE_COERCE` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | champ de texte, `label` | dans une rangée : `null` ou 1 à 45 ; dans un label : `null` seulement | `BASE_TYPE_BAD_LENGTH` ; `TEXT_INPUT_COMPONENT_LABEL_NOT_ALLOWED` « This field is not allowed for a text input inside a label » |
-| menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25, options du type 3, `channel_types`, nombre de `default_values`) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
+| menus (3, 5 à 8) | les règles d'un message (`placeholder`, `min_values` 0 à 25, `max_values` 1 à 25 et leurs défauts, options du type 3, `channel_types`, `default_values` et leurs éléments) ; `disabled` vrai interdit | `SELECT_COMPONENT_DISABLED_NOT_ALLOWED` « A component in a modal cannot be disabled » ; sinon les codes des messages |
 | menus, 19, 22 | `min_values` ≥ 1 si `required` est absent, `null` ou vrai (un `required` illisible n'a que son erreur) | `NUMBER_TYPE_MIN` « int value should be greater than or equal to 1. » à `min_values` |
-| `default_values.K` (5 à 8) | objet ; `id` requis, Snowflake (chaîne ou nombre) ; `type` requis : 5 `user`, 6 `role`, 7 `user` ou `role`, 8 `channel` | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_CHOICES` « Value must be one of ('user',). » |
 | téléversement (19) | `min_values` 0 à 10, `max_values` 1 à 10, `required` booléen | `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | `file_types` (19) | ≤ 10 (au-delà, les éléments ne sont pas lus) ; chacun 1 à 16, `image`, `video`, `audio` ou `.extension` ; uniques sans tenir compte de la casse (jugé quand chaque élément est valide) | `BASE_TYPE_MAX_LENGTH` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` ; `FILE_TYPE_INVALID` « Value must be one of ('image', 'video', 'audio') or a dot-prefixed extension. » ; `BASE_TYPE_ARRAY_UNIQUE` à `file_types` |
 | groupe de boutons radio (21) | `options` requis, 2 à 10 ; `required` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` |
@@ -383,7 +398,7 @@ Un champ inconnu est ignoré (dont le `ComponentType` des menus d'entités de Ne
 
 Acceptés faute de source qui les refuse : `min_length` > `max_length` ; plusieurs `default` d'un groupe de boutons radio ;
 `min_values` > `max_values` d'un téléversement ou d'un groupe de cases ; `max_values` ou nombre de `default` d'un groupe de
-cases supérieur au nombre d'options. Le contenu de `default_values` d'un **message** n'est pas jugé (PAR-INT-07).
+cases supérieur au nombre d'options.
 
 ### Hypothèses des composants d'un modal
 

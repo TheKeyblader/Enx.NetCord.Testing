@@ -208,7 +208,7 @@ internal sealed partial class FakeDiscordState
                 Tts = input.Tts,
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
-                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, interaction.ResponseMessageId),
             };
             if (input.Embeds is { } embeds)
@@ -370,7 +370,7 @@ internal sealed partial class FakeDiscordState
 
         if (input.Components is { } components)
         {
-            message.Components = ResolveComponentMedia(components, channel.Id, message.Attachments, now);
+            message.Components = CompleteComponents(components, channel.Id, message.Attachments, now);
         }
 
         message.Flags = EditedFlags(message, input.Flags);
