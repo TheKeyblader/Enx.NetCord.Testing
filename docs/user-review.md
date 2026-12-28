@@ -890,7 +890,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-02 ; PAR-ERR-01
-- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:1`, `5`, `6`, `7`, `8`, `9`, `callback:with_response`, `rule:3s-deadline`, `rule:single-ack`, `rule:modal-origin` ; `errors.md` `10062`, `40060`, `50035`, `10003` ; tests `Rest/Interactions/InteractionCallbackRouteTests`, `Interactions/InteractionCallbackTests`, `Conformance/Rest/InteractionCallbackConformanceTests`
+- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:1`, `5`, `6`, `7`, `8`, `9`, `callback:with_response`, `rule:3s-deadline`, `rule:single-ack`, `rule:modal-origin`, `rule:callback-type` ; `errors.md` `10062`, `40060`, `50035`, `10003` ; tests `Rest/Interactions/InteractionCallbackRouteTests`, `Interactions/InteractionCallbackTests`, `Conformance/Rest/InteractionCallbackConformanceTests`
 - **Hypothèse** :
   1. Interaction inconnue, jeton étranger, ou réponse 3 s ou plus après la création ⇒ 404 `10062` ;
      seconde réponse ⇒ 400 `40060`.
@@ -2297,6 +2297,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Renommer S2 et relire D ; supprimer S2 et relire D ; `PATCH` D `sticker_ids: [S2]`.
 - **Résultat attendu** : 1 ⇒ 400 `50080`, A inchangé, aucun `MESSAGE_UPDATE` ; 2 ⇒ 200, S1 gardé ; 3 ⇒ 400 `50080` ; 4 ⇒ 400 `50035` à `sticker_ids` ; 5 ⇒ 200, `sticker_items` absent ; 6 ⇒ 400 `50006` ; 7 ⇒ ancien nom rendu à chaque relecture, puis 200.
 - **Si différent** : `EditMessage` (`FakeDiscordState.Messages.cs`), copie des stickers, tests, `rest.md`, `errors.md`, `rest-validation.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-181 — Commande de point d'entrée (Activities) : hors périmètre (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-INT-01 (`2cf3c815`, `71951c66`) ; ADR 0007 § 3
+- **Concerne** : `interactions.md` `interaction:2/primary_entry_point`, `services:application-commands`
+- **Hypothèse / décision** : la ligne passe de ⬜ à ➖. Cette commande est réservée aux applications qui ont une Activity, un non-objectif de `vision.md`, et l'ADR 0007 exclut une requête publique pour elle. NetCord expose pourtant `EntryPointCommandInteraction`, et avec `APP_HANDLER` l'application reçoit l'interaction et peut y répondre par un message : ce cas est écarté par choix de périmètre, pas faute de support.
+- **Si différent** : ligne remise à ⬜, amendement de l'ADR 0007 et requête publique à concevoir.
 - **Réponse** : _(à remplir)_
 
 ## Traités
