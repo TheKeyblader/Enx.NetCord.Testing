@@ -2391,6 +2391,99 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `MessageContentAccess`, `UserWire.ToWebhookAuthor`, `FakeDiscordState.{Messages,Reactions,Channels}.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
+### UR-188 — Permissions : le bot d'une guilde seedée est administrateur par défaut (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, [ADR 0019](adr/0019-permissions.md) § 3
+- **Concerne** : `Seed.Guild`, `SeededGuild.BotRoleId` ; toute route soumise à une permission
+- **Hypothèse / décision** : les permissions sont toujours appliquées au bot, et `Seed.Guild` crée son rôle géré avec `ADMINISTRATOR`. `botPermissions:` (sixième paramètre, nommé) choisit ce que ce rôle donne ; `0` ne crée aucun rôle. Effets par défaut : permissions rendues du bot, un rôle de plus (une des 250 places) et un ID de plus par guilde, et le seed ne peut plus mettre le bot en timeout tant qu'il est administrateur.
+- **Alternatives** : bot limité à `@everyone` (87 fichiers de tests du dépôt à reprendre, d'après l'architecte) ; interrupteur dans `FakeDiscordOptions` ; classe `SeededGuildOptions`, que l'ADR 0018 annonçait pour un sixième réglage.
+- **Si différent** : à dire de préférence avant M4-REST-05A, qui migre les tests sur ce défaut.
+- **Réponse** : _(à remplir)_ — UR-188 à UR-191 validés tels quels : M4-ADR-19-ACC.
+
+### UR-189 — Permissions : rang du rôle du bot, et rôle jamais retiré par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 3 et § 4
+- **Concerne** : `SeededRoleOptions.AboveBot`, `guild.SetMemberRoles`
+- **Hypothèse / décision** : (1) le rôle du bot naît en position 249, au-dessus de tout rôle seedé, sauf ceux marqués `AboveBot` ; Discord crée tout rôle en position 1. (2) `guild.SetMemberRoles` sur le bot conserve toujours son rôle géré (arbitrage de l'orchestrateur) : on restreint le bot par `botPermissions` ou `SetRolePermissions(BotRoleId, …)`.
+- **Alternatives** : (1) position 1, ou hisser le rôle à chaque création ; (2) la liste remplace tout, et le bot perd ses permissions sans que le test l'ait écrit.
+- **Réponse** : _(à remplir)_
+
+### UR-190 — Permissions : API de seed des overwrites (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 6
+- **Concerne** : poignées de salon et de catégorie (M4-REST-05C)
+- **Hypothèse / décision** : `SetPermissionOverwrite(targetId, allow, deny)` remplace l'overwrite de la cible, `RemovePermissionOverwrite(targetId)` le retire ; le type de cible (rôle ou membre) est déduit de l'ID.
+- **Alternatives** : `PermissionOverwriteProperties` de NetCord ; option à la création du salon ; `Allow` et `Deny` séparés.
+- **Réponse** : _(à remplir)_
+
+### UR-191 — Permissions : `USE_EXTERNAL_APPS` par défaut, obfuscation Gateway reportée (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 3 et § 7
+- **Concerne** : `DefaultEveryonePermissions` ; `gateway.md` `CHANNEL_*`, `GUILD_CREATE`
+- **Hypothèse / décision** : (1) `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` : `1071698660929` devient `1126971605503553`, même avec `botPermissions: 0`. (2) Jusqu'à M4-REST-05E, la Gateway montre en clair des salons que le REST refuse au bot.
+- **Alternatives** : (1) attendre le relevé d'une guilde neuve (UR-194, 4), ce qui bloque M2-13E ; (2) livrer l'obfuscation avec les lots REST.
+- **Réponse** : _(à remplir)_
+
+### UR-192 — Permissions : ordre et codes des refus (`test-manuel`, complète UR-019, UR-024, UR-027, UR-030)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 2 et § 4 ; hypothèses H1 à H4, H9, H16 à H20 de [`rest-validation.md`](technical/rest-validation.md)
+- **Concerne** : `errors.md` `50013`, `50001`, `10011` ; lignes de `rest.md` des routes citées
+- **Hypothèse** : la permission de la route suit l'accès (avant le corps sous `/channels` et sur la guilde elle-même, après lui sur ses sous-ressources) et précède l'existence de la cible ; la hiérarchie la suit. Tout refus est un 403, sauf la hiérarchie du lot de positions de rôles (400, observé).
+- **Procédure** (G1, bot **sans** `ADMINISTRATOR`, permissions ajustées à chaque étape) :
+  1. sans `MANAGE_CHANNELS` : `PATCH /channels/$CH1` `{"rate_limit_per_user":-1}` ;
+  2. sans `MANAGE_ROLES` : `POST /guilds/$G1/roles` `{"color":-1}` ;
+  3. sans `KICK_MEMBERS` : `DELETE /guilds/$G1/members/<inexistant>` ;
+  4. avec `KICK_MEMBERS` : expulser un membre de rôle supérieur, le propriétaire, puis le bot (à la main, UR-167) ;
+  5. sans `SEND_MESSAGES` : `POST /channels/$CH1/typing` ;
+  6. `PATCH /guilds/$G1/roles` avec `[{<inconnu>, 1}, {<rôle au-dessus du bot>, 2}]`, puis dans l'ordre inverse ;
+  7. sans `MANAGE_ROLES` : le même lot avec un seul rôle connu ;
+  8. `PATCH /guilds/$G1/channels` : `position` seule sur un salon que le bot ne voit pas, avec puis sans `MANAGE_CHANNELS` ; `lock_permissions` sans `MANAGE_ROLES` ;
+  9. ajouter à un rôle un bit que le bot n'a pas ; `PUT /channels/$CH1/permissions/<rôle>` avec `MANAGE_ROLES` dans `allow` ;
+  10. sans `CREATE_INSTANT_INVITE` : `PUT /guilds/$G1/members/<id>` avec un `access_token` invalide ;
+  11. salon vocal vu sans `CONNECT` : `GET /guilds/$G1/channels`, `GET /channels/<vocal>`, `GET /channels/<vocal>/messages` ;
+  12. sans `MANAGE_WEBHOOKS` : `PATCH`, `DELETE` puis `GET /webhooks/<webhook du bot>` ;
+  13. avec `MANAGE_WEBHOOKS` dans le salon d'origine seulement : `PATCH /webhooks/<id>` avec un autre `channel_id`.
+- **Résultat attendu** : 1 ⇒ 403 `50013` (pas `50035`) ; 2 ⇒ 400 `50035` ; 3 ⇒ 403 `50013` ; 4 ⇒ 403 `50013` trois fois ; 5 ⇒ 403 `50013` ; 6 ⇒ 404 `10011`, puis 400 `50013` ; 7 ⇒ 403 `50013` ; 8 ⇒ 204, puis 403 `50013` deux fois ; 9 ⇒ 403 `50013` deux fois ; 10 ⇒ 403 `50013` ; 11 ⇒ salon listé, puis 403 `50001` deux fois ; 12 ⇒ 403 `50013` deux fois, puis 200 ; 13 ⇒ 403 `50013`.
+- **Si différent** : une ligne de la table des permissions de `rest-validation.md`, le code du lot concerné et ses tests.
+- **Réponse** : _(à remplir)_
+
+### UR-193 — Permissions : rôle géré du bot et overwrites (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 3 à § 5 ; hypothèses H5 à H7, H10, H12, H15
+- **Concerne** : `rest.md` `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, routes de rôles ; `gateway.md` `CHANNEL_UPDATE`, `GUILD_ROLE_*` ; `errors.md` `10009`, `30060`
+- **Hypothèse** : résultats ci-dessous.
+- **Procédure** (G1, bot avec `MANAGE_ROLES` et `MANAGE_CHANNELS`) :
+  1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ;
+  2. supprimer, donner puis retirer le rôle géré par REST ;
+  3. `PUT /channels/$CH1/permissions/<id>` : rôle inexistant, utilisateur inexistant, puis non-membre ;
+  4. `DELETE` d'un overwrite absent ;
+  5. créer un salon dans une catégorie qui a un overwrite, sans `permission_overwrites`, puis modifier celui de la catégorie ;
+  6. supprimer un rôle porté par un membre et par un overwrite, relever l'ordre des events.
+- **Résultat attendu** : 1 ⇒ un rôle `managed` au nom du bot avec `tags.bot_id`, aucun pour `permissions=0` ; 2 ⇒ 403 `50013` ; 3 ⇒ 404 `10011`, 404 `10013`, 204 ; 4 ⇒ 404 `10009` ; 5 ⇒ l'enfant copie la liste puis la suit, avec un `CHANNEL_UPDATE` ; 6 ⇒ `GUILD_MEMBER_UPDATE`, `CHANNEL_UPDATE`, `GUILD_ROLE_DELETE`.
+- **Si différent** : lots M4-REST-05A et 05C, leurs tests et les lignes citées.
+- **Réponse** : _(à remplir)_
+
+### UR-194 — Permissions : valeurs rendues (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-19, ADR 0019 § 1 ; hypothèses H8, H11, H14 ; M2-13E dépend de l'étape 4
+- **Concerne** : `interactions.md` `field:app_permissions` ; `rest.md` `GET /users/@me/guilds`
+- **Hypothèse** : résultats ci-dessous.
+- **Procédure** :
+  1. mettre un membre en timeout, lire `member.permissions` d'une interaction qu'il déclenche (un message à bouton posté avant, si l'interaction lui reste possible) ;
+  2. `GET /users/@me/guilds` pour un bot administrateur : `permissions` ;
+  3. mettre le bot en timeout (à la main), puis `POST /channels/$CH1/messages` ;
+  4. créer une guilde neuve, lire `permissions` du rôle `@everyone`.
+- **Résultat attendu** : 1 ⇒ au plus `VIEW_CHANNEL` et `READ_MESSAGE_HISTORY` ; 2 ⇒ tous les bits ; 3 ⇒ 403 `50013` ; 4 ⇒ à comparer à `1126971605503553`, qui n'a ni `SEND_POLLS`, ni `PIN_MESSAGES`, ni `CREATE_GUILD_EXPRESSIONS`.
+- **Si différent** : `FakeDiscordState.Permissions.cs`, `DefaultEveryonePermissions` et leurs tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
