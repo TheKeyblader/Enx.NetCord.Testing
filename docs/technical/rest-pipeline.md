@@ -187,7 +187,9 @@ query.
   validation.
 - **Profil écrit deux fois** (liaison, opération d'état). Deux gardes : le test d'architecture
   compare le profil de chaque liaison au tableau de visibilité de l'amendement 04B de l'ADR 0004 ;
-  un test joue la course avec un effet `Delay`.
+  un test joue la course avec un effet `Delay`. Ce test (`RouteScopeArchitectureTests`) attend encore `Denied`
+  pour toute sous-ressource : PAR-ERR-03D l'aligne sur `Hidden` pour les sous-ressources observées (UR-001,
+  UR-019) en leur déclarant leur portée.
 
 État des liaisons :
 

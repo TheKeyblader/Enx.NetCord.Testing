@@ -85,7 +85,8 @@ internal enum StateFailureKind
     /// <summary>
     /// A guild setting points to a channel that is not in the guild or is of the wrong type (an AFK channel is a voice channel, the
     /// system, rules, public updates and safety alerts channels are text or announcement channels), carried by
-    /// <see cref="StateFailure.Field"/>: 400 <c>50035</c> on that field (code and message are hypotheses).
+    /// <see cref="StateFailure.Field"/>: 400 <c>50035</c> on that field (observed for the AFK and system channels, UR-016; extrapolated to
+    /// the others).
     /// </summary>
     InvalidGuildChannelReference,
 
@@ -139,8 +140,8 @@ internal enum StateFailureKind
     MaxPins,
 
     /// <summary>
-    /// The action does not apply to a system message (a pin of the message of type 6, a join…): 400 <c>50021</c> (the status is observed for
-    /// the pin of a message of type 6, UR-017; a hypothesis elsewhere).
+    /// The action does not apply to a system message (a pin of the message of type 6, a join…): <c>50021</c>, 403 on a deletion (observed on
+    /// type 21, UR-023) and 400 elsewhere (observed for the pin of a message of type 6, UR-017; a hypothesis for the other actions).
     /// </summary>
     CannotExecuteOnSystemMessage,
 

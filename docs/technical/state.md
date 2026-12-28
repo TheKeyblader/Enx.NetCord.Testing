@@ -766,8 +766,11 @@ crée un salon d'annonces dans toute guilde.
 - Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
   est effacée dans le même commit et un `GuildUpdated`, qui la porte déjà effacée, **précède** le
-  `ChannelDeleted` (observé pour le salon système, UR-016 ; les autres réglages extrapolés). Sa place après les
-  `InviteDeleted` du salon est une hypothèse (un réglage ne désigne jamais une catégorie).
+  `ChannelDeleted` (observé pour le salon système, UR-016 ; les autres réglages extrapolés). Un réglage ne
+  désigne jamais une catégorie.
+- Ordre complet d'un salon vocal désigné, invité et occupé : `InviteDeleted`, `GuildUpdated`, `ChannelDeleted`,
+  `VoiceStateUpdated`. Seul `GuildUpdated` avant `ChannelDeleted` est observé : la place des `InviteDeleted` avant
+  eux et celle des `VoiceStateUpdated` après sont des hypothèses (UR-088 ; UR-144 pour le vocal).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
 
 ### `UpdateChannelPositions(caller, guildId, placements)` — `FakeDiscordState.Guilds.cs`
@@ -840,7 +843,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | création (seed ou `POST`) | `ChannelCreated` |
 | `UpdateChannel` | salon de guilde : toujours un `ChannelUpdated`, suivi de celui de la catégorie quand le salon y est déplacé ; group DM : si une valeur change ; DM : aucun |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
-| suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
+| suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `GuildUpdated` si un réglage le désignait, puis `ChannelDeleted`, puis un `VoiceStateUpdated` par membre en vocal (`GuildUpdated` avant `ChannelDeleted` observé, UR-016 ; les places d'`InviteDeleted` et de `VoiceStateUpdated` sont des hypothèses, UR-088) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
 | message créé dans le salon | `MessageCreated` seul : pas de `ChannelUpdated` pour `LastMessageId` |
 
@@ -1348,7 +1351,8 @@ guilde : la réponse d'une guilde absente, propre à cette famille, se pose sur 
 le bot, ces huit routes répondent comme dans une guilde du bot (liste, création, `PUT` en bloc, lecture, `PATCH`,
 `DELETE`, limites `30032` et `30034`, les deux `GET …/permissions`). La neuvième, `PUT …/permissions`, rend 403 `20001`
 sans lire l'état, dans toute guilde, installée ou non. Toutes les autres opérations gardent leur profil :
-`GET /guilds/{guild_id}` y rend 404 `10004`, ses sous-ressources et ses salons 403 `50001`, `GET /users/@me/guilds` ne la
+`GET /guilds/{guild_id}` et les sous-ressources observées comme la guilde y rendent 404 `10004`, ses autres
+sous-ressources et ses salons 403 `50001` (tableau de visibilité, « `GuildAccess` »), `GET /users/@me/guilds` ne la
 liste pas. Une installation n'est pas une adhésion : `READY.guilds`, `GUILD_CREATE` et le filtre d'adhésion de la
 Gateway ne la voient pas.
 
@@ -2710,9 +2714,9 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | --- | --- | --- |
 | `GET`, `PATCH /guilds/{guild_id}` et `preview` d'une guilde sans le bot ⇒ 404 `10004` (aucune guilde n'est tenue pour *discoverable* : `DISCOVERABLE` reste une étiquette sans effet, ADR 0018, § 6) | observé (sonde, 2026-12-10) ; preview d'une guilde découvrable non observée | UR-001 |
 | `GET`, `PATCH`, `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search` et `GET …/roles` d'une guilde sans le bot ⇒ 404 `10004` | observé (sonde, 2026-12-10) | UR-001, UR-019 |
-| salons et `GET …/channels` d'une guilde sans le bot ⇒ 403 `50001` ; les autres sous-ressources de même | salons et liste : observé ; le reste : hypothèse | UR-001 |
+| salons et `GET …/channels` d'une guilde sans le bot ⇒ 403 `50001` ; de même les sous-ressources que la ligne précédente ne cite pas | salons et liste : observé ; le reste : hypothèse | UR-001 |
 | commandes d'une guilde où l'application n'est pas installée, ou inexistante ⇒ 403 `50001` | observé sur la liste (sonde, 2026-12-10) ; autres routes extrapolées | UR-001 |
-| `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
+| `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | observé sans le bot (sonde, 2026-12-10) ; guilde inconnue : hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
 | ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |
 | `READY.guilds` : les guildes dont le bot est membre, quel que soit l'intent, sous la forme `{id, unavailable: true}` | observé le 2026-12-06 (sonde, connexion avec `GUILDS` et `GUILD_MEMBERS`) | UR-002 |
@@ -2766,7 +2770,8 @@ slowmode d'un salon d'annonces et crée des salons media (§ 6).
 
 ## Écarts entre le code et les ADR 0003, 0004 et 0014
 
-Aucun ne change une décision.
+Aucun ne change une décision de conception. Les réponses HTTP que les ADR 0004 et 0014 posaient en hypothèse et
+que l'observation du vrai Discord a démenties sont les deux dernières entrées.
 
 - **ADR 0003.** `ChangeSubscription` crée son canal avec `SingleReader = false` : la décision (un seul lecteur
   logique, qui redistribue hors verrou) tient, mais le canal tolère l'attente de la tâche de fond pendant que
@@ -2783,6 +2788,13 @@ Aucun ne change une décision.
   masqués) ; sa mise en œuvre est dans [`rest-pipeline.md`](rest-pipeline.md), « Journal REST ».
 - **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
   qui lisent l'état.
+- **ADR 0014, `POST /users/@me/channels`** (§§ 2 et 4, UR-003). La route rend 400 `50033` avec `access_tokens`
+  (ADR : 403 `50025`) et pour un destinataire inconnu (ADR : 404 `10013`), et 400 `50007` pour un destinataire bot,
+  autre bot compris (ADR : 403 `50007`, le bot lui seul). Le `PUT …/recipients/{user_id}` garde 403 `50025`.
+- **ADR 0004, amendement 04B, tableau de visibilité** (UR-001, UR-019). Le profil est propre à chaque opération : les
+  sous-ressources observées d'une guilde sans le bot rendent 404 `10004` (ADR : 403 `50001` pour toutes), et les
+  commandes d'une guilde inconnue rendent 403 `50001` (ADR : 404 `10004`). L'exemple de l'amendement, où
+  `GetGuildRolesAsync` attend `50001`, reçoit `10004`.
 
 ## Écarts entre le code et l'ADR 0007
 

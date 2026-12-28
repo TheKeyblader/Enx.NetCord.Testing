@@ -6,9 +6,10 @@ namespace Enx.NetCord.Testing.Rest.Routes.Roles;
 
 /// <summary>The handlers of <c>/guilds/{guild_id}/roles</c> (M1-REST-08).</summary>
 /// <remarks>
-/// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): a
-/// guild the bot is not a member of is <c>50001</c>, as for any sub-resource of a guild. The <c>MANAGE_ROLES</c> permission and the role
-/// hierarchy (a bot can only edit, move or delete roles below its highest one) are not computed yet (M4-REST-05).
+/// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). In a
+/// guild the bot is not a member of, listing the roles answers <c>10004</c> (observed, UR-001); the other operations, not observed, answer
+/// <c>50001</c>. The <c>MANAGE_ROLES</c> permission and the role hierarchy (a bot can only edit, move or delete roles below its highest
+/// one) are not computed yet (M4-REST-05).
 /// </remarks>
 internal static class RoleRoutes
 {

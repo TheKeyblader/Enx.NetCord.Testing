@@ -523,7 +523,8 @@ internal sealed partial class FakeDiscordState
     // ----- helpers (under the lock) ---------------------------------------------------------
 
     // The application of the route must be the bot's (the fake has one application), and a guild scope needs the application to be
-    // installed in the guild, with or without the bot (ADR 0004, amendments 04B and 04L: unknown guild 10004, not installed 50001).
+    // installed in the guild, with or without the bot (ADR 0004, amendments 04B and 04L: not installed 50001; an unknown guild is 50001
+    // too for the bot, observed on the list, UR-001).
     // Rendered as a failure, null when the scope is fine.
     private StateFailure? CheckCommandScope(StateCaller caller, ulong applicationId, ulong? guildId)
     {
