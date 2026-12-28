@@ -64,10 +64,12 @@ internal sealed partial class FakeDiscordState
     /// <see cref="CreateMessageInput.Components"/> are stored as given, their media completed (the route and the seed send them normalized);
     /// a message created without any (the input's <see langword="null"/>) stores <c>[]</c>: no message has unknown components.
     /// <para>
-    /// Permissions of the <see cref="StateCaller.Bot"/> caller in a guild (ADR 0019, § 2), each a <see cref="StateFailureKind.MissingPermissions"/>
-    /// that writes nothing: <c>SEND_MESSAGES</c> right after the channel access; what the body carries (<see cref="ContentPermissions"/>) after the
-    /// author; <c>READ_MESSAGE_HISTORY</c> for a reply, once the replied-to message is found. Without <c>SEND_TTS_MESSAGES</c> the message is
-    /// created with <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
+    /// Permissions of the <see cref="StateCaller.Bot"/> caller in a guild (ADR 0019, § 2), each refusal writing nothing:
+    /// <c>SEND_MESSAGES</c> right after the channel access, and what the body carries (<see cref="ContentPermissions"/>) after the author
+    /// (<see cref="StateFailureKind.MissingPermissions"/>), then <c>SEND_VOICE_MESSAGES</c> for a voice message
+    /// (<see cref="StateFailureKind.CannotSendVoiceMessages"/>); <c>READ_MESSAGE_HISTORY</c> for a reply, once the replied-to message is found
+    /// (<see cref="StateFailureKind.CannotReplyWithoutReadingHistory"/>). Without <c>SEND_TTS_MESSAGES</c> the message is created with
+    /// <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
     /// </para>
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
@@ -109,12 +111,20 @@ internal sealed partial class FakeDiscordState
             var required = ContentPermissions(
                 embeds: input.Embeds is { Count: > 0 },
                 files: input.Attachments is { Count: > 0 },
-                poll: input.Poll is not null,
-                voiceMessage: (input.Flags & VoiceMessageFlag) != 0
+                poll: input.Poll is not null
             );
             if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } cannotSendContent)
             {
                 return cannotSendContent;
+            }
+
+            // After the other contents: a voice message without ATTACH_FILES either is a plain 50013 (hypothesis).
+            if (
+                (input.Flags & VoiceMessageFlag) != 0
+                && CheckChannelPermissionsUnderLock(caller, channel, SendVoiceMessagesPermission) is not null
+            )
+            {
+                return new StateFailure(StateFailureKind.CannotSendVoiceMessages, channel.Id);
             }
 
             var now = ReadClock();
@@ -157,9 +167,9 @@ internal sealed partial class FakeDiscordState
                 {
                     // The target exists: fail_if_not_exists does not apply (hypothesis). A reference dropped below makes no reply and
                     // needs no permission.
-                    if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ReadHistory) is { } cannotReply)
+                    if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ReadHistory) is not null)
                     {
-                        return cannotReply;
+                        return new StateFailure(StateFailureKind.CannotReplyWithoutReadingHistory, referenced.Id);
                     }
 
                     if (!IsUserMessageType(referenced.Type))
@@ -545,8 +555,7 @@ internal sealed partial class FakeDiscordState
                     : ContentPermissions(
                         embeds: input.Embeds is { Count: > 0 },
                         files: input.NewAttachments is { Count: > 0 },
-                        poll: false,
-                        voiceMessage: false
+                        poll: false
                     );
             if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } refused)
             {
@@ -750,8 +759,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes several messages of a guild channel in one commit, with <c>MANAGE_MESSAGES</c> for the bot, whoever wrote them. The age of each
-    /// requested ID is read from its snowflake, whether or not the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted.
-    /// IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
+    /// requested ID is read from its snowflake, whether or not the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/>
+    /// refuses the whole request before anything is deleted. IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
     /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that
     /// cannot be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter message of a
     /// thread, UR-023; the other types are extrapolated).
@@ -954,14 +963,14 @@ internal sealed partial class FakeDiscordState
 
     private static readonly RequiredPermissions SendTtsPermission = RequiredPermissions.All(Permissions.SendTtsMessages);
 
+    private static readonly RequiredPermissions SendVoiceMessagesPermission = RequiredPermissions.All(Permissions.SendVoiceMessages);
+
     // What the body of a message needs beyond SEND_MESSAGES: nothing (no bit) for a plain text. The permissions are those the docs name
-    // (permissions.mdx); that each one refuses with 50013 is a hypothesis, and so is EMBED_LINKS for an embed of the request.
-    private static RequiredPermissions ContentPermissions(bool embeds, bool files, bool poll, bool voiceMessage) =>
+    // (permissions.mdx); that each one refuses with 50013 is a hypothesis, and so is EMBED_LINKS for an embed of the request. A voice
+    // message has its own code (SendVoiceMessagesPermission).
+    private static RequiredPermissions ContentPermissions(bool embeds, bool files, bool poll) =>
         RequiredPermissions.All(
-            (embeds ? Permissions.EmbedLinks : 0)
-                | (files ? Permissions.AttachFiles : 0)
-                | (poll ? Permissions.SendPolls : 0)
-                | (voiceMessage ? Permissions.SendVoiceMessages : 0)
+            (embeds ? Permissions.EmbedLinks : 0) | (files ? Permissions.AttachFiles : 0) | (poll ? Permissions.SendPolls : 0)
         );
 
     /// <summary>

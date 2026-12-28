@@ -1685,8 +1685,8 @@ de M2-13E : ces tâches ajoutent leurs lignes ici.
 
 ### Permissions des messages
 
-Appelant `Bot`, salon de guilde ; un salon privé et `Fixture` ne sont pas jugés. Tout refus est un 403 `50013` qui
-n'écrit rien. « Déclarée » : jugée à la portée, avant le corps, sans consommer de règle `Intercept`, puis rejugée par
+Appelant `Bot`, salon de guilde ; un salon privé et `Fixture` ne sont pas jugés. Tout refus est un 403 qui n'écrit
+rien, de code `50013` sauf mention (`160002`, `50173`). « Déclarée » : jugée à la portée, avant le corps, sans consommer de règle `Intercept`, puis rejugée par
 l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de messages ». Tests :
 `Rest/Messages/MessagePermissionTests`, `MessageMentionPermissionTests`.
 
@@ -1694,7 +1694,7 @@ l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de
 | --- | --- | --- |
 | `GET …/messages` | `None` | sans `READ_MESSAGE_HISTORY` : 200, liste vide (documenté) |
 | `GET …/messages/{message_id}` | `READ_MESSAGE_HISTORY` (documenté), donc avant `10008` | — |
-| `POST …/messages` | `SEND_MESSAGES` (documenté), donc avant le `50008` | `embeds` : `EMBED_LINKS` ; fichiers : `ATTACH_FILES` ; `poll` : `SEND_POLLS` ; `IS_VOICE_MESSAGE` : `SEND_VOICE_MESSAGES` (HM5) ; réponse : `READ_MESSAGE_HISTORY` (documenté), une fois la cible trouvée (HM6) ; forward : accès au salon source (documenté) ; `tts` et mentions : filtrés (HM1, HM7) |
+| `POST …/messages` | `SEND_MESSAGES` (documenté), donc avant le `50008` | `embeds` : `EMBED_LINKS` ; fichiers : `ATTACH_FILES` ; `poll` : `SEND_POLLS` ; puis `IS_VOICE_MESSAGE` : `SEND_VOICE_MESSAGES`, `50173` (HM5) ; réponse : `READ_MESSAGE_HISTORY`, `160002` (documenté), une fois la cible trouvée (HM6) ; forward : accès au salon source (documenté ; doute `160009`, ci-dessous) ; `tts` et mentions : filtrés (HM1, HM7) |
 | `PATCH …/messages/{message_id}` | `None` | message d'autrui : `MANAGE_MESSAGES` (documenté pour `flags` ; HM8), après le `50005` d'une édition de contenu ; son message : `EMBED_LINKS` pour des `embeds` envoyés, `ATTACH_FILES` pour des fichiers envoyés, pas `SEND_MESSAGES` (HM9) ; mentions filtrées (HM2) |
 | `DELETE …/messages/{message_id}` | `None` | message d'autrui : `MANAGE_MESSAGES` (documenté), après `10008`, avant `50021` |
 | `POST …/messages/bulk-delete` | `MANAGE_MESSAGES` (documenté) | — |
@@ -1702,11 +1702,11 @@ l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de
 
 | | Règle retenue |
 | --- | --- |
-| HM5 | `permissions.mdx` nomme ces permissions (« Allows for uploading images and files », « Allows sending polls », « Allows sending voice messages ») sans dire le refus : 403 `50013` supposé. `EMBED_LINKS` n'y est décrit que pour les liens dépliés (« will be auto-embedded ») : son refus d'un embed de la requête est rapporté par des tiers seulement. L'`@everyone` par défaut du fake n'a ni `SEND_POLLS` ni `SEND_VOICE_MESSAGES` (H14) : un bot `botPermissions: 0` doit les recevoir |
-| HM6 | la permission d'une réponse suit la recherche de sa cible (« permission conditionnelle » après l'existence, ADR 0019, § 2) et précède le refus d'un message système ; une référence abandonnée (`fail_if_not_exists` faux) n'en demande aucune |
-| HM7 | `tts` sans `SEND_TTS_MESSAGES` : message créé, `tts: false`, sans erreur ; `message.mdx` dit la permission requise sans donner le refus |
-| HM8 | toute requête sur le message d'autrui qui n'édite pas son contenu demande `MANAGE_MESSAGES`, corps sans `flags` compris |
-| HM9 | modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque) |
+| HM5 | (UR-213) `permissions.mdx` nomme ces permissions (« Allows for uploading images and files », « Allows sending polls », « Allows sending voice messages ») sans dire le refus. Embeds, fichiers, sondage : 403 `50013` supposé, la table des codes n'ayant rien de plus précis pour eux (ni pour `tts`). Message vocal : 403 `50173` « You cannot send voice messages in this channel. », code documenté que rien ne contredit, mais qu'aucune source ne rattache à la permission ; il est jugé après les autres contenus, donc sans `ATTACH_FILES` c'est `50013`. `EMBED_LINKS` n'est décrit que pour les liens dépliés (« will be auto-embedded ») : son refus d'un embed de la requête est rapporté par des tiers seulement. L'`@everyone` par défaut du fake n'a ni `SEND_POLLS` ni `SEND_VOICE_MESSAGES` (H14) : un bot `botPermissions: 0` doit les recevoir |
+| HM6 | (UR-213) la permission d'une réponse suit la recherche de sa cible (« permission conditionnelle » après l'existence, ADR 0019, § 2) et précède le refus d'un message système ; une référence abandonnée (`fail_if_not_exists` faux) n'en demande aucune. Code `160002` « Cannot reply without permission to read message history » : documenté ; statut 403 supposé. Forward : `message.mdx` ne demande que de voir le salon source, mais `160009` « Cannot reference a message without permission to read message history » laisse un doute |
+| HM7 | (UR-213) `tts` sans `SEND_TTS_MESSAGES` : message créé, `tts: false`, sans erreur ; `message.mdx` dit la permission requise sans donner le refus |
+| HM8 | (UR-213) toute requête sur le message d'autrui qui n'édite pas son contenu demande `MANAGE_MESSAGES`, corps sans `flags` compris |
+| HM9 | (UR-213) modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque). Ces règles retirent aussi `MENTION_EVERYONE` (« Denying `SEND_MESSAGES` implicitly denies `MENTION_EVERYONE`… »), mais le filtre des mentions lit la valeur **calculée** (ADR 0019, § 2) : sans `SEND_MESSAGES`, une édition garde `@everyone` |
 
 `50007` n'est produit par aucune route de messages : les docs ne donnent que le code, et le seed n'a pas de geste pour
 un destinataire qui refuse les DM.
@@ -1795,7 +1795,7 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H11 | `permissions` de `GET /users/@me/guilds` : toutes pour le propriétaire et un administrateur |
 | H12 | suppression d'un rôle : `CHANNEL_UPDATE` des salons qui perdent son overwrite, après les `GUILD_MEMBER_UPDATE` et avant `GUILD_ROLE_DELETE` |
 | H13 | à position égale, le rôle au plus petit ID est le plus haut (`permissions.mdx` : « sorted by id ») |
-| H14 | `@everyone` d'une guilde neuve : `DefaultEveryonePermissions`, `USE_EXTERNAL_APPS` compris (documenté : « enabled for servers by default », `change-log.mdx` ; M2-13E en dépend) ; `SEND_POLLS`, `PIN_MESSAGES` et `CREATE_GUILD_EXPRESSIONS` restent absents tant que la valeur n'est pas relevée sur une guilde créée aujourd'hui |
+| H14 | `@everyone` d'une guilde neuve : `DefaultEveryonePermissions`, `USE_EXTERNAL_APPS` compris (documenté : « enabled for servers by default », `change-log.mdx` ; M2-13E en dépend) ; `SEND_POLLS`, `PIN_MESSAGES` et `CREATE_GUILD_EXPRESSIONS` restent absents tant que la valeur n'est pas relevée sur une guilde créée aujourd'hui. Indice : dans `components/reference.mdx`, l'exemple d'un menu d'utilisateurs donne à un membre `"2248473465835073"`, soit la valeur du fake plus les bits 42 à 49 (dont `SEND_VOICE_MESSAGES` et `SEND_POLLS`) ; un exemple ne prouve pas la valeur d'`@everyone` (UR-213) |
 | H15 | le rôle géré d'un bot invité porte le nom du bot et `tags.bot_id` ; un bot invité sans permission n'en a pas |
 | H16 | « n'accorder que ce qu'on a » (bits ajoutés à un rôle, bits d'un overwrite) ⇒ 403 `50013` ; les docs énoncent la règle sans code |
 | H17 | le bit `MANAGE_ROLES` d'un overwrite, accordé ou refusé, est réservé à `ADMINISTRATOR` et au propriétaire (documenté : `guild.mdx`, « Create Guild Channel » ; `change-log.mdx`, 2021-01-22, pour toute écriture d'overwrite), sauf au bot qui a déjà un overwrite `MANAGE_ROLES` dans le salon (HO3) ; hypothèses : le refus est un 403 `50013`, et un `MANAGE_ROLES` **refusé** est jugé comme un accordé |

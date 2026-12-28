@@ -2036,13 +2036,15 @@ comportement des messages de webhook (UR-187).
   message ne porte pas d'`Interaction`. Un `allowed_mentions` présent décide seul. Tests :
   `Interactions/InteractionDefaultMentionsTests`.
 - **Permissions des routes de messages** (ADR 0019, § 2 ; `FakeDiscordState.Messages.cs`, appelant `Bot` dans une
-  guilde ; `Fixture` et les salons privés ne sont pas jugés). Chaque refus est `MissingPermissions`, sans écriture ni ID
-  consommé. La table par route, avec le statut de chaque règle, est dans [`rest-validation.md`](rest-validation.md),
-  « Permissions des messages ».
+  guilde ; `Fixture` et les salons privés ne sont pas jugés). Chaque refus est sans écriture ni ID consommé, et rend
+  `MissingPermissions` sauf deux, qui ont leur code : `CannotReplyWithoutReadingHistory` (`160002`) et
+  `CannotSendVoiceMessages` (`50173`). L'ADR 0019, § 2, donne `50013` comme règle générale ; un code documenté plus
+  précis l'emporte, sans changer la décision. La table par route, avec le statut de chaque règle, est dans
+  [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
 
   | Opération | Jugé juste après l'accès au salon | Jugé ensuite |
   | --- | --- | --- |
-  | `CreateMessage` | `RoutePermissions.SendMessage`, avant le `50008` | après l'auteur, ce que porte le corps (`ContentPermissions` : `EMBED_LINKS`, `ATTACH_FILES`, `SEND_POLLS`, `SEND_VOICE_MESSAGES`) ; pour une réponse, `ReadHistory` une fois la cible trouvée, avant le `50035` d'un message système |
+  | `CreateMessage` | `RoutePermissions.SendMessage`, avant le `50008` | après l'auteur, ce que porte le corps (`ContentPermissions` : `EMBED_LINKS`, `ATTACH_FILES`, `SEND_POLLS`), puis `SEND_VOICE_MESSAGES` d'un message vocal (`50173`) ; pour une réponse, `ReadHistory` (`160002`) une fois la cible trouvée, avant le `50035` d'un message système |
   | `ListMessages` | — | sans `ReadHistory` : liste vide, pas de refus |
   | `GetMessage` | `ReadHistory`, avant `UnknownMessage` | — |
   | `EditMessage` | — | après le message et le `50005` : `ManageMessages` pour le message d'autrui, sinon `ContentPermissions` des embeds et des fichiers envoyés |

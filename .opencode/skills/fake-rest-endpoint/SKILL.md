@@ -259,7 +259,9 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
 - **Écrire un message** (routes, callbacks, webhooks) : `ApplyMentions` et ses deux appelants d'édition exigent
   `mayMentionEveryone`, choisi par **l'opération qui écrit** (`MayMentionEveryoneUnderLock(caller, channel)` pour une
   route de salon), jamais déduit du message ; un filtre, pas un refus. Un droit qui dépend de ce que porte le corps se
-  calcule en une seule `RequiredPermissions` (`ContentPermissions`), jugée avant la première allocation d'ID.
+  calcule en une seule `RequiredPermissions` (`ContentPermissions`), jugée avant la première allocation d'ID. Avant de
+  refuser en `50013`, cherche dans la table des codes (`opcodes-and-status-codes.mdx`) un code qui décrit exactement le
+  refus (`160002`, `50173`) : il a alors sa `StateFailureKind`.
 - **Lecture qui masque un champ sans refuser** (`user` d'un emoji ou d'un sticker) : drapeau `…Hidden` sur le
   snapshot, posé par l'opération, omis par le `*Wire` ; les faits et les objets imbriqués gardent leur rendu.
 - **Aucun handler de `Rest/` ne lit de bit** (garde : `NetCord.Permissions.X`, `AllPermissions`,

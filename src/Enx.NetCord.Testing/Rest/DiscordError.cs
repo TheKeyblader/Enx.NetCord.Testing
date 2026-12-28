@@ -285,6 +285,23 @@ internal sealed class DiscordError
         new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
 
     /// <summary>
+    /// 403 with code 160002: a reply without <c>READ_MESSAGE_HISTORY</c>. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotReplyWithoutReadingHistory() =>
+        new(HttpStatusCode.Forbidden, 160002, "Cannot reply without permission to read message history");
+
+    /// <summary>
+    /// 403 with code 50173: a voice message without <c>SEND_VOICE_MESSAGES</c>. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); that they answer this refusal, and the HTTP status, are not (hypotheses, see
+    /// <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotSendVoiceMessages() =>
+        new(HttpStatusCode.Forbidden, 50173, "You cannot send voice messages in this channel.");
+
+    /// <summary>
     /// 403 with code 50025: an OAuth2 access token (guild member add, group DM) is not one the fake knows. Status and message are
     /// observed on <c>PUT /guilds/{guild_id}/members/{user_id}</c> (UR-019, 2026-12-11; the documented table of codes adds
     /// "provided"); both are assumed for the group DM routes (see <c>docs/parity/errors.md</c>).
@@ -849,6 +866,8 @@ internal sealed class DiscordError
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
             StateFailureKind.CannotForwardUnreadableMessage => CannotForwardUnreadableMessage(),
+            StateFailureKind.CannotReplyWithoutReadingHistory => CannotReplyWithoutReadingHistory(),
+            StateFailureKind.CannotSendVoiceMessages => CannotSendVoiceMessages(),
             StateFailureKind.UnknownAttachment => AttachmentNotFound(
                 failure.Index ?? throw new InvalidOperationException("An UnknownAttachment failure carries its index.")
             ),
@@ -964,6 +983,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 220003) => WebhookThreadNameOutsideForum(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
             (HttpStatusCode.Forbidden, 160014) => CannotForwardUnreadableMessage(),
+            (HttpStatusCode.Forbidden, 160002) => CannotReplyWithoutReadingHistory(),
+            (HttpStatusCode.Forbidden, 50173) => CannotSendVoiceMessages(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),
             (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),

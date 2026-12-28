@@ -248,6 +248,14 @@ internal enum StateFailureKind
     /// </summary>
     CannotForwardUnreadableMessage,
 
+    /// <summary>The bot replies to a message without <c>READ_MESSAGE_HISTORY</c>: <c>160002</c> (the status is a hypothesis).</summary>
+    CannotReplyWithoutReadingHistory,
+
+    /// <summary>
+    /// The bot sends a voice message without <c>SEND_VOICE_MESSAGES</c>: <c>50173</c> (the use of this code and its status are hypotheses).
+    /// </summary>
+    CannotSendVoiceMessages,
+
     /// <summary>The application already owns 2000 emojis: 400 <c>30008</c> (status is a hypothesis).</summary>
     MaxApplicationEmojis,
 

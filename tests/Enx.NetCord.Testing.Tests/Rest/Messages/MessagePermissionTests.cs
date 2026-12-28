@@ -142,6 +142,26 @@ public sealed class MessagePermissionTests
         Assert.Equal(1, MessageCount(f));
     }
 
+    [Fact]
+    [Parity(CreateKey)]
+    [Parity("50013")]
+    [Parity("50173")]
+    public async Task SendMessage_VoiceWithAttachFilesButNotSendVoiceMessages_Returns50173AndWritesNothing()
+    {
+        await using var f = Plain(Writer | Permissions.AttachFiles);
+
+        await AssertRefusedAsync(HttpStatusCode.Forbidden, 50173, () => SendAsync(f, Carrying("voice")));
+
+        // Without ATTACH_FILES, the file is refused first.
+        f.Grant(Writer | Permissions.SendVoiceMessages);
+        await Missing(() => SendAsync(f, Carrying("voice")));
+        Assert.Equal(0, MessageCount(f));
+
+        f.Grant(Writer | Permissions.AttachFiles | Permissions.SendVoiceMessages);
+        await SendAsync(f, Carrying("voice"));
+        Assert.Equal(1, MessageCount(f));
+    }
+
     [Theory]
     [Parity(CreateKey)]
     [InlineData(false)]
@@ -160,14 +180,14 @@ public sealed class MessagePermissionTests
 
     [Fact]
     [Parity(CreateKey)]
-    [Parity("50013")]
-    public async Task SendMessage_ReplyWithoutReadMessageHistory_Returns50013AndWritesNothing()
+    [Parity("160002")]
+    public async Task SendMessage_ReplyWithoutReadMessageHistory_Returns160002AndWritesNothing()
     {
         await using var f = Plain(Writer);
         var target = f.General.Message("question", f.Discord.ApplicationId);
         MessageProperties Reply() => new() { Content = "answer", MessageReference = MessageReferenceProperties.Reply(target) };
 
-        await Missing(() => SendAsync(f, Reply()));
+        await AssertRefusedAsync(HttpStatusCode.Forbidden, 160002, () => SendAsync(f, Reply()));
         Assert.Equal(1, MessageCount(f));
 
         f.Grant(Reader);
@@ -252,6 +272,28 @@ public sealed class MessagePermissionTests
     }
 
     [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50013")]
+    [Parity("50021")]
+    public async Task DeleteMessage_SystemMessageOfAnotherAuthor_Returns50013BeforeTheTypeCheck()
+    {
+        await using var f = Plain(Reader);
+        var theirs = f
+            .Discord.State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(f.General.Id, f.Guild.Member("alice"), string.Empty, Type: 21)
+            )
+            .Value.Id;
+        Task Delete() => f.Rest.DeleteMessageAsync(f.General.Id, theirs, cancellationToken: Ct);
+
+        await Missing(Delete);
+
+        f.Grant(Reader | Permissions.ManageMessages);
+        await AssertRefusedAsync(HttpStatusCode.Forbidden, 50021, Delete);
+        Assert.NotNull(f.Discord.State.FindMessage(f.General.Id, theirs));
+    }
+
+    [Fact]
     [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
     [Parity("50013")]
     public async Task BulkDelete_WithoutManageMessages_Returns50013EvenForItsOwnMessages()
@@ -330,6 +372,22 @@ public sealed class MessagePermissionTests
 
         f.Grant(Writer | Permissions.ManageMessages);
         await Crosspost(theirs);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages/{message_id}/crosspost")]
+    [Parity("50013")]
+    [Parity("50001")]
+    public async Task Crosspost_OfAnotherAuthorInATextChannel_Returns50013BeforeTheChannelType()
+    {
+        await using var f = Plain(Writer);
+        var theirs = f.General.Message("theirs", f.Guild.Member("alice"));
+        Task Crosspost() => f.Rest.CrosspostMessageAsync(f.General.Id, theirs, cancellationToken: Ct);
+
+        await Missing(Crosspost);
+
+        f.Grant(Writer | Permissions.ManageMessages);
+        await NoAccess(Crosspost);
     }
 
     // ----- Who is not judged ---------------------------------------------------------------------------------------------------------
