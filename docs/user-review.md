@@ -2384,7 +2384,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   1. exécuter son webhook avec `wait=true` et `avatar_url`, relire le message par `GET`, relever le `MESSAGE_CREATE` ;
   2. y répondre avec le bot, relever `mentions` ;
   3. y réagir, relever le `MESSAGE_REACTION_ADD` ;
-  4. exécuter avec un fichier, sans `wait` ;
+  4. exécuter avec un fichier, sans `wait` (facultatif : documenté depuis `webhook.mdx` @391bea7, `wait` vaut alors `true`) ;
   5. retirer le bot de la guilde, le réinviter, lister les webhooks ;
   6. (intent `GUILD_WEBHOOKS`) supprimer le salon d'un webhook, relever les dispatchs (`WEBHOOKS_UPDATE` ou non) ;
   7. (ajout M3-03G, même intent) déplacer un webhook de `$CH1` vers un autre salon de `$G1` par `PATCH` `channel_id`,
