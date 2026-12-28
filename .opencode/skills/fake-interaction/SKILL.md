@@ -52,9 +52,14 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   autocomplétion, `USER`, `MESSAGE`, et un futur entry point) appelle `ResolveInvokedCommandUnderLock`
   (`State/FakeDiscordState.CommandInvocations.cs`) **après** le salon et l'invocateur, **avant** la
   résolution des entités, et passe le résultat au brouillon (`Command = registered`) ; le commit n'en
-  cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle (permissions de
-  commandes M2-11B) s'ajoute à `VisibleCommandsUnderLock`/`IsGlobalCommandUsable`,
-  jamais dans une création. Règles et messages : `interactions.md`, « Validation contre le registre ».
+  cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle s'ajoute, jamais
+  dans une création, à `IsGlobalCommandUsable` si elle dépend du **lieu**, à `HiddenCommandMessageUnderLock`
+  (`State/FakeDiscordState.CommandVisibility.cs`, M2-11B) si elle dépend de l'**invocateur** ; une commande cachée
+  reste enregistrée (pas d'*ad hoc*). Règles et messages : `interactions.md`, « Validation contre le registre »
+  et « Visibilité pour l'invocateur ».
+- **Piège de test (M2-11B)** : une commande à `default_member_permissions` est refusée au membre seedé sans rôle ;
+  lui donner un rôle (`SeededRoleOptions.Permissions`) ou `guild.SetCommandPermissions`. Le propriétaire et un
+  administrateur passent toujours : ne pas prouver un refus avec eux.
 - **Piège de test (M2-11)** : dès qu'une commande est visible (guilde du salon ou globale), un nom non
   enregistré lève `InvalidOperationException`. Un test qui veut une commande *ad hoc* l'invoque là où rien
   n'est visible (autre guilde, DM sans globale) ; un test qui a enregistré des commandes (REST ou harnais)

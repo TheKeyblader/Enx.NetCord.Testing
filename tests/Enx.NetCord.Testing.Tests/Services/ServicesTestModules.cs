@@ -262,6 +262,16 @@ public sealed class UserInstallSlashModule : ApplicationCommandModule<SlashComma
     public string Where() => GuildDescription.Of(Context.Guild);
 }
 
+/// <summary>Commands restricted by what their attributes register (M2-11B): a permission, an age restriction.</summary>
+public sealed class RestrictedSlashModule : ApplicationCommandModule<SlashCommandContext>
+{
+    [SlashCommand("ban", "Bans someone", DefaultGuildPermissions = Permissions.BanUsers)]
+    public string Ban() => "banned";
+
+    [SlashCommand("spicy", "Not for everyone", Nsfw = true)]
+    public string Spicy() => "spicy";
+}
+
 /// <summary>A command only a user installation offers, in the private channels other than the DM with the bot (M2-13G).</summary>
 public sealed class PrivateChannelSlashModule : ApplicationCommandModule<SlashCommandContext>
 {

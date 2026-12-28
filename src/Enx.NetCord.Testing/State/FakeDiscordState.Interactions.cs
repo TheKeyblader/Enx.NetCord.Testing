@@ -91,6 +91,7 @@ internal sealed partial class FakeDiscordState
                 input.IsAutocomplete,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
@@ -156,6 +157,7 @@ internal sealed partial class FakeDiscordState
                 false,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);
@@ -244,6 +246,7 @@ internal sealed partial class FakeDiscordState
                 false,
                 channel,
                 guild,
+                member,
                 place
             );
             var owners = WrittenOwners(place.Owners, registered);

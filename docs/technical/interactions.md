@@ -184,7 +184,7 @@ pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreate
 
 ### Validation contre le registre
 
-`ResolveInvokedCommandUnderLock(type, nom, groupe, sous-commande, options, autocomplétion, salon, guilde, lieu)`
+`ResolveInvokedCommandUnderLock(type, nom, groupe, sous-commande, options, autocomplétion, salon, guilde, membre, lieu)`
 (`State/FakeDiscordState.CommandInvocations.cs`, M2-11, ADR 0007 § 1), appelée par les trois créations de
 commande sous le verrou, après le salon et l'invocateur et **avant** la résolution des entités : un nom
 mal écrit est signalé avant une entité absente. Elle rend la `CommandEntity` résolue, ou `null` (*ad hoc*).
@@ -212,6 +212,7 @@ Ordre des contrôles et messages (extraits) :
 | 1 bis | puis `integration_types` sans installation du lieu | guilde où l'application n'est pas installée : « … cannot be used in the guild G, where the application is not installed: its integration_types [0] do not include USER_INSTALL (1). » ; group DM : « … in the group DM C: its integration_types [0] do not include USER_INSTALL (1). » ; DM entre deux utilisateurs : « … in the DM C between two users: its integration_types … » ; guilde ou DM du bot, sans `WithUserInstall()` : « … cannot be used without a user installation: its integration_types [1] do not include GUILD_INSTALL (0). Call WithUserInstall() on the request. » |
 | 2 | aucune commande de ce nom et type, alors qu'**au moins une** commande est visible | « The slash command '/x' is not one of the commands visible in the channel C: slash command '/ping', user command 'Inspect'. Register it (…) » |
 | 2 bis | aucune commande visible | *ad hoc* : `null`, seuls les contrôles structurels s'appliquent |
+| 2 ter | commande trouvée, mais cachée à l'invocateur (« Visibilité pour l'invocateur ») | voir cette section |
 | 3 | chemin (slash) : commande à sous-commandes invoquée seule ; sous-commande ou groupe inconnu ; groupe nommé comme sous-commande ; sous-commande d'une commande qui n'en a pas | « The slash command '/config' has subcommands: it cannot be invoked alone. Name one of 'config show', 'config roles add'. », « … has no subcommand 'hide'. Name one of … », « 'roles' is a subcommand group of … », « … has no subcommand: invoke it as 'ping'. » |
 | 4 | option que la feuille ne définit pas | « The slash command '/x' has no option 'y'. Its options are 'a' (a STRING, required), … » (« has no option, but the request gives 'y'. » sans option) |
 | 5 | type de l'option différent de la définition (option tapée comprise) | « The option 'y' of the slash command '/x' is an INTEGER, but the request gives a USER: fill it with WithInteger. » |
@@ -223,9 +224,48 @@ Ordre des contrôles et messages (extraits) :
 
 Les contrôles 8 à 10 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
 n'envoie que des saisies qui passent sa validation, `application-commands.mdx`) ; la saisie partielle de
-l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1 et 2.
-Non contrôlés : `file_types` d'une option `ATTACHMENT` (filtre du client par extension),
-`default_member_permissions` et permissions de commandes, `nsfw` (voir « À implémenter »).
+l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1, 1 bis, 2, 2 bis
+et 2 ter. Non contrôlé : `file_types` d'une option `ATTACHMENT` (filtre du client par extension).
+
+### Visibilité pour l'invocateur
+
+`HiddenCommandMessageUnderLock(command, channel, guild, member, place)` (`State/FakeDiscordState.CommandVisibility.cs`,
+M2-11B) rend la raison pour laquelle Discord ne montre pas à l'invocateur une commande utilisable dans ce lieu, ou
+`null`. Elle vaut pour toute invocation (slash, autocomplétion, `USER`, `MESSAGE`), sur les trois voies puisqu'elle est
+dans la création ; un composant ou un modal ne nomme pas de commande et n'est pas jugé. Hors d'une guilde, rien n'est
+caché. Dans une guilde, dans cet ordre, le premier point qui décide l'emporte :
+
+1. **`nsfw`** : commande `nsfw` dans un salon qui ne l'est pas ⇒ cachée, à un administrateur aussi.
+2. **Administrateur ou propriétaire** (`EffectivePermissionsUnderLock` porte `ADMINISTRATOR`) ⇒ visible.
+3. **Overwrites de salon**, si l'application est installée dans la guilde : celui de la commande pour ce salon, sinon
+   celui de la commande pour « tous les salons » (guilde − 1), sinon les deux mêmes de l'application (`commandId` = ID de
+   l'application). Un refus cache la commande ; une autorisation passe seulement à l'étape suivante.
+4. **Overwrites de membre de la commande** : l'utilisateur, sinon ses rôles (un seul qui autorise suffit), sinon
+   `@everyone` (ID de la guilde). Celui qui existe **décide seul** : ni l'application ni
+   `default_member_permissions` ne sont lus.
+5. **Overwrites de membre de l'application**, même ordre : un refus cache la commande, une autorisation **ne suffit pas**
+   (étape suivante).
+6. **`default_member_permissions`** : `null` ⇒ visible ; `"0"` ⇒ cachée ; sinon l'invocateur doit avoir **tous** les bits
+   dans ce salon (`EffectivePermissionsUnderLock`, où les overwrites de salon arriveront avec M4-REST-05C).
+
+Les étapes 3 à 6 sont le diagramme officiel de Discord (`change-log.mdx`, 17 novembre 2022,
+`images/new-permissions-flowchart.svg`) ; l'étape 2 est sa note et `application-commands.mdx`, « Permissions ». Un
+overwrite dont la cible n'existe plus ne désigne plus ni un rôle du membre ni ce salon : il est sans effet.
+
+| Cause | Message (après « The slash command '/x' ») |
+| --- | --- |
+| `nsfw` | « is age-restricted (nsfw) and the channel C is not: Discord does not show it there. Invoke it in an age-restricted channel (SeededChannelOptions.Nsfw), or register the command without nsfw. » |
+| overwrite | « is hidden from the user U in the channel C of the guild G: the permissions of the command deny @everyone. Change them with guild.SetCommandPermissions(ID, …), or … » ; la cible est « this channel », « all channels », « this user », « their role R » ou « @everyone » ; pour l'application : « the permissions of the application (every command without an overwrite of its own) deny … », avec l'ID de l'application |
+| `default_member_permissions` | « is hidden from …: its default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with it, or allow them, one of their roles or @everyone with guild.SetCommandPermissions(ID, …). » ; `"0"` : « … is "0", which hides it from everyone but the administrators. Invoke it as one, or allow them, … » ; application non installée : « … The application is not installed in the guild: no command permission of the guild applies to it. » |
+
+Une commande cachée **reste enregistrée** : elle ne rend pas les autres noms *ad hoc*, et la liste du contrôle 2 la
+marque « (hidden from the user) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.
+
+Non modélisés : `USE_APPLICATION_COMMANDS` (bit 31) de l'invocateur, l'âge de l'utilisateur et son réglage pour les DM
+(supposé majeur et activé), la fonctionnalité de guilde `APPLICATION_COMMAND_PERMISSIONS_V2` (ancienne logique
+exclusive), les fils (le fake n'en a pas ; ils prendront l'overwrite et le `nsfw` du salon parent).
+Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme),
+`Services/ApplicationCommandHarnessTests.ExecuteAsync_CommandHiddenFromTheUser_IsRefusedBeforeTheService`.
 
 ### Permissions
 
@@ -866,7 +906,7 @@ Aucun ne change une décision.
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | refusée (`UnknownAttachment`, 400 `50035` `ATTACHMENT_NOT_FOUND`), une seule règle pour les éditions par salon (observée, UR-011, 4.d), par jeton et par callback 7 (extrapolées) |
-| Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B) : à revoir (UR-102) |
+| Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id`, visibilité pour l'invocateur (`default_member_permissions`, permissions de commandes, `nsfw`, M2-11B) |
 
 ## Hypothèses et observations
 
@@ -890,6 +930,12 @@ Aucun ne change une décision.
 | `data.id` : guilde avant globale | à confirmer | UR-049 |
 | `data.guild_id` présent pour une commande de guilde, omis pour une globale | documenté (`receiving-and-responding.mdx`, « Application Command Data Structure ») ; NetCord ne l'expose pas | — |
 | visibilité d'une globale par `contexts` (0 en guilde, 1 en DM avec le bot) et `dm_permission: false` en DM | documenté (`application-commands.mdx`, « Contexts », `dm_permission`) ; combinaison des deux champs : hypothèse | à confirmer (UR-102) |
+| ordre des overwrites de commande, de l'application, puis `default_member_permissions` ; administrateurs toujours admis | documenté (diagramme de `change-log.mdx`, 17 novembre 2022 ; `application-commands.mdx`, « Permissions ») | — |
+| commande `nsfw` : salon `nsfw` requis en guilde, admise dans tout salon privé ; un administrateur n'en est pas dispensé | salon et DM du bot : documentés (`application-commands.mdx`, « Using Age-Restricted Commands ») ; group DM, DM entre deux utilisateurs et administrateur : hypothèses | à confirmer (point proposé, M2-11B) |
+| application non installée dans la guilde : overwrites de commande ignorés, `default_member_permissions` appliqué | overwrites : centre d'aide de Discord (« Command Permissions: control access to specific app commands from server-installed apps ») ; `default_member_permissions` : hypothèse | à confirmer (point proposé, M2-11B) |
+| application installée **et** `WithUserInstall()` : les permissions de la guilde cachent la commande quand même | hypothèse | à confirmer (point proposé, M2-11B) |
+| commande de guilde cachée : la globale de même type et nom ne reparaît pas | hypothèse | à confirmer (point proposé, M2-11B) |
+| membre en timeout : jugé sur les seules permissions que le timeout laisse ; une commande sans `default_member_permissions` reste invocable | hypothèse | à confirmer (point proposé, M2-11B) |
 | options remplies d'une autocomplétion jugées comme à l'envoi (choix, bornes) ; option tapée seulement par son type et `autocomplete` | docs (« as long as that input passes client-side validation ») ; bornes : hypothèse | à confirmer (UR-103) |
 | « sans commande visible » : aucune, tous types confondus ; commande d'une autre guilde ⇒ *ad hoc* | décision du fake (lecture stricte de l'ADR 0007 § 1) | à revoir (UR-101) |
 | `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier ; options numériques remplies en nombres JSON | hypothèse (docs : exemple chaîne seul) | à confirmer (UR-085) |
@@ -913,15 +959,6 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **Visibilité par permissions (tâche proposée M2-11B)** : `default_member_permissions` et
-  permissions de commandes, posées par REST ou par le seed public `guild.SetCommandPermissions`
-  (`SetCommandPermissions(commandId, permissions)` d'une guilde seedée,
-  [amendement 04J de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04j--permissions-de-commande-posées-par-le-seed),
-  M2-07D) : utilisateur, rôle,
-  `@everyone`, salon, « tous les salons » = guilde − 1, ID de l'application pour les défauts ;
-  administrateur toujours admis ; masquant
-  une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
-  (salon age-restricted).
 - **M2-13E** : éphémère forcé sans `USE_EXTERNAL_APPS` (fin de « Hypothèses de l'installation par l'utilisateur »).
 - **M5-02** : voie HTTP signée ; elle atteint l'état par `Materialize`, l'entrée inline et la
   photographie ; le rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
