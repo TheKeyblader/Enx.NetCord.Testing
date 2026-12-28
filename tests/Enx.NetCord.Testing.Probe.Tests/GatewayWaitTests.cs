@@ -1,6 +1,7 @@
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
 
@@ -201,6 +202,43 @@ public sealed class GatewayWaitTests
         fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         Assert.False(await wait.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// The clock of a test must not move between the end of the spacing of an <c>IDENTIFY</c> and its send, however late the thread
+    /// that sends it: it would go straight to the end of the wait for <c>READY</c>, and the handle would never be connected
+    /// (MP-TEST-14). The clock moves only while the scripted world is settled, so the world is read where that late thread would be.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task RunAsync_AtTheClaimOfAnIdentifyAfterItsSpacing_TheClockIsHeld()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.Client = fixture.ScriptedClient();
+        var claims = 0;
+        bool? settled = null;
+
+        // The pacer reads the clock once per claim. The first IDENTIFY of the run does not wait: the second claim follows the spacing.
+        fixture.Time.OnTimestamp = () =>
+        {
+            if (Environment.StackTrace.Contains(nameof(IdentifyPacer.TryClaim)) && Interlocked.Increment(ref claims) == 2)
+            {
+                settled = fixture.Transports.World.Settled;
+            }
+        };
+        var plan = GatewayFixture.Plan(scenario =>
+        {
+            var two = scenario.Gateway("two", GatewayIntents.GuildMessages, shards: 2);
+            scenario.Step("1", "connect two shards").Connect(two);
+        });
+
+        var run = fixture.Runner().RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        await fixture.Time.CompleteRealAsync(run, fixture.Transports.World);
+
+        Assert.Equal(1, fixture.Time.Armed(TimeSpan.FromSeconds(5.5)));
+        Assert.Equal(2, claims);
+        Assert.False(settled, "the virtual clock could move while the send after the spacing was still to be made");
+        // The first connection of a run also says that compress=uncompressed was accepted: READY of both shards arrived.
+        Assert.Equal("match", fixture.Verdicts()["1"]);
     }
 
     [Fact(Timeout = 30_000)]

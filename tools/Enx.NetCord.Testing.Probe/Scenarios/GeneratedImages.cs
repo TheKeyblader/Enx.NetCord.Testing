@@ -104,17 +104,18 @@ internal static class GeneratedImages
         );
 
     /// <summary>
-    /// A PNG of pixels of pseudo-random colours (a fixed seed): 3 bytes a pixel that no encoder can shrink, to pass a size limit for
-    /// real.
+    /// A PNG of pixels of pseudo-random colours (a fixed seed): 3 bytes a pixel (6 with a <paramref name="depth"/> of 16 bits) that no
+    /// encoder can shrink, to pass a size limit for real.
     /// </summary>
-    public static byte[] NoisePng(int size)
+    public static byte[] NoisePng(int size, byte depth = 8)
     {
-        var rows = new byte[size * (1 + 3 * size)];
+        var stride = 1 + 3 * size * (depth / 8);
+        var rows = new byte[size * stride];
         var state = 0x9E3779B9u;
         for (var i = 0; i < rows.Length; i++)
         {
             // Each row starts with its filter, none.
-            if (i % (1 + 3 * size) == 0)
+            if (i % stride == 0)
             {
                 continue;
             }
@@ -126,8 +127,44 @@ internal static class GeneratedImages
             rows[i] = (byte)(state >> 24);
         }
 
-        return [.. PngSignature, .. Header(size, depth: 8, colourType: 2), .. Chunk("IDAT", Zlib(rows)), .. End()];
+        return [.. PngSignature, .. Header(size, depth, colourType: 2), .. Chunk("IDAT", Zlib(rows)), .. End()];
     }
+
+    /// <summary>
+    /// A baseline JPEG of one grey of <paramref name="size"/> by <paramref name="size"/> pixels, a multiple of 8. Each of the two
+    /// Huffman tables has the single code "0" (no difference of DC, end of block), so a block of 8 by 8 takes two bits.
+    /// </summary>
+    public static byte[] Jpeg(int size)
+    {
+        var blocks = size / 8 * (size / 8);
+        var data = new byte[(2 * blocks + 7) / 8];
+        // The bits after the last block are ones, as the format asks.
+        for (var bit = 2 * blocks; bit < 8 * data.Length; bit++)
+        {
+            data[bit / 8] |= (byte)(0x80 >> (bit % 8));
+        }
+
+        byte[] side = [(byte)(size >> 8), (byte)size];
+        byte[] oneCode = [1, .. new byte[15], 0];
+        return
+        [
+            0xFF,
+            0xD8,
+            .. Segment(0xE0, [.. "JFIF"u8, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]),
+            .. Segment(0xDB, [0, .. Enumerable.Repeat((byte)16, 64)]),
+            .. Segment(0xC0, [8, .. side, .. side, 1, 1, 0x11, 0]),
+            .. Segment(0xC4, [0x00, .. oneCode]),
+            .. Segment(0xC4, [0x10, .. oneCode]),
+            .. Segment(0xDA, [1, 1, 0, 0, 63, 0]),
+            .. data,
+            0xFF,
+            0xD9,
+        ];
+    }
+
+    // A marker, the length of what follows (itself included), then the data.
+    private static byte[] Segment(byte marker, byte[] data) =>
+        [0xFF, marker, (byte)((data.Length + 2) >> 8), (byte)(data.Length + 2), .. data];
 
     private static bool InSquare(int x, int y, int size) => x >= size / 4 && x < 3 * size / 4 && y >= size / 4 && y < 3 * size / 4;
 

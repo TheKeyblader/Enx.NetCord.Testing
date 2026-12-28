@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// UR-001: what the bot sees of a guild it is not a member of (<c>$G2</c>). The main expectation of a step is what Discord answered on
 /// 2026-12-10 (the "Réponse" of the point): the guild itself, its member and its roles are 404 <c>10004</c>, the channels and the guild
 /// commands (of a guild that does not exist too) are 403 <c>50001</c>, and a channel is created with its form judged before the access.
-/// The named alternative "(current fake, before …)" is what the fake answers until PAR-ERR-02A (profile of the sub-resources) and
+/// The named alternative "(the fake before …)" is what the fake answered before PAR-ERR-02A (profile of the sub-resources) and
 /// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The member search (2.f) is 404 <c>10004</c> too, observed by UR-019 (step 8);
 /// the member list and the bans (2.d, 2.e) were not observed, nor were one role, the invites, the emojis and the stickers (2.g to
 /// 2.j): 2.d, 2.e and 2.g to 2.j are the step 10 of the point. The steps numbered 10 and 11 here are the cases 1 to 7 of
@@ -170,10 +170,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Step("4.b", "GET the commands of the application in a guild that does not exist")
             .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{unknown}/commands")
             .Expect(
-                Expect
-                    .Status(403)
-                    .Code(50001)
-                    .Or(CurrentFakeUntil("the unknown guild is 404", "PAR-ERR-02A"), Expect.Status(404).Code(10004))
+                Expect.Status(403).Code(50001).Or(FormerFake("the unknown guild is 404", "PAR-ERR-02A"), Expect.Status(404).Code(10004))
             );
 
         // Step 5: leaving a guild the bot is not in.
@@ -200,7 +197,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Step("9.a", "PATCH a guild that does not exist with a name that is empty")
             .Rest(HttpMethod.Patch, $"/guilds/{unknown}")
             .Json($$"""{"name": ""}""")
-            .Expect(Expect.Status(404).Code(10004).Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035)))
+            .Expect(Expect.Status(404).Code(10004).Or(FormerFake("structure checked first", "PAR-ERR-03D"), Expect.Status(400).Code(50035)))
             .Observe("error message", "message");
 
         scenario
@@ -211,7 +208,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10004)
-                    .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035))
+                    .Or(FormerFake("structure checked first", "PAR-ERR-03D"), Expect.Status(400).Code(50035))
                     .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
             )
             .Observe("error message", "message");
@@ -289,7 +286,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
                     .FieldErrorPresent("role_id")
                     .WithBody("errors.color", Json.Absent)
                     .Or(
-                        CurrentFakeGuild("the errors of the body are gathered with those of the path"),
+                        FormerFake("the errors of the body are gathered with those of the path", "PAR-ERR-03D"),
                         Expect.Status(400).Code(50035).FieldErrorPresent("role_id").FieldErrorPresent("color")
                     )
             )
@@ -312,12 +309,12 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Observe("errors tree", "errors");
     }
 
-    // The member, the roles (UR-001) and the member search (UR-019) were observed as hidden (404); the fake refuses them like the other sub-resources until PAR-ERR-02A.
+    // The member, the roles (UR-001) and the member search (UR-019) were observed as hidden (404); the fake refused them like the other sub-resources before PAR-ERR-02A.
     private static RestExpectation HiddenSubResource() =>
         Expect
             .Status(404)
             .Code(10004)
-            .Or(CurrentFakeUntil("access refused like the other sub-resources", "PAR-ERR-02A"), Expect.Status(403).Code(50001));
+            .Or(FormerFake("access refused like the other sub-resources", "PAR-ERR-02A"), Expect.Status(403).Code(50001));
 
     // What the fake answers for the sub-resources nobody has observed yet: refused, not hidden.
     private static RestExpectation RefusedSubResource() =>

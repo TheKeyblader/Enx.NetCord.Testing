@@ -4,7 +4,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
 /// UR-080: guild stickers. The reads of 1 to 3 were observed on 2026-12-27; every other expectation is the recorded hypothesis of
-/// the point and the spec, which the fake follows (M4-REST-04) and which no run has confirmed yet.
+/// the point and the spec, which the fake follows (M4-REST-04) and which no run has confirmed yet. 4.a and 4.f also read whether a
+/// creation and a change carry <c>user</c>; 4.h, 4.i and 7 are a file over 512 KiB, a JPEG and a sticker pack that does not exist.
 /// </summary>
 internal sealed class Ur080GuildStickers : IProbeScenario
 {
@@ -25,9 +26,9 @@ internal sealed class Ur080GuildStickers : IProbeScenario
         var unknown = scenario.Unknown;
 
         scenario.Costs(
-            Cost.Quota("guild sticker creates", 10, "5 free slots per guild without boost, and a quota that no document gives"),
+            Cost.Quota("guild sticker creates", 12, "5 free slots per guild without boost, and a quota that no document gives"),
             Cost.Note(
-                "4.a to 4.d and 5 create stickers in $G1, every one deleted at the end; the bot needs Create Expressions and Manage Expressions there. 4.a to 4.d are not sent when $G1 holds more than 1 sticker (4.0 reads it: 4.a to 4.c take three slots and 4.d needs a free one, or it would answer 30039); a partial rerun (--steps) of one of them adds 4.0"
+                "4.a to 4.d, 4.h, 4.i and 5 create stickers in $G1, every one deleted at the end (4.d, 4.h and 4.i expect a refusal); the bot needs Create Expressions and Manage Expressions there. 4.a to 4.d, 4.h and 4.i are not sent when $G1 holds more than 1 sticker (4.0 reads it: 4.a to 4.c take three slots and 4.d needs a free one, or it would answer 30039); a partial rerun (--steps) of one of them adds 4.0"
             )
         );
         scenario.Deviation(
@@ -43,6 +44,10 @@ internal sealed class Ur080GuildStickers : IProbeScenario
         scenario.Deviation(
             "UR-081 7.b and 7.c read a sticker that a human uploads by hand: its format_type and its description are observations there, not an answer to what the API route does"
         );
+        scenario.Deviation(
+            "4.h: the file is a PNG of 320 x 320 pixels of noise in 16 bits a channel (about 600 KiB), so that only its size is over the limit"
+        );
+        scenario.Deviation("4.i: the JPEG is a generated grey square of 320 x 320; 7: the pack is the sentinel 1, which no pack has");
 
         scenario
             .Step("1", "list the stickers of $G1")
@@ -76,6 +81,8 @@ internal sealed class Ur080GuildStickers : IProbeScenario
             "a",
             ProbeFile.Binary("probe.png", "image/png", GeneratedImages.Png(Size)),
             Accepted(1)
+                .WithBody("user.id", Json.Is(bot))
+                .Or("without user", Expect.Status(201).WithBody("format_type", Json.Is(1)).WithBody("user", Json.Absent))
                 .Or("the empty description is rendered null", Expect.Status(201).WithBody("description", Json.Null))
                 .Or("the empty description is refused", Expect.Status(400).Code(50035))
         );
@@ -128,13 +135,47 @@ internal sealed class Ur080GuildStickers : IProbeScenario
             .Step("4.f", "rename the sticker of 4.a")
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/stickers/{png}")
             .Json(ProbeJson.FromLiteral("""{"name":"probe_ur080p_<run>"}"""))
-            .Expect(Expect.Status(200))
+            .Expect(
+                Expect.Status(200).WithBody("user.id", Json.Is(bot)).Or("without user", Expect.Status(200).WithBody("user", Json.Absent))
+            )
             .Observe("sticker", "$");
 
         scenario
             .Step("4.g", "delete the sticker of 4.a")
             .Rest(HttpMethod.Delete, $"/guilds/{g1}/stickers/{png}")
             .Expect(Expect.Status(204));
+
+        Created(
+            scenario,
+            g1,
+            room,
+            "4.h",
+            "create a sticker from a PNG of more than 512 KiB",
+            "h",
+            ProbeFile.Binary("probe.png", "image/png", GeneratedImages.NoisePng(Size, depth: 16)),
+            Expect
+                .Status(400)
+                .Code(50035)
+                .FieldError("file", "BINARY_TYPE_MAX_SIZE")
+                .Or("400 with another code", Expect.Status(400))
+                .Or("refused as too large a request", Expect.Status(413))
+                .Or("accepted", Expect.Status(201))
+        );
+        Created(
+            scenario,
+            g1,
+            room,
+            "4.i",
+            "create a sticker from a JPEG",
+            "i",
+            ProbeFile.Binary("probe.jpg", "image/jpeg", GeneratedImages.Jpeg(Size)),
+            Expect
+                .Status(400)
+                .Code(50046)
+                .Or("a form error", Expect.Status(400).Code(50035))
+                .Or("400 with another code", Expect.Status(400))
+                .Or("accepted", Expect.Status(201))
+        );
 
         scenario
             .Step("5", "create stickers until Discord refuses one, six at the most (30039)")
@@ -163,6 +204,18 @@ internal sealed class Ur080GuildStickers : IProbeScenario
                     .Or("no access", Expect.Status(403).Code(50001))
             )
             .Observe("sticker", "$");
+
+        scenario
+            .Step("7", "get a sticker pack that does not exist")
+            .Rest(HttpMethod.Get, $"/sticker-packs/{unknown}")
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10061)
+                    .Or("10061 with status 400", Expect.Status(400).Code(10061))
+                    .Or("a pack is served", Expect.Status(200))
+            )
+            .Observe("error message", "message");
     }
 
     private static RestExpectation Accepted(int format) =>

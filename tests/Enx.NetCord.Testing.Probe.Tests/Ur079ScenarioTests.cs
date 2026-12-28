@@ -25,6 +25,20 @@ public sealed class Ur079ScenarioTests
     }
 
     [Fact]
+    public async Task RunAsync_Ur079_ARenameThatSendsTheUserIsNamed()
+    {
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(Scenario, configuration);
+        replica.Overrides["4.a2"] = Replies.Json(200, $$"""{"id":"600000000000000050","user":{"id":"{{Ids.Bot}}"} }""");
+        var harness = ScenarioHarness.Create(replica.Answer, configuration);
+
+        await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("mismatch", harness.Verdicts()["4.a2"]);
+        Assert.Equal("user is sent", harness.AlternativeOf("4.a2"));
+    }
+
+    [Fact]
     public async Task RunAsync_Ur079WithoutTheOtherBot_LeavesStep3bInconclusive()
     {
         var harness = ScenarioHarness.Create(new PlanReplica(Scenario, Ids.Configuration()).Answer);

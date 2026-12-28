@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// been since: a bot creates an announcement, a stage and a forum channel but no media channel (50024), a conversion keeps the
 /// slowmode, a slowmode is applied to an announcement channel, the bounds are form errors and every accepted <c>PATCH</c> publishes a
 /// <c>CHANNEL_UPDATE</c>. The named alternative "(the fake before PAR-REST-02C)" (or 02D) is what the fake answered before it was
-/// aligned; "guild without NEWS" is the answer of such a guild, observed by the first run and followed by the fake, which has no other.
+/// aligned; "guild without NEWS" is the answer of such a guild, observed by the first run and followed by the fake for a guild that
+/// has not the feature (ADR 0018).
 /// Never observed: the message in a media channel (4, a channel the run cannot create: <c>Channels:Media</c>, optional), the second
 /// topic of a voice channel (6.d) and the group 10, which checks what the fake extrapolates (PAR-REST-02C and 02D): a topic on a
 /// stage channel and at the creation of a voice channel, the slowmode at the creation of an announcement channel, the bitrate ceiling
@@ -26,7 +27,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
     private const string TopicOutOfRange = "Must be between 0 and 1024 in length.";
     private const string ChoicesTextOnly = "Value must be one of (0,).";
     private const string ChoicesWithNews = "Value must be one of (0, 5).";
-    private const string WithoutNews = "guild without NEWS (the fake has no other)";
+    private const string WithoutNews = "guild without NEWS";
 
     /// <inheritdoc />
     public string Id => "UR-010";
@@ -152,7 +153,7 @@ internal sealed class Ur010ChannelBounds : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50024)
-                    .Or("the media channel is created (the fake creates it in any guild)", Expect.Status(201).WithBody("type", Json.Is(16)))
+                    .Or(FormerFake("the media channel is created", "M4-REST-10"), Expect.Status(201).WithBody("type", Json.Is(16)))
                     .Or("another refusal", Expect.Status(400))
             )
             .Observe("error message", "message");

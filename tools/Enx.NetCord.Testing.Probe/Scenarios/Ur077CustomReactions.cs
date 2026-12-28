@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-077: reactions with a custom emoji. The run creates its own emojis in <c>$G1</c> and in the application, reacts with them,
 /// reads the three reaction events for a still, an animated and a deleted emoji, and fills a message to tell <c>10014</c> from
-/// <c>30010</c>. The expectations are what the fake does, or its recorded hypothesis where it does not implement the route.
+/// <c>30010</c>. The expectations are what the fake does (M4-REST-04A, M3-03E), none of them observed yet.
 /// </summary>
 internal sealed class Ur077CustomReactions : IProbeScenario
 {
@@ -233,7 +233,7 @@ internal sealed class Ur077CustomReactions : IProbeScenario
             .Step("4.f", "remove every reaction of the deleted emoji")
             .Rest(HttpMethod.Delete, All(channel, humanMessage, reacted))
             .Expect(Expect.Status(204).Or("unknown emoji", Expect.Status(404).Code(10014)))
-            .ExpectDispatches(bot, w => Deleted(w, channel, RemoveEmoji, humanMessage, reacted, reactedName));
+            .ExpectDispatches(bot, w => DeletedRemoveEmoji(w, channel, humanMessage, reacted, reactedName));
 
         // Step 6: the routes that do not look the emoji up.
         scenario
@@ -337,14 +337,25 @@ internal sealed class Ur077CustomReactions : IProbeScenario
             .Or("another shape of the emoji", other => other.InOrder(Reaction(type, message, emoji).Observing("emoji")))
             .Or("no event", other => other.Never(Reaction(type, message, emoji)));
 
-    // The emoji no longer exists: the fake keeps the name, emoji.mdx says it can be null.
+    // The emoji no longer exists: emoji.mdx says its name can be null in _ADD and _REMOVE, which the fake writes since M3-03E.
     private static void Deleted(DispatchWindowBuilder window, Ref channel, string type, Ref message, Ref emoji, Ref name) =>
         window
             .Scope(channel)
-            .InOrder(Reaction(type, message, emoji).Where("emoji.name", Json.Is(name)).Observing("emoji"))
-            .Or("name null", other => other.InOrder(Reaction(type, message, emoji).Where("emoji.name", Json.Null)))
+            .InOrder(Reaction(type, message, emoji).Where("emoji.name", Json.Null).Observing("emoji"))
+            .Or(ScenarioLabels.FormerFake("the name is kept", "M3-03E"), other =>
+                other.InOrder(Reaction(type, message, emoji).Where("emoji.name", Json.Is(name)).Observing("emoji"))
+            )
             .Or("another shape of the emoji", other => other.InOrder(Reaction(type, message, emoji).Observing("emoji")))
             .Or("no event", other => other.Never(Reaction(type, message, emoji)));
+
+    // emoji.mdx says nothing of the null name for _REMOVE_EMOJI: the fake keeps it.
+    private static void DeletedRemoveEmoji(DispatchWindowBuilder window, Ref channel, Ref message, Ref emoji, Ref name) =>
+        window
+            .Scope(channel)
+            .InOrder(Reaction(RemoveEmoji, message, emoji).Where("emoji.name", Json.Is(name)).Observing("emoji"))
+            .Or("name null", other => other.InOrder(Reaction(RemoveEmoji, message, emoji).Where("emoji.name", Json.Null)))
+            .Or("another shape of the emoji", other => other.InOrder(Reaction(RemoveEmoji, message, emoji).Observing("emoji")))
+            .Or("no event", other => other.Never(Reaction(RemoveEmoji, message, emoji)));
 
     private static RestExpectation Ignored(RestExpectation success) =>
         success

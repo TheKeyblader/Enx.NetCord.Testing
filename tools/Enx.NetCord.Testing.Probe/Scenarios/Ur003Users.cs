@@ -6,10 +6,11 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-003: users and direct messages. The main expectation of a step is what Discord answered on 2026-12-10 (the "Réponse" of the
 /// point): an access token that is not valid and a recipient that does not exist are 400 <c>50033</c>, a DM toward another bot is
-/// 400 <c>50007</c> and creates no channel, a WebP avatar is accepted. The named alternative "(current fake, before PAR-REST-01A)" is
-/// what the fake answers until it is aligned. The fields of <c>GET /users/@me</c> that belong to the account (<c>avatar</c>,
+/// 400 <c>50007</c> and creates no channel, a WebP avatar is accepted. The named alternative "(the fake before PAR-REST-01A)" is
+/// what the fake answered before it was aligned. The fields of <c>GET /users/@me</c> that belong to the account (<c>avatar</c>,
 /// <c>discriminator</c>, <c>mfa_enabled</c>) are not compared. The DM with the bot itself (2.b, never observed) goes under the
-/// named exception of amendment 15F of ADR 0015; its expectation is the one of the point, which the fake follows.
+/// named exception of amendment 15F of ADR 0015; its expectation is what the fake answers (400 <c>50007</c>, any bot, itself
+/// included), the 403 <c>50007</c> of the point being what it answered before.
 /// </summary>
 internal sealed class Ur003Users : IProbeScenario
 {
@@ -58,7 +59,7 @@ internal sealed class Ur003Users : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50033)
-                    .Or(CurrentFakeUntil("the grant is refused as a permission", "PAR-REST-01A"), Expect.Status(403).Code(50025))
+                    .Or(FormerFake("the grant is refused as a permission", "PAR-REST-01A"), Expect.Status(403).Code(50025))
                     .Or("the token is judged as a form field", Expect.Status(400).Code(50035))
                     .Or("the token is unauthorized", Expect.Status(401))
             )
@@ -72,12 +73,12 @@ internal sealed class Ur003Users : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50033)
-                    .Or(CurrentFakeUntil("the user is unknown", "PAR-REST-01A"), Expect.Status(404).Code(10013))
+                    .Or(FormerFake("the user is unknown", "PAR-REST-01A"), Expect.Status(404).Code(10013))
                     .Or("the recipient is a form field", Expect.Status(400).Code(50035))
             )
             .Observe("error message", "message");
 
-        // Never observed: the expectation is the one of the point, which the fake follows; the form of 2.c is the first alternative.
+        // Never observed: the fake refuses any bot, itself included, with the form observed in 2.c; the 403 of the point is named.
         scenario
             .Step("2.b", "open a DM with the bot itself")
             .Rest(HttpMethod.Post, $"/users/@me/channels")
@@ -87,9 +88,9 @@ internal sealed class Ur003Users : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{selfDm}")
             .Expect(
                 Expect
-                    .Status(403)
+                    .Status(400)
                     .Code(50007)
-                    .Or("refused like another bot, the form observed in 2.c", Expect.Status(400).Code(50007))
+                    .Or(FormerFake("refused as a permission", "PAR-REST-01A"), Expect.Status(403).Code(50007))
                     .Or("an invalid recipient, like 2.a", Expect.Status(400).Code(50033))
                     .Or("a DM channel with the bot itself is created", Expect.Status(200).WithBody("type", Json.Is(1)))
             )
@@ -105,10 +106,7 @@ internal sealed class Ur003Users : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50007)
-                    .Or(
-                        CurrentFakeUntil("a DM channel with a bot is created", "PAR-REST-01A"),
-                        Expect.Status(200).WithBody("type", Json.Is(1))
-                    )
+                    .Or(FormerFake("a DM channel with a bot is created", "PAR-REST-01A"), Expect.Status(200).WithBody("type", Json.Is(1)))
                     .Or("refused as a form field", Expect.Status(400).Code(50035))
             )
             .Observe("error message", "message");

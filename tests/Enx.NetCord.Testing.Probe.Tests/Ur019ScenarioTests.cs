@@ -142,9 +142,9 @@ public sealed class Ur019ScenarioTests
     }
 
     [Theory]
-    [InlineData("19.b", 403, 50001, "missing access")]
+    [InlineData("19.b", 404, 10004, "the guild is hidden")]
     [InlineData("19.b", 404, 10013, "the user is looked up first")]
-    [InlineData("19.c", 403, 50001, "missing access")]
+    [InlineData("19.c", 404, 10004, "the guild is hidden")]
     [InlineData("19.c", 404, 10013, "the user is looked up first")]
     public async Task Run_TheOtherRefusalsOfTheSteps19_AreNamed(string step, int status, int code, string label)
     {
@@ -330,8 +330,8 @@ public sealed class Ur019ScenarioTests
 
     [Theory]
     [InlineData("9", 400, "nick", "the form of the body is judged first (current fake, before PAR-REST-07B)")]
-    [InlineData("19.a", 403, null, "missing access (current fake, before PAR-ERR-02A)")]
-    public async Task Run_WhatTheFakeStillAnswers_IsANamedAlternative(string step, int status, string? field, string label)
+    [InlineData("19.a", 403, null, "missing access (the fake before PAR-ERR-02A)")]
+    public async Task Run_WhatTheFakeStillAnswersOrAnsweredBefore_IsANamedAlternative(string step, int status, string? field, string label)
     {
         var (harness, _) = await RunAsync(replica =>
             replica.Overrides[step] = field is null

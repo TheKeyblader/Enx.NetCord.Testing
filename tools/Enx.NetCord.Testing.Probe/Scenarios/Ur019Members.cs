@@ -549,7 +549,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10004)
-                    .Or(ScenarioLabels.CurrentFakeUntil("missing access", "PAR-ERR-02A"), Expect.Status(403).Code(50001))
+                    .Or(ScenarioLabels.FormerFake("missing access", "PAR-ERR-02A"), Expect.Status(403).Code(50001))
                     .Or("the user is looked up first", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
@@ -559,9 +559,9 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Delete, $"/guilds/{g2}/members/{unknown}")
             .Expect(
                 Expect
-                    .Status(404)
-                    .Code(10004)
-                    .Or("missing access", Expect.Status(403).Code(50001))
+                    .Status(403)
+                    .Code(50001)
+                    .Or("the guild is hidden", Expect.Status(404).Code(10004))
                     .Or("the user is looked up first", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
@@ -574,9 +574,9 @@ internal sealed class Ur019Members : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/guilds/{g2}/bans/{unknown}")
             .Expect(
                 Expect
-                    .Status(404)
-                    .Code(10004)
-                    .Or("missing access", Expect.Status(403).Code(50001))
+                    .Status(403)
+                    .Code(50001)
+                    .Or("the guild is hidden", Expect.Status(404).Code(10004))
                     .Or("the user is looked up first", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");

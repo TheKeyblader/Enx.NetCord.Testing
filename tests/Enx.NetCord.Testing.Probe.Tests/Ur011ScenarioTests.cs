@@ -474,7 +474,7 @@ public sealed class Ur011ScenarioTests
             request.Step == "9.d" && !request.IsCleanup ? Replies.Json(201, $$"""{"id":"{{Sf(24)}}","type":16}""") : Conforming(request)
         );
 
-        Assert.Equal("the media channel is created (the fake creates it in any guild)", harness.AlternativeOf("9.d"));
+        Assert.Equal("the media channel is created (the fake before M4-REST-10)", harness.AlternativeOf("9.d"));
         Assert.Contains("/channels/{media}", harness.Journal.Of("cleanup").Select(c => c["resource"]!.GetValue<string>()));
     }
 

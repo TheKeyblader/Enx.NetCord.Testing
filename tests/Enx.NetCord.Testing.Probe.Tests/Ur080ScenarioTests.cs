@@ -92,6 +92,57 @@ public sealed class Ur080ScenarioTests
         Assert.Contains("6", sent);
     }
 
+    [Theory]
+    [InlineData("4.a", 201, """{"id":"600000000000000040","format_type":1,"description":""}""", "without user")]
+    [InlineData("4.f", 200, """{"id":"600000000000000040"}""", "without user")]
+    [InlineData("4.h", 400, """{"code":50046,"message":"Invalid file uploaded"}""", "400 with another code")]
+    [InlineData("4.i", 201, """{"id":"600000000000000041"}""", "accepted")]
+    [InlineData("7", 400, """{"code":10061,"message":"Unknown sticker pack"}""", "10061 with status 400")]
+    public async Task RunAsync_Ur080_NamesTheOtherAnswersOfTheAddedCases(string step, int status, string body, string label)
+    {
+        var harness = await RunAsync(replica => replica.Overrides[step] = Replies.Json(status, body));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal(label, harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task RunAsync_Ur080_SendsAnOversizedPngAndAJpeg_AndReadsThePackOfTheSentinel()
+    {
+        var harness = await RunAsync();
+
+        Assert.Equal("/sticker-packs/1", harness.Request("7").Path);
+        Assert.Equal("file", harness.Request("4.h").Form!.FileField);
+        Assert.Equal(["4.h", "4.i"], harness.Transport.Requests.Select(r => r.Step).Where(s => s is "4.h" or "4.i"));
+    }
+
+    [Fact]
+    public void GeneratedImages_TheOversizedPngIsOverTheLimitAtTheSizeOfASticker_AndTheJpegIsWellFormed()
+    {
+        var png = GeneratedImages.NoisePng(320, depth: 16);
+        var header = Chunks(png).Single(c => c.Type == "IHDR").Data;
+
+        Assert.InRange(png.Length, 512 * 1024 + 1, 700 * 1024);
+        Assert.Equal([0, 0, 1, 64, 0, 0, 1, 64, 16, 2], header[..10]);
+        Assert.Equal(320 * (1 + 6 * 320), Inflate(Chunks(png).Single(c => c.Type == "IDAT").Data).Length);
+
+        var jpeg = GeneratedImages.Jpeg(320);
+        var at = 2;
+        var markers = new List<byte>();
+        while (jpeg[at + 1] != 0xDA)
+        {
+            markers.Add(jpeg[at + 1]);
+            at += 2 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(at + 2));
+        }
+
+        Assert.Equal([0xFF, 0xD8], jpeg[..2]);
+        Assert.Equal([0xE0, 0xDB, 0xC0, 0xC4, 0xC4], markers);
+        // 40 x 40 blocks of two zero bits each, between the header of the scan and the end of image.
+        var data = jpeg[(at + 2 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(at + 2)))..^2];
+        Assert.Equal(new byte[400], data);
+        Assert.Equal([0xFF, 0xD9], jpeg[^2..]);
+    }
+
     [Fact]
     public async Task RunAsync_Ur080WithoutTheStickerKey_LeavesOnlyStep6Inconclusive()
     {
