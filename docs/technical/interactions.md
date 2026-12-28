@@ -303,7 +303,7 @@ les champs viennent de l'état :
 | `message` | composant, ou modal ouvert depuis un composant : le message projeté par `MessageWire.ToResponse` (le JSON de `GET …/messages/{id}`, composants gardés compris), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
 | `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'utilisateur bot, ces dernières omises s'il n'est pas membre de la guilde : « Salons partiels »), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
-| `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
+| `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features` = les fonctionnalités de la guilde à l'exécution, dans leur ordre ([`state.md`](state.md), « Fonctionnalités de la guilde »), dans les deux transports (`Interaction.GuildReference` de NetCord), `locale` = `preferred_locale` |
 | `channel`, `channel_id` | salon partiel, `app_permissions` omis si l'utilisateur bot n'est pas membre de la guilde (« Salons partiels ») ; en DM sans `name` ni permissions, avec `recipients` (les deux participants si le bot n'en est pas) ; group DM (type 3) : idem, plus `name`, `icon`, `owner_id`, `application_id` et `managed`, chacun **omis** s'il est nul (`GET /channels/{channel_id}` écrit `null`), `recipients` sans le bot. Un salon privé **résolu** (`data.resolved.channels`) n'a ni `recipients`, ni `icon`, `owner_id`, `application_id` et `managed`, absents de la liste fermée des docs (`receiving-and-responding.mdx`, « Resolved Data Structure ») ; `name` reste |
 | `member` ou `user` | membre (avec `permissions`) en guilde, bot membre ou non (NetCord déréférence `member` dès que `guild_id` est présent) ; `user` en DM et group DM |
 | `app_permissions` | permissions de l'application (« Permissions ») |
@@ -352,11 +352,12 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'un salon (UR-004), à confirmer (UR-098)). Un
 `id` en chaîne compte donc comme déjà présent (`IdOf`), et `TryCoerceIntegerField` lit toutes les écritures que
 `FormValidation.ReadEnumeration` accepte (`" 3 "`, `"+3"`, `"0_3"`, `true`). Un modal reste gardé tel qu'envoyé : ses entiers
-sont normalisés à la soumission (`ModalSubmissions.FromModal`). `ReadBool` lit de même les booléens dans toutes les écritures
-de la phase 1 (`"false"`, `0`…) : `required` d'un champ de modal, `disabled` d'un bouton ou d'un menu (`"disabled":"true"` est donc
-refusé au clic), `default` d'une option ou d'une case à cocher ; `disabled` et `default` restent rendus tels qu'envoyés, donc
-illisibles pour NetCord quand ce ne sont pas des booléens JSON ;
-`min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
+sont normalisés à la soumission (`ModalSubmissions.FromModal`), comme ses booléens. Les booléens (`BooleanFields` : `disabled`,
+`spoiler`, `divider`, `required`, `default` d'une case à cocher ; `default` d'une option, par `WriteOptions`) sont écrits en
+booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
+`min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null` ;
+un `null` à `disabled` ou au `default` d'une option, booléens facultatifs que la réponse n'admet pas `null`, est omis (que Discord
+les omette plutôt que d'écrire `false` : à confirmer (UR-098)) ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
 `component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
@@ -876,6 +877,7 @@ Aucun ne change une décision.
 | type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
+| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
@@ -1337,7 +1339,9 @@ followup, la complétion d'un 5, les deux éditions, pièce conservée comprise 
 `ComponentType` de NetCord gagne 24, 25, 26 ou 28) et `ModalComponentTypesTests` (types d'un modal au callback 9, 28 compris,
 modal valide ensuite affiché et soumis, chaque enfant de `Label` de NetCord accepté), `ComponentIntegerSpellingTests` (entiers
 d'un composant écrits en chaîne, V2 imbriqués compris : relus en entiers par `GET` et par NetCord, `id` gardé et sauté par les
-`id` générés, bornes d'un modal appliquées à la soumission ; `disabled` en chaîne et `required` à `0`).
+`id` générés, bornes d'un modal appliquées à la soumission) et `ComponentBooleanSpellingTests` (booléens dans les autres écritures :
+réponse d'interaction, `POST`, `PATCH` et `GET` d'un message lus par NetCord, clic refusé, composants V2, soumission d'un modal ;
+`null` de `min_values`, `max_values`, `disabled` et `default`).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.
