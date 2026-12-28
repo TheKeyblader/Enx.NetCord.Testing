@@ -570,7 +570,7 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
 | --- | --- | --- |
 | La guilde elle-même : `/guilds/{guild_id}`, `…/preview`, départ `DELETE /users/@me/guilds/{guild_id}` (profil `Hidden`) | 404 `10004` | 404 `10004` |
 | Sous-ressources observées comme la guilde (profil `Hidden`) : `GET`, `PATCH` et `PUT …/members/{user_id}`, `PUT …/members/{user_id}/roles/{role_id}`, `GET …/members/search`, `GET …/roles` (UR-001, UR-019) | 404 `10004` | 404 `10004` |
-| Autres sous-ressources : `/guilds/{guild_id}/…` (salons, liste des membres, `members-search`, `members/@me`, `DELETE` d'un membre ou de son rôle, un rôle, création et modification de rôles, bans…) (profil `Denied`, non observées) | 404 `10004` | 403 `50001` |
+| Autres sous-ressources : `/guilds/{guild_id}/…` (salons, liste des membres, `members-search`, `members/@me`, `DELETE` d'un membre ou de son rôle, un rôle, création et modification de rôles, bans…) (profil `Denied` ; `GET …/channels` observé, UR-001 ; les autres non observées) | 404 `10004` | 403 `50001` |
 | Salon de guilde et ce qui en dépend (messages, réactions, pins, typing) | salon absent : 404 `10003` | 403 `50001` |
 | Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` (profil `Installation`) | 403 `50001` (observé sur la liste, UR-001 ; extrapolé aux autres routes) | application non installée : 403 `50001` ; installée sans le bot : accès, comme une guilde du bot |
 | `GET /users/@me/guilds` | — | la guilde n'est pas listée |
