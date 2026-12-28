@@ -682,8 +682,9 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 ### Réactions (`ReactionDispatches`) et utilisateur (`UserDispatches`)
 
 - `MESSAGE_REACTION_ADD` : `user_id`, `channel_id`, `message_id`, `guild_id` (absent en DM), `member` complet
-  (en guilde, si l'utilisateur est membre), `emoji` partiel (ci-dessous), `message_author_id` (omis quand l'auteur du
-  message est un webhook, qui n'est pas un utilisateur : hypothèse, à confirmer, UR-187), `burst`,
+  (en guilde, si l'utilisateur est membre), `emoji` partiel (ci-dessous), `message_author_id` (omis quand un webhook
+  entrant a envoyé le message, car il n'est pas un utilisateur : hypothèse, à confirmer, UR-187 ; pour le message d'une
+  interaction, le bot), `burst`,
   `burst_colors` d'une super réaction seulement (vide : couleurs non modélisées ; absent d'une réaction normale, donc
   `BurstColors` nul dans NetCord, UR-089), `type` (0 normal, 1 super). L'objet réaction d'un message, lui, garde
   `burst_colors: []` (`message.mdx`).
@@ -1291,13 +1292,13 @@ pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `prese
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie, dont catégorie muette et forum), `MessageDispatchTests` (forme
-brute avec `member` et mentions partiels, réponse citée, doublon `enforce_nonce`, `tts` d'une mise à jour, pin, suppressions, intents
+brute avec `member` et mentions partiels, réponse citée, doublon `enforce_nonce`, `tts` d'une mise à jour, message de webhook édité, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
-édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction, message cité, forward, rejeu,
+édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction (Components V2 comprise), messages de webhook, message cité, forward, rejeu,
 privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : `State/InteractionResponseReplyStateTests`, fait
 gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lectures REST et `160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests` (dont
-`animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, et `BurstColors` nul d'une réaction normale),
+`animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, `BurstColors` nul d'une réaction normale et `message_author_id` absent pour un message de webhook),
 `ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
 le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé : `GUILD_UPDATE` puis `CHANNEL_DELETE`,

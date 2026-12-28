@@ -89,6 +89,50 @@ public sealed class ReactionDispatchTests
     }
 
     [Fact, Parity("MESSAGE_REACTION_ADD")]
+    public async Task Reactions_WebhookMessageThenOthers_OnlyTheWebhookOneHasNoMessageAuthor()
+    {
+        // A webhook is no user: message_author_id, optional in the docs, is omitted for its message (hypothesis, to be confirmed, UR-187). The
+        // response to an interaction also has a webhook_id, but the bot is its author.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions });
+        var webhook = await client.Rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var hooked = await client.Rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "vote" },
+            wait: true,
+            cancellationToken: Ct
+        );
+        var ordinary = general.Message("vote", alice);
+        var response = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var added = new ConcurrentQueue<MessageReactionAddEventArgs>();
+        client.MessageReactionAdd += args =>
+        {
+            added.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Reaction(hooked!.Id, "👍", alice);
+        general.Reaction(ordinary, "👍", alice);
+        general.Reaction(response.Response!.Id, "👍", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(
+            [(hooked.Id, null), (ordinary, alice), (response.Response.Id, discord.ApplicationId)],
+            added.Select(args => (args.MessageId, args.MessageAuthorId))
+        );
+        var frames = discord.Recorded.GatewayFrames.Where(f => f.EventName == "MESSAGE_REACTION_ADD");
+        Assert.Equal([false, true, true], frames.Select(f => f.Data!.Value.TryGetProperty("message_author_id", out _)));
+    }
+
+    [Fact, Parity("MESSAGE_REACTION_ADD")]
     public async Task AddReaction_CustomEmoji_RawShapeHasThePartialEmoji()
     {
         // The bot receives its own reaction, with member and message_author_id, without burst_colors (observed on 2026-12-27, UR-089).

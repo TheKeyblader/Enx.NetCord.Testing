@@ -200,6 +200,38 @@ public sealed class MessageDispatchTests
         Assert.True(d.TryGetProperty("member", out _));
     }
 
+    [Fact, Parity("MESSAGE_UPDATE")]
+    public async Task ModifyWebhookMessage_MessageUpdateKeepsTheWebhookAuthorWithoutMember()
+    {
+        // gateway-events.mdx, « Message Create Extra Fields »: member is « Missing for […] messages from webhooks ».
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GuildMessages });
+        var updated = Collect(client, updates: true);
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var webhook = await client.Rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var sent = await client.Rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "first", Username = "Robin" },
+            wait: true,
+            cancellationToken: Ct
+        );
+
+        await client.Rest.ModifyWebhookMessageAsync(webhook.Id, webhook.Token, sent!.Id, m => m.Content = "second", cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var message = Assert.Single(updated);
+        Assert.Equal((sent.Id, "second", guild.Id), (message.Id, message.Content, message.GuildId!.Value));
+        Assert.Equal((webhook.Id, discord.ApplicationId), (message.WebhookId, message.ApplicationId));
+        Assert.Equal((webhook.Id, "Robin"), (message.Author.Id, message.Author.Username));
+        Assert.IsNotType<GuildUser>(message.Author);
+        var frame = Assert.Single(discord.Recorded.GatewayFrames, f => f.EventName == "MESSAGE_UPDATE");
+        Assert.False(frame.Data!.Value.TryGetProperty("member", out _));
+    }
+
     [Fact, Parity("MESSAGE_UPDATE"), Parity("CHANNEL_PINS_UPDATE")]
     public async Task PinMessage_MessageUpdateShowsThePinAndChannelPinsUpdateFollowsTheFacts()
     {

@@ -251,6 +251,75 @@ public sealed class MessageContentTests
         Assert.Equal([string.Empty, named], created.Select(m => m.Content));
     }
 
+    [Fact, Parity("message-content"), Parity("MESSAGE_CREATE")]
+    public async Task ComponentsV2ReplyToAnInteractionResponse_ReadableOnlyWhenATextDisplayNamesTheBot()
+    {
+        // The text of a Components V2 message is that of its text displays (hypothesis, UR-128). Neither the seed nor a route lets a third
+        // party send components: the state operation writes such a reply.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var response = await BotMessageAsync(discord, general.Id, alice, "response");
+        var (client, created, _) = await StartAsync(discord, Without);
+        using var owned = client;
+
+        foreach (var text in new[] { "thanks", $"thanks <@{discord.ApplicationId}>" })
+        {
+            using var components = JsonDocument.Parse($$"""[{"type":10,"id":1,"content":"{{text}}"}]""");
+            Create(
+                discord,
+                new CreateMessageInput(
+                    general.Id,
+                    alice,
+                    string.Empty,
+                    Flags: (int)MessageFlags.IsComponentsV2,
+                    Reference: new MessageReferenceInput(response, null, true),
+                    Components: components.RootElement.Clone()
+                )
+            );
+        }
+
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([0, 1], created.Select(m => m.Components.Count));
+    }
+
+    [Fact, Parity("message-content"), Parity("MESSAGE_CREATE")]
+    public async Task WebhookMessages_OfTheApplication_AreReadableWithoutTheIntent()
+    {
+        // Hypothesis (UR-187): gateway.mdx does not name webhooks; the messages of a webhook the application owns count as its own.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var (client, created, _) = await StartAsync(discord, Without);
+        using var owned = client;
+        var webhook = await client.Rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var text = $"hi <@{discord.ApplicationId}>";
+
+        await client.Rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Content = "plain" },
+            cancellationToken: Ct
+        );
+        await client.Rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token,
+            new WebhookMessageProperties { Components = [new TextDisplayProperties(text)], Flags = MessageFlags.IsComponentsV2 },
+            cancellationToken: Ct
+        );
+        general.Message("hidden", alice); // the session has no access to an ordinary message
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([webhook.Id, webhook.Id, alice], created.Select(m => m.Author.Id));
+        Assert.Equal(["plain", string.Empty, string.Empty], created.Select(m => m.Content));
+        var v2 = created.ElementAt(1);
+        Assert.Equal(text, Assert.IsType<TextDisplay>(Assert.Single(v2.Components)).Content);
+        Assert.Equal([discord.ApplicationId], v2.MentionedUsers.Select(user => user.Id));
+    }
+
     [Theory, Parity("message-content"), Parity("MESSAGE_UPDATE")]
     [InlineData("response", "")]
     [InlineData("followup", "")]

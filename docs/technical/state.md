@@ -1618,6 +1618,7 @@ comportement des messages de webhook (UR-187).
     `MessageSnapshot.Webhook` (`MessageWire`), jamais par `_users[message.AuthorId]`.
   - Pas de `MessageInteractionValue` : mentions par défaut « tout ».
   - Une réponse à ce message ne mentionne pas son auteur (hypothèse) ; la purge d'un ban ne le touche pas.
+  - `ReactionAdded.MessageAuthorId` est `null` pour lui (hypothèse), l'ID du bot pour le message d'une interaction.
   - Ses composants sont ceux d'une application : une interaction de composant sur lui est admise
     (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`, hypothèse).
   - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId`, où qu'il soit : il reste lisible
