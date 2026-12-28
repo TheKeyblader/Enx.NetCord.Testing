@@ -60,7 +60,7 @@ internal static class InteractionWire
                 : new InteractionGuildPayload
                 {
                     Id = Id(guild.Id),
-                    Features = [],
+                    Features = [.. guild.Features],
                     Locale = guild.Settings.PreferredLocale,
                 },
             GuildId = guild is null ? null : Id(guild.Id),

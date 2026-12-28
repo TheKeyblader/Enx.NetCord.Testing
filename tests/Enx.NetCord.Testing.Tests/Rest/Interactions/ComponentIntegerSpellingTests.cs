@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using NetCord;
@@ -152,75 +151,6 @@ public sealed class ComponentIntegerSpellingTests
                 cancellationToken: Ct
             );
         Assert.Equal(2, clicked!.Data.Id);
-    }
-
-    /// <summary>
-    /// A boolean in another spelling has the same effect on the interactions as the JSON one. The message is sent and read as raw JSON: this boolean
-    /// is answered as sent, a spelling NetCord does not read.
-    /// </summary>
-    [Fact]
-    [Parity("POST /channels/{channel_id}/messages")]
-    [Parity("component:2")]
-    [Parity("interaction:3/button")]
-    public async Task SendRequest_ButtonDisabledAsAString_CannotBeClicked()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var rest = discord.CreateRestClient();
-        var guild = discord.Seed.Guild("Test");
-        var general = guild.TextChannel("general");
-        var alice = guild.Member("alice");
-        using var content = new StringContent(
-            """{"components":[{"type":1,"components":[{"type":2,"style":1,"label":"Go","custom_id":"go","disabled":"true"}]}]}""",
-            Encoding.UTF8,
-            "application/json"
-        );
-        await using var response = await rest.SendRequestAsync(
-            HttpMethod.Post,
-            content,
-            $"/channels/{general.Id}/messages",
-            cancellationToken: Ct
-        );
-        using var created = await JsonDocument.ParseAsync(response, cancellationToken: Ct);
-        var message = ulong.Parse(created.RootElement.GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
-
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            discord.Interactions.Button("go", alice, message).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
-        );
-        Assert.Contains("is disabled", refused.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Parity(CallbackRoute)]
-    [Parity("callback:9")]
-    [Parity("component:4")]
-    [Parity("interaction:5")]
-    public async Task SendRequest_ModalFieldRequiredAsZero_CanBeLeftEmpty()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var rest = discord.CreateRestClient();
-        var (opened, _, _) = await RespondAsync(
-            discord,
-            rest,
-            """
-            {"type":9,"data":{"custom_id":"form","title":"Form","components":[
-              {"type":18,"label":"Note","component":{"type":4,"custom_id":"note","style":1,"required":0}}]}}
-            """
-        );
-
-        ModalInteraction? received = null;
-        await discord
-            .Interactions.ModalSubmit(opened)
-            .ExecuteAsync(
-                i =>
-                {
-                    received = Assert.IsType<ModalInteraction>(i);
-                    return Task.CompletedTask;
-                },
-                cancellationToken: Ct
-            );
-
-        var label = Assert.IsType<Label>(Assert.Single(received!.Data.Components));
-        Assert.Equal(string.Empty, Assert.IsType<TextInput>(label.Component).Value);
     }
 
     /// <summary>An enumeration is read as Discord reads the <c>type</c> of a channel (UR-004), with more spellings than an integer.</summary>

@@ -1195,10 +1195,9 @@ Décision et API publique : [ADR 0018](../adr/0018-guild-features.md). Réponses
   qui compose la liste, depuis `ChannelValidators.GuildChannelTypes` moins 5 : `State/` ne dépend pas de `Rest/` et
   ne connaît pas cette liste, qui est un fait du fil.
 - **Projections** : `GuildWire` (guilde et preview, donc `GUILD_CREATE` et `GUILD_UPDATE` par
-  `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`) et `InviteWire` rendent la liste du snapshot ;
-  `GuildProjection` la porte pour le cache de NetCord. **Exception** : `InteractionWire` écrit encore
-  `features: []` dans le champ `guild` d'un payload d'interaction ; `Interaction.Guild`, relu du cache en
-  transport `Gateway`, porte la liste.
+  `GuildDispatches`), `UserWire` (`GET /users/@me/guilds`), `InviteWire` et `InteractionWire` (champ `guild` d'un
+  payload d'interaction) rendent la liste du snapshot ; `GuildProjection` la porte pour le cache de NetCord, d'où
+  `Interaction.Guild` la relit en transport `Gateway`.
 - **Seed** (`SeedGuard.ReadFeatures`, avant l'état) : liste nulle pour `SetFeatures` ⇒ `ArgumentNullException` ; un
   nom nul, vide ou qui n'est pas fait de `A-Z`, `0-9` et `_` ⇒ `ArgumentException`, « '{name}' is not a guild
   feature name: Discord writes them in upper case, such as COMMUNITY. » ; un doublon compte une fois.
