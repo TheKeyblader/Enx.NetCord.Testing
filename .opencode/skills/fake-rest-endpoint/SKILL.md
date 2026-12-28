@@ -162,8 +162,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - **Un seul rendu de rôle** : `RoleWire.ToRole` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
   « Écrire »), jamais une reconstruction dans une autre famille. `PATCH …/roles` suit le patron du lot de
   positions des salons ; positions stockées, **jamais** de renumérotation. Un rôle créé par le bot prend la
-  position **1** (plusieurs rôles la partagent) ; le seed empile (`max + 1`) : un test qui veut une
-  hiérarchie la sème avec `guild.Role`, dans l'ordre.
+  position **1** (plusieurs rôles la partagent) ; le seed empile sous le rang du bot (249), ou au-dessus avec
+  `SeededRoleOptions.AboveBot` : un test qui veut une hiérarchie la sème avec `guild.Role`, dans l'ordre.
 - **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un
   `MemberUpdated` par porteur **puis** `RoleDeleted` (observé). Champs, ordre des refus et messages des rôles et des membres :
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».
@@ -201,7 +201,7 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - **Horodatage que NetCord repagine** (pins) : lire `RestClient.*.cs` (format de `AppendQueryParameter`) avant de
   choisir la précision ; `pinned_at` est coupé à la seconde et strictement croissant (`NextPinTime`).
 - **Protéger le bot et le propriétaire** : `MissingPermissions` (`50013`) **sans calcul de permissions**
-  (remplacé par M4-REST-05). `IsProtectedMember` (le bot ou le propriétaire, pour tout appelant) est réservé au
+  (remplacé par la hiérarchie de M4-REST-05B). `IsProtectedMember` (le bot ou le propriétaire, pour tout appelant) est réservé au
   ban et au `bulk-ban` ; l'expulsion et le timeout suivent la règle par appelant de « Gestes de tiers par le
   seed » (propriétaire refusé à tous, bot refusé à l'appelant `Bot` seulement ; le timeout refuse aussi les
   administrateurs à tous). Ne pas réutiliser `IsProtectedMember` pour une opération que le seed rejoue.
@@ -220,8 +220,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   `guild.Member("alice", options: new() { RoleIds = [role], Nickname = "Nick" })` ; un rôle par `guild.Role("Nom")`, sans
   permission, ou avec ses réglages par `guild.Role("Admins", options: new() { Permissions = Permissions.Administrator })`,
   les permissions d'un rôle existant (`@everyone` : `guild.Id`) se remplaçant par `guild.SetRolePermissions`, jamais par
-  `State.CreateRole` hors des tests d'état (250 rôles :
-  `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++)`) ; des membres qui rejoignent à des instants
+  `State.CreateRole` hors des tests d'état (250 rôles : une guilde `botPermissions: 0` puis
+  `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++)`, le rôle géré du bot comptant sinon) ; des membres qui rejoignent à des instants
   différents = `FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock })` avec un
   `FakeTimeProvider(VirtualTimeProvider.DefaultNow)` avancé entre deux `guild.Member(...)` ; un corps JSON
   interpolé avec beaucoup d'accolades ne passe pas même en `$$$"""` : `"""…ROLE…""".Replace("ROLE", …)` ;
@@ -231,6 +231,29 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   ancien par `channel.Message("x", author, IdAt(Now - …, compteur))` avec un compteur **jamais égal** à celui
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
+
+**Permissions** (ADR 0019 ; `State/RoutePermissions.cs`, `FakeDiscordState.Permissions.cs`)
+
+Calcul, rôle du bot et notions « vu » et « accessible » : [`state.md`](../../../docs/technical/state.md),
+« Permissions » ; déclaration : [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Permission d'une
+route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Permissions ».
+
+- **Toute liaison à portée déclare** `RouteScope.Channel(permissions: …)` ou `RouteScope.Guild(…, permissions: …)` :
+  une constante de `RoutePermissions` (`None` quand elle n'exige rien à la portée), ajoutée aussi à
+  `DeclaredRoutePermissions` de `RouteScopeArchitectureTests`. Une famille pas encore livrée ne déclare rien et
+  figure dans `PendingRoutePermissions` avec sa tâche : on retire la ligne en déclarant.
+- **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
+  (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`).
+  Une permission qui dépend du corps ou de la cible n'est jugée que là. `Fixture` n'est jamais jugé.
+- **Aucun handler de `Rest/` ne lit de bit** (garde : `NetCord.Permissions.X`, `AllPermissions`,
+  `PermissionsUnderLock`).
+- L'accès au salon (`50001`) vient de `GuildAccess` : rien à écrire dans une nouvelle route de salon. Une liste qui
+  énumère des salons filtre par `IsViewedUnderLock`.
+- **Tests** : une guilde seedée donne `Administrator` au bot. Pour prouver un refus : `Seed.Guild("Test",
+  botPermissions: 0)` puis `guild.SetRolePermissions(guild.Id, …)` avec les seuls bits voulus
+  (`Rest/RoutePermissionPipelineTests.cs`) ; `botPermissions: 0` aussi pour compter les rôles d'une guilde ou mettre
+  le bot en timeout par le seed. NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
+  `GetChannelPinsAsync(…, cancellationToken:)`.
 
 **Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,
 `FakeDiscordState.{Emojis,Stickers}.cs`)
@@ -342,8 +365,8 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
 
 - Le départ du bot est `MemberRemoved` de l'utilisateur du bot, pas un fait dédié ; toute opération qui retire
   aussi le bot (ban, expulsion du bot) reste sur ce fait.
-- `permissions` d'une guilde du bot : OU des bits **stockés** (`CurrentUserGuildOf`), sans expansion
-  `ADMINISTRATOR`/propriétaire ni overwrite ; M4-REST-05 remplace ce calcul (à ne pas dupliquer).
+- `permissions` d'une guilde du bot : la valeur calculée (`GuildPermissionsUnderLock`, « Permissions » plus
+  bas).
 - `GetCurrentUserGuildsAsync(GuildsPaginationProperties)` écrit `?with_counts=True&limit=N[&after=ID]` ;
   `WithCounts` ⇒ `RestGuild.ApproximateUserCount`/`ApproximatePresenceCount`, sinon `null`.
 - Tests : `discord.Seed.Guild("Owned", ownerId: alice)` (jamais `State.CreateGuild` + `AddMember` du
