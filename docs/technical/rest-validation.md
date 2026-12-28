@@ -1080,6 +1080,9 @@ requête entière par **400 `50081`** « Invalid sticker sent » (`DiscordError.
 Rang du refus : `10003`/`50001` (portée), `50035`/`50006` du corps, `50008` (salon sans chat), nonce imposé
 (`enforce_nonce` : le message existant est rendu sans rien juger), référence (réponse ou forward), puis `50081`.
 
+La règle vaut pour un message **du bot**, le seul auteur d'une requête. Le seed admet pour un autre auteur tout
+sticker `available` du fake ([`state.md`](state.md), « Stickers d'un message seedé »).
+
 **À l'édition** (`PATCH …/messages/{id}`). Le schéma `MessageEditRequestPartial` porte `sticker_ids` (1521 au plus),
 mais les paramètres d'Edit Message (`message.mdx`) n'en ont pas ; la seule mention est la remise à `[]` avant
 `IS_COMPONENTS_V2`. Donc une édition n'ajoute ni ne remplace aucun sticker :
@@ -1096,7 +1099,7 @@ hérités d'un message V2 : « Champs hérités d'un message V2 », plus haut.
 
 | Règle | Source | Statut |
 | --- | --- | --- |
-| utilisable = sticker de la guilde du salon | « stickers in the server » (`message.mdx`, Create Message) | documenté |
+| utilisable par le bot = sticker de la guilde du salon | « stickers in the server » (`message.mdx`, Create Message) | documenté |
 | code et texte de `50081` | `opcodes-and-status-codes.mdx` | documenté ; son emploi et le statut 400 : hypothèses |
 | ID inconnu, autre guilde, non `available`, DM et group DM ⇒ `50081` | docs muettes (`10060`, `50600` non retenus) | hypothèse (UR-179) |
 | un ID répété reste répété | spec sans `uniqueItems` | hypothèse (UR-179) |

@@ -312,6 +312,12 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   ReplyTo = id, MentionRepliedUser = false })`. Un test qui met en scène une réponse passe par elle ;
   `State.CreateMessage(StateCaller.Fixture, …)` ne reste que pour ce que le seed n'expose pas (`fail_if_not_exists:
   false`, forward). Un refus d'état dont le message cite le salon se traduit dans `SeedGuard`, avant `Unwrap`.
+- **Une règle de la route qui ne borne que le bot** (les stickers « in the server ») : l'opération d'état la juge selon
+  l'auteur (`caller == StateCaller.Bot || author.Id == _botId`), le seed admet le reste pour un tiers et un message
+  seedé du bot reste un message qu'il a pu envoyer. Une borne commune à la route et au seed est une constante de l'état
+  (`FakeDiscordState.MaxMessageStickers`) : `Seed/` ne lit pas une borne dans `Rest/`. Un message à stickers se sème par
+  `channel.Message("", author, options: new() { StickerIds = [sticker] })`, jamais par `State.CreateMessage` hors des
+  tests d'état.
 - Une route idempotente qui ne fait rien ne suffit pas à un geste : le geste lève quand l'opération rend `false`
   (`RemoveReaction`), un test qui le demande a une erreur.
 - Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
@@ -473,10 +479,12 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   d'autre qu'un `*Input` validé, l'état attribue les IDs et l'`expiry` (jamais le validateur). Une URL qui dépend des pièces du
   message se réécrit **dans l'état** à l'écriture (`AttachmentLinks`), pas dans `MessageWire`. Une limite de taille se juge dans
   `MessageFormReaders.TryReadBody` (une seule fois pour toutes les routes qui lisent un message), avant le JSON ; un test de seuil
-  envoie un fichier d'un octet de plus que `MessageFormReaders.MaxFileSize` par NetCord (multipart en mémoire). Un champ du schéma
-  d'une énumération que la spec n'a pas encore (`MessageReferenceType` 1) se prouve par un test de route, **sans** scénario
-  `ContractAssert.Conforms` (le contrat refuse la valeur) : le dire dans la ligne de parité. Un corps JSON de test qui mêle
-  accolades et interpolation s'écrit en `$$$"""…{{{x}}}…"""` (un `}}` littéral est une erreur en `$$"""`) ou par concaténation.
+  envoie un fichier d'un octet de plus que `MessageFormReaders.MaxFileSize` par NetCord (multipart en mémoire). Une valeur
+  d'énumération documentée par Discord mais absente de la spec (`MessageReferenceType` 1, forward) a **son scénario
+  `ContractAssert.Conforms`**, avec une entrée `EnumValue` justifiée dans `ContractExceptions`
+  (`tests/Enx.NetCord.Testing.Conformance/Contract/`, modèle : le forward de `MessagesConformanceTests` ; règles :
+  `dotnet-test-conventions`, « Conformité »). Un corps JSON de test qui mêle accolades et interpolation s'écrit en
+  `$$$"""…{{{x}}}…"""` (un `}}` littéral est une erreur en `$$"""`) ou par concaténation.
 - **Nouveau champ de message** (modèle : `sticker_items`, M1-REST-03E). Il se pose à plusieurs endroits à la fois :
   `MessageEntity`, `MessageSnapshot`, `ForwardedMessageValue` si le snapshot d'un forward le montre, `MessageWire` (message
   **et** `message_snapshots`), les deux tests de message vide (`WouldUpdateBeEmpty`, `WouldBeEmpty`) et
