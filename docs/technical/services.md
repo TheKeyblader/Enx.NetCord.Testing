@@ -581,10 +581,10 @@ ordinaire, se lit dans le journal (`ShouldHaveRequestedOnce` sur `POST /channels
 
 `!say` se teste avec trois auteurs : `harness.Owner`, propriétaire de la guilde ; `harness.Moderator`, qui ne l'est pas
 et tient `ManageMessages` de son rôle `harness.ModeratorRole` (`SeededRoleOptions`) ; `harness.Alice`, sans rôle,
-refusée (`MissingPermissions` = `ManageMessages`). `harness.Guild.SetRolePermissions(harness.ModeratorRole, …)` retire
-puis rend la permission pendant que le bot est connecté : le modérateur est refusé, puis accepté. NetCord lit les
-permissions du rôle dans la guilde de son cache, que `GUILD_ROLE_UPDATE` met à jour avant le message suivant ;
-`WaitForCommandAsync` est la seule attente du test.
+refusée (`MissingPermissions` = `ManageMessages`). Dans `Say_RolePermissionsChangeWhileTheBotRuns_FollowsThem`,
+`harness.Guild.SetRolePermissions(harness.ModeratorRole, …)` retire puis rend la permission pendant que le bot est
+connecté : le modérateur est refusé, puis accepté. NetCord lit les permissions du rôle dans la guilde de son cache, que
+`GUILD_ROLE_UPDATE` met à jour avant le message suivant ; `WaitForCommandAsync` est la seule attente de ce test.
 
 ## Hypothèses
 
