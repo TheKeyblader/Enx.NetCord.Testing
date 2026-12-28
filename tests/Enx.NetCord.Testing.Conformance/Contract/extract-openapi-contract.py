@@ -51,7 +51,34 @@ def apply_errata(closure):
     there (`"code": "BASE_TYPE_REQUIRED"`). The extract replaces the item schema of `InnerErrors._errors` with a
     `FieldError` (string `code`, string `message`). When the spec stops matching the expected broken shape, this fails:
     drop the erratum then.
+
+    E-002: the spec declares nothing but `id` for `CollapsibleComponentResponse` and `OverflowMenuComponentResponse`,
+    so they match any component and every `oneOf` listing them matches twice. The documentation
+    (developers/components/reference.mdx) gives each component a `type` (24 and 25). The extract adds it as a required
+    constant, in the form the other components use. When either schema is no longer exactly the expected broken one,
+    this fails: drop the erratum (for that schema) then.
     """
+    for name, component_type in (
+        ("CollapsibleComponentResponse", 24),
+        ("OverflowMenuComponentResponse", 25),
+    ):
+        component = closure.get(name)
+        if component != {
+            "type": "object",
+            "properties": {"id": {"type": "integer", "format": "int32"}},
+            "required": ["id"],
+        }:
+            raise SystemExit(
+                f"erratum E-002 no longer applies: {name} changed; review and drop it"
+            )
+        component["properties"]["type"] = {
+            "type": "integer",
+            "format": "int32",
+            "enum": [component_type],
+            "allOf": [{"$ref": SCHEMA_PREFIX + "MessageComponentTypes"}],
+        }
+        component["required"] = ["type", "id"]
+
     inner = closure.get("InnerErrors")
     if inner is None:
         return
