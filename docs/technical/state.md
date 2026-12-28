@@ -3293,7 +3293,8 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 - **Qui est administrateur** : `HasAdministratorUnderLock` ne lit que les rôles. `IsOwnerOrAdministrator` (avec le
   propriétaire) juge le refus d'un timeout et la visibilité d'une commande (`HiddenCommandMessageUnderLock`), qui retire
   aussi `ADMINISTRATOR` des permissions comparées à `default_member_permissions` : le bit qu'un overwrite de salon
-  accorde n'ouvre aucune commande.
+  accorde ne dispense pas de la visibilité (`permissions.mdx`) ; qu'il ne satisfasse pas non plus un
+  `default_member_permissions` qui demande `ADMINISTRATOR` (`"8"`) est une **hypothèse (UR-212, étape 8)**.
 - Un fil lit les overwrites de son parent (M4-REST-01 : rien à faire avant).
 
 ### Rôle du bot
