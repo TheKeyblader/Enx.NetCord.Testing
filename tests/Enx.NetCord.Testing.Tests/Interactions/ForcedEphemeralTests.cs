@@ -191,7 +191,7 @@ public sealed class ForcedEphemeralTests
     [Parity("callback:7")]
     public async Task ExecuteAsync_ClickOnAPublicResponse_IsJudgedByTheClicker()
     {
-        // Hypothesis (interactions.md): as app_permissions, the rule reads who triggers this interaction, not who installed the application.
+        // Hypothesis, to confirm (UR-199): as app_permissions, the rule reads who triggers this interaction, not who installed the application.
         var (discord, _, channel, alice, bob) = Seed();
         await using var _ = discord;
         var panel = await AnswerAsync(discord.Interactions.SlashCommand("game", bob, channel).WithUserInstall());
@@ -230,7 +230,7 @@ public sealed class ForcedEphemeralTests
     [Parity("rule:ephemeral")]
     public async Task SendFollowupMessageAsync_PermissionGivenAfterTheCreation_StaysForced()
     {
-        // Hypothesis (interactions.md): judged once, at the creation of the interaction, like app_permissions.
+        // Hypothesis, to confirm (UR-199): judged once, at the creation of the interaction, like app_permissions.
         var (discord, guild, channel, alice, _) = Seed();
         await using var _ = discord;
         Interaction kept = null!;

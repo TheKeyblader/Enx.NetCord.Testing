@@ -79,7 +79,7 @@ internal sealed partial class FakeDiscordState
 
             var listed = visible.Select(c =>
                 CommandLabel(c.Definition.Type, c.Definition.Name)
-                + (HiddenCommandMessageUnderLock(c, channel, guild, member, place) is null ? string.Empty : " (hidden from the user)")
+                + (HiddenCommandMessageUnderLock(c, channel, guild, member, place) is null ? string.Empty : " (hidden here)")
             );
             throw new InvalidOperationException(
                 $"The {label} is not one of the commands visible in the channel {channel.Id}: {string.Join(", ", listed)}. "

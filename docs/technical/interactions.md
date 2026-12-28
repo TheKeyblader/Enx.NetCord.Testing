@@ -240,8 +240,9 @@ caché. Dans une guilde, dans cet ordre, le premier point qui décide l'emporte 
 3. **Overwrites de salon**, si l'application est installée dans la guilde : celui de la commande pour ce salon, sinon
    celui de la commande pour « tous les salons » (guilde − 1), sinon les deux mêmes de l'application (`commandId` = ID de
    l'application). Un refus cache la commande ; une autorisation passe seulement à l'étape suivante.
-4. **Overwrites de membre de la commande** : l'utilisateur, sinon ses rôles (un seul qui autorise suffit), sinon
-   `@everyone` (ID de la guilde). Celui qui existe **décide seul** : ni l'application ni
+4. **Overwrites de membre de la commande** : l'utilisateur, sinon ses rôles (un seul qui autorise suffit : boîte « Is *at
+   least one* configuration for a role that the user belongs to set to true for the command? », « Yes » ⇒ « Command can be
+   run! », et la même « on the app-level » à l'étape 5), sinon `@everyone` (ID de la guilde). Celui qui existe **décide seul** : ni l'application ni
    `default_member_permissions` ne sont lus.
 5. **Overwrites de membre de l'application**, même ordre : un refus cache la commande, une autorisation **ne suffit pas**
    (étape suivante).
@@ -256,12 +257,20 @@ overwrite dont la cible n'existe plus ne désigne plus ni un rôle du membre ni 
 | --- | --- |
 | `nsfw` | « is age-restricted (nsfw) and the channel C is not: Discord does not show it there. Invoke it in an age-restricted channel (SeededChannelOptions.Nsfw), or register the command without nsfw. » |
 | overwrite | « is hidden from the user U in the channel C of the guild G: the permissions of the command deny @everyone. Change them with guild.SetCommandPermissions(ID, …), or … » ; la cible est « this channel », « all channels », « this user », « their role R » ou « @everyone » ; pour l'application : « the permissions of the application (every command without an overwrite of its own) deny … », avec l'ID de l'application |
-| `default_member_permissions` | « is hidden from …: its default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with it, or allow them, one of their roles or @everyone with guild.SetCommandPermissions(ID, …). » ; `"0"` : « … is "0", which hides it from everyone but the administrators. Invoke it as one, or allow them, … » ; application non installée : « … The application is not installed in the guild: no command permission of the guild applies to it. » |
+| `default_member_permissions` | « is hidden from …: its default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with ManageGuild, or allow them, one of their roles or @everyone with guild.SetCommandPermissions(ID, …). » ; quand autre chose que l'absence de rôle retire la permission, la cause est nommée (ci-dessous) ; `"0"` : « … is "0", which hides it from everyone but the administrators. Invoke it as one, or allow them, … » ; application non installée : « … The application is not installed in the guild: no command permission of the guild applies to it. » |
+
+`ExplainLackedPermissionsUnderLock` donne la cause et le remède d'une permission manquante. Timeout : « , because they are
+in timeout. End their timeout with guild.SetMemberTimeout(U, null) ». Permission implicite (`VIEW_CHANNEL`, `CONNECT` en
+vocal, `SEND_MESSAGES` pour celles qui en dépendent) : « , because they do not have ViewChannel, without which Discord
+ignores it. Give them a role with ViewChannel ». Les causes se cumulent (« and »), avec la permission qu'aucun rôle ne
+donne. Un overwrite de salon qui refuse la permission sera une cause de plus (M4-REST-05C, M2-11D).
 
 Une commande cachée **reste enregistrée** : elle ne rend pas les autres noms *ad hoc*, et la liste du contrôle 2 la
-marque « (hidden from the user) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.
+marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraître la globale de même type et nom.
 
-Non modélisés : `USE_APPLICATION_COMMANDS` (bit 31) de l'invocateur, l'âge de l'utilisateur et son réglage pour les DM
+Non modélisés : `USE_APPLICATION_COMMANDS` (bit 31) de l'invocateur (M2-11C) ; pour une commande `USER`, le droit
+d'envoyer des messages dans le salon, sans lequel l'invocateur reçoit une erreur « Permission Denied »
+(`application-commands.mdx`, « User Commands » ; M2-11C) ; l'âge de l'utilisateur et son réglage pour les DM
 (supposé majeur et activé), la fonctionnalité de guilde `APPLICATION_COMMAND_PERMISSIONS_V2` (ancienne logique
 exclusive), les fils (le fake n'en a pas ; ils prendront l'overwrite et le `nsfw` du salon parent).
 Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme),
@@ -934,11 +943,11 @@ Aucun ne change une décision.
 | `data.guild_id` présent pour une commande de guilde, omis pour une globale | documenté (`receiving-and-responding.mdx`, « Application Command Data Structure ») ; NetCord ne l'expose pas | — |
 | visibilité d'une globale par `contexts` (0 en guilde, 1 en DM avec le bot) et `dm_permission: false` en DM | documenté (`application-commands.mdx`, « Contexts », `dm_permission`) ; combinaison des deux champs : hypothèse | à confirmer (UR-102) |
 | ordre des overwrites de commande, de l'application, puis `default_member_permissions` ; administrateurs toujours admis | documenté (diagramme de `change-log.mdx`, 17 novembre 2022 ; `application-commands.mdx`, « Permissions ») | — |
-| commande `nsfw` : salon `nsfw` requis en guilde, admise dans tout salon privé ; un administrateur n'en est pas dispensé | salon et DM du bot : documentés (`application-commands.mdx`, « Using Age-Restricted Commands ») ; group DM, DM entre deux utilisateurs et administrateur : hypothèses | à confirmer (point proposé, M2-11B) |
-| application non installée dans la guilde : overwrites de commande ignorés, `default_member_permissions` appliqué | overwrites : centre d'aide de Discord (« Command Permissions: control access to specific app commands from server-installed apps ») ; `default_member_permissions` : hypothèse | à confirmer (point proposé, M2-11B) |
-| application installée **et** `WithUserInstall()` : les permissions de la guilde cachent la commande quand même | hypothèse | à confirmer (point proposé, M2-11B) |
-| commande de guilde cachée : la globale de même type et nom ne reparaît pas | hypothèse | à confirmer (point proposé, M2-11B) |
-| membre en timeout : jugé sur les seules permissions que le timeout laisse ; une commande sans `default_member_permissions` reste invocable | hypothèse | à confirmer (point proposé, M2-11B) |
+| commande `nsfw` : salon `nsfw` requis en guilde, admise dans tout salon privé ; un administrateur n'en est pas dispensé | salon et DM du bot : documentés (`application-commands.mdx`, « Using Age-Restricted Commands ») ; group DM, DM entre deux utilisateurs et administrateur : hypothèses | à confirmer (UR-197) |
+| application non installée dans la guilde : overwrites de commande ignorés, `default_member_permissions` appliqué | overwrites : centre d'aide de Discord (« Command Permissions: control access to specific app commands from server-installed apps ») ; `default_member_permissions` : hypothèse | à confirmer (UR-198) |
+| application installée **et** `WithUserInstall()` : les permissions de la guilde cachent la commande quand même | hypothèse | à confirmer (UR-198) |
+| commande de guilde cachée : la globale de même type et nom ne reparaît pas | hypothèse | à confirmer (UR-198) |
+| membre en timeout : jugé sur les seules permissions que le timeout laisse ; une commande sans `default_member_permissions` reste invocable | hypothèse | à confirmer (UR-198) |
 | options remplies d'une autocomplétion jugées comme à l'envoi (choix, bornes) ; option tapée seulement par son type et `autocomplete` | docs (« as long as that input passes client-side validation ») ; bornes : hypothèse | à confirmer (UR-103) |
 | « sans commande visible » : aucune, tous types confondus ; commande d'une autre guilde ⇒ *ad hoc* | décision du fake (lecture stricte de l'ADR 0007 § 1) | à revoir (UR-101) |
 | `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier ; options numériques remplies en nombres JSON | hypothèse (docs : exemple chaîne seul) | à confirmer (UR-085) |
@@ -1115,7 +1124,7 @@ Tests : `Interactions/ForcedEphemeralTests` (voies directe, inline, Gateway et h
 
 ### Hypothèses de l'installation par l'utilisateur
 
-À confirmer (UR-125) pour le payload, les clés et les permissions ; UR-126 pour `40094` ; UR-127 pour ce que le
+Sauf mention contraire, à confirmer (UR-125) pour le payload, les clés et les permissions ; UR-126 pour `40094` ; UR-127 pour ce que le
 bot voit hors de ses guildes.
 
 | Point | Statut |
@@ -1134,9 +1143,9 @@ bot voit hors de ses guildes.
 | `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (UR-127) |
 | message public d'une guilde sans le bot : aucun dispatch (amendement 04B, § 3) | hypothèse |
 | éphémère : `MESSAGE_CREATE` au bot sans guilde, dans tous les lieux | documenté là où le bot est présent (DM, group DM, guilde du bot : amendement 07B, § 2) ; dans une guilde sans le bot : hypothèse tirée de `gateway-events.mdx`, « Messages » (« sent directly to the user and the bot who sent the message rather than through the guild channel ») |
-| réponse publique refusée faute de `SEND_MESSAGES` : rendue éphémère, pas refusée par une erreur | la réponse ne peut pas être publique : documenté (`application.mdx`, « User Context ») ; éphémère plutôt qu'erreur : hypothèse |
-| éphémère forcé jugé sur celui qui déclenche **cette** interaction (clic, modal soumis), une fois, à sa création | hypothèse (comme `app_permissions`) |
-| éphémère forcé pour un membre en timeout | hypothèse (il ne garde que `VIEW_CHANNEL` et `READ_MESSAGE_HISTORY`, `permissions.mdx`) |
+| réponse publique refusée faute de `SEND_MESSAGES` : rendue éphémère, pas refusée par une erreur | la réponse ne peut pas être publique : documenté (`application.mdx`, « User Context ») ; éphémère plutôt qu'erreur : hypothèse, à confirmer (UR-199), que `application-commands.mdx` (« User Commands ») contredit pour une commande `USER` : l'invocateur y reçoit « Permission Denied » (M2-11C) |
+| éphémère forcé jugé sur celui qui déclenche **cette** interaction (clic, modal soumis), une fois, à sa création | hypothèse (comme `app_permissions`), à confirmer (UR-199) |
+| éphémère forcé pour un membre en timeout | hypothèse (il ne garde que `VIEW_CHANNEL` et `READ_MESSAGE_HISTORY`, `permissions.mdx`), à confirmer (UR-199) |
 
 ### Tests
 

@@ -162,7 +162,7 @@ public sealed class CommandVisibilityTests
         var command = await RegisterAsync(f, Missing);
         Assert.Equal(
             $"The slash command '/ban' is hidden from the user {f.Alice} in the channel {f.General} of the guild {f.Guild.Id}: its "
-                + "default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with it, or allow them, one "
+                + "default_member_permissions requires ManageGuild, and the user lacks ManageGuild there. Give them a role with ManageGuild, or allow them, one "
                 + $"of their roles or @everyone with guild.SetCommandPermissions({command}, …).",
             await InvokeAsync(f.Ban(f.Alice))
         );
@@ -179,7 +179,7 @@ public sealed class CommandVisibilityTests
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_MemberInTimeout_LosesThePermissionsTheCommandRequires()
     {
-        // Hypothesis (interactions.md): the timeout is only judged through default_member_permissions.
+        // Hypothesis, to confirm (UR-198): the timeout is only judged through default_member_permissions.
         await using var f = Seed();
         f.Guild.SetRolePermissions(f.Mods, Missing);
         await RegisterAsync(f, Missing);
@@ -187,7 +187,55 @@ public sealed class CommandVisibilityTests
 
         f.Guild.SetMemberTimeout(f.Alice, TimeSpan.FromMinutes(5));
 
-        AssertVisibility("the user lacks ManageGuild", await InvokeAsync(f.Ban(f.Alice)));
+        AssertVisibility(
+            "the user lacks ManageGuild there, because they are in timeout. "
+                + $"End their timeout with guild.SetMemberTimeout({f.Alice}, null), or allow them",
+            await InvokeAsync(f.Ban(f.Alice))
+        );
+
+        // The suggested fix is enough.
+        f.Guild.SetMemberTimeout(f.Alice, null);
+        Assert.Null(await InvokeAsync(f.Ban(f.Alice)));
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_MemberInTimeoutWithoutTheRole_NamesBothFixes()
+    {
+        await using var f = Seed();
+        await RegisterAsync(f, Missing);
+        f.Guild.SetMemberTimeout(f.Alice, TimeSpan.FromMinutes(5));
+
+        AssertVisibility(
+            $"End their timeout with guild.SetMemberTimeout({f.Alice}, null) and give them a role with ManageGuild, or",
+            await InvokeAsync(f.Ban(f.Alice))
+        );
+    }
+
+    // The roles of alice grant what the command requires, but the absence of another permission takes it away (permissions.mdx, "Implicit
+    // Permissions"): the message names that one, and giving it back is enough.
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [InlineData(Permissions.ViewChannel, Permissions.ManageGuild, false)]
+    [InlineData(Permissions.Connect, Permissions.ManageGuild, true)]
+    [InlineData(Permissions.SendMessages, Permissions.AttachFiles, false)]
+    public async Task ExecuteAsync_PermissionIgnoredForWantOfAnother_NamesTheOneToGive(Permissions absent, Permissions required, bool voice)
+    {
+        await using var f = Seed();
+        await RegisterAsync(f, required);
+        var channel = voice ? f.Guild.VoiceChannel("voice").Id : f.General;
+        var everyone = Permissions.ViewChannel | Permissions.Connect | Permissions.SendMessages;
+        f.Guild.SetRolePermissions(f.Guild.Id, everyone & ~absent);
+        f.Guild.SetRolePermissions(f.Mods, required);
+        var request = f.Discord.Interactions.SlashCommand("ban", f.Alice, channel);
+
+        AssertVisibility(
+            $"the user lacks {required} there, because they do not have {absent}, without which Discord ignores it. Give them a role with {absent}, or",
+            await InvokeAsync(request)
+        );
+
+        f.Guild.SetRolePermissions(f.Guild.Id, everyone);
+        Assert.Null(await InvokeAsync(request));
     }
 
     // ----- overwrites ---------------------------------------------------------------------------------------------------------------
@@ -321,7 +369,7 @@ public sealed class CommandVisibilityTests
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_ApplicationNotInstalledInTheGuild_OnlyDefaultMemberPermissionsApply()
     {
-        // The overwrites are those of a server-installed app; default_member_permissions on an external one is a hypothesis (interactions.md).
+        // The overwrites are those of a server-installed app; default_member_permissions on an external one: to confirm (UR-198).
         await using var f = Seed();
         var command = await RegisterAsync(f, global: true);
         f.Guild.SetCommandPermissions(command, f.Overwrites("everyone-"));
@@ -340,7 +388,7 @@ public sealed class CommandVisibilityTests
             cancellationToken: Ct
         );
         AssertVisibility(
-            "Give them a role with it. The application is not installed in the guild",
+            "Give them a role with ManageGuild. The application is not installed in the guild",
             await InvokeAsync(f.Discord.Interactions.SlashCommand("ban", f.Alice, f.General).WithUserInstall())
         );
     }
@@ -363,7 +411,7 @@ public sealed class CommandVisibilityTests
             await InvokeAsync(f.Ban(f.Alice))
         );
 
-        // Hypothesis: being an administrator does not lift the restriction of the channel.
+        // Hypothesis, to confirm (UR-197): being an administrator does not lift the restriction of the channel.
         AssertVisibility("is age-restricted", await InvokeAsync(f.Ban(f.Carol)));
         foreach (var channel in new[] { adults.Id, voice.Id, dm.Id })
         {
@@ -392,7 +440,7 @@ public sealed class CommandVisibilityTests
         await RegisterAsync(f, Missing);
 
         AssertVisibility(
-            "slash command '/ban' (hidden from the user).",
+            "slash command '/ban' (hidden here).",
             await InvokeAsync(f.Discord.Interactions.SlashCommand("bna", f.Alice, f.General))
         );
         AssertVisibility("slash command '/ban'.", await InvokeAsync(f.Discord.Interactions.SlashCommand("bna", f.Carol, f.General)));
@@ -402,7 +450,7 @@ public sealed class CommandVisibilityTests
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_HiddenGuildCommand_DoesNotFallBackToTheGlobalOne()
     {
-        // Hypothesis (interactions.md): the guild's command replaces the global one for everyone, whoever sees it.
+        // Hypothesis, to confirm (UR-198): the guild's command replaces the global one for everyone, whoever sees it.
         await using var f = Seed();
         await RegisterAsync(f, global: true);
         Assert.Null(await InvokeAsync(f.Ban(f.Alice)));

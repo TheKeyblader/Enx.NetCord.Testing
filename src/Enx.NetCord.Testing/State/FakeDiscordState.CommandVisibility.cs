@@ -90,10 +90,67 @@ internal sealed partial class FakeDiscordState
         var allow = isInstalled
             ? $", or allow them, one of their roles or @everyone with guild.SetCommandPermissions({command.Id}, …)."
             : ". The application is not installed in the guild: no command permission of the guild applies to it.";
-        return required == 0
-            ? $"{hidden}its default_member_permissions is \"0\", which hides it from everyone but the administrators. Invoke it as one{allow}"
-            : $"{hidden}its default_member_permissions requires {(Permissions)required}, and the user lacks {(Permissions)(required & ~permissions)} there. "
-                + $"Give them a role with it{allow}";
+        if (required == 0)
+        {
+            return $"{hidden}its default_member_permissions is \"0\", which hides it from everyone but the administrators. Invoke it as one{allow}";
+        }
+
+        var lacked = required & ~permissions;
+        var (reason, remedy) = ExplainLackedPermissionsUnderLock(guild, channel, member, lacked);
+        return $"{hidden}its default_member_permissions requires {(Permissions)required}, and the user lacks {(Permissions)lacked} there{reason}. "
+            + remedy
+            + allow;
+    }
+
+    /// <summary>
+    /// Says what takes permissions away from a member in a channel, when it is not only that no role grants them, and how to give them back: a
+    /// timeout, or the permission whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>). Call only under the lock.
+    /// </summary>
+    private (string Reason, string Remedy) ExplainLackedPermissionsUnderLock(
+        GuildEntity guild,
+        ChannelEntity channel,
+        MemberEntity member,
+        ulong lacked
+    )
+    {
+        var granted = RolePermissionsUnderLock(guild, member.RoleIds);
+        var missing = lacked & ~granted;
+        var isTimedOut = member.CommunicationDisabledUntil is { } until && until > ReadClock() && (lacked & ~TimedOutPermissions) != 0;
+
+        // A timeout hides what the roles give: the implicit permissions are then judged on the roles, for the fix to be complete.
+        var held = isTimedOut ? granted : ChannelPermissionsUnderLock(guild, channel, member);
+        var isVoice = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice;
+        ulong? implied =
+            (held & ViewChannelPermission) == 0 && (lacked & ~ViewChannelPermission) != 0 ? ViewChannelPermission
+            : isVoice && (held & ConnectPermission) == 0 && (lacked & ~(ViewChannelPermission | ConnectPermission)) != 0 ? ConnectPermission
+            : (held & (ulong)Permissions.SendMessages) == 0 && (lacked & PermissionsImpliedBySendMessages) != 0
+                ? (ulong)Permissions.SendMessages
+            : null;
+
+        List<string> reasons = [];
+        List<string> remedies = [];
+        if (isTimedOut)
+        {
+            reasons.Add("they are in timeout");
+            remedies.Add($"end their timeout with guild.SetMemberTimeout({member.UserId}, null)");
+        }
+
+        if (implied is { } bit)
+        {
+            reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores it");
+            missing |= bit;
+        }
+
+        if (missing != 0)
+        {
+            remedies.Add($"give them a role with {(Permissions)missing}");
+        }
+
+        var remedy = string.Join(" and ", remedies);
+        return (
+            reasons.Count == 0 ? string.Empty : $", because {string.Join(" and ", reasons)}",
+            char.ToUpperInvariant(remedy[0]) + remedy[1..]
+        );
     }
 
     private EquatableArray<CommandPermissionEntry> CommandPermissionEntriesUnderLock(ulong guildId, ulong commandId) =>
