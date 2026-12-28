@@ -83,6 +83,12 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   (`[]` = aucun, seed compris) et toute liste stockée est normalisée : un composant trouvé a toujours un
   `id`, d'où `ComponentInteractionData.ComponentId` en `int` (ne jamais réintroduire un `id` facultatif ni
   un message « non contrôlé »). Détail : `interactions.md`, « Composants d'un message ».
+- **Composant que la spec a et que NetCord n'a pas** (24, 25, 26, 28) : ne pas l'ajouter aux listes de
+  positions (`ComponentValidation` pour un message, `ModalComponentTypes` pour un modal) ; il est alors
+  refusé `50035` à son `type`. Ligne ➖ propre dans `interactions.md`, sans rétrograder le composant qui le
+  contiendrait ; test par corps brut (`ComponentsUnknownToNetCordTests`). Quand NetCord l'expose, le test
+  sur `ComponentType` échoue : l'ajouter à la liste, à la normalisation et, pour un modal, à
+  `ModalSubmissions`. Un modal écrit à la main dans un test doit donner un `type` à chaque composant.
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)

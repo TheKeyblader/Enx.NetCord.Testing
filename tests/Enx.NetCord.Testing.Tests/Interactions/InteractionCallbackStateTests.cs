@@ -159,6 +159,9 @@ public sealed class InteractionCallbackStateTests
     [InlineData("""{"type":9,"data":{"custom_id":"","title":"t","components":[{}]}}""")]
     [InlineData("""{"type":9,"data":{"custom_id":"m","title":"t","components":[]}}""")]
     [InlineData("""{"type":9}""")]
+    [InlineData(
+        """{"type":9,"data":{"custom_id":"m","title":"t","components":[{"type":18,"label":"l","component":{"type":28,"custom_id":"c"}}]}}"""
+    )]
     [InlineData("""{"type":4,"data":"text"}""")]
     public void TryRead_MalformedResponse_IsRefusedWith50035(string json) => Assert.Equal(50035, Refused(json).Code);
 
