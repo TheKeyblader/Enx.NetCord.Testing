@@ -1,6 +1,7 @@
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
 
@@ -201,6 +202,44 @@ public sealed class GatewayWaitTests
         fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         Assert.False(await wait.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// The clock of a test must not move between the end of the spacing of an <c>IDENTIFY</c> and its send, however late the thread
+    /// that sends it: it went straight to the end of the wait for <c>READY</c>, and the handle was never connected (MP-TEST-14).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task RunAsync_AnIdentifyThatLeavesLateAfterItsSpacing_IsNotOvertakenByTheWaitForReady()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.Client = fixture.ScriptedClient();
+        var held = false;
+
+        // The pacer reads the clock when it claims the send, after the wait: hold that thread once, as a loaded machine does.
+        fixture.Time.OnTimestamp = () =>
+        {
+            if (
+                !held
+                && fixture.Time.Armed(TimeSpan.FromSeconds(5.5)) > 0
+                && Environment.StackTrace.Contains(nameof(IdentifyPacer.TryClaim))
+            )
+            {
+                held = true;
+                Thread.Sleep(VirtualTimeTask.Quiet * 6);
+            }
+        };
+        var plan = GatewayFixture.Plan(scenario =>
+        {
+            var two = scenario.Gateway("two", GatewayIntents.GuildMessages, shards: 2);
+            scenario.Step("1", "connect two shards").Connect(two);
+        });
+
+        var run = fixture.Runner().RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        await fixture.Time.CompleteRealAsync(run, fixture.Transports.World);
+
+        Assert.True(held, "the send after the spacing was not held");
+        // The first connection of a run also says that compress=uncompressed was accepted: READY of both shards arrived.
+        Assert.Equal("match", fixture.Verdicts()["1"]);
     }
 
     [Fact(Timeout = 30_000)]

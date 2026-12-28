@@ -61,11 +61,14 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         OnArm?.Invoke(dueTime);
+        var held = VirtualWait.Holder.Value;
         var timer = new ObservedTimer(this);
         timer.Schedule(dueTime, period);
         timer.Inner = base.CreateTimer(
             fired =>
             {
+                // Before the continuation of the wait is even scheduled: what it sends is on its way again, so the clock stops.
+                held?.Unpark();
                 timer.Fired();
                 callback(fired);
             },
@@ -73,6 +76,7 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
             dueTime,
             period
         );
+        held?.Park();
         lock (_lock)
         {
             _armed.Add(dueTime);
@@ -320,7 +324,7 @@ internal sealed class DelayClock : FakeTimeProvider
 /// The inbound side of a scripted connection. It counts the messages the server pushed that the tool has not finished handling: a message
 /// is handled when the reader asks for the next one, or stops reading.
 /// </summary>
-internal sealed class ScriptedInbox<T>
+internal sealed class ScriptedInbox<T> : IHeldReader
 {
     private readonly Channel<T> _channel = Channel.CreateUnbounded<T>();
     private int _pending;
@@ -365,12 +369,33 @@ internal sealed class ScriptedInbox<T>
     /// <summary>The tool stopped reading: nothing more is on its way.</summary>
     public void End() => _over = true;
 
-    /// <summary>The reader is held by a wait on the virtual clock (the spacing of an <c>IDENTIFY</c>).</summary>
+    /// <summary>
+    /// The reader is held by a wait on the virtual clock (the spacing of an <c>IDENTIFY</c>): see <see cref="VirtualWait"/>, which says so
+    /// for as long as the timer of the wait has not fired, and no longer.
+    /// </summary>
     public void Park() => _parked = true;
 
     public void Unpark() => _parked = false;
 
     public void Complete(Exception error) => _channel.Writer.TryComplete(error);
+}
+
+/// <summary>A reader that a wait on the virtual clock can hold.</summary>
+internal interface IHeldReader
+{
+    void Park();
+
+    void Unpark();
+}
+
+/// <summary>
+/// The reader whose send the current flow is making. A timer that flow arms on an <see cref="ObservedTimeProvider"/> holds the reader
+/// until it fires, and releases it on the thread that fires it: a flag set after the send and cleared by the send left a gap, from the
+/// end of the wait to the send on a late thread, in which the clock went on to the next timeout (MP-TEST-14).
+/// </summary>
+internal static class VirtualWait
+{
+    public static AsyncLocal<IHeldReader?> Holder { get; } = new();
 }
 
 /// <summary>
