@@ -125,6 +125,22 @@ public sealed class WebhookPermissionTests
     }
 
     [Fact]
+    [Parity(Modify)]
+    [Parity("50013")]
+    public async Task Modify_MoveToAChannelWhereTheBotCannotManageWebhooks_Returns50013AndMovesNothing()
+    {
+        await using var f = Plain(Manager);
+        var other = f.Guild.TextChannel("other");
+        other.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.ManageWebhooks);
+        var webhook = await CreateHook(f, f.General.Id);
+
+        await Missing(() => f.Rest.ModifyWebhookAsync(webhook.Id, options => options.ChannelId = other.Id, cancellationToken: Ct));
+
+        var read = (IncomingWebhook)await f.Rest.GetWebhookAsync(webhook.Id, cancellationToken: Ct);
+        Assert.Equal(f.General.Id, read.ChannelId);
+    }
+
+    [Fact]
     [Parity(Create)]
     public async Task Create_BotInTimeout_Returns50013()
     {

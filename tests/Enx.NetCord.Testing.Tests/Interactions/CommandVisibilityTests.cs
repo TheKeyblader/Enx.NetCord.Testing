@@ -154,6 +154,22 @@ public sealed class CommandVisibilityTests
         AssertVisibility(denied, await InvokeAsync(f.Ban(f.Alice)));
     }
 
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [InlineData(0UL, "its default_member_permissions is \"0\"")]
+    [InlineData((ulong)Permissions.Administrator, "and the user lacks Administrator there")]
+    public async Task ExecuteAsync_ChannelOverwriteAllowingAdministrator_MakesNobodyAnAdministrator(ulong required, string denied)
+    {
+        // ADMINISTRATOR is a permission of the guild: the bit an overwrite of the channel allows shows no command.
+        await using var f = Seed();
+        await RegisterAsync(f, (Permissions)required);
+        var lab = f.Guild.TextChannel("lab");
+        lab.SetPermissionOverwrite(f.Alice, allow: Permissions.Administrator);
+
+        AssertVisibility(denied, await InvokeAsync(f.Discord.Interactions.SlashCommand("ban", f.Alice, lab.Id)));
+        Assert.Null(await InvokeAsync(f.Discord.Interactions.SlashCommand("ban", f.Carol, lab.Id)));
+    }
+
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_DefaultMemberPermissionsGrantedByTheSuggestedFixes_ReachesTheHandler()

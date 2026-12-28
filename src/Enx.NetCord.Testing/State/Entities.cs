@@ -108,6 +108,10 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal int Flags { get; set; }
     internal int? DefaultAutoArchiveDuration { get; set; }
 
+    // The permission overwrites of a guild channel, one per target, in the order they were added; replaced as a whole on every write
+    // (ADR 0019, § 5). Always empty for a private channel.
+    internal ImmutableArray<PermissionOverwriteValue> Overwrites { get; set; } = [];
+
     // Null until set: a text or announcement channel does not send the field before (UR-010); a forum sends 0.
     internal int? DefaultThreadRateLimitPerUser { get; set; }
 
@@ -144,6 +148,7 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
         )
         {
             LastPinTimestamp = LastPinTimestamp,
+            Overwrites = new EquatableArray<PermissionOverwriteValue>(Overwrites),
             WasEverPinned = WasEverPinned,
             Group = Group,
             BotAbsent = BotAbsent,

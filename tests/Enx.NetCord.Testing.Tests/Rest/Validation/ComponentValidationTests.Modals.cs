@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
 /// <summary>
 /// The structure check of the components of a modal (<see cref="ComponentValidation.ReadModalComponents"/>, PAR-INT-05A): which rule refuses
-/// which shape, at which path under <c>data</c> and with which code. Callback 9 does not call the reader yet (PAR-INT-05B).
+/// which shape, at which path under <c>data</c> and with which code. The callback 9 that calls it is covered by <c>Rest/Interactions/ModalComponentValidationTests</c>.
 /// </summary>
 public sealed partial class ComponentValidationTests
 {

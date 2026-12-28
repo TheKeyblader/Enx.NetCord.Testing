@@ -428,25 +428,34 @@ internal sealed partial class FakeDiscordState
             }
         }
 
-        if (input.Mute is not null && Missing(Permissions.MuteUsers) is { } mute)
+        // Muting, deafening and disconnecting are judged in the voice channel the member is in, whose overwrites count (hypothesis), on the
+        // effective value: without VIEW_CHANNEL or CONNECT there, the bot has none of them (permissions.mdx, "Implicit Permissions"). In
+        // the guild for a member who is not in voice, refused afterwards anyway.
+        var current = _voiceStates.TryGetValue((guild.Id, member.UserId), out var state) ? _channels[state.ChannelId] : null;
+
+        if (input.Mute is not null && Missing(Permissions.MuteUsers, current) is { } mute)
         {
             return mute;
         }
 
-        if (input.Deaf is not null && Missing(Permissions.DeafenUsers) is { } deaf)
+        if (input.Deaf is not null && Missing(Permissions.DeafenUsers, current) is { } deaf)
         {
             return deaf;
         }
 
         if (input.ChannelId.IsSet)
         {
-            // Moving takes CONNECT in the channel of arrival too. A channel that is not one of the guild's voice channels is refused later.
+            // A move is judged in the channel of arrival, where it takes CONNECT too; a disconnection where the member is. A channel that is
+            // not one of the guild's voice channels is refused later.
             var destination =
                 input.ChannelId.Value is { } channelId && ResolveVoiceChannelUnderLock(guild.Id, channelId).TryGetValue(out var voice)
                     ? voice
                     : null;
-            var required = destination is null ? Permissions.MoveUsers : Permissions.MoveUsers | Permissions.Connect;
-            if (Missing(required, destination) is { } move)
+            var move =
+                destination is not null ? Missing(Permissions.MoveUsers | Permissions.Connect, destination)
+                : input.ChannelId.Value is null ? Missing(Permissions.MoveUsers, current)
+                : Missing(Permissions.MoveUsers);
+            if (move is not null)
             {
                 return move;
             }

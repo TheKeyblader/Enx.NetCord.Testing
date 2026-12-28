@@ -51,12 +51,14 @@ internal sealed partial class FakeDiscordState
                 + "Invoke it in an age-restricted channel (SeededChannelOptions.Nsfw), or register the command without nsfw.";
         }
 
-        var permissions = EffectivePermissionsUnderLock(guild, channel, member);
-        if ((permissions & AdministratorPermission) != 0)
+        // "Members with the Administrator permission can use all commands"; the owner of the guild holds every permission. The
+        // permission is of the guild: the bit an overwrite of the channel allows makes nobody an administrator.
+        if (IsOwnerOrAdministrator(guild, member))
         {
-            // "Members with the Administrator permission can use all commands"; the owner of the guild holds every permission.
             return null;
         }
+
+        var permissions = EffectivePermissionsUnderLock(guild, channel, member) & ~AdministratorPermission;
 
         if (UninvocableCommandMessageUnderLock(command.Definition.Type, label, channel, guild, member, place) is { } uninvocable)
         {
@@ -204,8 +206,8 @@ internal sealed partial class FakeDiscordState
             reasons.Add($"they do not have {(Permissions)bit}, without which Discord ignores {(ulong.IsPow2(lacked) ? "it" : "them")}");
         }
 
-        // A role only helps for what no role grants; what the roles grant and the channel does not is denied by one of its overwrites. None exists
-        // before M4-REST-05C: M2-11D tests this remedy and names the overwrite.
+        // A role only helps for what no role grants; what the roles grant and the channel does not is denied by one of its overwrites.
+        // M2-11D tests this remedy and names the overwrite.
         var wanted = lacked | (implied ?? 0);
         var granted = RolePermissionsUnderLock(guild, member.RoleIds);
         if ((wanted & ~granted) is not 0 and var missing)

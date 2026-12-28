@@ -7,8 +7,9 @@ using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 namespace Enx.NetCord.Testing.Tests.State;
 
 /// <summary>
-/// The second judgement of the permissions (ADR 0019, § 2): each state operation of the roles, the members and the bans judges again, under
-/// its lock, the permission the pipeline judged at the scope of the route. A REST test cannot see it, the pipeline refusing first.
+/// The second judgement of the permissions (ADR 0019, § 2): each state operation of the roles, the members, the bans and the channels judges
+/// again, under its lock, the permission the pipeline judged at the scope of the route. A REST test cannot see it, the pipeline refusing
+/// first.
 /// </summary>
 public sealed class PermissionRecheckStateTests
 {
@@ -35,6 +36,12 @@ public sealed class PermissionRecheckStateTests
     [InlineData("AddMemberRole")]
     [InlineData("RemoveMemberRole")]
     [InlineData("RemoveGuildMember")]
+    [InlineData("CreateGuildChannel")]
+    [InlineData("UpdateChannel")]
+    [InlineData("DeleteChannel")]
+    [InlineData("UpdateChannelPositions")]
+    [InlineData("SetChannelOverwrite")]
+    [InlineData("DeleteChannelOverwrite")]
     [Parity("50013")]
     public async Task Operation_BotWithoutThePermission_FailsAndWritesNothingWhereTheFixtureIsAdmitted(string operation)
     {
@@ -48,6 +55,9 @@ public sealed class PermissionRecheckStateTests
         r.Guild.Ban(banned);
         r.Guild.VoiceChannel("first").Join(lower);
         var second = r.Guild.VoiceChannel("second").Id;
+        var text = r.Guild.TextChannel("text");
+        text.SetPermissionOverwrite(r.High, deny: Permissions.SendMessages);
+        var channel = text.Id;
         var state = r.Discord.State;
         using var subscription = state.SubscribeGateway();
 
@@ -81,6 +91,12 @@ public sealed class PermissionRecheckStateTests
                 "AddMemberRole" => Refusal(state.AddMemberRole(caller, guild, plain, r.Low)),
                 "RemoveMemberRole" => Refusal(state.RemoveMemberRole(caller, guild, lower, r.Low)),
                 "RemoveGuildMember" => Refusal(state.RemoveGuildMember(caller, guild, lower)),
+                "CreateGuildChannel" => Refusal(state.CreateGuildChannel(caller, new(guild, ChannelKind.GuildText, "new"))),
+                "UpdateChannel" => Refusal(state.UpdateChannel(caller, new(channel, Name: "renamed"))),
+                "DeleteChannel" => Refusal(state.DeleteChannel(caller, channel)),
+                "UpdateChannelPositions" => Refusal(state.UpdateChannelPositions(caller, guild, [new(channel, 3, default)])),
+                "SetChannelOverwrite" => Refusal(state.SetChannelOverwrite(caller, channel, new(r.Low, Kind: null))),
+                "DeleteChannelOverwrite" => Refusal(state.DeleteChannelOverwrite(caller, channel, r.High)),
                 _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Unknown operation."),
             };
         }

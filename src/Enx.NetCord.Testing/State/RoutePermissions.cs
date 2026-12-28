@@ -40,7 +40,7 @@ internal static class RoutePermissions
     /// <summary><c>POST /channels/{channel_id}/typing</c> (the docs cite none: a hypothesis, ADR 0019).</summary>
     public static readonly RequiredPermissions TriggerTyping = RequiredPermissions.All(Permissions.SendMessages);
 
-    /// <summary>Creating, editing, moving and deleting a role, and giving a member a role or taking it away.</summary>
+    /// <summary>Creating, editing, moving and deleting a role, giving a member a role or taking it away, and writing a channel overwrite.</summary>
     public static readonly RequiredPermissions ManageRoles = RequiredPermissions.All(Permissions.ManageRoles);
 
     /// <summary><c>PUT /guilds/{guild_id}/members/{user_id}</c> (the place of the refusal is a hypothesis, ADR 0019).</summary>
@@ -69,6 +69,9 @@ internal static class RoutePermissions
 
     /// <summary><c>POST /guilds/{guild_id}/emojis</c> and <c>/stickers</c>.</summary>
     public static readonly RequiredPermissions CreateExpression = RequiredPermissions.All(Permissions.CreateGuildExpressions);
+
+    /// <summary>Creating, editing and deleting a channel: in the guild for a creation, in the channel otherwise.</summary>
+    public static readonly RequiredPermissions ManageChannels = RequiredPermissions.All(Permissions.ManageChannels);
 
     /// <summary>The webhook routes of the bot: in the channel, or in the guild for the list of a guild.</summary>
     public static readonly RequiredPermissions ManageWebhooks = RequiredPermissions.All(Permissions.ManageWebhooks);

@@ -82,6 +82,32 @@ public sealed class ComputedPermissionsTests
 
     [Fact]
     [Parity("field:app_permissions")]
+    [Parity("field:member")]
+    [Parity("field:resolved")]
+    public async Task ExecuteAsync_ChannelWithOverwrites_RendersWhatTheyLeaveToEachOne()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        // The invoking member keeps what any command needs of them (M2-11C): the overwrites take another permission away.
+        var everyone = Everyone | Permissions.UseApplicationCommands;
+        guild.SetRolePermissions(guild.Id, everyone);
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.ReadMessageHistory);
+        general.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ReadMessageHistory | Permissions.AddReactions);
+        general.SetPermissionOverwrite(bob, allow: Permissions.ManageMessages);
+
+        var slash = await RunAsync(discord.Interactions.SlashCommand("ping", alice, general.Id).WithUser("target", bob));
+
+        var read = everyone & ~Permissions.ReadMessageHistory;
+        Assert.Equal(everyone | Permissions.AddReactions, slash.AppPermissions);
+        Assert.Equal(read, ((GuildInteractionUser)slash.User).Permissions);
+        Assert.Equal(read | Permissions.ManageMessages, ((GuildInteractionUser)slash.Data.ResolvedData!.Users![bob]).Permissions);
+    }
+
+    [Fact]
+    [Parity("field:app_permissions")]
     public async Task ExecuteAsync_BotWithoutPermissions_RendersTheEveryonePermissionsWithNoImplicitRule()
     {
         await using var discord = FakeDiscord.Create();

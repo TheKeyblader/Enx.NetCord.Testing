@@ -50,8 +50,12 @@ internal sealed record CreateGuildChannelInput(
     VoiceSettings? Voice = null,
     ForumSettings? Forum = null,
     int? DefaultAutoArchiveDuration = null,
-    int? DefaultThreadRateLimitPerUser = null
+    int? DefaultThreadRateLimitPerUser = null,
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null
 );
+
+// One permission overwrite as a caller writes it (ADR 0019, § 5): without a kind, a role of the guild is a role and anything else a user.
+internal sealed record PermissionOverwriteInput(ulong TargetId, PermissionOverwriteKind? Kind, ulong Allow = 0, ulong Deny = 0);
 
 internal sealed record CreateDmChannelInput(ulong RecipientId, ulong? Id = null);
 
@@ -98,7 +102,8 @@ internal sealed record UpdateChannelInput(
     int? DefaultSortOrder = null,
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null
+    string? IconHash = null,
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null
 );
 
 internal sealed record CreateRoleInput(

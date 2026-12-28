@@ -203,6 +203,20 @@ public sealed class InstalledApplicationInteractionTests
 
     [Fact]
     [Parity("field:app_permissions")]
+    public async Task Materialize_ChannelOverwriteOfEveryone_IsPartOfTheApplicationPermissions()
+    {
+        // Hypothesis (M4-REST-05C): the overwrite of @everyone counts, that of a role the application's bot does not have does not.
+        await using var f = SeedFixture();
+        f.Lobby.SetPermissionOverwrite(f.Guild.Id, allow: Permissions.AttachFiles, deny: Permissions.EmbedLinks);
+        f.Lobby.SetPermissionOverwrite(f.BotRole, allow: Permissions.MentionEveryone);
+
+        var payload = Materialize(f.Discord, Slash(f, "game", f.Alice, userInstall: false));
+
+        Assert.Equal(Id((ulong)Permissions.AttachFiles), payload.GetProperty("app_permissions").GetString());
+    }
+
+    [Fact]
+    [Parity("field:app_permissions")]
     public async Task Materialize_EveryoneIsAdministrator_GivesTheFourBitsOfAResponse()
     {
         // Hypothesis, to confirm (UR-135).

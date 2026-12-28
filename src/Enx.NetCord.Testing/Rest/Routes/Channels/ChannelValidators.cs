@@ -29,6 +29,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// <param name="DefaultForumLayout">The new default forum layout, or <see langword="null"/> when not sent.</param>
 /// <param name="ChangeIcon">Whether <c>icon</c> was sent (<see langword="null"/> removes it); only a group DM reads it.</param>
 /// <param name="IconHash">The hash of the new icon image when <paramref name="ChangeIcon"/> is set, or <see langword="null"/> to remove it.</param>
+/// <param name="Overwrites">The list that replaces the permission overwrites, or <see langword="null"/> when not sent.</param>
 internal sealed record ChannelPatch(
     ulong ChannelId,
     string? Name = null,
@@ -51,7 +52,8 @@ internal sealed record ChannelPatch(
     int? DefaultSortOrder = null,
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null
+    string? IconHash = null,
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null
 );
 
 /// <summary>
@@ -72,6 +74,11 @@ internal static class ChannelValidators
     internal const int MaxAvailableTags = 20;
     internal const int TagNameMaxLength = 50;
     internal const int EmojiNameMaxLength = 100;
+
+    /// <summary>The most overwrites a request body carries (the spec's <c>maxItems</c>); a channel holds up to 1000.</summary>
+    internal const int MaxBodyOverwrites = 100;
+
+    private static readonly int[] OverwriteTypes = [0, 1];
 
     /// <summary>
     /// The types a guild channel request restricts <c>type</c> to, in the order Discord prints them (UR-004, third run, 7.d, 7.e, 12.g):
@@ -154,7 +161,8 @@ internal static class ChannelValidators
     /// (UR-010). The other bounds that depend on the type of the channel (a bitrate or user limit above the type's maximum, a topic on
     /// a voice channel) are checked by the state. Fields that do not apply
     /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
-    /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05C).</description></item>
+    /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> replaces the list of the channel
+    /// (<see cref="ReadPermissionOverwrites"/>).</description></item>
     /// <item><description><c>Dm</c> (<c>UpdateDMRequestPartial</c>): only <c>name</c> (a nullable string of 0-100) is read, and the state ignores it; every other key is ignored without being validated (UR-064).</description></item>
     /// <item><description><c>GroupDm</c> (<c>UpdateGroupDMRequestPartial</c>): <c>name</c> (a nullable string of 0-100; <c>""</c> clears it) and <c>icon</c> (<c>null</c> or an image data URI; a string that is no image is <c>IMAGE_INVALID</c>, a value that is not a string <c>BASE_TYPE_BAD_TYPE</c>); every other key is ignored without being validated.</description></item>
     /// </list>
@@ -236,6 +244,7 @@ internal static class ChannelValidators
                 sortOrder is not null
                 || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
             var forumLayout = FormValidation.ReadEnumeration(root, "default_forum_layout", ForumLayouts, errors);
+            var overwrites = ReadPermissionOverwrites(root, errors);
 
             // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
             _ = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
@@ -265,7 +274,8 @@ internal static class ChannelValidators
                         threadRateLimit,
                         changeSortOrder,
                         sortOrder,
-                        forumLayout
+                        forumLayout,
+                        Overwrites: overwrites
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);
@@ -292,6 +302,91 @@ internal static class ChannelValidators
 
         var icon = GuildValidators.ReadImage(root, "icon", errors);
         return new ChannelPatch(channelId, name, ChangeIcon: icon.IsSet, IconHash: icon.Value);
+    }
+
+    /// <summary>
+    /// Reads <c>permission_overwrites</c> of a channel creation or update (<c>ChannelPermissionOverwriteRequest</c>): at most
+    /// <see cref="MaxBodyOverwrites"/> objects with <c>id</c> (required), <c>type</c>, <c>allow</c> and <c>deny</c>. Errors are keyed by array
+    /// index (<c>permission_overwrites.0.id</c>).
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The entries, or <see langword="null"/> when the property is absent, <c>null</c> or not an array within bounds.</returns>
+    internal static EquatableArray<PermissionOverwriteInput>? ReadPermissionOverwrites(JsonElement root, FormErrors errors)
+    {
+        const string property = "permission_overwrites";
+        if (
+            !FormValidation.TryReadArray(root, property, errors, out var array)
+            || !FormValidation.CheckMaxCount(array.GetArrayLength(), property, MaxBodyOverwrites, errors)
+        )
+        {
+            return null;
+        }
+
+        var entries = new List<PermissionOverwriteInput>();
+        var index = 0;
+        foreach (var entry in array.EnumerateArray())
+        {
+            var scope = errors.Scope($"{property}.{index.ToString(CultureInfo.InvariantCulture)}");
+            index++;
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                scope.Add(string.Empty, "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
+                continue;
+            }
+
+            ulong target = 0;
+            if (!entry.TryGetProperty("id", out var id) || id.ValueKind == JsonValueKind.Null)
+            {
+                FormValidation.AddRequired(scope, "id");
+            }
+            else
+            {
+                FormValidation.TryReadSnowflake(id, "id", scope, out target);
+            }
+
+            entries.Add(ReadOverwrite(entry, target, scope));
+        }
+
+        return EquatableArray<PermissionOverwriteInput>.From(entries);
+    }
+
+    // The fields one overwrite has in every request that writes it: `type` (the spec makes it optional: the target then says it), `allow`
+    // and `deny` (no bit when absent, channel.mdx).
+    private static PermissionOverwriteInput ReadOverwrite(JsonElement entry, ulong targetId, FormErrors errors)
+    {
+        var type = FormValidation.ReadEnumeration(entry, "type", OverwriteTypes, errors);
+        var allow = FormValidation.ReadPermissionBits(entry, "allow", errors);
+        var deny = FormValidation.ReadPermissionBits(entry, "deny", errors);
+        return new PermissionOverwriteInput(targetId, (PermissionOverwriteKind?)type, allow ?? 0, deny ?? 0);
+    }
+
+    /// <summary>Validates <c>PUT /channels/{channel_id}/permissions/{overwrite_id}</c>: <c>type</c>, <c>allow</c> and <c>deny</c>.</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>A <see cref="PermissionOverwriteInput"/> payload for the target of the path, or <c>50035</c>/<c>50109</c>.</returns>
+    public static RestValidation ValidateSetOverwrite(FakeRestRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
+        {
+            return error;
+        }
+
+        using (document)
+        {
+            var errors = new FormErrors();
+            var overwrite = ReadOverwrite(document.RootElement, request.GetRouteId("overwrite_id"), errors);
+            return errors.IsEmpty ? RestValidation.Valid(overwrite) : DiscordError.InvalidFormBody(errors);
+        }
+    }
+
+    /// <summary>Passes on the target of <c>DELETE /channels/{channel_id}/permissions/{overwrite_id}</c>, parsed with the path.</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The ID of the role or user as payload.</returns>
+    public static RestValidation ValidateOverwriteId(FakeRestRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return RestValidation.Valid(request.GetRouteId("overwrite_id"));
     }
 
     internal static void ValidateTagSetting(JsonElement root, FormErrors errors)

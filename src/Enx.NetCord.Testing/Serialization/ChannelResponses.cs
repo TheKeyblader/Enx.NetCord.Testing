@@ -5,7 +5,7 @@ namespace Enx.NetCord.Testing.Serialization;
 // The spec has one schema for every guild channel (GuildChannelResponse) but the presence of a field depends on the channel family,
 // not on its value (ADR 0013, § 1; ADR 0006, rules 4 and 5). One DTO per family, chosen by the channel kind.
 
-/// <summary>The Discord <c>ChannelPermissionOverwriteResponse</c>; no overwrite is modeled before M4-REST-05C, so the list that carries it is empty.</summary>
+/// <summary>The Discord <c>ChannelPermissionOverwriteResponse</c>, one entry of the <c>permission_overwrites</c> of a guild channel.</summary>
 internal sealed class PermissionOverwriteResponse
 {
     /// <summary>Gets the ID of the role or user the overwrite applies to.</summary>
@@ -73,7 +73,7 @@ internal sealed class TextChannelResponse
     [JsonPropertyName("position")]
     public required int Position { get; init; }
 
-    /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05C), so the list is empty.</summary>
+    /// <summary>Gets the permission overwrites of the channel.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
 
@@ -148,7 +148,7 @@ internal sealed class VoiceChannelResponse
     [JsonPropertyName("position")]
     public required int Position { get; init; }
 
-    /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05C), so the list is empty.</summary>
+    /// <summary>Gets the permission overwrites of the channel.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
 
@@ -196,7 +196,7 @@ internal sealed class CategoryChannelResponse
     [JsonPropertyName("position")]
     public required int Position { get; init; }
 
-    /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05C), so the list is empty.</summary>
+    /// <summary>Gets the permission overwrites of the channel.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
 }
@@ -272,7 +272,7 @@ internal sealed class ForumChannelResponse
     [JsonPropertyName("position")]
     public required int Position { get; init; }
 
-    /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05C), so the list is empty.</summary>
+    /// <summary>Gets the permission overwrites of the channel.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
 

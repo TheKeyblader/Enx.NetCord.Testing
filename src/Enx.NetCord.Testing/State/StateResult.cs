@@ -283,6 +283,12 @@ internal enum StateFailureKind
     /// hypotheses, UR-180).
     /// </summary>
     CannotEditStickers,
+
+    /// <summary>The channel has no permission overwrite for the role or user (ADR 0019, § 5): 404 <c>10009</c> (hypothesis).</summary>
+    UnknownOverwrite,
+
+    /// <summary>The channel already has 1000 permission overwrites: 400 <c>30060</c> (the status is a hypothesis).</summary>
+    MaxChannelOverwrites,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

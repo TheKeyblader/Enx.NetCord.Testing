@@ -184,7 +184,7 @@ internal static class RoleValidators
             FormValidation.CheckLength(name, "name", 1, NameMaxLength, errors);
         }
 
-        var permissions = ReadPermissions(root, errors);
+        var permissions = FormValidation.ReadPermissionBits(root, "permissions", errors);
         var color = FormValidation.ReadOptionalInteger(root, "color", 0, MaxColor, errors);
         var colors = ReadColors(root, errors);
         var hoist = FormValidation.ReadOptionalBoolean(root, "hoist", errors);
@@ -207,31 +207,6 @@ internal static class RoleValidators
             icon,
             emojiPresent ? Change<string>.To(emoji) : default
         );
-    }
-
-    // `permissions`: a stringified bitfield (NetCord, the docs) or an integer (the spec); anything that is not a non-negative 64-bit integer
-    // is NUMBER_TYPE_COERCE "is not int." (observed for "abc", UR-024; a negative, too large or non-text value: same, extrapolated). Absent
-    // and null leave the field.
-    private static ulong? ReadPermissions(JsonElement root, FormErrors errors)
-    {
-        if (!root.TryGetProperty("permissions", out var element) || element.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        var raw = element.ValueKind switch
-        {
-            JsonValueKind.String => element.GetString(),
-            JsonValueKind.Number => element.GetRawText(),
-            _ => null,
-        };
-        if (raw is not null && long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
-        {
-            return (ulong)value;
-        }
-
-        errors.Add("permissions", "NUMBER_TYPE_COERCE", $"Value \"{raw ?? element.GetRawText()}\" is not int.");
-        return null;
     }
 
     // `colors`: the three colors, each 0-16777215. A tertiary color forces the holographic style (permissions.mdx). `null` and absent leave the role.

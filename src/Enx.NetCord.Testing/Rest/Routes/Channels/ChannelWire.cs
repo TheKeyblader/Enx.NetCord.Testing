@@ -38,7 +38,7 @@ internal static class ChannelWire
             RateLimitPerUser = channel.RateLimitPerUser,
             Topic = channel.Topic,
             Position = channel.Position,
-            PermissionOverwrites = [],
+            PermissionOverwrites = ToOverwrites(channel),
             Nsfw = channel.Nsfw,
             DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
             DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser,
@@ -62,7 +62,7 @@ internal static class ChannelWire
             UserLimit = voice.UserLimit,
             RtcRegion = voice.RtcRegion,
             Position = channel.Position,
-            PermissionOverwrites = [],
+            PermissionOverwrites = ToOverwrites(channel),
             Nsfw = channel.Nsfw,
             VideoQualityMode = voice.VideoQualityMode,
         };
@@ -78,7 +78,7 @@ internal static class ChannelWire
             Name = channel.Name ?? string.Empty,
             ParentId = null,
             Position = channel.Position,
-            PermissionOverwrites = [],
+            PermissionOverwrites = ToOverwrites(channel),
         };
 
     public static ForumChannelResponse ToForum(ChannelSnapshot channel)
@@ -96,7 +96,7 @@ internal static class ChannelWire
             RateLimitPerUser = channel.RateLimitPerUser,
             Topic = channel.Topic,
             Position = channel.Position,
-            PermissionOverwrites = [],
+            PermissionOverwrites = ToOverwrites(channel),
             Nsfw = channel.Nsfw,
             DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
             DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser ?? 0,
@@ -106,6 +106,17 @@ internal static class ChannelWire
             DefaultForumLayout = channel.Kind == ChannelKind.GuildForum ? forum.DefaultForumLayout : null,
         };
     }
+
+    private static List<PermissionOverwriteResponse> ToOverwrites(ChannelSnapshot channel) =>
+        [
+            .. channel.Overwrites.Select(overwrite => new PermissionOverwriteResponse
+            {
+                Id = Id(overwrite.TargetId),
+                Type = (int)overwrite.Kind,
+                Allow = Id(overwrite.Allow),
+                Deny = Id(overwrite.Deny),
+            }),
+        ];
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 

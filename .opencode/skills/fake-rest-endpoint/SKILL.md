@@ -277,6 +277,20 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   NetCord : `Permissions.KickUsers`, `BanUsers`, `MuteUsers`, `DeafenUsers`, `MoveUsers`, `ModerateUsers` (pas
   `*Members`).
 
+**Overwrites de salon** (`FakeDiscordState.Overwrites.cs` ; [`state.md`](../../../docs/technical/state.md),
+« Overwrites »)
+
+- Une liste d'overwrites ne se modifie que par l'état : `PublishOverwritesUnderLock` (un salon) ou
+  `SyncedChildrenUnderLock` **avant** l'écriture puis `PublishSyncedChildrenUnderLock`. Une nouvelle opération qui
+  écrit la liste d'une catégorie et oublie ce couple casse la synchronisation.
+- Toute nouvelle écriture d'une entrée par le bot passe par `CheckOverwriteGrantUnderLock` ; une copie (naissance,
+  synchronisation, `lock_permissions`) n'est pas jugée.
+- Une ressource qui peut être la cible d'un overwrite (rôle) les retire dans le commit de sa suppression.
+- Tests : `channel.SetPermissionOverwrite(cible, allow, deny)` sur les poignées de salons (jamais jugé). Pour un
+  refus par salon, partir de `PermissionTestSupport.Plain(…)` et poser l'overwrite sur `@everyone` (`guild.Id`) ou sur
+  `discord.ApplicationId`. NetCord : `PermissionOverwriteProperties(id, type) { Allowed, Denied }`,
+  `PermissionOverwriteType.User` pour un membre, `channel.PermissionOverwrites[id]` en lecture.
+
 **Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,
 `FakeDiscordState.{Emojis,Stickers}.cs`)
 

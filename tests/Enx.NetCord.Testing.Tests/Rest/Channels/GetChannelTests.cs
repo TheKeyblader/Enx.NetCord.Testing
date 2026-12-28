@@ -165,6 +165,8 @@ public sealed class GetChannelTests
     [Parity("GET /channels/{channel_id}")]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("DELETE /channels/{channel_id}")]
+    [Parity("PUT /channels/{channel_id}/permissions/{overwrite_id}")]
+    [Parity("DELETE /channels/{channel_id}/permissions/{overwrite_id}")]
     [Parity("http:401")]
     public async Task ChannelRoutes_WithoutCredentialsOrWithAnUnknownToken_Return401AndChangeNothing()
     {
@@ -183,6 +185,13 @@ public sealed class GetChannelTests
                 () => client.GetChannelAsync(channel.Id, cancellationToken: Ct),
                 () => client.ModifyGuildChannelAsync(channel.Id, o => o.Name = "renamed", cancellationToken: Ct),
                 () => client.DeleteChannelAsync(channel.Id, cancellationToken: Ct),
+                () =>
+                    client.ModifyGuildChannelPermissionsAsync(
+                        channel.Id,
+                        new PermissionOverwriteProperties(guild.Id, PermissionOverwriteType.Role),
+                        cancellationToken: Ct
+                    ),
+                () => client.DeleteGuildChannelPermissionAsync(channel.Id, guild.Id, cancellationToken: Ct),
             };
             foreach (var attempt in attempts)
             {

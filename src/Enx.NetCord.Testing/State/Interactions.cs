@@ -168,8 +168,8 @@ internal sealed record ResolvedMember(MemberSnapshot Member, ulong Permissions);
 /// <param name="Channel">The channel.</param>
 /// <param name="Permissions">The invoking user's permission bits.</param>
 /// <param name="AppPermissions">
-/// The bot user's permission bits, whatever the installations of the interaction (<c>resources/channel.mdx</c>; channel overwrites wait for
-/// M4-REST-05C), or <see langword="null"/> when it is not a member of the guild (<c>change-log.mdx</c>, 2026-07-16) and for a private channel.
+/// The bot user's permission bits, whatever the installations of the interaction (<c>resources/channel.mdx</c>), or <see langword="null"/>
+/// when it is not a member of the guild (<c>change-log.mdx</c>, 2026-07-16) and for a private channel.
 /// </param>
 internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong? AppPermissions);
 

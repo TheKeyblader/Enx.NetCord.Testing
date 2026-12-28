@@ -28,6 +28,20 @@ internal enum ChannelKind
     GuildMedia = 16,
 }
 
+/// <summary>What a permission overwrite applies to (<c>channel.mdx</c>, "Overwrite Object").</summary>
+internal enum PermissionOverwriteKind
+{
+    Role = 0,
+    Member = 1,
+}
+
+/// <summary>The permission overwrite of one role or user in a channel (ADR 0019, § 5).</summary>
+/// <param name="TargetId">The role (the guild ID for <c>@everyone</c>) or the user.</param>
+/// <param name="Kind">What <paramref name="TargetId"/> names.</param>
+/// <param name="Allow">The bits granted; they win over <paramref name="Deny"/>.</param>
+/// <param name="Deny">The bits refused.</param>
+internal sealed record PermissionOverwriteValue(ulong TargetId, PermissionOverwriteKind Kind, ulong Allow, ulong Deny);
+
 /// <summary>The family of a channel kind: it decides which block of fields the channel carries.</summary>
 internal enum ChannelFamily
 {
@@ -243,6 +257,9 @@ internal sealed record ChannelSnapshot(
     /// <see langword="null"/> <c>last_pin_timestamp</c> instead of an absent one (observed, UR-142).
     /// </summary>
     internal bool WasEverPinned { get; init; }
+
+    /// <summary>Gets the permission overwrites of a guild channel, one per target, in the order they were added (ADR 0019, § 5).</summary>
+    internal EquatableArray<PermissionOverwriteValue> Overwrites { get; init; }
 
     /// <summary>Gets the group DM block, present exactly for a <see cref="ChannelKind.GroupDm"/> (ADR 0014, § 1).</summary>
     internal GroupDmSettings? Group { get; init; }

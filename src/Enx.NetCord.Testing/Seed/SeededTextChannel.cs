@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing;
 
@@ -15,6 +16,34 @@ public sealed class SeededTextChannel
 
     /// <summary>Gets the text channel ID.</summary>
     public ulong Id { get; }
+
+    /// <summary>Replaces the permission overwrite of a role or a user in this channel, as an administrator would.</summary>
+    /// <remarks>
+    /// The whole overwrite is replaced: a permission left out of both <paramref name="allow"/> and <paramref name="deny"/> is neutral, and one
+    /// given in both is allowed. No permission nor role hierarchy is checked. The state publishes the same changes as
+    /// <c>PUT /channels/{channel_id}/permissions/{overwrite_id}</c>, which the Gateway sends as <c>CHANNEL_UPDATE</c>, only if the overwrite
+    /// changes; no REST request is recorded and no ID is allocated. The permissions of the members in the channel follow at once. On a
+    /// category, the channels that had the same overwrites as it take the new ones too; a channel is born with a copy of its category's.
+    /// </remarks>
+    /// <param name="targetId">A role of the guild of the channel (the guild ID for <c>@everyone</c>) or a user of this fake, member or not.</param>
+    /// <param name="allow">The permissions granted.</param>
+    /// <param name="deny">The permissions refused.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel no longer exists, <paramref name="targetId"/> is neither a role of its guild nor a user of this fake, or the channel
+    /// already has 1000 overwrites. Nothing is written.
+    /// </exception>
+    public void SetPermissionOverwrite(ulong targetId, Permissions allow = default, Permissions deny = default) =>
+        SeedGuard.SetPermissionOverwrite(_fake, Id, targetId, allow, deny);
+
+    /// <summary>Removes the permission overwrite of a role or a user from this channel.</summary>
+    /// <remarks>
+    /// Like <see cref="SetPermissionOverwrite"/>, with the changes of <c>DELETE /channels/{channel_id}/permissions/{overwrite_id}</c>.
+    /// </remarks>
+    /// <param name="targetId">The role or user of the overwrite.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel no longer exists, or it has no overwrite for <paramref name="targetId"/>.</exception>
+    public void RemovePermissionOverwrite(ulong targetId) => SeedGuard.RemovePermissionOverwrite(_fake, Id, targetId);
 
     /// <summary>Creates a message by the specified user and returns the message ID.</summary>
     /// <remarks>

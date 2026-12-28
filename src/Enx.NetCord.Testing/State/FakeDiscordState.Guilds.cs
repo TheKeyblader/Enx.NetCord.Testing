@@ -282,17 +282,18 @@ internal sealed partial class FakeDiscordState
     /// Applies the batch of <c>PATCH /guilds/{guild_id}/channels</c> (ADR 0013, § 4): the whole batch is checked before the first
     /// write, then applied in the order of the array, in one commit. Checks, in order: at most one entry carries a parent
     /// (<see cref="StateFailureKind.TooManyParentChanges"/>; every such entry counts, whether its value is the current parent,
-    /// <see langword="null"/>, repeated on the same channel or given to an unknown ID), then the parent invariants of § 2 for the
-    /// channel that moves. An entry whose ID is not a channel of this guild is ignored. One <see cref="ChannelUpdated"/> is published
-    /// per channel whose position or parent really differs after the batch, by order of first appearance in the array; a channel
-    /// named twice gets one.
+    /// <see langword="null"/>, repeated on the same channel or given to an unknown ID), then entry by entry the rights of the
+    /// <see cref="StateCaller.Bot"/> caller (ADR 0019, § 2) and the parent invariants of § 2 for the channel that moves. An entry whose ID is
+    /// not a channel of this guild is ignored. <see cref="ChannelPlacement.LockPermissions"/> copies the overwrites of the new category onto
+    /// the channel that moves into it. One <see cref="ChannelUpdated"/> is published per channel whose position, parent or overwrites really
+    /// differ after the batch, by order of first appearance in the array; a channel named twice gets one.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="placements">The entries, in order.</param>
     /// <returns>
-    /// The number of channels whose place changed, <see cref="StateFailureKind.UnknownGuild"/>/<see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.TooManyParentChanges"/>, or a parent refusal
+    /// The number of channels that changed, <see cref="StateFailureKind.UnknownGuild"/>/<see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/>, <see cref="StateFailureKind.TooManyParentChanges"/>, or a parent refusal
     /// (<see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>).
     /// </returns>
@@ -314,12 +315,23 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.TooManyParentChanges, guild.Id);
             }
 
+            // Entry by entry, in the order of the array: the rights on the channel, then its new parent, then the rights there. Everything is
+            // judged on the state before the batch, and before anything is written.
             for (var index = 0; index < entries.Length; index++)
             {
                 var entry = entries[index];
+                if (FindGuildChannel(entry.ChannelId) is not { } channel)
+                {
+                    continue;
+                }
+
+                if (CheckPlacementOfChannelUnderLock(caller, guild, channel, entry) is { } refusal)
+                {
+                    return refusal;
+                }
+
                 if (
-                    FindGuildChannel(entry.ChannelId) is { } channel
-                    && entry.Parent.IsSet
+                    entry.Parent.IsSet
                     && entry.Parent.Value != channel.ParentId
                     && entry.Parent.Value is { } parentId
                     && CheckParent(guild, channel.Kind, parentId) is { } parentFailure
@@ -327,9 +339,14 @@ internal sealed partial class FakeDiscordState
                 {
                     return parentFailure with { Index = index }; // the REST layer reports it at `N.parent_id`
                 }
+
+                if (CheckPlacementDestinationUnderLock(caller, guild, channel, entry) is { } destination)
+                {
+                    return destination;
+                }
             }
 
-            var before = new Dictionary<ulong, (int Position, ulong? ParentId)>();
+            var before = new Dictionary<ulong, (int Position, ulong? ParentId, ImmutableArray<PermissionOverwriteValue> Overwrites)>();
             var order = new List<ulong>();
             foreach (var entry in entries)
             {
@@ -338,7 +355,7 @@ internal sealed partial class FakeDiscordState
                     continue; // observed: an unknown ID is ignored (UR-009)
                 }
 
-                if (before.TryAdd(channel.Id, (channel.Position, channel.ParentId)))
+                if (before.TryAdd(channel.Id, (channel.Position, channel.ParentId, channel.Overwrites)))
                 {
                     order.Add(channel.Id);
                 }
@@ -350,6 +367,12 @@ internal sealed partial class FakeDiscordState
 
                 if (entry.Parent.IsSet)
                 {
+                    // `lock_permissions` copies the list of the category the channel moves into (guild.mdx); nothing judges the copy.
+                    if (entry.LockPermissions && entry.Parent.Value is { } parentId && parentId != channel.ParentId)
+                    {
+                        channel.Overwrites = _channels[parentId].Overwrites;
+                    }
+
                     channel.ParentId = entry.Parent.Value;
                 }
             }
@@ -358,7 +381,11 @@ internal sealed partial class FakeDiscordState
             foreach (var channelId in order)
             {
                 var channel = _channels[channelId];
-                if (before[channelId] != (channel.Position, channel.ParentId))
+                var (oldPosition, oldParentId, oldOverwrites) = before[channelId];
+                if (
+                    (oldPosition, oldParentId) != (channel.Position, channel.ParentId)
+                    || !SameOverwrites(oldOverwrites, channel.Overwrites)
+                )
                 {
                     Publish(new ChannelUpdated(NextChangeNumber(), channel.ToSnapshot()));
                     changed++;
@@ -370,5 +397,65 @@ internal sealed partial class FakeDiscordState
             ChannelEntity? FindGuildChannel(ulong channelId) =>
                 _channels.TryGetValue(channelId, out var channel) && channel.GuildId == guild.Id ? channel : null;
         }
+    }
+
+    // What an entry of the position batch takes of the bot on the channel it names (ADR 0019, § 2; guild.mdx, "Modify Guild Channel
+    // Positions"). A position alone takes MANAGE_CHANNELS in the guild or on the current category, seen or not. A parent takes the channel
+    // seen and MANAGE_CHANNELS on it, else 50001; `lock_permissions` takes MANAGE_ROLES there too.
+    private StateFailure? CheckPlacementOfChannelUnderLock(
+        StateCaller caller,
+        GuildEntity guild,
+        ChannelEntity channel,
+        ChannelPlacement entry
+    )
+    {
+        if (caller == StateCaller.Fixture)
+        {
+            return null;
+        }
+
+        if (!entry.Parent.IsSet)
+        {
+            return
+                CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageChannels) is { } missing
+                && (
+                    channel.ParentId is not { } parentId
+                    || CheckPermissionsUnderLock(caller, guild, _channels[parentId], RoutePermissions.ManageChannels) is not null
+                )
+                ? missing with
+                {
+                    ResourceId = channel.Id,
+                }
+                : null;
+        }
+
+        if (
+            !IsViewedUnderLock(guild, channel, BotMemberUnderLock(guild))
+            || CheckPermissionsUnderLock(caller, guild, channel, RoutePermissions.ManageChannels) is not null
+        )
+        {
+            return new StateFailure(StateFailureKind.MissingAccess, channel.Id);
+        }
+
+        return entry.LockPermissions ? CheckPermissionsUnderLock(caller, guild, channel, RoutePermissions.ManageRoles) : null;
+    }
+
+    // A parent also takes MANAGE_CHANNELS where the channel goes: the category, or the guild for a channel that leaves its category.
+    private StateFailure? CheckPlacementDestinationUnderLock(
+        StateCaller caller,
+        GuildEntity guild,
+        ChannelEntity channel,
+        ChannelPlacement entry
+    )
+    {
+        if (!entry.Parent.IsSet)
+        {
+            return null;
+        }
+
+        var destination = entry.Parent.Value is { } parentId ? _channels.GetValueOrDefault(parentId) : null;
+        return CheckPermissionsUnderLock(caller, guild, destination, RoutePermissions.ManageChannels) is null
+            ? null
+            : new StateFailure(StateFailureKind.MissingAccess, destination?.Id ?? channel.Id);
     }
 }

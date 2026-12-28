@@ -4,7 +4,7 @@ namespace Enx.NetCord.Testing.State;
 
 // The single place where the state computes permissions (ADR 0019, § 1; ADR 0007, § 2): every value the fake shows and every refusal it
 // makes reads these functions. Two readings: the computed value is the one shown, the effective value (with the implicit permissions) is
-// the one applied. Channel overwrites join ChannelPermissionsUnderLock with M4-REST-05C.
+// the one applied. The overwrites of a channel are read by ChannelPermissionsUnderLock; they are written in FakeDiscordState.Overwrites.cs.
 internal sealed partial class FakeDiscordState
 {
     /// <summary>Every permission Discord defines (bits 0 to 52, bit 47 unused): what an owner or an administrator holds.</summary>
@@ -67,7 +67,9 @@ internal sealed partial class FakeDiscordState
 
         var user = ChannelPermissionsUnderLock(guild, channel, member);
         var bot = BotChannelPermissionsUnderLock(guild, channel);
-        var app = owners.GuildInstall is null ? user & ResponsePermissions : bot ?? InstalledApplicationPermissionsUnderLock(guild);
+        var app = owners.GuildInstall is null
+            ? user & ResponsePermissions
+            : bot ?? InstalledApplicationPermissionsUnderLock(guild, channel);
         return (user, app, bot);
     }
 
@@ -81,14 +83,15 @@ internal sealed partial class FakeDiscordState
             : null;
 
     /// <summary>
-    /// Computes the permissions of an application installed in a guild without its bot user: those of <c>@everyone</c> (every one for an
-    /// administrator), limited to what a response uses (<c>change-log.mdx</c>, 2022-06-29; ADR 0004, amendment 04L, § 3). The owner of the guild
-    /// plays no part. Call only under the lock.
+    /// Computes the permissions of an application installed in a guild without its bot user: those of <c>@everyone</c> in the channel (every
+    /// one for an administrator, otherwise the role then its overwrite), limited to what a response uses (<c>change-log.mdx</c>, 2022-06-29;
+    /// ADR 0004, amendment 04L, § 3; ADR 0019, § 5). The owner of the guild plays no part. Call only under the lock.
     /// </summary>
-    private ulong InstalledApplicationPermissionsUnderLock(GuildEntity guild)
+    private ulong InstalledApplicationPermissionsUnderLock(GuildEntity guild, ChannelEntity channel)
     {
         var everyone = _roles[guild.Id].Permissions;
-        return ((everyone & AdministratorPermission) != 0 ? AllPermissions : everyone) & ResponsePermissions;
+        var bits = (everyone & AdministratorPermission) != 0 ? AllPermissions : ApplyEveryoneOverwrite(everyone, guild, channel);
+        return bits & ResponsePermissions;
     }
 
     /// <summary>
@@ -103,20 +106,76 @@ internal sealed partial class FakeDiscordState
         }
 
         var bits = RolePermissionsUnderLock(guild, member.RoleIds);
-        if ((bits & AdministratorPermission) != 0)
+        return (bits & AdministratorPermission) != 0 ? AllPermissions : CutByTimeout(member, bits);
+    }
+
+    /// <summary>
+    /// The computed permissions of a member in a channel of the guild (<c>permissions.mdx</c>, "Permission Overwrites"): every permission
+    /// for the stored owner or an administrator; otherwise the permissions of the roles, then the overwrites of the channel (that of
+    /// <c>@everyone</c>, the union of those of the member's roles, that of the member, each denying before allowing), cut to what a timeout
+    /// leaves. The list of the category is never read (ADR 0019, § 5). Call only under the lock.
+    /// </summary>
+    private ulong ChannelPermissionsUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member)
+    {
+        var bits = RolePermissionsUnderLock(guild, member.RoleIds);
+        if (guild.OwnerId == member.UserId || (bits & AdministratorPermission) != 0)
         {
             return AllPermissions;
         }
 
-        return member.CommunicationDisabledUntil is { } until && until > ReadClock() ? bits & TimedOutPermissions : bits;
+        ulong roleAllow = 0;
+        ulong roleDeny = 0;
+        PermissionOverwriteValue? own = null;
+        foreach (var overwrite in channel.Overwrites)
+        {
+            if (!AppliesTo(overwrite, guild, member))
+            {
+                continue;
+            }
+
+            if (overwrite.Kind == PermissionOverwriteKind.Member)
+            {
+                own = overwrite;
+            }
+            else if (overwrite.TargetId != guild.Id)
+            {
+                roleAllow |= overwrite.Allow;
+                roleDeny |= overwrite.Deny;
+            }
+        }
+
+        bits = ApplyEveryoneOverwrite(bits, guild, channel);
+        bits = (bits & ~roleDeny) | roleAllow;
+        if (own is { } mine)
+        {
+            bits = (bits & ~mine.Deny) | mine.Allow;
+        }
+
+        return CutByTimeout(member, bits);
     }
 
-    /// <summary>
-    /// The computed permissions of a member in a channel of the guild, as interactions show them: with no overwrite yet (M4-REST-05C), those
-    /// of the guild. Call only under the lock.
-    /// </summary>
-    private ulong ChannelPermissionsUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
-        GuildPermissionsUnderLock(guild, member);
+    // Whether an overwrite is one of those a member is under: that of @everyone, of one of their roles, or their own.
+    private static bool AppliesTo(PermissionOverwriteValue overwrite, GuildEntity guild, MemberEntity member) =>
+        overwrite.Kind == PermissionOverwriteKind.Member
+            ? overwrite.TargetId == member.UserId
+            : overwrite.TargetId == guild.Id || member.RoleIds.Contains(overwrite.TargetId);
+
+    // The overwrite of @everyone, the first one Discord applies: its refusals, then its grants.
+    private static ulong ApplyEveryoneOverwrite(ulong bits, GuildEntity guild, ChannelEntity channel)
+    {
+        foreach (var overwrite in channel.Overwrites)
+        {
+            if (overwrite.TargetId == guild.Id && overwrite.Kind == PermissionOverwriteKind.Role)
+            {
+                return (bits & ~overwrite.Deny) | overwrite.Allow;
+            }
+        }
+
+        return bits;
+    }
+
+    private ulong CutByTimeout(MemberEntity member, ulong bits) =>
+        member.CommunicationDisabledUntil is { } until && until > ReadClock() ? bits & TimedOutPermissions : bits;
 
     /// <summary>
     /// The permissions applied to a member: the computed ones of the channel (of the guild when <paramref name="channel"/> is
@@ -236,9 +295,10 @@ internal sealed partial class FakeDiscordState
             : new StateFailure(StateFailureKind.MissingPermissions, member.UserId);
 
     /// <summary>
-    /// The one "grant only what you have" rule (ADR 0019, § 4): the bits an operation of the <see cref="StateCaller.Bot"/> caller adds to a
-    /// role, or allows and denies in an overwrite, are bits of <paramref name="held"/>. The operation chooses that base: the permissions of
-    /// the bot in the guild for a role, those in the channel or its category for an overwrite. A base with <c>ADMINISTRATOR</c> grants any bit.
+    /// The one "grant only what you have" rule (ADR 0019, § 4 and § 5): the bits an operation of the <see cref="StateCaller.Bot"/> caller
+    /// adds to a role, or allows and denies in an overwrite, are bits of <paramref name="held"/>. The operation chooses that base: the
+    /// permissions of the bot in the guild for a role; those in the guild or in the parent category, never in the channel itself, for an
+    /// overwrite. A base with <c>ADMINISTRATOR</c> grants any bit.
     /// </summary>
     private static StateFailure? CheckGrantedBits(StateCaller caller, ulong granted, ulong held, ulong resourceId) =>
         caller == StateCaller.Fixture || (held & AdministratorPermission) != 0 || (granted & ~held) == 0

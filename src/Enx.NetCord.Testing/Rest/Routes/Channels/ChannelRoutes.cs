@@ -4,11 +4,14 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 
-/// <summary>The handlers of the <c>/channels/{channel_id}</c> resource: read, modify and delete or close a channel.</summary>
+/// <summary>
+/// The handlers of the <c>/channels/{channel_id}</c> resource: read, modify and delete or close a channel, and write or remove one of its
+/// permission overwrites.
+/// </summary>
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B):
-/// an unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>. The <c>MANAGE_CHANNELS</c>
-/// permission is not required yet (M4-REST-05C).
+/// an unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>. Modifying and deleting take
+/// <c>MANAGE_CHANNELS</c> in the channel, the overwrite routes <c>MANAGE_ROLES</c> (ADR 0019); a private channel has no permission.
 /// </remarks>
 internal static class ChannelRoutes
 {
@@ -21,9 +24,40 @@ internal static class ChannelRoutes
             ChannelValidators.ValidateChannelId,
             scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
-        RouteBinding.Of("PATCH /channels/{channel_id}", ModifyChannel, ChannelValidators.ValidateChannelPatch, scope: RouteScope.Channel()),
-        RouteBinding.Of("DELETE /channels/{channel_id}", DeleteChannel, ChannelValidators.ValidateChannelId, scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "PATCH /channels/{channel_id}",
+            ModifyChannel,
+            ChannelValidators.ValidateChannelPatch,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels)
+        ),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}",
+            DeleteChannel,
+            ChannelValidators.ValidateChannelId,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels)
+        ),
+        RouteBinding.Of(
+            "PUT /channels/{channel_id}/permissions/{overwrite_id}",
+            SetOverwrite,
+            ChannelValidators.ValidateSetOverwrite,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageRoles)
+        ),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/permissions/{overwrite_id}",
+            DeleteOverwrite,
+            ChannelValidators.ValidateOverwriteId,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageRoles)
+        ),
     ];
+
+    private static RestResult SetOverwrite(FakeRestRequest request) =>
+        NoContent(request.State.SetChannelOverwrite(StateCaller.Bot, request.Scope.Id, request.GetPayload<PermissionOverwriteInput>()));
+
+    private static RestResult DeleteOverwrite(FakeRestRequest request) =>
+        NoContent(request.State.DeleteChannelOverwrite(StateCaller.Bot, request.Scope.Id, request.GetPayload<ulong>()));
+
+    private static RestResult NoContent(StateResult<bool> result) =>
+        result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
 
     private static RestResult GetChannel(FakeRestRequest request)
     {
@@ -62,7 +96,8 @@ internal static class ChannelRoutes
                 patch.DefaultSortOrder,
                 patch.DefaultForumLayout,
                 patch.ChangeIcon,
-                patch.IconHash
+                patch.IconHash,
+                patch.Overwrites
             )
         );
         return updated.TryGetValue(out var result) ? Render(request, result) : DiscordError.FromStateFailure(updated.Failure);
