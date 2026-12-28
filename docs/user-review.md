@@ -761,7 +761,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `safety_signals.communication_disabled_until.range.gte` sur un membre en timeout ; les trois autres signaux.
   5. Lire la réponse brute ; noter `join_source_type` du bot et d'un humain.
   6. Envoyer des corps invalides (horodatage chaîne, `and_query: []`, curseur sans `user_id`).
-- **Résultat attendu** : celui des hypothèses 1 à 6.
+  7. (ajout M4-REST-05B) `{"limit":2}` avec un bot sans aucune permission. Le fake n'en exige pas, aucune source n'en documentant.
+- **Résultat attendu** : celui des hypothèses 1 à 6 ; 7 ⇒ 200.
 - **Si différent** : corriger `State/MemberSearch.cs`, `FakeDiscordState.Members.cs`,
   `MemberSearchValidators.cs`, `MemberWire.cs`, `rest.md`, `errors.md` et les tests.
 - **Réponse** : _(à remplir)_
@@ -2586,6 +2587,24 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Sans `VIEW_CHANNEL` sur le salon d'un webhook créé par le bot : `GET`, puis `PATCH /webhooks/{webhook_id}`.
 - **Résultat attendu (fake)** : 1 ⇒ 403 `50013` ; 2 et 3 ⇒ 403 `50013`, puis 204 ; 4 ⇒ 403 `50013` ; 5 ⇒ 400 `10014`, puis 204 ; 6 ⇒ 403 `50013`, avant `50024` ; 7 ⇒ à relever (le changelog du 2022 exige `VIEW_CHANNEL` : 403 attendu de Discord).
 - **Si différent** : `FakeDiscordState.Reactions.cs`, `FakeDiscordState.Webhooks.cs` et leurs tests.
+- **Réponse** : _(à remplir)_
+
+### UR-201 — Permissions sur les membres : champs du `PATCH`, hiérarchie, bans (`test-manuel`, complète UR-192)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-05B (`c248b6b`) ; ADR 0019 § 4 (H4, H13)
+- **Concerne** : `PATCH /guilds/{guild_id}/members/{user_id}`, `PUT`/`DELETE …/members/{user_id}/roles/{role_id}`, `PUT …/bans/{user_id}`, `POST …/bulk-ban`, `PATCH …/roles` ; `50013` ; `MemberPermissionTests`, `BanPermissionTests`, `RolePermissionTests`
+- **Hypothèse** : un champ envoyé sans changement exige sa permission ; le bot ne peut agir que sur un membre dont le plus haut rôle est sous le sien, administrateur ou non ; il ne se renomme pas par son propre ID ; à position égale, le rôle au plus petit ID est le plus haut.
+- **Procédure** : bot sans `ADMINISTRATOR`, avec les permissions voulues sauf celle qui est testée ; `$Haut` = membre qui porte un rôle au-dessus du bot. Pour 7, n'employer qu'un compte de test, car le ban réussirait si l'hypothèse est fausse.
+  1. Renvoyer le pseudo actuel d'un membre, sans `MANAGE_NICKNAMES`.
+  2. Membre en vocal : `{"channel_id":null}` sans `MOVE_MEMBERS` ; puis un déplacement avec `MOVE_MEMBERS`, vers un salon où le bot n'a pas `CONNECT`.
+  3. Changer le pseudo de `$Haut`, puis lever son timeout.
+  4. `PATCH …/members/{ID du bot}` `{"nick":"x"}`.
+  5. Donner, puis retirer à un membre un rôle au-dessus du bot ; donner un tel rôle à un membre qui l'a déjà.
+  6. `PATCH …/roles` `[{"id":"<rôle au-dessus>"}]`, sans `position`.
+  7. Bannir `$Haut`, puis `bulk-ban` de `$Haut` avec un compte ordinaire.
+- **Résultat attendu (fake)** : 403 `50013` partout, sauf 6 ⇒ 400 `50013`.
+- **Si différent** : `CheckMemberUpdateUnderLock`, `UpdateRolePositions`, `FakeDiscordState.Bans.cs` et leurs tests.
 - **Réponse** : _(à remplir)_
 
 ## Traités
