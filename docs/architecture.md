@@ -77,7 +77,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   de l'application, `guild.Emoji` et `Seed.ApplicationEmoji` ; livré par M4-REST-04 : stickers d'une guilde,
   `guild.Sticker`),
   [ADR 0018](adr/0018-guild-features.md) (proposée, livré par M4-REST-10 : `features` d'une guilde, données par
-  `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces).
+  `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces),
+  [ADR 0019](adr/0019-permissions.md) § 3 et § 6 (proposée, à implémenter par M4-REST-05A et 05C : rôle géré du bot,
+  administrateur par défaut, `Seed.Guild(…, botPermissions:)` ; overwrites d'un salon par `SetPermissionOverwrite`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -120,7 +122,10 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   à implémenter, PAR-ERR-03D) ; visibilité
   des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (accepté, livré par M2-13F : les commandes
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
-  (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées).
+  (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées) ; permissions :
+  [ADR 0019](adr/0019-permissions.md) (proposée, à implémenter par M4-REST-05A à 05E : un calcul unique dans l'état,
+  overwrites de salon compris, appliqué au seul appelant `Bot` ; permission déclarée par la liaison et jugée avec la
+  portée, hiérarchie des rôles dans l'opération d'état ; l'obfuscation Gateway des salons non vus est le lot 05E).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
