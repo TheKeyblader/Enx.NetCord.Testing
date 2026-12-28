@@ -12,7 +12,29 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
 {
     private readonly object _lock = new();
     private readonly List<TimeSpan> _armed = new();
+    private readonly List<ObservedTimer> _live = new();
     private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _activity;
+
+    /// <summary>
+    /// Changes each time the tool uses the clock: it reads it (every journal entry does), or a timer is created, changed, fired or
+    /// disposed. As long as it changes, the tool works.
+    /// </summary>
+    public int Activity => Volatile.Read(ref _activity);
+
+    /// <summary>How far the next timer to fire is, or <see langword="null"/> when none is armed. Reading it is no activity.</summary>
+    public TimeSpan? UntilNextTimer
+    {
+        get
+        {
+            // Never under the lock: reading a FakeTimeProvider fires the timers that are due, so it may run the code of the tool.
+            var now = base.GetUtcNow();
+            lock (_lock)
+            {
+                return _live.Min(t => t.Due) - now;
+            }
+        }
+    }
 
     /// <summary>Called on the thread that creates a timer, before <see cref="CreateTimer"/> returns to it.</summary>
     public Action<TimeSpan>? OnArm { get; set; }
@@ -23,8 +45,15 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
     /// </summary>
     public Action? OnTimestamp { get; set; }
 
+    public override DateTimeOffset GetUtcNow()
+    {
+        Interlocked.Increment(ref _activity);
+        return base.GetUtcNow();
+    }
+
     public override long GetTimestamp()
     {
+        Interlocked.Increment(ref _activity);
         OnTimestamp?.Invoke();
         return base.GetTimestamp();
     }
@@ -32,7 +61,18 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         OnArm?.Invoke(dueTime);
-        var timer = base.CreateTimer(callback, state, dueTime, period);
+        var timer = new ObservedTimer(this);
+        timer.Schedule(dueTime, period);
+        timer.Inner = base.CreateTimer(
+            fired =>
+            {
+                timer.Fired();
+                callback(fired);
+            },
+            state,
+            dueTime,
+            period
+        );
         lock (_lock)
         {
             _armed.Add(dueTime);
@@ -88,6 +128,67 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
             return _armed.Count == 0 ? "none" : string.Join(", ", _armed);
         }
     }
+
+    private sealed class ObservedTimer(ObservedTimeProvider clock) : ITimer
+    {
+        private TimeSpan _period;
+
+        public DateTimeOffset? Due { get; private set; }
+
+        public ITimer? Inner { get; set; }
+
+        public void Schedule(TimeSpan dueTime, TimeSpan period)
+        {
+            var now = clock.UtcNowUnobserved();
+            lock (clock._lock)
+            {
+                _period = period;
+                Set(now, dueTime);
+            }
+        }
+
+        public void Fired()
+        {
+            var now = clock.UtcNowUnobserved();
+            lock (clock._lock)
+            {
+                Set(now, _period > TimeSpan.Zero ? _period : Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        // Not atomic: a timer that fires between the two lines is armed again without a due time here. The tool never re-arms a timer.
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Schedule(dueTime, period);
+            return Inner!.Change(dueTime, period);
+        }
+
+        public void Dispose()
+        {
+            Schedule(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            Inner?.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+
+        private void Set(DateTimeOffset now, TimeSpan dueTime)
+        {
+            clock._live.Remove(this);
+            Due = dueTime == Timeout.InfiniteTimeSpan ? null : now + dueTime;
+            if (Due is not null)
+            {
+                clock._live.Add(this);
+            }
+
+            Interlocked.Increment(ref clock._activity);
+        }
+    }
+
+    private DateTimeOffset UtcNowUnobserved() => base.GetUtcNow();
 }
 
 /// <summary>
@@ -394,27 +495,69 @@ internal sealed class ScriptedWorld
 }
 
 /// <summary>
-/// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <see cref="DelayClock"/>, it is for
-/// a tool that reads on other threads, where timers that never end the run (heartbeats, timeouts of a wait for a frame) do not say when the
-/// tool waits: it leaves those threads a real millisecond between two advances, and, given the <see cref="ScriptedWorld"/>
-/// of the test, it does not advance at all while a message of a scripted server is still to be handled, however late the thread that
-/// reads it, so that no virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
+/// Lets virtual time run while a task that waits on an <see cref="ObservedTimeProvider"/> completes. Unlike <see cref="DelayClock"/>, it is
+/// for a tool that reads on other threads, where timers that never end the run (heartbeats, timeouts of a wait for a frame) do not say when
+/// the tool waits. It goes by small steps, with a real pause between two, while the tool uses the clock, and straight to the next timer
+/// once the tool left the clock alone for <see cref="Quiet"/> of real time and <see cref="QuietTurns"/> turns: steps alone cost a tick of
+/// the system timer each, about 15.6 ms on Windows, so that seven virtual minutes outlasted the guard (MP-TEST-12). Given the
+/// <see cref="ScriptedWorld"/> of the test, it does not advance at all while a message of a scripted server is still to be handled,
+/// however late the thread that reads it, so that no virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
 /// </summary>
 internal static class VirtualTimeTask
 {
     /// <summary>A real guard: past it the test fails and says what is stuck, instead of blocking the test host (MP-TEST-03).</summary>
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(25);
 
-    public static async Task<T> CompleteRealAsync<T>(this FakeTimeProvider time, Task<T> task, ScriptedWorld? world = null)
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The real time without any use of the clock after which the tool is taken to wait.</summary>
+    internal static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>
+    /// The turns in a row that must see no use of the clock, besides <see cref="Quiet"/>: when the whole process was held, the time passed
+    /// but the tool could not run. Each turn goes through the thread pool, as the continuations of the tool do.
+    /// </summary>
+    private const int QuietTurns = 5;
+
+    public static async Task<T> CompleteRealAsync<T>(this ObservedTimeProvider time, Task<T> task, ScriptedWorld? world = null)
     {
         var started = Stopwatch.GetTimestamp();
+        var quietSince = started;
+        var quietTurns = 0;
+        var activity = time.Activity;
         var advanced = TimeSpan.Zero;
         while (!task.IsCompleted)
         {
-            if (world?.Settled != false)
+            // Read before the activity: a thread held between the two must not take that time for a silence of the tool.
+            var now = Stopwatch.GetTimestamp();
+            var settled = world?.Settled != false;
+            var seen = time.Activity;
+            if (!settled || seen != activity)
             {
-                time.Advance(TimeSpan.FromMilliseconds(250));
-                advanced += TimeSpan.FromMilliseconds(250);
+                activity = seen;
+                quietSince = Stopwatch.GetTimestamp();
+                quietTurns = 0;
+            }
+            else
+            {
+                quietTurns++;
+            }
+
+            if (settled)
+            {
+                var step = Step;
+                if (
+                    quietTurns >= QuietTurns
+                    && Stopwatch.GetElapsedTime(quietSince, now) >= Quiet
+                    && time.UntilNextTimer is { } left
+                    && left > step
+                )
+                {
+                    step = left;
+                }
+
+                time.Advance(step);
+                advanced += step;
             }
 
             if (Stopwatch.GetElapsedTime(started) > Guard)

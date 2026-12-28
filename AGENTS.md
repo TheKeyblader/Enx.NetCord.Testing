@@ -59,8 +59,9 @@ lieu d'interrompre l'utilisateur. Ce qui mérite son regard est **consigné dans
 
 ## Stack
 
-- .NET **10** (`net10.0`), C# `latest`, `Nullable` + `ImplicitUsings` activés,
-  `TreatWarningsAsErrors` sur les projets `src/`.
+- Cible .NET **10** (`net10.0`), compilée par le SDK **11** (`global.json`), C# `latest`,
+  `Nullable` + `ImplicitUsings` activés, `EnforceCodeStyleInBuild` et `TreatWarningsAsErrors` sur
+  tous les projets.
 - Dépendances runtime autorisées : `NetCord`, `NetCord.Services`, `NetCord.Hosting*`,
   `Microsoft.Extensions.*`. Rien d'autre sans ADR, `tools/` compris (l'outil de sonde :
   `NetCord` et trois paquets `Microsoft.Extensions.Configuration*`, ADR 0015 § 1).
@@ -102,13 +103,11 @@ docs/
 
 ```bash
 dotnet tool restore                          # une fois par clone ou worktree : installe CSharpier
-dotnet build -c Release                      # doit passer sans warning
+dotnet build -c Release                      # compile et contrôle le style et les analyseurs (warning = erreur)
 dotnet test                                  # toute la solution
 dotnet test --filter "FullyQualifiedName~Rest"   # un domaine
 dotnet tool run csharpier format .           # met en page (à lancer avant de commiter)
-dotnet tool run csharpier check .            # contrôle de format 1/3 : mise en page
-dotnet format style --verify-no-changes      # contrôle de format 2/3 : règles de style
-dotnet format analyzers --verify-no-changes  # contrôle de format 3/3 : analyseurs
+dotnet tool run csharpier check .            # contrôle de format : mise en page
 dotnet pack -c Release                       # vérifie le packaging (ne jamais push)
 ```
 
@@ -116,7 +115,10 @@ dotnet pack -c Release                       # vérifie le packaging (ne jamais 
   ne retouche pas sa sortie à la main. Version dans `dotnet-tools.json`, largeur (140) dans
   `.editorconfig` (`max_line_length`). Il ignore de lui-même `*.g.cs`, `obj/` et ce que `.gitignore`
   exclut.
-- Ne lance plus `dotnet format` sans sous-commande : ses règles d'espaces contredisent CSharpier.
+- **Ne lance pas `dotnet format style` ni `dotnet format analyzers` pour contrôler** : le build signale
+  déjà les mêmes règles (`EnforceCodeStyleInBuild`), et ces deux commandes coûtent plus d'une minute.
+  La CI les garde comme filet. Jamais `dotnet format` sans sous-commande : ses règles d'espaces
+  contredisent CSharpier.
 - `dotnet csharpier …` est équivalent, mais la liste blanche du shell (`opencode.jsonc`) ne connaît
   que la forme `dotnet tool …`.
 - `git blame` sans le commit de reformatage : `git config blame.ignoreRevsFile .git-blame-ignore-revs`
@@ -231,7 +233,7 @@ Règles de coordination :
    le worktree. Voir « Worktrees » ci-dessous.
 4. Chaque sous-agent termine par un **rapport** : fichiers touchés, lignes de parité modifiées,
    fichier `docs/technical/` mis à jour,
-   commandes lancées + résultat (`dotnet build`, `dotnet test` et les trois contrôles de format de
+   commandes lancées + résultat (`dotnet build`, `dotnet test` et `csharpier check`, cf.
    « Commandes »), décisions prises,
    skill mise à jour, tâches à créer, **points utilisateur** (décisions à revoir, tests
    manuels à faire ; « aucun » sinon).

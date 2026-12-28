@@ -147,7 +147,7 @@ principal (`main`) : tu y tiens la roadmap et tu y fusionnes.
    tests si le lot contient du code) pour un lot qui modifie un front matter `permissions:`, la
    liste blanche shell (`opencode.jsonc`) ou les règles de sûreté de la sonde (ADR 0015 § 7 et
    § 9, `discord-prober.md`, skill `discord-probe`). Un verdict `BLOCKED` (build/tests/format non exécutés) n'est pas
-   une approbation : lance toi-même `dotnet build -c Release`, `dotnet test` et les trois contrôles
+   une approbation : lance toi-même `dotnet build -c Release`, `dotnet test` et le contrôle
    de format (AGENTS.md, « Commandes ») dans le worktree, colle le résultat au reviewer et
    redemande un verdict.
 4. **Fusionner** après `APPROVE`, depuis le checkout principal, puis relance build/tests/format

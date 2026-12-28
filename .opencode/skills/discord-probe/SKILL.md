@@ -676,7 +676,8 @@ jq 'select(.kind=="run.end") | .identify'
   avancer : attends que le serveur simulé soit bloqué, puis `time.Advance`. Aucun garde-fou ne compte des tours :
   c'est une durée réelle (`Stopwatch`). Avec un socket scripté,
   `VirtualTimeTask.CompleteRealAsync(tâche, transports.World)` (ce que fait `GatewayFixture.RunAsync`) : l'horloge
-  n'avance que quand l'outil a traité tout ce que le serveur a dit. Le serveur scripté répond **dans l'envoi**
+  n'avance que quand l'outil a traité tout ce que le serveur a dit, et saute à la prochaine échéance après 50 ms
+  réelles et cinq tours sans usage de l'horloge (MP-TEST-12) : une longue attente virtuelle ne coûte presque rien. Le serveur scripté répond **dans l'envoi**
   du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
   le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.
   Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
@@ -733,12 +734,10 @@ bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 ```bash
 dotnet tool restore                                        # une fois par worktree : installe CSharpier
 dotnet tool run csharpier format tools/Enx.NetCord.Testing.Probe tests/Enx.NetCord.Testing.Probe.Tests   # + .slnx et Directory.Packages.props s'ils ont changé
-dotnet build -c Release                                    # sans warning, toute la solution
+dotnet build -c Release                                    # toute la solution, style et analyseurs compris
 dotnet test tests/Enx.NetCord.Testing.Probe.Tests          # hors ligne, aucun transport réel
 dotnet test --filter "FullyQualifiedName~Architecture"     # le test de la fabrique unique
 dotnet tool run csharpier check .
-dotnet format style --verify-no-changes
-dotnet format analyzers --verify-no-changes
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- list
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-004 [--steps 1,3]
 dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>   # régénère le .md à côté
