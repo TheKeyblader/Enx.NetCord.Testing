@@ -1163,7 +1163,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   d'une guilde sans sticker ⇒ 200 `[]` ; sticker inexistant, par `GET /stickers/{id}` comme par
   `GET /guilds/$G1/stickers/{id}` ⇒ 404 `10060` « Unknown sticker » (« s » minuscule). Les créations,
   les limites et le sticker d'une guilde sans le bot restent à observer : `probe run UR-080` (plan
-  `46cac08d`, livré par MP-01M). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
+  `2ddc781d` après MP-ALIGN-06, qui ajoute 4.h, 4.i et 7). Avant : un sticker au plus dans `$G1`, permissions Create Expressions et
   Manage Expressions pour le bot ; `Stickers:G2Sticker` (sticker d'une guilde sans le bot) pour l'étape 6.
 
 ### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
