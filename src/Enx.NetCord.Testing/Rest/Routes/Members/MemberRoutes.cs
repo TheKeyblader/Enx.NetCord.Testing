@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Members;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). In a
 /// guild the bot is not a member of, reading, updating, adding and searching members and giving a role answer <c>10004</c> (observed,
 /// UR-001, UR-019); the other operations, not observed, answer <c>50001</c>. The permissions (<c>KICK_MEMBERS</c>,
-/// <c>MANAGE_ROLES</c>, <c>MANAGE_NICKNAMES</c>, <c>MODERATE_MEMBERS</c>…) and the role hierarchy are not computed yet (M4-REST-05).
+/// <c>MANAGE_ROLES</c>, <c>MANAGE_NICKNAMES</c>, <c>MODERATE_MEMBERS</c>…) and the role hierarchy are not required yet (M4-REST-05B); only
+/// the bot's managed role is protected (403 <c>50013</c>).
 /// </remarks>
 internal static class MemberRoutes
 {
@@ -18,14 +19,26 @@ internal static class MemberRoutes
 
     private static RouteScope Denied => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
 
+    // Reading members requires no permission.
+    private static RouteScope HiddenRead =>
+        RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
+
+    private static RouteScope DeniedRead =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
+
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}/members", ListMembers, scope: Denied, queryReader: MemberValidators.ReadListMembersQuery),
+        RouteBinding.Of(
+            "GET /guilds/{guild_id}/members",
+            ListMembers,
+            scope: DeniedRead,
+            queryReader: MemberValidators.ReadListMembersQuery
+        ),
         RouteBinding.Of(
             "GET /guilds/{guild_id}/members/search",
             SearchMembers,
-            scope: Hidden,
+            scope: HiddenRead,
             queryReader: MemberValidators.ReadSearchMembersQuery
         ),
         RouteBinding.Of(
@@ -34,8 +47,13 @@ internal static class MemberRoutes
             MemberValidators.ValidateModifyCurrentMember,
             scope: Denied
         ),
-        RouteBinding.Of("POST /guilds/{guild_id}/members-search", SearchMemberInfos, MemberSearchValidators.ValidateSearch, scope: Denied),
-        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: Hidden),
+        RouteBinding.Of(
+            "POST /guilds/{guild_id}/members-search",
+            SearchMemberInfos,
+            MemberSearchValidators.ValidateSearch,
+            scope: DeniedRead
+        ),
+        RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, scope: HiddenRead),
         RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember, scope: Hidden),
         RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember, scope: Hidden),
         RouteBinding.Of("DELETE /guilds/{guild_id}/members/{user_id}", RemoveMember, scope: Denied),

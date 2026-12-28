@@ -8,9 +8,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Pins;
 /// <summary>The handlers of the <c>/channels/{channel_id}/messages/pins</c> resource: list, pin and unpin.</summary>
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): an
-/// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of <c>50001</c>, an unknown message <c>10008</c> (after the
-/// channel). The permissions (<c>VIEW_CHANNEL</c>, <c>READ_MESSAGE_HISTORY</c>, <c>PIN_MESSAGES</c>) are not computed yet (M4-REST-05).
-/// The state operations publish the <see cref="StateChange"/> facts, which the Gateway turns into dispatches. The deprecated
+/// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of or cannot access <c>50001</c>, an unknown message
+/// <c>10008</c> (after the channel). Pinning and unpinning take <c>PIN_MESSAGES</c> (403 <c>50013</c>, before the message); the list without
+/// <c>READ_MESSAGE_HISTORY</c> is empty (ADR 0019, § 2). The state operations publish the <see cref="StateChange"/> facts, which the Gateway turns into dispatches. The deprecated
 /// <c>/channels/{channel_id}/pins</c> routes are not exposed by NetCord and are not served.
 /// </remarks>
 internal static class PinRoutes
@@ -22,20 +22,20 @@ internal static class PinRoutes
             "GET /channels/{channel_id}/messages/pins",
             List,
             PinValidators.ValidateList,
-            scope: RouteScope.Channel(),
+            scope: RouteScope.Channel(permissions: RoutePermissions.None),
             queryReader: PinValidators.ReadWindow
         ),
         RouteBinding.Of(
             "PUT /channels/{channel_id}/messages/pins/{message_id}",
             Pin,
             PinValidators.ValidatePinRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.PinMessage)
         ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}/messages/pins/{message_id}",
             Unpin,
             PinValidators.ValidatePinRoute,
-            scope: RouteScope.Channel()
+            scope: RouteScope.Channel(permissions: RoutePermissions.PinMessage)
         ),
     ];
 

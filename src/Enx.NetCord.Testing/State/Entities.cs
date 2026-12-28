@@ -55,6 +55,9 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     // guild shows it, so it is in neither the snapshot nor the projection.
     internal bool ApplicationAuthorized { get; set; }
 
+    // The managed role Discord creates for a bot invited with permissions (ADR 0019, § 3); null without it, and again once the bot left.
+    internal ulong? BotRoleId { get; set; }
+
     // Children in creation order.
     internal List<ulong> ChannelIds { get; } = [];
     internal List<ulong> RoleIds { get; } = [];
@@ -158,6 +161,9 @@ internal sealed class RoleEntity(ulong id, ulong guildId, string name, long ordi
     internal bool Hoist { get; set; }
     internal bool Mentionable { get; set; }
     internal bool Managed { get; set; }
+
+    // The bot the role is managed for (tags.bot_id); null for any other role.
+    internal ulong? BotId { get; set; }
     internal int Position { get; set; }
     internal int? SecondaryColor { get; set; }
     internal int? TertiaryColor { get; set; }
@@ -171,6 +177,7 @@ internal sealed class RoleEntity(ulong id, ulong guildId, string name, long ordi
             TertiaryColor = TertiaryColor,
             IconHash = IconHash,
             UnicodeEmoji = UnicodeEmoji,
+            BotId = BotId,
         };
 }
 

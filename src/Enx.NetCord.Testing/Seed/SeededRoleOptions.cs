@@ -22,4 +22,11 @@ public sealed class SeededRoleOptions
 
     /// <summary>Gets whether anyone may mention the role.</summary>
     public bool Mentionable { get; init; }
+
+    /// <summary>Places the role above the bot's own role: the bot can neither edit or give it, nor moderate the members who have it.</summary>
+    /// <remarks>
+    /// Without it, a seeded role is below the bot's managed role, which sits at the top of the guild. The role stays above the rank of the
+    /// bot in a guild where the bot has no managed role (see the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>).
+    /// </remarks>
+    public bool AboveBot { get; init; }
 }

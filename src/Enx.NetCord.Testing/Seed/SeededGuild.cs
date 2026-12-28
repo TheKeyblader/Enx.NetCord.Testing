@@ -14,11 +14,12 @@ public sealed class SeededGuild
 {
     private readonly FakeDiscord _fake;
 
-    internal SeededGuild(FakeDiscord fake, ulong id, ulong ownerId)
+    internal SeededGuild(FakeDiscord fake, ulong id, ulong ownerId, ulong? botRoleId = null)
     {
         _fake = fake;
         Id = id;
         OwnerId = ownerId;
+        BotRoleId = botRoleId;
     }
 
     /// <summary>Gets the guild ID.</summary>
@@ -27,6 +28,14 @@ public sealed class SeededGuild
     /// <summary>Gets the ID of the user who owns the guild: the one given to the seed, or the one it created.</summary>
     /// <remarks>The owner is a member of the guild. Remains readable after the fake has been disposed.</remarks>
     public ulong OwnerId { get; }
+
+    /// <summary>Gets the ID of the managed role created for the bot with the guild, or <see langword="null"/> when none was created.</summary>
+    /// <remarks>
+    /// <c>guild.SetRolePermissions(guild.BotRoleId!.Value, …)</c> takes a permission from the bot during a test. The value is fixed
+    /// when the guild is seeded: after the bot leaves it names a role that no longer exists. Remains readable after the fake has been
+    /// disposed.
+    /// </remarks>
+    public ulong? BotRoleId { get; }
 
     /// <summary>Creates a category and returns its handle.</summary>
     /// <remarks>A category holds at most 50 channels and cannot hold another category. Only <see cref="SeededChannelOptions.Position"/> applies to it.</remarks>

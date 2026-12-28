@@ -7,7 +7,10 @@ namespace Enx.NetCord.Testing.Rest.Routes.Roles;
 /// <summary>Projects detached roles into the Discord <c>GuildRoleResponse</c>, for the role routes and for the <c>roles</c> of a guild.</summary>
 internal static class RoleWire
 {
-    /// <summary>Projects a role. <c>tags</c> (bot, integration and boost roles) are not modeled and stay absent; <c>flags</c> is always 0.</summary>
+    /// <summary>
+    /// Projects a role. <c>tags</c> is written for a bot's managed role only (the integration and boost tags are not modeled); <c>flags</c> is
+    /// always 0.
+    /// </summary>
     /// <param name="role">The role.</param>
     /// <returns>The DTO.</returns>
     public static GuildRoleResponse ToRole(RoleSnapshot role) =>
@@ -30,5 +33,6 @@ internal static class RoleWire
             Icon = role.IconHash,
             UnicodeEmoji = role.UnicodeEmoji,
             Flags = 0,
+            Tags = role.BotId is { } botId ? new GuildRoleTagsResponse { BotId = botId.ToString(CultureInfo.InvariantCulture) } : null,
         };
 }

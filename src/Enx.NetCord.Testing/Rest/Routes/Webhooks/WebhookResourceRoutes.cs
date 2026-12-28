@@ -12,7 +12,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
 /// The routes of the bot go through the state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): under a channel or a
 /// guild they resolve it, access included (amendments 05C and 05I of ADR 0005), and <c>/webhooks/{webhook_id}</c> needs the bot to be a
 /// member of the guild of the webhook. The routes of the token take no <see cref="StateCaller"/> and omit <c>user</c>. The state publishes
-/// <see cref="WebhooksUpdated"/>. <c>MANAGE_WEBHOOKS</c> is not computed yet (M4-REST-05). An application ID has no webhook resource here,
+/// <see cref="WebhooksUpdated"/>. <c>MANAGE_WEBHOOKS</c> is not required yet (M4-REST-05D). An application ID has no webhook resource here,
 /// so these routes answer it <c>10015</c>, an interaction token included (hypothesis).
 /// </remarks>
 internal static class WebhookResourceRoutes

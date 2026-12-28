@@ -290,7 +290,7 @@ internal static class GuildValidators
     /// Validates <c>PATCH /guilds/{guild_id}/channels</c>: a JSON array of <c>{id, position?, parent_id?, lock_permissions?}</c>. <c>id</c> is
     /// required (the spec marks nothing required, but an entry without a channel means nothing). <c>position</c> is at least 0 and
     /// <c>null</c> leaves it; <c>parent_id</c> distinguishes absent (unchanged), <c>null</c> (leave the category) and an ID;
-    /// <c>lock_permissions</c> is validated and has no effect before M4-REST-05. Errors are keyed by array index (<c>0.id</c>).
+    /// <c>lock_permissions</c> is validated and has no effect before M4-REST-05C. Errors are keyed by array index (<c>0.id</c>).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ChannelPositionsRequest"/> payload, or <c>50109</c>/<c>50035</c>.</returns>

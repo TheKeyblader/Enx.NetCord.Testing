@@ -19,9 +19,22 @@ internal sealed class GuildRoleColorsResponse
     public int? TertiaryColor { get; init; }
 }
 
-/// <summary>The Discord <c>GuildRoleResponse</c>; <c>tags</c> (bot, integration, boost roles) are not modeled and stay absent.</summary>
+/// <summary>The Discord <c>GuildRoleTagsResponse</c>: only the tag of a bot's managed role is modeled.</summary>
+internal sealed class GuildRoleTagsResponse
+{
+    /// <summary>Gets the bot the role is managed for, a snowflake string.</summary>
+    [JsonPropertyName("bot_id")]
+    public required string BotId { get; init; }
+}
+
+/// <summary>The Discord <c>GuildRoleResponse</c>; <c>tags</c> is written for a bot's managed role only.</summary>
 internal sealed class GuildRoleResponse
 {
+    /// <summary>Gets the tags, absent for a role that has none.</summary>
+    [JsonPropertyName("tags")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuildRoleTagsResponse? Tags { get; init; }
+
     /// <summary>Gets the role ID, a snowflake string.</summary>
     [JsonPropertyName("id")]
     public required string Id { get; init; }

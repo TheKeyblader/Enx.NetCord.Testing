@@ -30,37 +30,64 @@ internal readonly record struct ChannelScope(ulong ChannelId, ChannelSchema Sche
 internal sealed partial class FakeDiscordState
 {
     /// <summary>
-    /// Resolves a channel for a caller, as every channel operation does (<see cref="GuildAccess.ResolveChannel"/>), and returns its immutable
-    /// facts. Writes nothing and publishes nothing; the operation that handles the request resolves the channel again under its own lock.
+    /// Resolves a channel for a caller, as every channel operation does (<see cref="GuildAccess.ResolveChannel"/>), then judges the permission
+    /// of the route (ADR 0019, § 2), and returns its immutable facts. Writes nothing and publishes nothing; the operation that handles the
+    /// request resolves the channel again under its own lock.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="channelId">The channel ID given by the caller.</param>
-    /// <returns>The scope, <see cref="StateFailureKind.UnknownChannel"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
-    internal StateResult<ChannelScope> ResolveChannelScope(StateCaller caller, ulong channelId)
+    /// <param name="required">What the route requires of the bot in a channel of a guild.</param>
+    /// <returns>
+    /// The scope, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/> or
+    /// <see cref="StateFailureKind.MissingPermissions"/>.
+    /// </returns>
+    internal StateResult<ChannelScope> ResolveChannelScope(StateCaller caller, ulong channelId, RequiredPermissions required = default)
     {
         lock (_gate)
         {
             var access = _access.ResolveChannel(caller, channelId);
-            return access.TryGetValue(out var channel)
-                ? new ChannelScope(channel.Id, SchemaOf(channel), ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum)
-                : access.Failure;
+            if (!access.TryGetValue(out var channel))
+            {
+                return access.Failure;
+            }
+
+            return CheckChannelPermissionsUnderLock(caller, channel, required) is { } refusal
+                ? refusal
+                : new ChannelScope(channel.Id, SchemaOf(channel), ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum);
         }
     }
 
     /// <summary>
-    /// Resolves a guild for a caller with the visibility profile of the route family (ADR 0004, amendment 04B, § 2). Writes nothing and
-    /// publishes nothing; the operation that handles the request resolves the guild again under its own lock.
+    /// Resolves a guild for a caller with the visibility profile of the route family (ADR 0004, amendment 04B, § 2), then judges the
+    /// permission of the route (ADR 0019, § 2). Writes nothing and publishes nothing; the operation that handles the request resolves the guild
+    /// again under its own lock.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID given by the caller.</param>
     /// <param name="profile">What to answer when the guild exists but the bot is not a member.</param>
-    /// <returns>The guild ID, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
-    internal StateResult<ulong> ResolveGuildScope(StateCaller caller, ulong guildId, GuildAccessProfile profile)
+    /// <param name="required">
+    /// What the route requires of the bot in the guild. Only for a profile that requires its membership: an installation gives no permission.
+    /// </param>
+    /// <returns>
+    /// The guild ID, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or
+    /// <see cref="StateFailureKind.MissingPermissions"/>.
+    /// </returns>
+    internal StateResult<ulong> ResolveGuildScope(
+        StateCaller caller,
+        ulong guildId,
+        GuildAccessProfile profile,
+        RequiredPermissions required = default
+    )
     {
         lock (_gate)
         {
             var access = _access.ResolveGuild(caller, guildId, profile);
-            return access.TryGetValue(out var guild) ? guild.Id : access.Failure;
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            return CheckPermissionsUnderLock(caller, guild, channel: null, required) is { } refusal ? refusal : guild.Id;
         }
     }
 

@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Stickers;
 
 /// <summary>The handlers of the sticker resource: the stickers of a guild, a sticker by its ID, the sticker packs (M4-REST-04).</summary>
 /// <remarks>
-/// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05: until then the bot may do
+/// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05D: until then the bot may do
 /// everything, and every route writes <c>user</c> (hypothesis, UR-080). The fake has no standard sticker and no pack.
 /// </remarks>
 internal static class StickerRoutes

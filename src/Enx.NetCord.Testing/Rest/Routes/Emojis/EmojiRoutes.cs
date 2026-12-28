@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Emojis;
 
 /// <summary>The handlers of the emoji resource: the emojis of a guild and of the application (M4-REST-04A, M4-REST-04).</summary>
 /// <remarks>
-/// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05: until then the bot may do
+/// The <c>CREATE_GUILD_EXPRESSIONS</c> and <c>MANAGE_GUILD_EXPRESSIONS</c> permissions come with M4-REST-05D: until then the bot may do
 /// everything. The listing and the unit read write <c>user</c>; the creations and the changes do not (observed for the guild emojis,
 /// UR-078, and the creation of an application emoji, UR-079; extrapolated to its change).
 /// </remarks>

@@ -282,6 +282,9 @@ internal sealed record RoleSnapshot(
 
     /// <summary>Gets the Unicode emoji of the role, or <see langword="null"/> (M1-REST-08).</summary>
     internal string? UnicodeEmoji { get; init; }
+
+    /// <summary>Gets the bot the role is managed for (<c>tags.bot_id</c>), or <see langword="null"/> (ADR 0019, § 3).</summary>
+    internal ulong? BotId { get; init; }
 }
 
 internal sealed record MemberSnapshot(
@@ -396,7 +399,11 @@ internal sealed record MessageSnapshot(
 /// A guild with its <c>@everyone</c> role, its owner's membership and, if requested, the bot's membership, as produced by the single
 /// guild-creating commit. When the bot owns the guild, <see cref="OwnerMember"/> and <see cref="BotMember"/> are the same membership.
 /// </summary>
-internal sealed record GuildCreation(GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot OwnerMember, MemberSnapshot? BotMember);
+internal sealed record GuildCreation(GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot OwnerMember, MemberSnapshot? BotMember)
+{
+    /// <summary>Gets the managed role created for the bot with the guild, or <see langword="null"/> (ADR 0019, § 3).</summary>
+    internal RoleSnapshot? BotRole { get; init; }
+}
 
 /// <summary>
 /// A detached picture of the whole state (messages excluded) taken under the lock, together with the

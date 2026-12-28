@@ -11,6 +11,73 @@ internal sealed partial class FakeDiscordState
     internal const int MaxRolesPerGuild = 250;
 
     /// <summary>
+    /// The position of the bot's managed role, the top of a full guild (ADR 0019, § 3): the stack of seeded roles starts at 1 below it and
+    /// does not count it.
+    /// </summary>
+    internal const int BotRolePosition = MaxRolesPerGuild - 1;
+
+    // One above the highest position below the bot's rank, or, above the bot, above both that rank and every role.
+    private int SeededRolePositionUnderLock(GuildEntity guild, bool aboveBot)
+    {
+        var positions = guild.RoleIds.Select(roleId => _roles[roleId].Position);
+        return 1 + (aboveBot ? positions.Append(BotRolePosition).Max() : positions.Where(position => position < BotRolePosition).Max());
+    }
+
+    /// <summary>
+    /// Stores the managed role of the bot, named after it, at <see cref="BotRolePosition"/> (ADR 0019, § 3); the guild remembers it. Call
+    /// only under the lock, with an ID already resolved and recorded.
+    /// </summary>
+    private RoleEntity AddBotRoleUnderLock(GuildEntity guild, ulong roleId, ulong permissions)
+    {
+        var botId = _botId!.Value;
+        var role = new RoleEntity(roleId, guild.Id, _users[botId].Username, NextOrdinal())
+        {
+            Permissions = permissions,
+            Position = BotRolePosition,
+            Managed = true,
+            BotId = botId,
+        };
+        _roles.Add(roleId, role);
+        guild.RoleIds.Add(roleId);
+        guild.BotRoleId = roleId;
+        return role;
+    }
+
+    /// <summary>
+    /// Removes the managed role of the bot with its membership, with no fact of its own: the bot does not see the guild any more (ADR 0019,
+    /// § 4). Call only under the lock.
+    /// </summary>
+    private void RemoveBotRoleUnderLock(GuildEntity guild)
+    {
+        if (guild.BotRoleId is { } roleId)
+        {
+            RemoveRoleUnderLock(guild, roleId);
+        }
+    }
+
+    // Takes a role out of the guild: out of the role list and out of the emojis restricted to it. The members are the caller's business.
+    private void RemoveRoleUnderLock(GuildEntity guild, ulong roleId)
+    {
+        guild.RoleIds.Remove(roleId);
+        _roles.Remove(roleId);
+        foreach (var emojiId in guild.EmojiIds)
+        {
+            _emojis[emojiId].RoleIds.Remove(roleId);
+        }
+
+        if (guild.BotRoleId == roleId)
+        {
+            guild.BotRoleId = null;
+        }
+    }
+
+    /// <summary>
+    /// The refusal of the <see cref="StateCaller.Bot"/> caller, or of the seed where the role would leave the bot, about the bot's managed
+    /// role: it is neither deleted, given nor taken away (ADR 0019, § 4).
+    /// </summary>
+    private static StateFailure ManagedRoleFailure(ulong roleId) => new(StateFailureKind.ManagedRole, roleId);
+
+    /// <summary>
     /// Reads one role of a guild (<c>GET /guilds/{guild_id}/roles/{role_id}</c>): the guild first, then the role, which must belong to it.
     /// </summary>
     /// <param name="caller">The caller.</param>
@@ -176,7 +243,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes a role (<c>DELETE /guilds/{guild_id}/roles/{role_id}</c>). The guild's <c>@everyone</c> role cannot be deleted
-    /// (<see cref="StateFailureKind.InvalidRole"/>). The members that had the role lose it in the same commit; one
+    /// (<see cref="StateFailureKind.InvalidRole"/>), nor the bot's managed role by the <see cref="StateCaller.Bot"/> caller
+    /// (<see cref="StateFailureKind.ManagedRole"/>). The members that had the role lose it in the same commit; one
     /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024). The emojis
     /// restricted to the role lose it too, without a <see cref="GuildEmojisUpdated"/> (hypothesis, UR-081).
     /// </summary>
@@ -199,14 +267,14 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.InvalidRole, role.Id);
             }
 
-            var snapshot = role.ToSnapshot();
             var guild = _guilds[guildId];
-            guild.RoleIds.Remove(role.Id);
-            _roles.Remove(role.Id);
-            foreach (var emojiId in guild.EmojiIds)
+            if (caller == StateCaller.Bot && role.Id == guild.BotRoleId)
             {
-                _emojis[emojiId].RoleIds.Remove(role.Id);
+                return ManagedRoleFailure(role.Id);
             }
+
+            var snapshot = role.ToSnapshot();
+            RemoveRoleUnderLock(guild, role.Id);
 
             foreach (var userId in guild.MemberUserIds)
             {

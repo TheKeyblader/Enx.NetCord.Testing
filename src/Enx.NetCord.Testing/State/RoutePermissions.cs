@@ -1,0 +1,42 @@
+using NetCord;
+
+namespace Enx.NetCord.Testing.State;
+
+/// <summary>
+/// The permissions an operation requires of the bot (ADR 0019, § 2): all the bits of <see cref="Bits"/>, or any one of them. The default
+/// value requires nothing.
+/// </summary>
+/// <param name="Bits">The permission bits.</param>
+/// <param name="AnyOf">Whether holding one of the bits is enough.</param>
+internal readonly record struct RequiredPermissions(ulong Bits, bool AnyOf = false)
+{
+    /// <summary>Requires every one of the permissions.</summary>
+    public static RequiredPermissions All(Permissions permissions) => new((ulong)permissions);
+
+    /// <summary>Requires at least one of the permissions.</summary>
+    public static RequiredPermissions Any(Permissions permissions) => new((ulong)permissions, AnyOf: true);
+
+    /// <summary>Whether a member holding <paramref name="held"/> meets the requirement.</summary>
+    public bool IsMetBy(ulong held) => Bits == 0 || (AnyOf ? (held & Bits) != 0 : (held & Bits) == Bits);
+}
+
+/// <summary>
+/// The permissions of the routes, one definition for the binding that declares them and for the state operation that judges them again
+/// under its lock (ADR 0019, § 2). A permission that depends on the body or on the target is not here: the operation judges it.
+/// </summary>
+internal static class RoutePermissions
+{
+    /// <summary>The route requires nothing when its scope is resolved.</summary>
+    public static readonly RequiredPermissions None;
+
+    /// <summary>
+    /// What reading the messages of a channel takes. No route declares it: without it a list is empty rather than refused (<c>message.mdx</c>).
+    /// </summary>
+    public static readonly RequiredPermissions ReadHistory = RequiredPermissions.All(Permissions.ReadMessageHistory);
+
+    /// <summary><c>PUT</c> and <c>DELETE /channels/{channel_id}/messages/pins/{message_id}</c>.</summary>
+    public static readonly RequiredPermissions PinMessage = RequiredPermissions.All(Permissions.PinMessages);
+
+    /// <summary><c>POST /channels/{channel_id}/typing</c> (the docs cite none: a hypothesis, ADR 0019).</summary>
+    public static readonly RequiredPermissions TriggerTyping = RequiredPermissions.All(Permissions.SendMessages);
+}
