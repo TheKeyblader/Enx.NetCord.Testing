@@ -294,7 +294,7 @@ Implémentation :
 - [ ] PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-04 — `AppPermissions` gardée dans `InteractionSnapshot`, mentions et `tts` de toutes les écritures d'une interaction (réponse, followup, éditions) filtrées par cette valeur (`state.md`, « Permissions de mention ») — interactions-implementer — M1-REST-03C, PAR-PERM-03
 - [ ] M4-REST-10E-A — `docs/architecture.md` : « de 10E, … reste le guide des recettes » devient faux avec la fusion de DOC-INT-05 ; de même, 05C (overwrites, `SetPermissionOverwrite`) n'est plus « à implémenter » une fois fusionnée ; à joindre au prochain lot d'architecte (PAR-PERM-06) — architect — DOC-INT-05
-- [ ] PAR-PERM-05 — Notes de `gateway.md` (`op 4`, `GUILD_BAN_*`, `INVITE_*`) renvoyées à M4-REST-05E, et `execute_webhook` de `rest.md` à PAR-PERM-02 — parity-auditor — PAR-PERM-03
+- [ ] PAR-PERM-05 — Notes de `gateway.md` (`op 4`, `GUILD_BAN_*`, `INVITE_*`, `MESSAGE_CREATE` et autres events d'un salon non vu) renvoyées à M4-REST-05E, et `execute_webhook` de `rest.md` à PAR-PERM-02 — parity-auditor — PAR-PERM-03
 - [ ] MP-PERM-01 — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
 - [ ] MP-ALIGN-08 — Passer en `FormerFake` les alternatives « before M4-REST-05… » d'UR-192 à UR-194 et UR-176 — discord-prober — MP-UR192, M4-REST-05B, 05C, 05D
 - [x] M4-REST-05D-A — Fait (merge DOC-INT-05) — `docs/guides/07-recipes.md` : les rôles d'un emoji restreignent les réactions du bot (`10014`) — docs-writer — M4-REST-05D
