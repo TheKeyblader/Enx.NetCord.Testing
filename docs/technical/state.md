@@ -767,7 +767,7 @@ crée un salon d'annonces dans toute guilde.
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
   est effacée dans le même commit et un `GuildUpdated`, qui la porte déjà effacée, **précède** le
   `ChannelDeleted` (observé pour le salon système, UR-016 ; les autres réglages extrapolés). Sa place après les
-  `InviteDeleted` et les `ChannelUpdated` des enfants d'une catégorie est une hypothèse.
+  `InviteDeleted` du salon est une hypothèse (un réglage ne désigne jamais une catégorie).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
 
 ### `UpdateChannelPositions(caller, guildId, placements)` — `FakeDiscordState.Guilds.cs`
