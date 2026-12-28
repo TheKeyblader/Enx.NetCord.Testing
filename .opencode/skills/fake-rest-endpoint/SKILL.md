@@ -245,6 +245,12 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
 - **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
   (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`).
   Une permission qui dépend du corps ou de la cible n'est jugée que là. `Fixture` n'est jamais jugé.
+- **Droit qui dépend de la cible** (créateur d'un emoji, première réaction) : la liaison déclare `None` (ou le seul
+  droit commun), l'opération cherche la cible (`Unknown *`) puis juge, avec une `RequiredPermissions` privée à son
+  fichier ; `Any` pour « l'une ou l'autre ». Une route **sans portée** (`/webhooks/{webhook_id}`) juge de même, par une
+  résolution commune à ses écritures (`ResolveManagedWebhookUnderLock`).
+- **Lecture qui masque un champ sans refuser** (`user` d'un emoji ou d'un sticker) : drapeau `…Hidden` sur le
+  snapshot, posé par l'opération, omis par le `*Wire` ; les faits et les objets imbriqués gardent leur rendu.
 - **Aucun handler de `Rest/` ne lit de bit** (garde : `NetCord.Permissions.X`, `AllPermissions`,
   `PermissionsUnderLock`).
 - L'accès au salon (`50001`) vient de `GuildAccess` : rien à écrire dans une nouvelle route de salon. Une liste qui
@@ -252,7 +258,10 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
 - **Tests** : une guilde seedée donne `Administrator` au bot. Pour prouver un refus : `Seed.Guild("Test",
   botPermissions: 0)` puis `guild.SetRolePermissions(guild.Id, …)` avec les seuls bits voulus
   (`Rest/RoutePermissionPipelineTests.cs`) ; `botPermissions: 0` aussi pour compter les rôles d'une guilde ou mettre
-  le bot en timeout par le seed. NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
+  le bot en timeout par le seed. Un fichier `<Famille>PermissionTests.cs` part de `PermissionTestSupport.Plain(…)`
+  (`Grant`, `Missing`, `NoAccess`). Un test d'**état** qui crée sa guilde par `CreateGuild(WithBot: true)` donne un
+  bot **sans** rôle géré : pour une opération jugée, lui accorder ses droits par `@everyone`
+  (`UpdateGuildRole(StateCaller.Fixture, …)`). NetCord : `Role.Tags.BotId`, `TriggerTypingAsync`,
   `GetChannelPinsAsync(…, cancellationToken:)`.
 
 **Emojis et stickers** (`Rest/Routes/{Emojis,Stickers}/`, `State/{Expressions,Stickers}.cs`,

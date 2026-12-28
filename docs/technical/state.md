@@ -1423,7 +1423,7 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `splash`, `banner`, `discovery_splash` et `home_header`. `features` n'en fait pas partie (« Fonctionnalités de
   la guilde »). `GuildSettings.Default` est le bloc d'une guilde neuve.
 - **`UpdateGuild(caller, UpdateGuildInput)`** (profil `Hidden`, comme la lecture). Ordre : accès
-  (`UnknownGuild`), puis chaque référence de salon, dans l'ordre du schéma de la spec (`afk_channel_id`,
+  (`UnknownGuild`), `MANAGE_GUILD` pour le bot (`MissingPermissions`), puis chaque référence de salon, dans l'ordre du schéma de la spec (`afk_channel_id`,
   `system_channel_id`, `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id`), par
   `CheckGuildChannelReference` ; **aucune écriture avant les contrôles**. Une référence vise un salon **de cette
   guilde** du bon type (AFK : voix ; les quatre autres : texte ou annonces) sinon
@@ -1903,9 +1903,14 @@ comportement des messages de webhook (UR-187).
   `RemoveChannelUnderLock` (`RemoveWebhooksOfChannelUnderLock`), **sans fait** (hypothèse) ; leurs messages partent
   avec le salon. Le départ du bot ne supprime rien (hypothèse).
 - **Fait** : `WebhooksUpdated(Number, GuildId, ChannelId)`, pour une création, une modification et une suppression ;
-  un déplacement en publie deux, l'ancien salon d'abord. La pompe n'en tire aucun dispatch (`WEBHOOKS_UPDATE` à
-  implémenter, [`gateway.md`](gateway.md)).
-- `MANAGE_WEBHOOKS` n'est pas jugé (M4-REST-05D).
+  un déplacement en publie deux, l'ancien salon d'abord. La pompe en tire `WEBHOOKS_UPDATE`
+  ([`gateway.md`](gateway.md)).
+- **Permissions** (appelant `Bot`) : `MANAGE_WEBHOOKS` dans le salon pour `ListChannelWebhooks` et `CreateWebhook`
+  (`ResolveWebhookChannel` : accès, permission, type), dans la guilde pour `ListGuildWebhooks`, dans le salon du
+  webhook pour `ModifyWebhook` et `DeleteWebhook` (`ResolveManagedWebhookUnderLock`), et aussi dans le salon d'arrivée
+  d'un déplacement. `GetWebhook` et les opérations à jeton ne jugent rien (« Permissions »). Sans `VIEW_CHANNEL`,
+  aucune permission ne s'applique dans le salon : `ModifyWebhook` et `DeleteWebhook` rendent `MissingPermissions`,
+  `GetWebhook` lit toujours (UR-200).
 
 ## Messages, pins et réactions
 
@@ -2217,7 +2222,8 @@ Fichiers : `State/Expressions.cs` (emojis : entité, snapshot, `EmojiRules`, ent
 - **Aucune image** : ni octets ni hash dans l'état. Ce que l'image décide (`Animated`, `Format`) est passé dans
   l'entrée.
 - **Snapshots** : `EmojiSnapshot` et `StickerSnapshot` portent le créateur **détaché** (`UserSnapshot`) : un
-  fait doit suffire au dispatch. `GuildSnapshot.Emojis` et `GuildSnapshot.Stickers` sont remplis par
+  fait doit suffire au dispatch. `CreatorHidden` n'est vrai que sur le snapshot qu'une lecture rend à un bot qui
+  n'a pas la permission de voir le créateur. `GuildSnapshot.Emojis` et `GuildSnapshot.Stickers` sont remplis par
   `SnapshotOf`, seule projection d'une guilde : les lectures REST, `GuildProjection` (`GUILD_CREATE`,
   `Interaction.Guild`) et `GuildUpdated` (`GUILD_UPDATE`) les rendent sans étape de plus.
 - **`ReactionEmoji`** porte `Animated`, hors de l'égalité (« même ID » pour un emoji personnalisé).
@@ -2229,7 +2235,12 @@ Fichiers : `State/Expressions.cs` (emojis : entité, snapshot, `EmojiRules`, ent
 ### Opérations
 
 Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire, puis, pour une mutation, publie
-**un** fait qui porte la liste complète après le commit. « accès » : la guilde, profil `Denied`.
+**un** fait qui porte la liste complète après le commit. « accès » : la guilde, profil `Denied`. Les permissions des
+routes de guilde (appelant `Bot`) se jugent sous le même verrou : `CREATE_GUILD_EXPRESSIONS` à la création, après
+l'accès ; à la modification et à la suppression, après l'emoji ou le sticker, selon son créateur
+(`ExpressionPermissionFor` : l'une des deux permissions d'expressions s'il est le bot, `MANAGE_GUILD_EXPRESSIONS`
+sinon) ; les lectures ne refusent rien et marquent `CreatorHidden` sur les snapshots (tableau par route :
+[`rest-validation.md`](rest-validation.md), « Permissions »).
 
 | Opération | Ordre des contrôles | Fait |
 | --- | --- | --- |
@@ -2261,23 +2272,30 @@ Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire,
   (`EmojiResponse`, `GuildStickerResponse` ; [ADR 0006](../adr/0006-wire-serialization.md)).
 - **`user`.** Absent des listes **imbriquées** (`emojis` et `stickers` de `GET /guilds/{guild_id}`, de sa
   preview, du `GUILD_CREATE` et des events) et des réponses de `POST` et `PATCH` d'un emoji ; présent au `GET`
-  unitaire et aux listes, et sur toutes les routes de stickers. Les DTO ont un `user` facultatif, omis quand il
-  est nul, et c'est l'appelant d'`EmojiWire` ou de `StickerWire` qui le demande (`withUser`).
-  `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05D, qui se servira de
-  `CreatorId`.
+  unitaire et aux listes, et sur toutes les routes de stickers, sauf `CreatorHidden`. Les DTO ont un `user`
+  facultatif, omis quand il est nul, et c'est l'appelant d'`EmojiWire` ou de `StickerWire` qui le demande
+  (`withUser`).
 
 ### Réactions avec un emoji personnalisé
 
 Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et la liste ne le font pas.
 
-1. salon et message (`TryGetMessage`), `UnknownUser`, `NotChannelRecipient` : inchangés ;
+Permissions de l'appelant `Bot`, jugées avec l'accès et avant le message : `AddReaction`
+(`READ_MESSAGE_HISTORY`), `ModerateReactions` (`MANAGE_MESSAGES`) pour `ClearReactions`, `ClearEmojiReactions` et
+`RemoveReaction` d'un autre utilisateur que le bot, ou du bot nommé par `{user_id}` (`byUserId`, que seul ce
+handler lève).
+
+1. salon, permission et message (`TryGetMessage`), `UnknownUser`, `NotChannelRecipient` ;
 2. **une réaction avec cet emoji existe sur le message** : même utilisateur et même type ⇒ rien ; sinon
    l'utilisateur s'ajoute, **sans résoudre l'emoji** ;
 3. sinon, pour un emoji personnalisé : absent de `_emojis` ⇒ `UnknownEmoji`, **pour tout appelant** ; pour
    `Bot`, `UnknownEmoji` aussi si l'emoji n'est pas utilisable : il l'est s'il appartient à l'application du
-   bot, ou à une guilde dont le bot est membre **et** que `Available` est vrai ;
-4. `MaxReactions` (21ᵉ emoji) ;
-5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
+   bot, ou à une guilde dont le bot est membre, que `Available` est vrai **et** que le bot a l'un de ses rôles
+   quand `RoleIds` n'est pas vide (`@everyone` compris ; `ADMINISTRATOR` ne les remplace pas, hypothèse) ;
+4. pour `Bot` dans un salon de guilde : `ADD_REACTIONS`, puis, pour l'emoji d'une autre guilde,
+   `USE_EXTERNAL_EMOJIS` (`MissingPermissions`) ;
+5. `MaxReactions` (21ᵉ emoji) ;
+6. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
 - **REST** : `UnknownEmoji` d'une route de réactions ⇒ 400 `10014`, par `DiscordError.UnknownReactionEmoji()`,
@@ -3186,8 +3204,9 @@ auteur et par appelant).
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré (M4-REST-05A)** : le calcul, le rôle géré du bot
-et sa protection, l'accès au salon, le filtre de la liste des salons et les permissions des pins et de la saisie. Le
-reste est marqué du lot qui le livrera (05B hiérarchie, 05C overwrites, 05D autres familles, 05E Gateway). Réponses
+et sa protection, l'accès au salon, le filtre de la liste des salons et les permissions des pins et de la saisie.
+**Livré (M4-REST-05D)** : les permissions des réactions, des réglages de guilde, des emojis, des stickers et des
+webhooks. Le reste est marqué du lot qui le livrera (05B hiérarchie, 05C overwrites, 05E Gateway). Réponses
 REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions » ; déclaration par liaison :
 [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route ».
 
@@ -3277,11 +3296,12 @@ membre, celui d'`@everyone` sans rôle.
 | --- | --- | --- |
 | Accès au salon | `GuildAccess`, après l'adhésion, pour un salon de guilde : `IsAccessibleToBotUnderLock(channel)` faux | `MissingAccess` |
 | Permission de la route | `CheckPermissionsUnderLock(caller, guild, channel, required)` : `required` (`All` ou `Any`) satisfait par la valeur appliquée ; `CheckChannelPermissionsUnderLock` pour un salon résolu (un salon privé n'a aucune permission) | `MissingPermissions` |
-| Conditionnelle (à implémenter, 05B à 05D) | même fonction, appelée par l'opération quand le champ est envoyé | `MissingPermissions` |
+| Conditionnelle (05D livré ; 05B, 05C à implémenter) | même fonction, appelée par l'opération quand le champ est envoyé ou que la cible la demande | `MissingPermissions` |
 | Hiérarchie (à implémenter, 05B) | `IsBelowUnderLock` sur le rôle ou le membre visé | `MissingPermissions` |
 
 - Les bits exigés par route sont des constantes `RequiredPermissions` de `State/RoutePermissions.cs` (`None`,
-  `ReadHistory`, `PinMessage`, `TriggerTyping`), lues par la liaison **et** par l'opération d'état : une seule
+  `ReadHistory`, `PinMessage`, `TriggerTyping`, `AddReaction`, `ModerateReactions`, `ModifyGuild`,
+  `CreateExpression`, `ManageWebhooks` ; les conditionnelles sont privées à leur opération), lues par la liaison **et** par l'opération d'état : une seule
   définition. Les lectures de portée (`ResolveChannelScope`, `ResolveGuildScope`) prennent ces bits et jugent accès à la
   guilde, accès au salon, permission ; l'opération rejuge sous son verrou, dans le même ordre, puis cherche sa cible.
   `TryGetMessage` prend les bits (pin et dépin) et les juge après l'accès et avant le message.
@@ -3322,12 +3342,15 @@ membre, celui d'`@everyone` sans rôle.
   l'entrée précède sa hiérarchie, ni ce que répond un ID inconnu cité **avant** un rôle hors d'atteinte.
 - **N'accorder que ce qu'on a** : `UpdateGuildRole` et `CreateRole` refusent les bits **ajoutés** absents de
   `GuildPermissionsUnderLock(bot)` (code : H16) ; les overwrites, voir ci-dessous.
-- **Webhooks (05D)** : `ListChannelWebhooks`, `CreateWebhook` et `ListGuildWebhooks` reçoivent `MANAGE_WEBHOOKS` de
-  leur liaison (salon, ou guilde pour la liste de guilde). `ModifyWebhook` et `DeleteWebhook`, sans portée, la jugent
-  eux-mêmes par `CheckPermissionsUnderLock` dans le salon du webhook, après `UnknownWebhook` et l'accès à la guilde (H20) ;
-  `ModifyWebhook` qui déplace la juge aussi dans le salon d'arrivée, après `ResolveWebhookChannel` (H20). `GetWebhook`
-  ne la juge pas : l'application qui possède le webhook en est dispensée (`webhook.mdx`), et tout webhook du fake est
-  celui de son application. Les opérations `…ByToken` et d'exécution ne jugent rien.
+- **Webhooks** : `ListChannelWebhooks`, `CreateWebhook` et `ListGuildWebhooks` jugent `MANAGE_WEBHOOKS`, la constante
+  que déclare leur liaison (salon, ou guilde pour la liste de guilde). `ModifyWebhook` et `DeleteWebhook`, sans portée,
+  la jugent dans le salon du webhook, après `UnknownWebhook` et l'accès à la guilde (H20) ;
+  `ModifyWebhook` qui déplace la juge aussi dans le salon d'arrivée (`ResolveWebhookChannel`, après son accès et avant
+  son type, H20). `GetWebhook` ne la juge pas : l'application qui possède le webhook en est dispensée
+  (`webhook.mdx`), et tout webhook du fake est celui de son application. Les opérations `…ByToken` et d'exécution ne
+  jugent rien.
+- **Réglages, emojis, stickers, réactions** : `UpdateGuild` juge `ModifyGuild` après l'accès ; les autres familles
+  sont décrites avec leurs opérations (« Réactions avec un emoji personnalisé », « Emojis et stickers »).
 
 ### Overwrites (05C)
 
@@ -3481,7 +3504,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-05B à 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, lot de positions de salons ; 05D autres familles, webhooks ; 05E Gateway |
+| M4-REST-05B, 05C, 05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : 05B hiérarchie, remplace la règle « le bot ou le propriétaire » ; 05C overwrites, lot de positions de salons ; 05E Gateway |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-01A à 01G | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01A modèle, création en texte et annonces, messages, suppression, fil vu ; 01B membres ; 01C archivage, verrou, listes ; 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
 
@@ -3493,6 +3516,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `EmojiStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
+`RoutePermissionStateTests` (rejugement des permissions sous le verrou),
 `VoiceStateStateTests`, `PresenceStateTests`, `ReplyEditStateTests`, `InteractionResponseReplyStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;

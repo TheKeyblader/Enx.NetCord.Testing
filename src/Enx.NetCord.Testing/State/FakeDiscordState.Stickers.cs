@@ -14,8 +14,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Creates a sticker of a guild. Every refusal comes before the first write: the guild and its access (profile
-    /// <see cref="GuildAccessProfile.Denied"/>), the creator, then, for <see cref="StateCaller.Bot"/> only, a Lottie file (no guild of
-    /// the fake is <c>VERIFIED</c> or <c>PARTNERED</c>) and the <see cref="MaxStickersPerGuild"/> slots.
+    /// <see cref="GuildAccessProfile.Denied"/>), <see cref="RoutePermissions.CreateExpression"/> for the bot, the creator, then, for
+    /// <see cref="StateCaller.Bot"/> only, a Lottie file (no guild of the fake is <c>VERIFIED</c> or <c>PARTNERED</c>) and the
+    /// <see cref="MaxStickersPerGuild"/> slots.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="input">The sticker.</param>
@@ -33,6 +34,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.CreateExpression) is { } missing)
+            {
+                return missing;
             }
 
             var creatorId = input.CreatorId ?? guild.OwnerId;
@@ -72,7 +78,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Lists the stickers of a guild by creation order.</summary>
+    /// <summary>
+    /// Lists the stickers of a guild by creation order. Without <c>CREATE_GUILD_EXPRESSIONS</c> nor <c>MANAGE_GUILD_EXPRESSIONS</c>
+    /// the bot sees them without their creator, as with <see cref="GetGuildSticker"/>.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <returns>The stickers, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
@@ -81,7 +90,13 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
-            return access.TryGetValue(out var guild) ? StickersOfUnderLock(guild) : access.Failure;
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            var hidden = CheckPermissionsUnderLock(caller, guild, channel: null, EitherExpressionPermission) is not null;
+            return StickersOfUnderLock(guild).Select(sticker => sticker with { CreatorHidden = hidden }).ToImmutableArray();
         }
     }
 
@@ -97,7 +112,13 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var resolved = ResolveGuildStickerUnderLock(caller, guildId, stickerId);
-            return resolved.TryGetValue(out var found) ? SnapshotOfUnderLock(found.Sticker) : resolved.Failure;
+            if (!resolved.TryGetValue(out var found))
+            {
+                return resolved.Failure;
+            }
+
+            var hidden = CheckPermissionsUnderLock(caller, found.Guild, channel: null, EitherExpressionPermission) is not null;
+            return SnapshotOfUnderLock(found.Sticker) with { CreatorHidden = hidden };
         }
     }
 
@@ -115,7 +136,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Changes a guild sticker. A request that changes no value publishes nothing.</summary>
+    /// <summary>
+    /// Changes a guild sticker. The bot needs <c>CREATE_GUILD_EXPRESSIONS</c> or <c>MANAGE_GUILD_EXPRESSIONS</c> for a sticker it
+    /// created, <c>MANAGE_GUILD_EXPRESSIONS</c> otherwise, judged after the sticker. A request that changes no value publishes nothing.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The change.</param>
     /// <returns>The sticker after the change, or the refusal.</returns>
@@ -132,6 +156,11 @@ internal sealed partial class FakeDiscordState
             }
 
             var (guild, sticker) = found;
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, ExpressionPermissionFor(sticker.CreatorId)) is { } missing)
+            {
+                return missing;
+            }
+
             var changed = false;
             if (input.Name is { } name && !string.Equals(sticker.Name, name, StringComparison.Ordinal))
             {
@@ -160,7 +189,7 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Deletes a guild sticker.</summary>
+    /// <summary>Deletes a guild sticker, with the permission of <see cref="UpdateGuildSticker"/>.</summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="stickerId">The sticker ID.</param>
@@ -173,6 +202,12 @@ internal sealed partial class FakeDiscordState
             if (!resolved.TryGetValue(out var found))
             {
                 return resolved.Failure;
+            }
+
+            var required = ExpressionPermissionFor(found.Sticker.CreatorId);
+            if (CheckPermissionsUnderLock(caller, found.Guild, channel: null, required) is { } missing)
+            {
+                return missing;
             }
 
             _stickers.Remove(stickerId);

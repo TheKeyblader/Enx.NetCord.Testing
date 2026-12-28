@@ -941,17 +941,19 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 
 Validateurs : `WebhookResourceValidators` (ressource et champs propres à un webhook entrant) et `WebhookValidators`
 (routes à jeton qui portent un message), dans `Rest/Routes/Webhooks/` ; opérations : `FakeDiscordState.Webhooks.cs`
-([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent `RouteScope.Channel()` (accès avant
-le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations ; les routes `/webhooks/…` n'en
-ont pas. Les refus du tableau sont à confirmer (UR-186) là où aucune source ne les établit.
+([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent une portée de salon (accès avant
+le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations, les trois avec
+`MANAGE_WEBHOOKS` (« Permissions ») ; les routes `/webhooks/…` n'ont pas de portée. Les refus du tableau sont à
+confirmer (UR-186) là où aucune source ne les établit.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
-| `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
-| `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) |
-| `GET`/`DELETE /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
-| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; salon visé : `10003` (inconnu ou d'une autre guilde), `50001`, `50003`, `50024`, `30007` |
+| `GET …/channels/{channel_id}/webhooks` | rien (ID jugé au pas 2 bis a) | accès et `50013` (portée) ; salon privé ⇒ 403 `50003` ; catégorie ⇒ 400 `50024` |
+| `POST …/channels/{channel_id}/webhooks` | `name` requis (`BASE_TYPE_REQUIRED`), règles du nom ; `avatar` (`IMAGE_INVALID`) ; `50109` | accès ; `50013` ; `50003` ; `50024` ; 15 webhooks ⇒ 400 `30007` |
+| `GET …/guilds/{guild_id}/webhooks` | rien | accès (`10004`, `50001`) ; `50013` |
+| `GET /webhooks/{webhook_id}` | ID (`NUMBER_TYPE_COERCE`) | `10015` ; accès à la guilde du webhook (`50001`) |
+| `DELETE /webhooks/{webhook_id}` | ID | `10015` ; `50001` ; `50013` |
+| `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024`, `10003` (d'une autre guilde), `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
 | `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media ⇒ `NotSupportedException` (aucun fil avant M4-REST-01) |
@@ -1310,21 +1312,22 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 
 Validateurs : `ReactionValidators` (`Routes/Reactions/`). Opérations : `FakeDiscordState.Reactions.cs`
 ([`state.md`](state.md), « Messages, pins et réactions »). Les routes de réactions déclarent la portée du
-salon.
+salon. Leurs permissions sont dans « Permissions » ; leur rang est dit ci-dessous.
 
 ### Ordre
 
 1. Les ID du chemin (**un** `50035`), puis, pour un chemin valide, la query (`type`, `after`, `limit` :
    `ReactionValidators.ReadWindow`, **un** `50035`) (pas 2 bis a).
-2. Le salon et l'accès : `10003`, `50001` (portée).
+2. Le salon, l'accès et la permission de la route : `10003`, `50001`, `50013` (portée, puis l'opération d'état).
 3. Le message : `10008`, par l'opération d'état.
 4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état
    (`ReactionEmoji?`, `null` quand le segment n'est pas un emoji), qui rend `StateFailureKind.UnknownEmoji`
    avant tout contrôle de l'utilisateur ou de la limite des 20.
-5. Au `PUT` seulement, et seulement si le message n'a pas encore de réaction avec cet emoji : un `name:id` qui
-   n'existe pas, ou que le bot ne peut pas utiliser, rend le même `StateFailureKind.UnknownEmoji`, avant la
-   limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET` et les `DELETE`
-   ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
+5. Au `PUT` seulement, et seulement si le message n'a pas encore de réaction avec cet emoji, dans l'ordre : un
+   `name:id` qui n'existe pas, ou que le bot ne peut pas utiliser, rend le même `StateFailureKind.UnknownEmoji` ;
+   puis `ADD_REACTIONS` et, pour l'emoji d'une autre guilde que celle du salon, `USE_EXTERNAL_EMOJIS`
+   (`50013`) ; puis la limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET`
+   et les `DELETE` ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
 
 L'ordre message puis emoji est observé sur les cinq routes qui nomment un emoji (UR-014). La phase 1 ne jugeant
 plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une requête dont l'emoji n'en
@@ -1523,11 +1526,13 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 
 Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Routes/Stickers/`
 (`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
-`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas jugées (M4-REST-05D).
+`CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` des routes de guilde sont dans « Permissions » ; les routes
+d'application et `GET /stickers/{sticker_id}` n'en ont pas.
 
 **Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied,
 RouteScopeOrder.AfterValidation)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
-sans le bot ⇒ `50001`, puis l'état (`10014` ou `10060`, puis les limites) ; extrapolé (« Ordre de la portée sous
+sans le bot ⇒ `50001`, puis `CREATE_GUILD_EXPRESSIONS` à la création (`50013`), puis l'état (`10014` ou `10060`,
+puis la permission qui dépend du créateur, puis les limites) ; extrapolé (« Ordre de la portée sous
 `/guilds/{guild_id}` »). Les routes d'application, `GET /stickers/{sticker_id}` et
 `GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
 `50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
@@ -1542,7 +1547,8 @@ sans le bot ⇒ `50001`, puis l'état (`10014` ou `10060`, puis les limites) ; e
 | emoji d'application, nom déjà pris | `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` « An emoji named {nom} already exists for this application. Applications can not have duplicate emoji names. » (état, à la création et au `PATCH`) |
 
 `animated` : type déclaré `gif`, ou WebP dont l'en-tête étendu porte le drapeau d'animation
-(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, pas aux `POST` ni aux `PATCH`.
+(`DecodedImage.IsAnimated`). `user` est écrit au `GET` unitaire et aux listes, si les permissions du bot le montrent
+(« Permissions »), pas aux `POST` ni aux `PATCH`.
 
 **Sticker.** `POST` lit un `multipart/form-data` (`RestMultipart`) : `name` et `tags` requis, `description`
 facultative, `file` requis. Un corps qui n'est pas multipart n'a aucun champ (`BASE_TYPE_REQUIRED` sur les
@@ -1556,7 +1562,8 @@ trois) ; un multipart illisible ⇒ `50109`. `PATCH` lit du JSON.
 | `file` | plus de 512 Kio : `BINARY_TYPE_MAX_SIZE` « File cannot be larger than 512.0 kb. » ; puis, sans autre erreur, un type de partie qui n'est ni `image/png`, ni `image/gif`, ni `application/json` ⇒ `50046` (`DiscordError.InvalidFileUploaded`) |
 
 L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`). Les routes de stickers
-écrivent toujours `user`. `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
+écrivent `user`, les deux lectures d'une guilde seulement si les permissions du bot le montrent
+(« Permissions »). `GET /sticker-packs` rend une liste vide (public dans la spec), tout pack ⇒ 404
 `10061`.
 
 | Règle | Statut | Point |
@@ -1571,13 +1578,13 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 
 ## Permissions
 
-Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » de la table ci-dessous
-(accès au salon, liste des salons, rôle géré du bot, pins, saisie). Les autres sont **à implémenter** par le lot de leur
-ligne, qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
+Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
+salons, rôle géré du bot, pins, saisie) et « 05D » (réactions, réglages de guilde, emojis, stickers, webhooks) de la
+table ci-dessous. Les autres sont **à implémenter** par le lot de leur ligne, qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une
 route ».
 
-Les deux refus livrés ont le corps ordinaire de Discord : `50001` « Missing Access » (`DiscordError.MissingAccess()`) et
+Les deux refus ont le corps ordinaire de Discord : `50001` « Missing Access » (`DiscordError.MissingAccess()`) et
 `50013` « Missing Permissions » (`StateFailureKind.MissingPermissions` et `ManagedRole`), en 403. `Fixture` n'est jamais
 jugé.
 
@@ -1643,12 +1650,14 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05D | `PATCH /guilds/{guild_id}` | `MANAGE_GUILD` | — |
 | 05D | `POST …/emojis`, `POST …/stickers` | `CREATE_GUILD_EXPRESSIONS` | — |
 | 05D | `PATCH`, `DELETE …/emojis/{emoji_id}`, `…/stickers/{sticker_id}` | — | créé par le bot : `CREATE_GUILD_EXPRESSIONS` ou `MANAGE_GUILD_EXPRESSIONS` ; sinon `MANAGE_GUILD_EXPRESSIONS` |
-| 05D | `GET` d'emojis et de stickers | — | `user` rendu selon les mêmes permissions (docs) |
-| 05D | `PUT …/reactions/{emoji_name}/@me` | `READ_MESSAGE_HISTORY` | `ADD_REACTIONS` si personne n'a encore réagi avec cet emoji |
-| 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — |
+| 05D | `GET …/emojis`, `GET …/stickers`, `GET …/stickers/{sticker_id}` | — | jamais de refus : sans `CREATE_GUILD_EXPRESSIONS` ni `MANAGE_GUILD_EXPRESSIONS`, `user` est omis, créateur compris (`emoji.mdx`, `sticker.mdx`) |
+| 05D | `GET …/emojis/{emoji_id}` | — | jamais de refus : `user` rendu avec `MANAGE_GUILD_EXPRESSIONS`, ou avec `CREATE_GUILD_EXPRESSIONS` pour un emoji créé par le bot (`emoji.mdx`, « Get Guild Emoji ») |
+| 05D | `PUT …/reactions/{emoji_name}/@me` | `READ_MESSAGE_HISTORY` | si personne n'a encore réagi avec cet emoji, après sa recherche (`10014`) : `ADD_REACTIONS`, puis `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde que celle du salon (jamais pour un emoji d'application) ; rejoindre une réaction n'exige ni l'un ni l'autre |
+| 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — ; `{user_id}` égal à l'ID du bot l'exige aussi à la portée, `…/@me` non |
+| 05D | `GET …/reactions/{emoji_name}` | `RoutePermissions.None` | — |
 | 05D | `GET`, `POST /channels/{channel_id}/webhooks` ; `GET /guilds/{guild_id}/webhooks` | `MANAGE_WEBHOOKS` (dans le salon ; dans la guilde pour la liste de guilde) | — |
 | 05D | `PATCH`, `DELETE /webhooks/{webhook_id}` | sans portée | après `10015` et l'accès à la guilde du webhook : `MANAGE_WEBHOOKS` dans son salon ⇒ 403 `50013` (H20) ; `PATCH` avec `channel_id` : aussi dans le salon d'arrivée, après ses refus d'accès (H20) |
-| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake |
+| 05D | `GET /webhooks/{webhook_id}` | sans portée | rien : dispensé quand l'application possède le webhook (`webhook.mdx`, « Get Webhook »), ce qui est toujours le cas dans le fake. `change-log.mdx` (2022-07-13) exige `VIEW_CHANNEL` sur `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}`, au titre des routes « qui exigent `MANAGE_WEBHOOKS` » : le 200 du propriétaire dans un salon qu'il ne voit pas est une hypothèse (UR-200) |
 | — | `/webhooks/{webhook_id}/{webhook_token}…` | sans portée | rien : le jeton fait foi |
 
 Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
@@ -1680,7 +1689,16 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H17 | `MANAGE_ROLES` dans un overwrite exige `ADMINISTRATOR` aussi au `PUT …/permissions/{overwrite_id}` et au `PATCH /channels/{channel_id}` : les docs ne l'écrivent que pour la création d'un salon (`guild.mdx`, « Create Guild Channel ») |
 | H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
 | H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
-| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang) |
+| H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang). `VIEW_CHANNEL` est exigé aussi (`change-log.mdx`, 2022-07-13, qui ne donne pas de code) : sans lui, aucune permission ne s'applique dans le salon et la réponse est le même `50013`, non `50001` (UR-200) |
+
+Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-200, avec les deux points de
+`VIEW_CHANNEL` des webhooks ci-dessus) :
+
+- une première réaction avec l'emoji d'une autre guilde sans `USE_EXTERNAL_EMOJIS` ⇒ 403 `50013` ; rejoindre une
+  réaction externe n'exige rien ;
+- un emoji réservé à des rôles que le bot n'a pas est inutilisable (400 `10014`, comme un emoji inaccessible),
+  `ADMINISTRATOR` ne les remplace pas et `@everyone` dans la liste l'ouvre à tous les membres ;
+- un salon de guilde qui refuse `MANAGE_WEBHOOKS` répond `50013` avant le `50024` d'une catégorie.
 
 ## Observé, extrapolé, à confirmer
 
@@ -1740,6 +1758,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05B à 05D | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` ; 05D : webhooks compris |
+| M4-REST-05B, 05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 | M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |
