@@ -2340,6 +2340,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : règle « auteur tiers » de `ResolveMessageStickers`, ou projection du message.
 - **Réponse** : _(à remplir)_
 
+### UR-185 — Erratum E-002 du contrat OpenAPI (`décision`, sur le modèle d'UR-012)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-13 (`d502f110`)
+- **Concerne** : `tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py`, `ContractInfrastructureTests` ; les 12 lignes « Schema drift @1d9e9cc » de `rest.md`
+- **Hypothèse / décision** : dans la spec de Discord, `CollapsibleComponentResponse` et `OverflowMenuComponentResponse` ne déclarent que `id` ; ils correspondent donc à tout composant et chaque `oneOf` qui les liste échoue. Le contrat de test leur ajoute leur `type` obligatoire (24 et 25, documentés dans `components/reference.mdx`). Le script échoue dès que la spec change ces schémas, pour qu'on retire l'erratum. Rien n'est signalé à Discord.
+- **Si différent** : garder l'ancien pin, ou signaler le défaut en amont.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
