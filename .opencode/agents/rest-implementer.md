@@ -106,7 +106,7 @@ sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/techni
 3. Tests : appel **via le vrai `RestClient` NetCord** configuré sur le fake (pas en appelant
    le handler directement) — nominal, `Unknown *` (404), auth (401) si applicable,
    validation (`50035`), et vérification d'état (relecture par GET) + event Gateway émis.
-4. `dotnet tool run csharpier format .`, `dotnet build -c Release`, `dotnet test`, puis les contrôles
+4. `dotnet tool run csharpier format .`, `dotnet build -c Release`, `dotnet test`, puis le contrôle
    de format (AGENTS.md, « Commandes ») ; corrige jusqu'au vert.
 5. Mets à jour `docs/parity/rest.md` (`Fake`, `Tests`, `Notes`) et `docs/parity/errors.md`
    si tu introduis un code d'erreur.

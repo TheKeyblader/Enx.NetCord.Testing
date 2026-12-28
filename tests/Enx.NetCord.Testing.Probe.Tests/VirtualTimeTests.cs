@@ -85,24 +85,44 @@ public sealed class VirtualTimeTests
     public async Task CompleteRealAsync_WorkThatUsesTheClock_IsNotOvertakenByAFarTimeout()
     {
         var time = Observed();
+        var silence = TimeSpan.Zero;
 
         async Task<bool> RunAsync()
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromHours(1), time);
             var started = Stopwatch.GetTimestamp();
+            var last = started;
+
+            void Heard()
+            {
+                var now = Stopwatch.GetTimestamp();
+                var gap = Stopwatch.GetElapsedTime(last, now);
+                silence = gap > silence ? gap : silence;
+                last = now;
+            }
+
             await Task.Run(() =>
             {
                 // As a tool that writes its journal: longer than the silence after which it is taken to wait, but never silent.
                 while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(500))
                 {
                     _ = time.GetUtcNow();
+                    Heard();
                     Thread.SpinWait(1_000);
                 }
             });
-            return timeout.IsCancellationRequested;
+            var expired = timeout.IsCancellationRequested;
+            Heard();
+            return expired;
         }
 
-        Assert.False(await time.CompleteRealAsync(RunAsync()), "a timeout around work in progress must not expire");
+        var expired = await time.CompleteRealAsync(RunAsync());
+
+        // A loaded machine may hold the thread of the work: that silence is real, and the clock is allowed to jump over it.
+        Assert.False(
+            expired && silence < VirtualTimeTask.Quiet,
+            $"a timeout around work in progress must not expire (longest silence: {silence.TotalMilliseconds} ms)"
+        );
     }
 
     [Fact]
