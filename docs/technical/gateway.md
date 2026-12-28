@@ -22,7 +22,8 @@
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
-> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Le reste est marqué « à implémenter (ID) » (dernière section).
+> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Le reste est marqué
+> « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
 
@@ -796,13 +797,14 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
   pas le webhook : le bot relit ceux du salon. NetCord ne met rien en cache.
 - **Un event par fait** `WebhooksUpdated` ([`state.md`](state.md), « Webhooks entrants ») : création, modification,
   suppression, que la requête porte le jeton du bot ou celui du webhook. Un déplacement en donne deux, l'ancien salon puis le
-  nouveau ; un `PATCH` accepté qui ne change rien en donne un (hypothèses). Exécuter un webhook, ou toucher à ses messages, n'en
-  donne aucun.
+  nouveau ; un `PATCH` accepté qui ne change rien en donne un (hypothèses, UR-187). Exécuter un webhook, ou toucher à
+  ses messages, n'en donne aucun.
 - **Salon supprimé** : `CHANNEL_DELETE` seul, l'état retirant ses webhooks sans fait (hypothèse, UR-187), au contraire de ses
   invitations.
 - **Guilde quittée par le bot** : le jeton du webhook permet encore de le modifier ; le fait est publié, le filtre
   d'adhésion l'écarte.
-- **Permission** `MANAGE_WEBHOOKS` : non calculée (M4-REST-05).
+- **Aucune permission** : les docs n'en posent pas pour recevoir l'event. `MANAGE_WEBHOOKS` concerne les routes (M4-REST-05D,
+  [`rest.md`](../parity/rest.md)).
 
 ### Présences (`PresenceDispatches`)
 
@@ -1214,7 +1216,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | suppression d'un salon : un `INVITE_DELETE` par invitation vivante, avant `CHANNEL_DELETE` ; invitation réutilisée ou expirée : aucun event | hypothèse (docs : « Sent when an invite is deleted », rien sur ces cas) : à confirmer | UR-088 |
 | `WEBHOOKS_UPDATE` à la création, à la modification et à la suppression d'un webhook | documenté (`webhook.mdx`, « Fires a Webhooks Update ») | — |
 | suppression d'un salon qui a des webhooks : aucun `WEBHOOKS_UPDATE` | hypothèse (`channel.mdx`, « Delete/Close Channel », ne cite que `CHANNEL_DELETE`) : à confirmer | UR-187 (6) |
-| webhook déplacé : un `WEBHOOKS_UPDATE` pour l'ancien salon, puis un pour le nouveau ; `PATCH` sans changement : un `WEBHOOKS_UPDATE` | hypothèse, sans étape de sonde | — |
+| webhook déplacé : un `WEBHOOKS_UPDATE` pour l'ancien salon, puis un pour le nouveau ; `PATCH` sans changement : un `WEBHOOKS_UPDATE` | hypothèse : à confirmer | UR-187 (7, 8) |
 | suppression d'un rôle porté : un `GUILD_MEMBER_UPDATE` par porteur, puis `GUILD_ROLE_DELETE` | observé le 2026-12-27, conforme ; ordre entre plusieurs porteurs : extrapolé | UR-024 (5) |
 | rôle créé par le bot en position 1 sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | observé le 2026-12-27 (trois fois), conforme | UR-024 (2) |
 | `@everyone` déplacé : il reste en 0, sans `GUILD_ROLE_UPDATE` pour lui ; Discord renumérote alors les autres rôles, un `GUILD_ROLE_UPDATE` chacun | observé le 2026-12-27 (une fois) ; renumérotation non reproduite | UR-024 (1) |
