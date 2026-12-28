@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Rest;
+using NetCord.Rest;
 using Xunit;
 using Xunit.Sdk;
 
@@ -23,6 +25,8 @@ public sealed class ContractExceptionsCollection
 public sealed class ContractExceptionsTests
 {
     private const string GetMe = "GET /users/{user_id}";
+    private const string MessageTemplate = "/channels/{channel_id}/messages/{message_id}";
+    private const string GetMessage = "GET " + MessageTemplate;
 
     [Fact]
     public void Collection_DisplayName_IsTheOneTheOrdererPutsLast()
@@ -55,15 +59,144 @@ public sealed class ContractExceptionsTests
     [Fact]
     public void Default_Exceptions_AreAllExercisedByAScenario()
     {
-        // Judged only when a validated success response of the operation contained an object evaluated against the schema,
-        // so a filtered `dotnet test` stays green.
+        // Judged only when a validated success response of the operation contained a value (object, number or string) evaluated
+        // against the schema. A filtered `dotnet test` that never reaches that pair judges nothing, but one that reaches it
+        // without playing the scenario that needs the exception fails here although the exception is alive.
         var dead = OpenApiContract.Current.FindDeadExceptions(ContractExceptions.Default);
 
         Assert.True(
             dead.Count == 0,
-            "The fake no longer sends these properties; remove the exceptions: "
-                + string.Join(", ", dead.Select(static e => $"{e.Schema}.{e.Property}"))
+            "The fake no longer sends these properties or values; remove the exceptions: "
+                + string.Join(", ", dead.Select(static e => e.Label))
+                + ". If this run is filtered, run the whole conformance project first: the scenario that needs them may not have run."
         );
+    }
+
+    [Fact]
+    public async Task Default_ForwardException_AcceptsTheForwardTypeOfARealResponseAndNoOtherValue()
+    {
+        var forward = await ReadMessageAsync(forward: true);
+        var strict = OpenApiContract.Create([]);
+        var excepted = OpenApiContract.Create(ContractExceptions.Default);
+        var other = JsonNode.Parse(forward.ResponseBody!.Value.GetRawText())!;
+        other["message_reference"]!["type"] = 2;
+
+        var refused = strict.Validate(forward);
+        var accepted = excepted.Validate(forward);
+        var unknown = excepted.Validate(Attempt(other.ToJsonString(), template: MessageTemplate));
+
+        Assert.Contains("$.message_reference.type: matches none of the oneOf branches", Assert.Single(refused), StringComparison.Ordinal);
+        Assert.Empty(accepted);
+        Assert.Contains("$.message_reference.type: matches none of the oneOf branches", Assert.Single(unknown), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FindDeadExceptions_EnumValueNoResponseNeeded_IsReported()
+    {
+        var exception = RegisteredValue("MessageReferenceType", 1, GetMessage);
+        var contract = OpenApiContract.Create([exception]);
+
+        Assert.Empty(contract.Validate(await ReadMessageAsync(forward: false))); // a reply: the enumeration is evaluated with 0
+
+        Assert.Equal([exception], contract.FindDeadExceptions([exception]));
+    }
+
+    [Fact]
+    public async Task FindDeadExceptions_EnumValueThatWasAccepted_IsNotReported()
+    {
+        var exception = RegisteredValue("MessageReferenceType", 1, GetMessage);
+        var contract = OpenApiContract.Create([exception]);
+
+        Assert.Empty(contract.Validate(await ReadMessageAsync(forward: false)));
+        Assert.Empty(contract.Validate(await ReadMessageAsync(forward: true)));
+
+        Assert.Empty(contract.FindDeadExceptions([exception]));
+        Assert.Equal([exception], contract.UsedExceptions);
+    }
+
+    [Fact]
+    public async Task FindDeadExceptions_EnumValueOfAnotherOperation_IsNotJudged()
+    {
+        var exception = RegisteredValue("MessageReferenceType", 1, "POST /channels/{channel_id}/messages");
+        var contract = OpenApiContract.Create([exception]);
+
+        Assert.Empty(contract.Validate(await ReadMessageAsync(forward: false)));
+
+        Assert.Empty(contract.FindDeadExceptions([exception]));
+    }
+
+    [Fact]
+    public void FindDeadExceptions_EnumerationNotEvaluatedInTheResponse_IsNotJudged()
+    {
+        var exception = RegisteredValue("MessageReferenceType", 1, GetMe);
+        var contract = OpenApiContract.Create([exception]);
+
+        Assert.Empty(contract.Validate(Attempt(UserJson)));
+
+        Assert.Empty(contract.FindDeadExceptions([exception]));
+    }
+
+    [Fact]
+    public void Audit_SoundEnumValueException_HasNoProblem()
+    {
+        Assert.Empty(
+            ContractExceptions.Audit(
+                [RegisteredValue("MessageReferenceType", 1, GetMessage), RegisteredValue("MessageReferenceType", 7, GetMessage)],
+                OpenApiContract.Current
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("MessageReferenceType", 0, "the spec now declares this value")]
+    [InlineData("UserResponse", 1, "is not an enumeration")]
+    [InlineData("NoSuchSchema", 1, "the spec has no schema")]
+    [InlineData(" ", 1, "schema and property are required")]
+    public void Audit_EnumValueExceptionTheSpecDoesNotJustify_IsReported(string schema, long value, string expected)
+    {
+        var problems = ContractExceptions.Audit([RegisteredValue(schema, value, GetMessage)], OpenApiContract.Current);
+
+        Assert.Contains(expected, Assert.Single(problems), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(" ", "developers/resources/message.mdx:348", GetMessage, "M1-T-06", "justification is required")]
+    [InlineData("Forgotten.", "developers/resources/message.mdx", GetMessage, "M1-T-06", "discord-api-docs file and line")]
+    [InlineData("Forgotten.", "developers/resources/message.mdx:348", "GET /nowhere", "M1-T-06", "not in the contract extract")]
+    [InlineData("Forgotten.", "developers/resources/message.mdx:348", GetMessage, " ", "task or user-review point is required")]
+    public void Audit_MalformedEnumValueEntry_IsReported(
+        string justification,
+        string reference,
+        string operation,
+        string task,
+        string expected
+    )
+    {
+        var entry = new ContractException("MessageReferenceType", null, justification, reference, operation, task, 1);
+
+        var problems = ContractExceptions.Audit([entry], OpenApiContract.Current);
+
+        Assert.Contains(expected, Assert.Single(problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Audit_PropertyAndEnumValueInOneEntry_IsReported()
+    {
+        var entry = RegisteredValue("MessageReferenceType", 1, GetMessage) with { Property = "type" };
+
+        var problems = ContractExceptions.Audit([entry], OpenApiContract.Current);
+
+        Assert.Contains("not both", Assert.Single(problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Audit_DuplicateEnumValueEntry_IsReported()
+    {
+        var entry = RegisteredValue("MessageReferenceType", 1, GetMessage);
+
+        var problems = ContractExceptions.Audit([entry, entry], OpenApiContract.Current);
+
+        Assert.Equal("MessageReferenceType=1: registered more than once", Assert.Single(problems));
     }
 
     [Fact]
@@ -244,6 +377,30 @@ public sealed class ContractExceptionsTests
 
     private static ContractException Registered(string schema, string property) =>
         new(schema, property, "The spec forgot it.", "developers/resources/user.mdx:10", GetMe, "PAR-SPEC-01");
+
+    private static ContractException RegisteredValue(string enumeration, long value, string operation) =>
+        new(enumeration, null, "The spec forgot it.", "developers/resources/message.mdx:348", operation, "M1-T-06", value);
+
+    // The GET of a reply or of a forward, as the fake really answers it.
+    private static async Task<RecordedRestRequest> ReadMessageAsync(bool forward)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var original = await rest.SendMessageAsync(general.Id, "original", cancellationToken: cancellationToken);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            forward
+                ? new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) }
+                : new MessageProperties { Content = "reply", MessageReference = MessageReferenceProperties.Reply(original.Id) },
+            cancellationToken: cancellationToken
+        );
+
+        await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: cancellationToken);
+
+        return discord.Recorded.Requests[^1];
+    }
 
     private static RecordedRestRequest Attempt(
         string responseJson,

@@ -36,7 +36,14 @@ public sealed class StrictContractTests
           "Anything": {"description":"the true schema"},
           "ViaRef": {"$ref":"#/components/schemas/Anything"},
           "Free": {"type":"object","additionalProperties":true},
-          "Tags": {"type":"object","additionalProperties":{"type":"string"}}
+          "Tags": {"type":"object","additionalProperties":{"type":"string"}},
+          "Level": {"type":"integer","format":"int32","oneOf":[{"const":0,"title":"LOW"}]},
+          "Rank": {"type":"integer","format":"int32","oneOf":[{"const":0,"title":"FIRST"}]},
+          "AnyLevel": {"type":"integer","anyOf":[{"const":0}]},
+          "Color": {"type":"string","enum":["red"]},
+          "Capped": {"type":"integer","oneOf":[{"const":0}],"allOf":[{"maximum":5}]},
+          "Digit": {"type":"integer","enum":[0],"maximum":5},
+          "Levelled": {"type":"object","properties":{"level":{"$ref":"#/components/schemas/Level"},"levels":{"type":"array","items":{"$ref":"#/components/schemas/Level"}},"maybe":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/Level"}]},"rank":{"$ref":"#/components/schemas/Rank"},"inline":{"type":"integer","enum":[0]}}}
         }
         """;
 
@@ -246,6 +253,96 @@ public sealed class StrictContractTests
         Assert.Single(errors);
         Assert.Contains("'other'", errors[0], StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("Level", "Level", "1")] // oneOf of const, the form of the Discord spec
+    [InlineData("AnyLevel", "AnyLevel", "1")]
+    [InlineData("Levelled", "Level", """{"level":1}""")] // through a property
+    [InlineData("Levelled", "Level", """{"levels":[0,1]}""")] // an array item
+    [InlineData("Levelled", "Level", """{"maybe":1}""")] // through oneOf [null, $ref]
+    public void Validate_UnlistedValueWithARegisteredException_IsAcceptedAndRecordedAsUsed(string schema, string enumeration, string json)
+    {
+        var exception = RegisteredValue(enumeration, 1);
+        var validator = Validator(exception);
+
+        var errors = Validate(validator, schema, json);
+
+        Assert.Empty(errors);
+        Assert.Equal([exception], validator.UsedExceptions);
+    }
+
+    [Theory]
+    [InlineData("Level", "2", "matches none of the oneOf branches")] // another value of the same enumeration
+    [InlineData("Level", "\"1\"", "expected integer")] // the same digits, but not the value
+    [InlineData("Levelled", """{"levels":[1,2]}""", "$.levels[1]: matches none of the oneOf branches")]
+    [InlineData("Levelled", """{"rank":1}""", "$.rank: matches none of the oneOf branches")] // another enumeration
+    [InlineData("Levelled", """{"inline":1}""", "$.inline: 1 is not one of")] // an inline enumeration has no component to except
+    public void Validate_ValueTheExceptionDoesNotCover_IsRejected(string schema, string json, string expected)
+    {
+        var validator = Validator(RegisteredValue("Level", 1));
+
+        var errors = Validate(validator, schema, json);
+
+        Assert.Contains(errors, e => e.Contains(expected, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_UnlistedValueWithoutAnException_IsRejected()
+    {
+        Assert.Contains(Validate("Levelled", """{"level":1}"""), e =>
+            e.Contains("$.level: matches none of the oneOf branches", StringComparison.Ordinal)
+        );
+        Assert.Contains(Validate("Color", "\"blue\""), e => e.Contains("is not one of", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_ExceptedValueOutsideTheFormatOfTheEnumeration_IsStillRejected()
+    {
+        var validator = Validator(RegisteredValue("Level", 2147483648));
+
+        var errors = Validate(validator, "Level", "2147483648");
+
+        Assert.Contains("does not fit in an int32", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Capped")] // the list is a oneOf, the bound sits in an allOf
+    [InlineData("Digit")] // the list is an enum, the bound beside it
+    public void Validate_ExceptedValue_StillFacesTheOtherConstraintsOfTheEnumeration(string enumeration)
+    {
+        Assert.Empty(Validate(Validator(RegisteredValue(enumeration, 1)), enumeration, "1"));
+
+        var errors = Validate(Validator(RegisteredValue(enumeration, 10)), enumeration, "10");
+
+        Assert.Contains("above the maximum", Assert.Single(errors), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)] // no entry matches the value
+    [InlineData(0)] // an entry matches, but the enumeration already lists the value
+    public void Validate_ListedValueOfAnExceptedEnumeration_DoesNotUseTheException(long registered)
+    {
+        var validator = Validator(RegisteredValue("Level", registered));
+
+        Assert.Empty(Validate(validator, "Level", "0"));
+
+        Assert.Empty(validator.UsedExceptions);
+    }
+
+    [Theory]
+    [InlineData("Level", true)]
+    [InlineData("AnyLevel", true)]
+    [InlineData("Color", true)]
+    [InlineData("Base", false)]
+    [InlineData("Pet", false)] // oneOf of objects, not of constants
+    [InlineData("Nullable", false)]
+    public void IsEnumeration_ComponentSchema_TellsWhetherItListsItsValues(string schema, bool expected)
+    {
+        Assert.Equal(expected, Validator().IsEnumeration(schema));
+    }
+
+    private static ContractException RegisteredValue(string enumeration, long value) =>
+        new(enumeration, null, "The spec forgot it.", "developers/resources/user.mdx:10", "GET /users/{user_id}", "PAR-SPEC-01", value);
 
     private static IReadOnlyList<string> Validate(string schema, string json) => Validate(Validator(), schema, json);
 

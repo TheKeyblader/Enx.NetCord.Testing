@@ -52,9 +52,19 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
     cas **une seule** entrée dans `Contract/ContractExceptions.cs` (`Schema`, `Property`, `Justification`, `Reference`
     = `developers/….mdx:ligne`, `Operation`, `Task`). Jamais d'exception pour masquer un bug. `ContractExceptionsTests`
     échoue pour une entrée mal formée, déclarée (ou acceptée par `additionalProperties`) désormais par la spec, ou **inutilisée**.
-    Règle « morte » : jugée seulement si une réponse **2xx** validée de l'`Operation` contenait un objet évalué contre le
-    `Schema` (comptage par couple opération/schéma) sans qu'aucune réponse n'ait eu besoin de l'exception ; un run filtré
-    qui n'atteint pas le couple ne juge rien. `{}` (annotations seules) = schéma `true`, `{"type":"object","properties":{}}` reste fermé.
+    Règle « morte » : jugée seulement si une réponse **2xx** validée de l'`Operation` contenait une valeur (objet, nombre
+    ou chaîne) évaluée contre le `Schema` (comptage par couple opération/schéma) sans qu'aucune réponse n'ait eu besoin de
+    l'exception ; un run filtré qui n'atteint pas le couple ne juge rien. **Mais un run filtré qui atteint le couple sans
+    jouer le scénario qui a besoin de l'exception échoue à tort** (ex. `InteractionWebhookConformanceTests` +
+    `ContractExceptionsTests` : une référence de type 0 est relue sans le forward, `MessageReferenceType=1` est dite
+    morte) : relancer tout le projet avant de retirer une entrée. `{}` (annotations seules) = schéma `true`,
+    `{"type":"object","properties":{}}` reste fermé.
+  - **Valeur d'énumération absente de la spec** mais documentée (ex. `MessageReferenceType` 1) : même liste, mêmes
+    champs et mêmes règles, avec `Property: null` et `EnumValue: <entier>` ; `Schema` est **l'énumération elle-même**
+    (composant à `enum`, ou à `oneOf`/`anyOf` de `const`), pas l'objet qui la porte. Seule cette valeur de ce composant
+    est acceptée : seul le mot-clé qui liste les valeurs est sauté, les autres contraintes restent jugées. L'audit échoue aussi si le schéma n'est pas une énumération ou si la
+    spec liste désormais la valeur. Les énumérations inline et les valeurs chaîne ne sont pas couvertes (à étendre au
+    besoin).
   - Régénération après `/parity/sync` (tâche `parity-auditor`/`test-engineer`) :
     `python3 -I tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py <chemin>/discord-api-spec/specs/openapi.json <sha-complet>`,
     relire le diff (= dérive de contrat), puis `dotnet test` ; voir `tests/Enx.NetCord.Testing.Conformance/README.md`.

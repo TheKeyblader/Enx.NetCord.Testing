@@ -148,8 +148,62 @@ public sealed class MessagesConformanceTests
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
     }
 
-    // No conformance scenario for a forward: the spec's MessageReferenceType lists only DEFAULT (0), so the contract refuses the type 1 that
-    // message.mdx documents (FORWARD). The forward is proven by tests/Enx.NetCord.Testing.Tests/Rest/Messages/ForwardMessageTests.cs.
+    // The spec enumeration lacks FORWARD (1): see the MessageReferenceType entry of ContractExceptions. The behaviour of a forward (refusals,
+    // immutability, nesting) is proven by tests/Enx.NetCord.Testing.Tests/Rest/Messages/ForwardMessageTests.cs.
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task SendMessageAsync_Forward_ShowsTheSnapshotOnSendAndReadAndConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var archive = guild.TextChannel("archive");
+        var alice = guild.Member("alice");
+        var sticker = guild.Sticker("wave");
+        using var rest = discord.CreateRestClient();
+        var original = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Content = $"original <@{alice}>",
+                Embeds = [new EmbedProperties { Title = "Title" }],
+                Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1, 2, 3]))],
+                Components = [new ActionRowProperties([new ButtonProperties("a", "Label", ButtonStyle.Primary)])],
+                StickerIds = [sticker],
+            },
+            cancellationToken: Ct
+        );
+        await rest.ModifyMessageAsync(general.Id, original.Id, o => o.Content = $"edited <@{alice}>", cancellationToken: Ct);
+
+        var sent = await rest.SendMessageAsync(
+            archive.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original.Id) },
+            cancellationToken: Ct
+        );
+        var read = await rest.GetMessageAsync(archive.Id, sent.Id, cancellationToken: Ct);
+
+        foreach (var forward in new[] { sent, read })
+        {
+            Assert.True(forward.Flags.HasFlag(MessageFlags.HasSnapshot));
+            Assert.Equal(MessageReferenceType.Forward, forward.MessageReference!.Type);
+            Assert.Equal(original.Id, forward.MessageReference.MessageId);
+            Assert.Equal(general.Id, forward.MessageReference.ChannelId);
+            Assert.Equal(guild.Id, forward.MessageReference.GuildId);
+            Assert.Null(forward.ReferencedMessage);
+            var snapshot = Assert.Single(forward.MessageSnapshots).Message;
+            Assert.Equal($"edited <@{alice}>", snapshot.Content);
+            Assert.NotNull(snapshot.EditedAt);
+            Assert.Equal(alice, Assert.Single(snapshot.MentionedUsers).Id);
+            Assert.Equal("Title", Assert.Single(snapshot.Embeds).Title);
+            Assert.Equal("pic.png", Assert.Single(snapshot.Attachments).FileName);
+            Assert.Single(snapshot.Components);
+            Assert.Equal(sticker, Assert.Single(snapshot.Stickers).Id);
+        }
+
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
