@@ -115,7 +115,7 @@ public sealed class SeedRoleTests
     }
 
     [Fact]
-    [Parity("field:app_permissions")]
+    [Parity("field:guild-context")]
     public async Task Role_Permissions_AddToThoseOfEveryoneForItsMembersOnly()
     {
         await using var discord = FakeDiscord.Create();
@@ -299,7 +299,10 @@ public sealed class SeedRoleTests
             "Guild 424242 does not exist in this fake.",
             Assert.Throws<InvalidOperationException>(() => stale.SetRolePermissions(1, Permissions.KickUsers)).Message
         );
-        Assert.Throws<InvalidOperationException>(() => guild.Role("taken", foreign));
+        Assert.Equal(
+            $"The snowflake {foreign} was already assigned in this fake.",
+            Assert.Throws<InvalidOperationException>(() => guild.Role("taken", foreign)).Message
+        );
         Assert.Equal("name", Assert.Throws<ArgumentNullException>(() => guild.Role(null!)).ParamName);
         Assert.Equal("id", Assert.Throws<ArgumentOutOfRangeException>(() => guild.Role("zero", 0)).ParamName);
 

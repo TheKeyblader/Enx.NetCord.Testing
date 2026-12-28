@@ -317,10 +317,10 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
 - Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
   pas en timeout » : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
   (`MemberRemovalStateTests.cs`, `MemberUpdateStateTests.cs`).
-- Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededMessageOptions` :
-  un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite (`SetMemberRoles`,
-  `SetMemberNickname`, `SetMemberTimeout` : fait seulement si une valeur change). Les deux partagent une lecture des
-  arguments dans `SeedGuard`, avant l'état.
+- Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededRoleOptions`,
+  `SeededMessageOptions` : un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite
+  (`SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, `SetRolePermissions` : fait seulement si une valeur
+  change). Une valeur que les deux voies contrôlent se lit par une même fonction de `SeedGuard`, avant l'état.
 - Quand la valeur dépend de l'horloge, le seed passe **une durée, jamais un instant** (`TimedOutFor`) : l'état la
   compte sur sa lecture d'horloge (`UpdateMemberInput.TimeoutDuration`), aucun `TimeProvider` dans `Seed/`.
 - Un instant donné par le test (`JoinedAt`) est ramené en UTC dans l'état : les `*Wire` écrivent `ToString("O")`

@@ -123,7 +123,7 @@ public sealed class SlashCommandExecutionTests
         var ownedGuild = discord.Seed.Guild("Owned", ownerId: owner);
         var general = ownedGuild.TextChannel("general");
         var admin = ownedGuild.Role("admin", options: new() { Permissions = Permissions.Administrator });
-        var helper = ownedGuild.Role("helper", options: new() { Permissions = (Permissions)(1UL << 13) });
+        var helper = ownedGuild.Role("helper", options: new() { Permissions = Permissions.ManageMessages });
         var dave = ownedGuild.Member("dave", options: new() { RoleIds = [admin] });
         var erin = ownedGuild.Member("erin", options: new() { RoleIds = [helper] });
 

@@ -2724,9 +2724,9 @@ Les deux méthodes délèguent à `SeedGuard` (`CreateRole`, `SetRolePermissions
   `Permissions` ne sont pas contrôlés : la route garde tout entier non négatif (`RoleValidators.ReadPermissions`), le
   seed garde la valeur telle quelle, bits inconnus compris, et l'état la rend telle quelle. `AllPermissions` ne sert pas
   de masque ici.
-- `InheritEveryonePermissions` reste faux et `Position` nul : sans option, le rôle est celui d'aujourd'hui (aucune
-  permission, couleur 0, ni `hoist` ni `mentionable`, position `1 + max`). `Colors`, `IconHash` et `UnicodeEmoji` ne sont
-  jamais renseignés par le seed. Le nom n'est pas borné par le seed (inchangé).
+- `InheritEveryonePermissions` reste faux et `Position` nul : sans option, le rôle n'a aucune permission, sa couleur est 0,
+  il n'est ni `hoist` ni `mentionable`, et sa position est `1 + max`. Le seed ne renseigne jamais `Colors`, `IconHash` ni
+  `UnicodeEmoji`, et ne borne pas le nom.
 - **Refus** (`InvalidOperationException` par `SeedGuard.Unwrap`, rien d'écrit, aucun fait) : guilde disparue
   (`UnknownGuild`), ID déjà attribué (création), rôle inconnu ou d'une autre guilde (`UnknownRole`, description
   générique « Role {id} does not exist in this guild of this fake. »), 251ᵉ rôle (`MaxGuildRoles`, « Guild {id} already
@@ -2745,10 +2745,10 @@ Les deux méthodes délèguent à `SeedGuard` (`CreateRole`, `SetRolePermissions
   `GET /users/@me/guilds`) et `HasAdministratorUnderLock` (refus du timeout). `ADMINISTRATOR` donné par un rôle seedé vaut
   `AllPermissions` dans une interaction.
 - Un membre en timeout dont un rôle **devient** `ADMINISTRATOR` garde son timeout : l'opération ne juge le timeout que
-  lorsqu'on le pose (« Rôles, pseudo et timeout d'un membre »). Aucun contrôle n'est à ajouter.
+  lorsqu'on le pose (« Rôles, pseudo et timeout d'un membre »).
 - Ni permission ni hiérarchie pour `Fixture`, avant comme après M4-REST-05 : le seed donne `ADMINISTRATOR`, modifie un rôle
   placé au-dessus de ceux du bot et `@everyone`. M4-REST-05 calculera sur ces mêmes bits pour l'appelant `Bot` ; les
-  overwrites de salon ne sont pas de ce lot.
+  overwrites de salon relèvent aussi de M4-REST-05.
 
 **Gateway** : `RoleDispatches` rend `RoleCreated` et `RoleUpdated` (`GUILD_ROLE_CREATE`, `GUILD_ROLE_UPDATE`, sous
 `GUILDS`) avec l'objet rôle de la route, et `GuildProjection` porte les rôles dans `GUILD_CREATE`. Rien n'est dispatché

@@ -167,10 +167,10 @@ public sealed class InteractionPayloadTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var talk = guild.VoiceChannel("talk");
-        var helper = guild.Role("helper", options: new() { Permissions = (Permissions)(1UL << 13) });
+        var helper = guild.Role("helper", options: new() { Permissions = Permissions.ManageMessages });
         var erin = discord.Seed.User("erin");
         guild.Member(erin, new() { RoleIds = [helper] });
-        var botRole = guild.Role("bot", options: new() { Permissions = (Permissions)(1UL << 28) });
+        var botRole = guild.Role("bot", options: new() { Permissions = Permissions.ManageRoles });
         guild.SetMemberRoles(discord.ApplicationId, [botRole]);
 
         var json = Materialize(discord, discord.Interactions.SlashCommand("x", erin, general.Id).WithChannel("to", talk.Id));
