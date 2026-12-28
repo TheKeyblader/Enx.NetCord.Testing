@@ -68,6 +68,9 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
   - Régénération après `/parity/sync` (tâche `parity-auditor`/`test-engineer`) :
     `python3 -I tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py <chemin>/discord-api-spec/specs/openapi.json <sha-complet>`,
     relire le diff (= dérive de contrat), puis `dotnet test` ; voir `tests/Enx.NetCord.Testing.Conformance/README.md`.
+  - **Errata de la spec** : `apply_errata` du script corrige les inexactitudes connues et échoue dès que la spec change
+    (retirer alors l'erratum) : **E-001** (`code` chaîne des erreurs de champ `50035`), **E-002** (`type` 24 et 25 de
+    `CollapsibleComponentResponse` et `OverflowMenuComponentResponse`, qui ne déclarent que `id`).
 - Commandes :
   - `dotnet test` (tout), `dotnet test --filter "FullyQualifiedName~Gateway"`,
   - `dotnet test --filter "Category=Conformance"`,

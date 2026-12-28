@@ -124,6 +124,32 @@ public sealed class ContractInfrastructureTests
         );
     }
 
+    // ---- Erratum E-002: without their `type`, these two schemas would match any component and make every component oneOf ambiguous.
+
+    [Theory]
+    [InlineData("CollapsibleComponentResponse", 24)]
+    [InlineData("OverflowMenuComponentResponse", 25)]
+    public void Validate_ErratumE002Component_AcceptsItsOwnType(string schema, int type)
+    {
+        using var body = JsonDocument.Parse($$"""{"type":{{type}},"id":1}""");
+
+        Assert.Empty(OpenApiContract.Current.Validator.ValidateNamed(body.RootElement, schema));
+    }
+
+    [Theory]
+    [InlineData("CollapsibleComponentResponse", """{"type":25,"id":1}""", "is not one of")]
+    [InlineData("CollapsibleComponentResponse", """{"id":1}""", "missing required property 'type'")]
+    [InlineData("OverflowMenuComponentResponse", """{"type":24,"id":1}""", "is not one of")]
+    [InlineData("OverflowMenuComponentResponse", """{"id":1}""", "missing required property 'type'")]
+    public void Validate_ErratumE002Component_RejectsAnotherOrAMissingType(string schema, string json, string expected)
+    {
+        using var body = JsonDocument.Parse(json);
+
+        var errors = OpenApiContract.Current.Validator.ValidateNamed(body.RootElement, schema);
+
+        Assert.Contains(errors, e => e.Contains(expected, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Validate_KeywordOutsideTheSupportedSubset_Throws()
     {
