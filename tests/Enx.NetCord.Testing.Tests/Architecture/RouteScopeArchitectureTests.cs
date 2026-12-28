@@ -5,11 +5,9 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Architecture;
 
 /// <summary>
-/// ADR 0005, amendment 05C, § 1 and § 2: every route under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c> declares the scope it
-/// resolves before it validates, with the profile of its family (ADR 0004, amendment 04B, § 2). Every route under
-/// <c>/channels/{channel_id}</c> declares it; the routes under <c>/guilds/{guild_id}</c> still on <see cref="NotYetScoped"/> are migrated by
-/// PAR-ERR-03D, which leaves the list empty. Amendment 05I adds that such a route reads its query before the scope. Cross-cutting test: it
-/// covers no row of <c>docs/parity</c>.
+/// ADR 0005, amendments 05C and 05I: every route under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c> declares the scope it
+/// resolves, with the profile of its operation (ADR 0004, amendment 04B, § 2) and, under a guild, the order of the access and the body.
+/// Cross-cutting test: it covers no row of <c>docs/parity</c>.
 /// </summary>
 public sealed class RouteScopeArchitectureTests
 {
@@ -17,39 +15,21 @@ public sealed class RouteScopeArchitectureTests
     private const string GuildPrefix = "/guilds/{guild_id}";
 
     /// <summary>
-    /// The routes of the two prefixes that do not declare a scope yet. Removing a key is the migration of the route; adding one is a
-    /// decision to review, not a way to silence the test.
+    /// The operations under a guild that answer <c>10004</c> to a bot that is not a member of it: the guild itself and its preview, and the
+    /// sub-resources observed to answer like it (UR-001, UR-019). Every other one answers <c>50001</c>. The profile is also the one of the
+    /// state operation of the route, which resolves the guild again.
     /// </summary>
-    private static readonly string[] NotYetScoped =
+    private static readonly string[] HiddenGuildOperations =
     [
-        // PAR-ERR-03D: the 27 routes under /guilds/{guild_id}.
-        "DELETE /guilds/{guild_id}/bans/{user_id}",
-        "DELETE /guilds/{guild_id}/members/{user_id}",
-        "DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
-        "DELETE /guilds/{guild_id}/roles/{role_id}",
         "GET /guilds/{guild_id}",
-        "GET /guilds/{guild_id}/bans",
-        "GET /guilds/{guild_id}/bans/{user_id}",
-        "GET /guilds/{guild_id}/channels",
-        "GET /guilds/{guild_id}/members",
+        "PATCH /guilds/{guild_id}",
+        "GET /guilds/{guild_id}/preview",
         "GET /guilds/{guild_id}/members/search",
         "GET /guilds/{guild_id}/members/{user_id}",
-        "GET /guilds/{guild_id}/preview",
-        "GET /guilds/{guild_id}/roles",
-        "GET /guilds/{guild_id}/roles/{role_id}",
-        "PATCH /guilds/{guild_id}",
-        "PATCH /guilds/{guild_id}/channels",
-        "PATCH /guilds/{guild_id}/members/@me",
         "PATCH /guilds/{guild_id}/members/{user_id}",
-        "PATCH /guilds/{guild_id}/roles",
-        "PATCH /guilds/{guild_id}/roles/{role_id}",
-        "POST /guilds/{guild_id}/bulk-ban",
-        "POST /guilds/{guild_id}/channels",
-        "POST /guilds/{guild_id}/members-search",
-        "POST /guilds/{guild_id}/roles",
-        "PUT /guilds/{guild_id}/bans/{user_id}",
         "PUT /guilds/{guild_id}/members/{user_id}",
         "PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
+        "GET /guilds/{guild_id}/roles",
     ];
 
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
@@ -57,17 +37,13 @@ public sealed class RouteScopeArchitectureTests
     private static bool IsUnder(string template, string prefix) =>
         template == prefix || template.StartsWith(prefix + "/", StringComparison.Ordinal);
 
-    private static bool IsInScopedFamily(string key)
-    {
-        var template = TemplateOf(key);
-        return IsUnder(template, ChannelPrefix) || IsUnder(template, GuildPrefix);
-    }
-
     [Fact]
-    public void Bindings_UnderAScopedPrefix_DeclareTheirScopeOrAreListedAsNotYetScoped()
+    public void Bindings_UnderAScopedPrefix_DeclareTheirScope()
     {
         var missing = RestRoutes
-            .Bindings.Where(binding => IsInScopedFamily(binding.Key) && binding.Scope is null && !NotYetScoped.Contains(binding.Key))
+            .Bindings.Where(binding =>
+                (IsUnder(TemplateOf(binding.Key), ChannelPrefix) || IsUnder(TemplateOf(binding.Key), GuildPrefix)) && binding.Scope is null
+            )
             .Select(binding => binding.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -81,21 +57,7 @@ public sealed class RouteScopeArchitectureTests
     }
 
     [Fact]
-    public void NotYetScoped_EveryKey_IsARealBindingOfAScopedPrefixWithoutAScope()
-    {
-        var bindings = RestRoutes.Bindings.ToDictionary(binding => binding.Key, StringComparer.Ordinal);
-
-        Assert.Equal(NotYetScoped.Length, NotYetScoped.Distinct(StringComparer.Ordinal).Count());
-        foreach (var key in NotYetScoped)
-        {
-            Assert.True(bindings.TryGetValue(key, out var binding), $"'{key}' is not a binding any more: remove it from the list.");
-            Assert.True(IsInScopedFamily(key), $"'{key}' is not under a scoped prefix: remove it from the list.");
-            Assert.True(binding!.Scope is null, $"'{key}' declares its scope: remove it from the list.");
-        }
-    }
-
-    [Fact]
-    public void Bindings_WithAScope_AreUnderAScopedPrefixAndNameTheParameterAndProfileOfTheirFamily()
+    public void Bindings_WithAScope_AreUnderAScopedPrefixAndNameTheParameterProfileAndOrderOfTheirOperation()
     {
         var problems = new List<string>();
         foreach (var binding in RestRoutes.Bindings.Where(binding => binding.Scope is not null))
@@ -111,11 +73,13 @@ public sealed class RouteScopeArchitectureTests
             }
             else if (IsUnder(template, GuildPrefix))
             {
-                // ADR 0004, amendment 04B, § 2: the guild itself and its preview are Hidden, everything under it is Denied.
-                var expected = template is GuildPrefix or GuildPrefix + "/preview" ? GuildAccessProfile.Hidden : GuildAccessProfile.Denied;
-                if (scope.Kind != RouteScopeKind.Guild || scope.Parameter != "guild_id" || scope.Profile != expected)
+                var profile = HiddenGuildOperations.Contains(binding.Key) ? GuildAccessProfile.Hidden : GuildAccessProfile.Denied;
+                // ADR 0005, amendment 05I, § 4: the guild itself judges the access first, its sub-resources the body first. A binding that an
+                // observation makes an exception of is listed here with the point of docs/user-review.md that justifies it; none does yet.
+                var order = template == GuildPrefix ? RouteScopeOrder.BeforeValidation : RouteScopeOrder.AfterValidation;
+                if (scope.Kind != RouteScopeKind.Guild || scope.Parameter != "guild_id" || scope.Profile != profile || scope.Order != order)
                 {
-                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({expected})");
+                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({profile}, {order})");
                 }
             }
             else
@@ -127,5 +91,17 @@ public sealed class RouteScopeArchitectureTests
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void HiddenGuildOperations_EveryKey_IsARealBindingUnderAGuild()
+    {
+        var bindings = RestRoutes.Bindings.Select(binding => binding.Key).ToHashSet(StringComparer.Ordinal);
+
+        Assert.All(HiddenGuildOperations, key =>
+        {
+            Assert.Contains(key, bindings);
+            Assert.True(IsUnder(TemplateOf(key), GuildPrefix), $"'{key}' is not under a guild: remove it from the list.");
+        });
     }
 }

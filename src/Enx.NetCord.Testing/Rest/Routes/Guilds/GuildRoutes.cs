@@ -7,25 +7,42 @@ namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): the
 /// guild itself (<c>GET</c>, <c>PATCH</c>, <c>preview</c>) is <c>10004</c> when the bot is not a member, its channels are <c>50001</c>.
+/// The guild itself answers its access before anything about the body; its sub-resources judge the body first (ADR 0005, amendment 05I).
 /// The <c>MANAGE_GUILD</c>/<c>MANAGE_CHANNELS</c> permissions are not computed yet (M4-REST-05).
 /// </remarks>
 internal static class GuildRoutes
 {
+    private static RouteScope Itself => RouteScope.Guild(GuildAccessProfile.Hidden);
+
+    private static RouteScope Preview => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
+
+    private static RouteScope Channels => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
+
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}", GetGuild, GuildValidators.ValidateGetGuild),
-        RouteBinding.Of("PATCH /guilds/{guild_id}", ModifyGuild, GuildValidators.ValidateGuildPatch),
-        RouteBinding.Of("GET /guilds/{guild_id}/preview", GetGuildPreview, GuildValidators.ValidateGuildId),
-        RouteBinding.Of("GET /guilds/{guild_id}/channels", ListGuildChannels, GuildValidators.ValidateGuildId),
-        RouteBinding.Of("POST /guilds/{guild_id}/channels", CreateGuildChannel, GuildValidators.ValidateCreateGuildChannel),
-        RouteBinding.Of("PATCH /guilds/{guild_id}/channels", ModifyGuildChannelPositions, GuildValidators.ValidateChannelPositions),
+        RouteBinding.Of("GET /guilds/{guild_id}", GetGuild, scope: Itself, queryReader: GuildValidators.ReadGetGuildQuery),
+        RouteBinding.Of("PATCH /guilds/{guild_id}", ModifyGuild, GuildValidators.ValidateGuildPatch, scope: Itself),
+        RouteBinding.Of("GET /guilds/{guild_id}/preview", GetGuildPreview, scope: Preview),
+        RouteBinding.Of("GET /guilds/{guild_id}/channels", ListGuildChannels, scope: Channels),
+        RouteBinding.Of(
+            "POST /guilds/{guild_id}/channels",
+            CreateGuildChannel,
+            GuildValidators.ValidateCreateGuildChannel,
+            scope: Channels
+        ),
+        RouteBinding.Of(
+            "PATCH /guilds/{guild_id}/channels",
+            ModifyGuildChannelPositions,
+            GuildValidators.ValidateChannelPositions,
+            scope: Channels
+        ),
     ];
 
     private static RestResult GetGuild(FakeRestRequest request)
     {
-        var query = request.GetPayload<GetGuildRequest>();
-        var result = request.State.GetGuildDetails(StateCaller.Bot, query.GuildId);
+        var query = request.GetQueryPayload<GetGuildQuery>();
+        var result = request.State.GetGuildDetails(StateCaller.Bot, request.Scope.Id);
         return result.TryGetValue(out var details)
             ? RestResult.Ok(GuildWire.ToGuild(details, query.WithCounts), FakeDiscordJsonContext.Default.GuildResponse)
             : DiscordError.FromStateFailure(result.Failure);
@@ -43,7 +60,7 @@ internal static class GuildRoutes
 
     private static RestResult GetGuildPreview(FakeRestRequest request)
     {
-        var result = request.State.GetGuildDetails(StateCaller.Bot, request.GetPayload<ulong>());
+        var result = request.State.GetGuildDetails(StateCaller.Bot, request.Scope.Id);
         return result.TryGetValue(out var details)
             ? RestResult.Ok(GuildWire.ToPreview(details), FakeDiscordJsonContext.Default.GuildPreviewResponse)
             : DiscordError.FromStateFailure(result.Failure);
@@ -51,7 +68,7 @@ internal static class GuildRoutes
 
     private static RestResult ListGuildChannels(FakeRestRequest request)
     {
-        var result = request.State.ListGuildChannels(StateCaller.Bot, request.GetPayload<ulong>());
+        var result = request.State.ListGuildChannels(StateCaller.Bot, request.Scope.Id);
         return result.TryGetValue(out var channels)
             ? RestResult.Ok([.. channels.Select(GuildWire.ToChannelUnion)], FakeDiscordJsonContext.Default.ListGuildChannelUnion)
             : DiscordError.FromStateFailure(result.Failure);

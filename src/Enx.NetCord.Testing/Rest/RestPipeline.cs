@@ -169,8 +169,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
         }
 
         // Step 2 bis (ADR 0005, amendments 05C and 05I): a route that declares a scope judges the form of its path and query, then resolves
-        // its guild or channel, access included, before the validation reads the body. A request refused here never reaches the validator and
-        // so never consumes an interception rule.
+        // its guild or channel, access included, before or after the validation of the body as its binding says. Whichever refuses, the
+        // request never consumes an interception rule.
         if (entry.Scope is { } routeScope)
         {
             var (formRequest, formError) = ReadRouteForm(entry, fakeRequest);
@@ -181,18 +181,17 @@ internal sealed class RestPipeline(RestPipelineContext context)
             }
 
             fakeRequest = formRequest;
-            var scopeOutcome = ResolveScope(routeScope, fakeRequest);
-            if (scopeOutcome.Error is { } scopeError)
-            {
-                MarkRefused(attempt, entry, fakeRequest, scopeError.Status, scopeError.Code);
-                return WithOrdinaryHeaders(FakeRestResponse.From(scopeError), entry);
-            }
-
-            fakeRequest = fakeRequest.WithScope(scopeOutcome.Scope);
             Track(attempt, fakeRequest);
+            if (
+                routeScope.Order == RouteScopeOrder.BeforeValidation
+                && ApplyScope(attempt, entry, routeScope, ref fakeRequest) is { } early
+            )
+            {
+                return early;
+            }
         }
 
-        // Structural validation comes first: an invalid request never consumes an interception rule (ADR 0005).
+        // Structural validation: an invalid request never consumes an interception rule (ADR 0005).
         if (entry.Validator is { } validator)
         {
             var validation = validator(fakeRequest);
@@ -204,6 +203,15 @@ internal sealed class RestPipeline(RestPipelineContext context)
 
             fakeRequest = fakeRequest.WithPayload(validation.Payload);
             Track(attempt, fakeRequest);
+        }
+
+        // Step 3 bis (amendment 05I, § 3): the scope of a route that judges its body first.
+        if (
+            entry.Scope is { Order: RouteScopeOrder.AfterValidation } lateScope
+            && ApplyScope(attempt, entry, lateScope, ref fakeRequest) is { } refused
+        )
+        {
+            return refused;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -258,8 +266,24 @@ internal sealed class RestPipeline(RestPipelineContext context)
         return errors.IsEmpty ? (request.WithRouteForm(ids, queryPayload), null) : (request, DiscordError.InvalidFormBody(errors));
     }
 
+    // Resolves the scope and attaches it to the request, or returns the refusal to answer. The scope is only attached after a successful read,
+    // so a request that was refused has none (RestInteractionAttacher).
+    private FakeRestResponse? ApplyScope(RestAttempt attempt, RouteEntry entry, RouteScope scope, ref FakeRestRequest request)
+    {
+        var outcome = ResolveScope(scope, request);
+        if (outcome.Error is { } error)
+        {
+            MarkRefused(attempt, entry, request, error.Status, error.Code);
+            return WithOrdinaryHeaders(FakeRestResponse.From(error), entry);
+        }
+
+        request = request.WithScope(outcome.Scope);
+        Track(attempt, request);
+        return null;
+    }
+
     // Resolves the scope by a state read that goes through GuildAccess with the caller of every route (StateCaller.Bot). The lock is released
-    // before the validation; the operation of the handler resolves the same guild or channel again under its own lock, so a channel deleted or a
+    // at once; the operation of the handler resolves the same guild or channel again under its own lock, so a channel deleted or a
     // bot removed in between is refused there (ADR 0005, amendment 05C, § 2).
     private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
     {

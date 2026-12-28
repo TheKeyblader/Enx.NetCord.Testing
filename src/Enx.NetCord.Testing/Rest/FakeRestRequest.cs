@@ -66,14 +66,18 @@ internal sealed class FakeRestRequest
             );
 
     /// <summary>
-    /// Gets the guild or channel the pipeline resolved at step 2 bis, before the validation (ADR 0005, amendment 05C): its parsed ID and, for a
-    /// channel, the request schema it takes. A validator reads the ID here and does not read the path parameter again.
+    /// Gets the guild or channel the pipeline resolved (ADR 0005, amendments 05C and 05I): its parsed ID and, for a channel, the request schema
+    /// it takes. A handler reads it here, and so does the validator of a <see cref="RouteScopeOrder.BeforeValidation"/> scope. The validator of
+    /// a <see cref="RouteScopeOrder.AfterValidation"/> scope runs before it is resolved and reads the ID with <see cref="GetRouteId"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The binding of the operation declares no scope (a binding bug).</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The binding of the operation declares no scope, or the scope is not resolved yet (a binding bug).
+    /// </exception>
     public ResolvedRouteScope Scope =>
         _scope
         ?? throw new InvalidOperationException(
-            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or RouteScope.Guild(profile)."
+            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or "
+                + "RouteScope.Guild(profile). In the validator of an AfterValidation scope it is not resolved yet, read the ID with GetRouteId."
         );
 
     /// <summary>
@@ -139,7 +143,7 @@ internal sealed class FakeRestRequest
     internal FakeRestRequest WithRouteForm(IReadOnlyDictionary<string, ulong> routeIds, object? queryPayload) =>
         new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, _scope, routeIds, queryPayload);
 
-    /// <summary>Returns a copy of this request that carries the scope step 2 bis resolved.</summary>
+    /// <summary>Returns a copy of this request that carries the scope the pipeline resolved (step 2 bis or 3 bis).</summary>
     /// <param name="scope">The resolved scope.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithScope(ResolvedRouteScope scope) =>

@@ -3,8 +3,8 @@
 > Domaine : validateurs de `src/Enx.NetCord.Testing/Rest/**` (`FormValidation`, `FormErrors`,
 > `Routes/<Domaine>/<Domaine>Validators.cs`) et refus des opérations d'état, vus par REST.
 > Tenu par le `rest-implementer` ([règles](README.md)). Le « pourquoi » est dans
-> l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) et son amendement 05C (portée, deux
-> phases, `type` d'un salon) et dans l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md)
+> l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée, deux
+> phases, `type` d'un salon) et 05I (ordre de la portée et du corps), et dans l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md)
 > (hiérarchie et types de salons). Les étapes du pipeline : [`rest-pipeline.md`](rest-pipeline.md).
 > Le modèle et les opérations d'état : [`state.md`](state.md). Les observations du vrai Discord
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
@@ -24,16 +24,14 @@
 | 1 | résolution | 404 code `0` (ou `NotSupportedException` en mode `Strict`), 405 code `0` |
 | 2 | authentification | 401 code `0` |
 | 3 | forme du chemin puis de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés ; chemin valide seulement, **un** 400 `50035` des erreurs de query |
-| 4 | portée (pas 2 bis c), les mêmes routes | 404 `10003` ; 404 `10004` ; 403 `50001` |
+| 4 | portée jugée avant le corps (pas 2 bis c) : salons et guilde elle-même | 404 `10003` ; 404 `10004` ; 403 `50001` |
 | 5 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` |
+| 5 bis | portée jugée après le corps (étape 3 bis) : sous-ressources d'une guilde | 404 `10004` ; 403 `50001` |
 | 6 | interception | erreur ou 429 injectés |
 | 7 | opération d'état (phase 2) | **un** refus, le premier dans l'ordre de l'opération |
 
-- Routes à portée livrées : toutes celles sous `/channels/{channel_id}` et `GET
-  /guilds/{guild_id}/invites` (profil `Denied`). Pour les autres routes sous `/guilds/{guild_id}`, les rangs
-  3 et 4 n'existent pas encore : le validateur lit l'ID, et `10004` ou `50001` viennent de l'opération d'état,
-  **après** un `50035`. À implémenter : PAR-ERR-03D (le rang 4 y passe **après** le rang 5 pour les
-  sous-ressources : « Ordre de la portée sous `/guilds/{guild_id}` »).
+- Routes à portée : toutes celles sous `/channels/{channel_id}` et `/guilds/{guild_id}`. Chacune passe par le
+  rang 4 **ou** 5 bis, selon sa liaison (« Ordre de la portée sous `/guilds/{guild_id}` »).
 - Sous `/channels/{channel_id}`, les sondes n'ont **observé** que ceci de l'ordre ; le reste est **extrapolé**
   (E1, E4, E7) :
   - `POST …/messages`, corps `{}` seulement : `10003` et `50001` avant `50006` (UR-011, 5 et 10.a) ;
@@ -575,29 +573,28 @@ Opération : `FakeDiscordState.CreateGuildChannel`.
   parent ; nom ; `topic` (invariant, déjà refusé en phase 1) ; `bitrate` ; `user_limit`. Un `topic`
   donné à un salon vocal ou stage est ignoré à la création (seul le `PATCH` d'un salon vocal le refuse).
   `rate_limit_per_user` s'applique aussi à un salon d'annonces (extrapolé du `PATCH`, UR-010).
-- Portée de la route : à implémenter (PAR-ERR-03D), résolue **après** le corps (section suivante).
-  `{"name":""}` sur une guilde hors du bot répond `50035` aujourd'hui, et le répondra encore : c'est
-  l'ordre observé (UR-001, étape 9).
+- Portée de la route : résolue **après** le corps (section suivante). `{"name":""}` sur une guilde hors du
+  bot répond `50035` : c'est l'ordre observé (UR-001, étape 9).
 
-## Ordre de la portée sous `/guilds/{guild_id}` — à implémenter (PAR-ERR-03D)
+## Ordre de la portée sous `/guilds/{guild_id}`
 
 Décision : [amendement 05I de l'ADR 0005](../adr/0005-rest-routing-and-pipeline.md#amendement-05i--ordre-de-la-portée-déclaré-par-la-route)
 (proposé). Sur toute route à portée, la forme des ID du chemin et de la query passe d'abord ; la liaison
 déclare ensuite si le **corps** est jugé avant ou après l'accès ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md),
-« Ordre de la portée ». Cette section détaille E2 (« Observé, extrapolé, à confirmer ») ; PAR-ERR-03D la récrit
-en « livré » avec ses routes.
+« Ordre de la portée ». Cette section détaille E2 (« Observé, extrapolé, à confirmer »). Tests :
+`Rest/GuildRouteRefusalOrderTests.cs`.
 
-Ordre commun : (1) forme du chemin et de la query ; (2) préalable, s'il y en a un ; puis, selon la ligne,
-accès et corps ; enfin interception et opération d'état.
+Ordre commun : (1) forme du chemin et de la query ; (2) préalable, s'il y en a un (aucun n'est livré) ; puis,
+selon la ligne, accès et corps ; enfin interception et opération d'état.
 
-| Routes | Après (1) et (2) | Statut | Point |
+| Routes | Après (1) et (2) | Observation | Point |
 | --- | --- | --- | --- |
 | `GET`, `PATCH /guilds/{guild_id}` | accès, puis corps | `PATCH` observé le 2026-12-10 : `{"name":""}` ⇒ 404 `10004`, guilde inconnue ou sans le bot ; `with_counts` du `GET` jugé en (1) : extrapolé d'UR-011 | UR-001 (9) |
 | `POST /guilds/{guild_id}/channels` | corps, puis accès | observé le 2026-12-10 : `{"name":""}` sur une guilde sans le bot ⇒ 400 `50035` (`BASE_TYPE_BAD_LENGTH` et `CHANNEL_NAME_INVALID` réunis) | UR-001 (9) |
-| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` (les deux refus sont dans le validateur) | UR-019 |
-| `GET …/members/{user_id}` | préalable : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
-| autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
-| routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014 |
+| `PATCH …/members/{user_id}` | préalable, à implémenter (PAR-REST-07B) : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` (les deux refus sont dans le validateur) | UR-019 |
+| `GET …/members/{user_id}` | préalable, à implémenter (PAR-REST-07B) : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
+| autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search`, `…/emojis`, `…/stickers` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me`, `…/emojis/{emoji_id}`, `…/stickers/{sticker_id}` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (UR-001, UR-132) |
+| routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014, UR-132 |
 
 - (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) ; pour un
   chemin valide seulement, **un** autre `50035` réunit les erreurs de query (`limit`, `after`, `before`,
@@ -608,10 +605,12 @@ accès et corps ; enfin interception et opération d'état.
 - Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
   (6.b, 6.c) et la borne de 28 jours (6.a), tous deux jugés par le validateur, donc avant tout accès à l'état
   (`ReadTimeout` lit l'instant par `request.TimeProvider`).
-- Préalable : seules les deux routes observées en ont un. `DELETE …/members/{user_id}`, `PUT …/members/{user_id}`
-  et `…/bans/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès, tant qu'une sonde ne
-  dit pas autre chose (MP-UR019B). Le membre (`10007`) vient après l'accès, donc après la forme du corps :
-  hypothèse, seul `10013` est observé avant elle.
+- Préalable : seules les deux routes observées en auront un. Tant qu'il n'est pas livré, `GET` et `PATCH
+  …/members/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès. `DELETE
+  …/members/{user_id}` et `PUT …/bans/{user_id}` font de même, tant qu'une sonde ne dit pas autre chose
+  (MP-UR019B) ; `PUT …/members/{user_id}` ne le cherche pas (`CheckGuildMemberAdd` ne contrôle que la guilde et
+  le ban). Le membre (`10007`) vient après l'accès, donc après la forme du corps : hypothèse, seul `10013` est
+  observé avant elle.
 - Sur une route « corps, puis accès », l'accès précède l'interception et les refus de phase 2 :
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
@@ -723,10 +722,12 @@ les réglages qui désignent un salon par `FakeDiscordState.UpdateGuild`, après
 Validateurs : `MemberValidators` (`Rest/Routes/Members/MemberValidators.cs`). Opérations d'état :
 `FakeDiscordState.Members.cs` (`ResolveMember`, `UpdateGuildMember`…), décrites dans [`state.md`](state.md),
 « Adhésion et retrait d'un membre ». Pour toute route, les ID du chemin (`guild_id`, `user_id`, `role_id`) sont
-lus d'abord et réunis dans **un** `50035` (`NUMBER_TYPE_COERCE`), puis le corps (`50109` s'il est absent ou
-illisible, `MODEL_TYPE_CONVERT` à la racine s'il n'est pas un objet), puis les champs, **avant** tout accès à
-l'état. Ces routes n'ont pas de portée de pipeline (E2). Les routes littérales `…/members/@me` et
-`…/members/search` sont inventoriées à côté de `…/members/{user_id}` : le littéral l'emporte.
+lus d'abord et réunis dans **un** `50035` (`NUMBER_TYPE_COERCE`), puis la query (listes), puis le corps (`50109`
+s'il est absent ou illisible, `MODEL_TYPE_CONVERT` à la racine s'il n'est pas un objet) et ses champs, **avant**
+l'accès à la guilde (portée `AfterValidation` ; la query est lue par les `ReadListMembersQuery` et
+`ReadSearchMembersQuery` de `MemberValidators`, les routes sans corps n'ont pas de validateur). Les routes
+littérales `…/members/@me` et `…/members/search` sont inventoriées à côté de `…/members/{user_id}` : le littéral
+l'emporte.
 
 | Route | Phase 1 (un seul `50035`) | Phase 2, dans l'ordre |
 | --- | --- | --- |
@@ -775,7 +776,8 @@ du bot par lui-même refusé relève d'UR-030.
 
 Validateurs : `RoleValidators` (`Rest/Routes/Roles/RoleValidators.cs`) ; opérations :
 `FakeDiscordState.Roles.cs` et `CreateRole` (`FakeDiscordState.cs`) (voir [`state.md`](state.md), « Rôles »).
-Les ID du chemin d'abord, puis le corps, puis les champs, tous réunis dans **un** `50035`.
+Les ID du chemin d'abord, réunis dans **un** `50035` rendu seul, puis le corps et ses champs dans un autre, puis
+l'accès à la guilde (portée `AfterValidation`). Les `GET` et `DELETE` n'ont pas de validateur.
 
 Champs de `POST …/roles` et de `PATCH …/roles/{role_id}` (mêmes lecteurs, partagés dans `RoleValidators.ReadFields`) :
 
@@ -812,8 +814,10 @@ liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024
 
 ## Bans de guilde
 
-Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opérations : `FakeDiscordState.Bans.cs`
-(voir [`state.md`](state.md), « Bans »).
+Validateurs et lecteur de query (`ReadListBansQuery`) : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ;
+opérations : `FakeDiscordState.Bans.cs` (voir [`state.md`](state.md), « Bans »). La forme du chemin et de la query
+est jugée par le pipeline, puis le corps, puis l'accès (portée `AfterValidation`) ; seuls `PUT` et `bulk-ban` ont
+un validateur.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
@@ -839,15 +843,16 @@ Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opération
 
 Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; opérations :
 `FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
-guilde déclarent une portée : le rang 4 les résout, accès compris, **avant** la forme du corps (`10003`, `10004`,
-`50001` précèdent tout `50035` du corps) ; leur validateur lit `request.Scope.Id`. Les deux routes `/invites/{code}` n'ont
-pas de portée (la guilde se déduit du code).
+guilde déclarent une portée. Pour les deux routes de salon, le rang 4 la résout, accès compris, **avant** la
+forme du corps (`10003`, `50001` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
+`GET /guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
+`/invites/{code}` n'ont pas de portée (la guilde se déduit du code).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
 | `GET …/channels/{channel_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
 | `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) |
-| `GET …/guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
+| `GET /guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
 | `GET /invites/{code}` | query : `with_counts` (`BOOLEAN_TYPE_CONVERT`), `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` (snowflakes, `NUMBER_TYPE_COERCE`) ; `with_expiration` (NetCord) **ignoré** | `UnknownInvite` (404 `10006`) |
 | `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) |
 
@@ -873,12 +878,12 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 
 `GET /guilds/{guild_id}/members/search` et `POST /guilds/{guild_id}/members-search`. La première est la
 route de la spec (préfixe du pseudo ou du nom, par ID croissant :
-`MemberValidators.ValidateSearchMembers`, `FakeDiscordState.SearchGuildMembers`, voir le tableau des membres
+`MemberValidators.ReadSearchMembersQuery`, `FakeDiscordState.SearchGuildMembers`, voir le tableau des membres
 plus haut). La
 seconde est **hors spec** : NetCord l'appelle (`GuildUsersSearchPaginationProperties`), et les règles ci-dessous
 sont des hypothèses (UR-028). `MemberSearchValidators.ValidateSearch` rend un `SearchMembersInput` :
 
-- ID de la guilde, puis le corps (`50109`/`MODEL_TYPE_CONVERT`), puis `and_query` et `or_query` (objets,
+- ID de la guilde (pipeline), puis le corps (`50109`/`MODEL_TYPE_CONVERT`), puis `and_query` et `or_query` (objets,
   `MODEL_TYPE_CONVERT` sinon), `limit` (1 à 1000, **25 par défaut**), `before` et `after`.
 - Chaque côté (`and_query`, `or_query`) est un objet de termes, chacun un objet à clé : `user_id.or_query`
   (tableau de Snowflakes), `usernames.or_query` (tableau de chaînes), `role_ids.or_query` et `role_ids.and_query`
@@ -1284,9 +1289,10 @@ Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Ro
 (`StickerRoutes`, `StickerValidators`, `StickerWire`), `Rest/ImageData.cs`. Les permissions
 `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` ne sont pas calculées (M4-REST-05).
 
-**Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied)` : ID mal formé ⇒
-`50035`, guilde inconnue ⇒ `10004`, guilde sans le bot ⇒ `50001`, puis le corps, puis l'état (`10014` ou
-`10060`, puis les limites). Les routes d'application, `GET /stickers/{sticker_id}` et
+**Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied,
+RouteScopeOrder.AfterValidation)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
+sans le bot ⇒ `50001`, puis l'état (`10014` ou `10060`, puis les limites) ; extrapolé (« Ordre de la portée sous
+`/guilds/{guild_id}` »). Les routes d'application, `GET /stickers/{sticker_id}` et
 `GET /sticker-packs/{pack_id}` n'ont pas de portée : ID de la route (tous ensemble), puis le corps (`50035`,
 `50109`), puis l'état ; un corps invalide y passe donc avant `10002`, comme pour les commandes.
 
@@ -1339,8 +1345,8 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O3 | `type` refusé : `BASE_TYPE_CHOICES`, liste en tuple | observé | UR-004 |
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
 | E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` (`10003` et `50001` avant `50006`, corps `{}`) et `PUT …/reactions/{emoji_name}/@me` (`10003` avant l'emoji) ; autres routes et autres refus : extrapolation | UR-011, UR-014 ; UR-062 |
-| E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I) et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; fake non aligné : PAR-ERR-03D | UR-001, UR-019 ; UR-062 |
-| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
+| E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I), livrée, et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; autres sous-ressources : à confirmer | UR-001, UR-019 ; UR-062, UR-132 |
+| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, PAR-REST-07B : « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
 | E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant (pas 2 bis a sur les routes à portée) | UR-004 ; UR-011 |
 | E5 | commandes de guilde : validation avant l'accès | hypothèse | UR-048 |
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
@@ -1383,8 +1389,7 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 4 d'« Ordre des refus d'une tentative » et E2 |
-| PAR-REST-07B, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
+| PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

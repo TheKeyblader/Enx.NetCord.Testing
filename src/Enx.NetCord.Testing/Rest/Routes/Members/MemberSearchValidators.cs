@@ -18,7 +18,7 @@ internal static class MemberSearchValidators
     internal const int MaxLimit = 1000;
 
     /// <summary>
-    /// Validates the guild ID, <c>limit</c> (1-1000, default 25), the two query objects and the cursor. Each side holds terms keyed by
+    /// Validates <c>limit</c> (1-1000, default 25), the two query objects and the cursor of the body. Each side holds terms keyed by
     /// <c>user_id</c> and <c>usernames</c> (<c>or_query</c>), <c>role_ids</c> (<c>or_query</c> and <c>and_query</c>),
     /// <c>guild_joined_at</c> (<c>range</c> with <c>gte</c>/<c>lte</c>, in Unix milliseconds) and <c>safety_signals</c>; a key the fake
     /// does not know is ignored. <c>before</c> wins over <c>after</c> when both are sent.
@@ -27,15 +27,14 @@ internal static class MemberSearchValidators
     /// <returns>A <see cref="SearchMembersInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateSearch(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var root = document.RootElement;
             var and = ReadTerms(root, "and_query", errors);
             var or = ReadTerms(root, "or_query", errors);
@@ -49,7 +48,9 @@ internal static class MemberSearchValidators
             }
 
             var direction = before is null ? MemberSearchDirection.After : MemberSearchDirection.Before;
-            return RestValidation.Valid(new SearchMembersInput(guildId, and, or, limit ?? DefaultLimit, before ?? after, direction));
+            return RestValidation.Valid(
+                new SearchMembersInput(request.GetRouteId("guild_id"), and, or, limit ?? DefaultLimit, before ?? after, direction)
+            );
         }
     }
 

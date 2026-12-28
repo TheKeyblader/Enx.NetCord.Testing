@@ -248,6 +248,48 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public async Task Guild_AfterValidation_JudgesTheBodyBeforeTheAccessAndResolvesTheScopeOnlyOnSuccess()
+    {
+        // ADR 0005, amendment 05I, § 2 and § 3.
+        var validations = 0;
+        var scopes = new List<ResolvedRouteScope?>();
+        var binding = RouteBinding.Of(
+            GuildDeniedKey,
+            request =>
+            {
+                scopes.Add(request.Scope);
+                return RestResult.NoContent();
+            },
+            request =>
+            {
+                validations++;
+                var unresolved = Assert.Throws<InvalidOperationException>(() => request.Scope);
+                Assert.Contains("not resolved yet", unresolved.Message, StringComparison.Ordinal);
+                _ = request.GetRouteId("guild_id");
+                return request.Body!.TryParseJson(out var document, out var error) && !document.RootElement.TryGetProperty("bad", out _)
+                    ? RestValidation.Valid(null)
+                    : DiscordError.InvalidFormBody(new FormErrors().Add("name", "BASE_TYPE_REQUIRED", "This field is required"));
+            },
+            (request, _, _, _) => scopes.Add(request.TryGetScope(out ResolvedRouteScope scope) ? scope : null),
+            RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation)
+        );
+        await using var discord = FakeDiscord.Create(options: null, RouteTable.Create(RouteInventory.All, [binding]));
+        var guild = discord.Seed.Guild("Test");
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var rest = discord.CreateRestClient();
+
+        var invalid = await FailAsync(rest, HttpMethod.Post, $"/guilds/{elsewhere.Id}/roles", BadBody);
+        var denied = await FailAsync(rest, HttpMethod.Post, $"/guilds/{elsewhere.Id}/roles", "{}");
+        await SucceedAsync(rest, HttpMethod.Post, $"/guilds/{guild.Id}/roles", "{}");
+
+        Assert.Equal(50035, invalid.Error!.Code);
+        Assert.Equal(50001, denied.Error!.Code);
+        Assert.Equal(3, validations);
+        // The refusal hook of the two refusals saw no scope; the handler of the success saw it.
+        Assert.Equal([null, null, new ResolvedRouteScope(guild.Id, null)], scopes);
+    }
+
+    [Fact]
     public async Task Intercept_RequestRefusedByTheScope_LeavesTheRuleArmedForTheNextEligibleRequest()
     {
         var probe = new ScopeProbe();
@@ -292,6 +334,31 @@ public sealed class RouteScopePipelineTests
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (gone.StatusCode, gone.Error!.Code));
         Assert.Equal(1, probe.Handled);
+    }
+
+    [Fact]
+    public async Task Delay_TheBotLeavesTheGuildBetweenALateScopeAndTheHandler_TheHandlerRefusesAndCreatesNothing()
+    {
+        // The real binding, whose scope is resolved after the body (ADR 0005, amendment 05I): the operation resolves the guild again.
+        const string key = "POST /guilds/{guild_id}/channels";
+        var clock = new FakeTimeProvider(RestTestHarness.Start);
+        var armed = new TimerProbe(clock);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = armed });
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept(key, RestEffect.Delay(TimeSpan.FromSeconds(1)));
+
+        var pending = FailAsync(rest, HttpMethod.Post, $"/guilds/{guild.Id}/channels", """{"name":"general"}""");
+        await armed.Armed.WaitAsync(Guard, Ct);
+        guild.RemoveMember(discord.ApplicationId);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var gone = await pending.WaitAsync(Guard, Ct);
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (gone.StatusCode, gone.Error!.Code));
+        var channels = discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id);
+        Assert.True(channels.TryGetValue(out var remaining));
+        Assert.Empty(remaining);
     }
 
     [Fact]

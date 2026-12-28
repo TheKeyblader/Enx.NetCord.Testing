@@ -370,8 +370,9 @@ public sealed class StickerRouteTests
     [Parity(Delete)]
     [Parity("10004")]
     [Parity("50001")]
-    public async Task GuildStickerRoutes_UnknownGuildOrGuildWithoutTheBot_ReturnTheMatchingErrorBeforeTheBody()
+    public async Task GuildStickerRoutes_UnknownGuildOrGuildWithoutTheBot_JudgeTheBodyThenTheAccess()
     {
+        // The order of a sub-resource of a guild is extrapolated from the two observed routes (UR-001, UR-019, to confirm in UR-132).
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         var sticker = elsewhere.Sticker("wave");
@@ -381,17 +382,24 @@ public sealed class StickerRouteTests
         {
             var list = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildStickersAsync(guildId, cancellationToken: Ct));
             var create = await Assert.ThrowsAsync<RestException>(() =>
-                rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{guildId}/stickers", cancellationToken: Ct)
+                rest.CreateGuildStickerAsync(guildId, Sticker("wave", Png, StickerFormat.Png), cancellationToken: Ct)
             );
             var read = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildStickerAsync(guildId, sticker, cancellationToken: Ct));
             var modify = await Assert.ThrowsAsync<RestException>(() =>
-                rest.ModifyGuildStickerAsync(guildId, sticker, o => o.Name = "x", cancellationToken: Ct)
+                rest.ModifyGuildStickerAsync(guildId, sticker, o => o.Name = "new name", cancellationToken: Ct)
             );
             var delete = await Assert.ThrowsAsync<RestException>(() =>
                 rest.DeleteGuildStickerAsync(guildId, sticker, cancellationToken: Ct)
             );
+            var invalidCreate = await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{guildId}/stickers", cancellationToken: Ct)
+            );
+            var invalidModify = await Assert.ThrowsAsync<RestException>(() =>
+                rest.ModifyGuildStickerAsync(guildId, sticker, o => o.Name = "x", cancellationToken: Ct)
+            );
 
             Assert.All([list, create, read, modify, delete], error => AssertError(error, (HttpStatusCode)status, code));
+            Assert.All([invalidCreate, invalidModify], error => AssertError(error, HttpStatusCode.BadRequest, 50035));
         }
     }
 

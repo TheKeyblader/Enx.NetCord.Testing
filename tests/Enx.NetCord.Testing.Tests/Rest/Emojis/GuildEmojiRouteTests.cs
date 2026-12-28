@@ -321,8 +321,9 @@ public sealed class GuildEmojiRouteTests
     [Parity(Delete)]
     [Parity("10004")]
     [Parity("50001")]
-    public async Task GuildEmojiRoutes_UnknownGuildOrGuildWithoutTheBot_ReturnTheMatchingErrorBeforeTheBody()
+    public async Task GuildEmojiRoutes_UnknownGuildOrGuildWithoutTheBot_JudgeTheBodyThenTheAccess()
     {
+        // The order of a sub-resource of a guild is extrapolated from the two observed routes (UR-001, UR-019, to confirm in UR-132).
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         var emoji = elsewhere.Emoji("wave");
@@ -331,15 +332,22 @@ public sealed class GuildEmojiRouteTests
         foreach (var (guildId, status, code) in new[] { (424242UL, 404, 10004), (elsewhere.Id, 403, 50001) })
         {
             var create = await Assert.ThrowsAsync<RestException>(() =>
-                rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{guildId}/emojis", cancellationToken: Ct)
+                rest.CreateGuildEmojiAsync(guildId, new GuildEmojiProperties("wave", PngImage), cancellationToken: Ct)
             );
             var read = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildEmojiAsync(guildId, emoji, cancellationToken: Ct));
             var modify = await Assert.ThrowsAsync<RestException>(() =>
-                rest.ModifyGuildEmojiAsync(guildId, emoji, o => o.Name = "a-b", cancellationToken: Ct)
+                rest.ModifyGuildEmojiAsync(guildId, emoji, o => o.Name = "new_name", cancellationToken: Ct)
             );
             var delete = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildEmojiAsync(guildId, emoji, cancellationToken: Ct));
+            var invalidCreate = await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendRequestAsync(HttpMethod.Post, Json("{}"), $"/guilds/{guildId}/emojis", cancellationToken: Ct)
+            );
+            var invalidModify = await Assert.ThrowsAsync<RestException>(() =>
+                rest.ModifyGuildEmojiAsync(guildId, emoji, o => o.Name = "a-b", cancellationToken: Ct)
+            );
 
             Assert.All([create, read, modify, delete], error => AssertError(error, (HttpStatusCode)status, code));
+            Assert.All([invalidCreate, invalidModify], error => AssertError(error, HttpStatusCode.BadRequest, 50035));
         }
     }
 

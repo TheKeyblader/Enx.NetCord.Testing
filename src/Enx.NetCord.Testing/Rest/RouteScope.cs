@@ -13,16 +13,30 @@ internal enum RouteScopeKind
 }
 
 /// <summary>
-/// The guild or channel a route addresses by a path parameter and resolves, access included, before it validates the request
-/// (ADR 0005, amendment 05C, § 1 and § 2). Declared by the <see cref="RouteBinding"/>; a route without one skips step 2 bis.
+/// When the pipeline reads the state to resolve a <see cref="RouteScope"/>, relative to the validation of the body (ADR 0005, amendment
+/// 05I, § 2). The form of the path and of the query is judged before the scope in both orders.
+/// </summary>
+internal enum RouteScopeOrder
+{
+    /// <summary>The access is judged first: an unreachable guild or channel is answered before anything is said about the body.</summary>
+    BeforeValidation,
+
+    /// <summary>The body is judged first: an invalid body is answered even for a guild that is unknown or without the bot.</summary>
+    AfterValidation,
+}
+
+/// <summary>
+/// The guild or channel a route addresses by a path parameter and resolves, access included, before an interception rule is taken and the
+/// handler runs (ADR 0005, amendments 05C and 05I). Declared by the <see cref="RouteBinding"/>; a route without one skips step 2 bis.
 /// </summary>
 internal sealed record RouteScope
 {
-    private RouteScope(RouteScopeKind kind, string parameter, GuildAccessProfile profile)
+    private RouteScope(RouteScopeKind kind, string parameter, GuildAccessProfile profile, RouteScopeOrder order)
     {
         Kind = kind;
         Parameter = parameter;
         Profile = profile;
+        Order = order;
     }
 
     /// <summary>Gets what the scope addresses.</summary>
@@ -34,27 +48,41 @@ internal sealed record RouteScope
     /// <summary>Gets the visibility profile of a guild scope (ADR 0004, amendment 04B, § 2); meaningless for a channel scope.</summary>
     public GuildAccessProfile Profile { get; }
 
-    /// <summary>A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot is <c>50001</c>.</summary>
+    /// <summary>Gets whether the scope is resolved before or after the validation of the body.</summary>
+    public RouteScopeOrder Order { get; }
+
+    /// <summary>
+    /// A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot is <c>50001</c>. It is always resolved before the
+    /// validation, which needs the request schema of the channel (ADR 0005, amendment 05I, § 6).
+    /// </summary>
     /// <param name="parameter">The name of the path parameter.</param>
     /// <returns>The scope.</returns>
     public static RouteScope Channel(string parameter = "channel_id")
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
-        return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied);
+        return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation);
     }
 
-    /// <summary>A guild scope with the profile of the route family (ADR 0004, amendment 04B, § 2).</summary>
+    /// <summary>A guild scope with the profile of the operation (ADR 0004, amendment 04B, § 2).</summary>
     /// <param name="profile">What to answer when the guild exists but the bot is not a member.</param>
+    /// <param name="order">
+    /// Whether the access or the body is judged first: the guild itself keeps the default, its sub-resources take
+    /// <see cref="RouteScopeOrder.AfterValidation"/> (ADR 0005, amendment 05I, § 4).
+    /// </param>
     /// <param name="parameter">The name of the path parameter.</param>
     /// <returns>The scope.</returns>
-    public static RouteScope Guild(GuildAccessProfile profile, string parameter = "guild_id")
+    public static RouteScope Guild(
+        GuildAccessProfile profile,
+        RouteScopeOrder order = RouteScopeOrder.BeforeValidation,
+        string parameter = "guild_id"
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
-        return new(RouteScopeKind.Guild, parameter, profile);
+        return new(RouteScopeKind.Guild, parameter, profile, order);
     }
 }
 
-/// <summary>What step 2 bis resolved: the parsed ID and, for a channel, the request schema it takes.</summary>
+/// <summary>The scope the pipeline resolved (step 2 bis or 3 bis): the parsed ID and, for a channel, the request schema it takes.</summary>
 /// <param name="Id">The ID of the guild or channel.</param>
 /// <param name="ChannelSchema">The request schema of a channel scope; <see langword="null"/> for a guild scope.</param>
 /// <param name="IsForumLike">Whether a channel scope is a forum or media channel; <see langword="false"/> for a guild scope.</param>

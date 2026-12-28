@@ -6,10 +6,9 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 
-/// <summary>The validated request of <c>GET /guilds/{guild_id}</c>.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
+/// <summary>The query of <c>GET /guilds/{guild_id}</c>.</summary>
 /// <param name="WithCounts">Whether the approximate member and presence counts are requested.</param>
-internal sealed record GetGuildRequest(ulong GuildId, bool WithCounts);
+internal sealed record GetGuildQuery(bool WithCounts);
 
 /// <summary>The validated request of <c>PATCH /guilds/{guild_id}/channels</c>.</summary>
 /// <param name="GuildId">The guild ID of the route.</param>
@@ -73,32 +72,15 @@ internal static class GuildValidators
         "zh-TW",
     ];
 
-    /// <summary>Validates <c>GET /guilds/{guild_id}/preview</c> and <c>GET /guilds/{guild_id}/channels</c>: the route parameter must be a snowflake.</summary>
-    /// <param name="request">The request.</param>
-    /// <returns>The parsed guild ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateGuildId(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "guild_id");
-
     /// <summary>
-    /// Validates <c>GET /guilds/{guild_id}</c>: the guild ID and the optional <c>with_counts</c> query. NetCord writes the query as
-    /// <c>True</c>/<c>False</c> (the .NET text of a <see cref="bool"/>), so the match ignores case; <c>1</c> and <c>0</c> are accepted too.
+    /// Reads the optional <c>with_counts</c> query of <c>GET /guilds/{guild_id}</c>. NetCord writes it as <c>True</c>/<c>False</c> (the .NET
+    /// text of a <see cref="bool"/>), so the match ignores case; <c>1</c> and <c>0</c> are accepted too.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="GetGuildRequest"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateGetGuild(FakeRestRequest request)
-    {
-        var route = ValidateGuildId(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
-        var errors = new FormErrors();
-        var withCounts = FormValidation.ReadQueryBoolean(request, "with_counts", errors);
-
-        return errors.IsEmpty
-            ? RestValidation.Valid(new GetGuildRequest((ulong)route.Payload!, withCounts ?? false))
-            : DiscordError.InvalidFormBody(errors);
-    }
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>A <see cref="GetGuildQuery"/>.</returns>
+    public static object ReadGetGuildQuery(FakeRestRequest request, FormErrors errors) =>
+        new GetGuildQuery(FormValidation.ReadQueryBoolean(request, "with_counts", errors) ?? false);
 
     /// <summary>
     /// Validates <c>PATCH /guilds/{guild_id}</c> with the spec's <c>GuildPatchRequestPartial</c>: every field is optional. <c>region</c>
@@ -110,12 +92,6 @@ internal static class GuildValidators
     /// <returns>An <see cref="UpdateGuildInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateGuildPatch(FakeRestRequest request)
     {
-        var route = ValidateGuildId(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
             return error;
@@ -161,7 +137,7 @@ internal static class GuildValidators
             return errors.IsEmpty
                 ? RestValidation.Valid(
                     new UpdateGuildInput(
-                        (ulong)route.Payload!,
+                        request.Scope.Id,
                         name,
                         changeDescription ? Change<string>.To(description) : default,
                         icon,
@@ -202,12 +178,6 @@ internal static class GuildValidators
     /// <returns>A <see cref="CreateGuildChannelInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateCreateGuildChannel(FakeRestRequest request)
     {
-        var route = ValidateGuildId(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
             return error;
@@ -298,7 +268,7 @@ internal static class GuildValidators
             return errors.IsEmpty
                 ? RestValidation.Valid(
                     new CreateGuildChannelInput(
-                        (ulong)route.Payload!,
+                        request.GetRouteId("guild_id"),
                         (ChannelKind)(type ?? (int)ChannelKind.GuildText),
                         name!,
                         ParentId: parentId,
@@ -326,12 +296,6 @@ internal static class GuildValidators
     /// <returns>A <see cref="ChannelPositionsRequest"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateChannelPositions(FakeRestRequest request)
     {
-        var route = ValidateGuildId(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
         if (request.Body is null)
         {
             return DiscordError.InvalidJson();
@@ -381,7 +345,7 @@ internal static class GuildValidators
             }
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new ChannelPositionsRequest((ulong)route.Payload!, placements))
+                ? RestValidation.Valid(new ChannelPositionsRequest(request.GetRouteId("guild_id"), placements))
                 : DiscordError.InvalidFormBody(errors);
         }
     }

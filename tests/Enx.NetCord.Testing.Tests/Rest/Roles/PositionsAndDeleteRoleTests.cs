@@ -211,24 +211,18 @@ public sealed class PositionsAndDeleteRoleTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/roles")]
     [Parity("50035")]
-    public async Task SendRequest_GuildIdAndEntryBothInvalid_ReturnsBothErrorsInOneResponse()
+    public async Task SendRequest_GuildIdAndEntryBothInvalid_ReportsOnlyTheGuildId()
     {
+        // The form of the path is judged before the body, which is not read (ADR 0005, amendment 05I; to confirm, UR-132).
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(() =>
             rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"id":"abc"}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct)
         );
-        var required = await Assert.ThrowsAsync<RestException>(() =>
-            rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"position":1}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct)
-        );
 
         Assert.Single(FieldErrors(exception, "guild_id"));
-        Assert.Single(FieldErrors(exception, "0", "id"));
-
-        // UR-074 (extrapolated outside guild channels and guilds): the missing `id` is a constraint and the conversion of the guild ID cuts it.
-        Assert.Single(FieldErrors(required, "guild_id"));
-        Assert.False(Channels.ChannelsTestSupport.HasFieldError(required, "0"));
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "0"));
     }
 
     [Fact]

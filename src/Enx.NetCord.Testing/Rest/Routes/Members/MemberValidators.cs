@@ -5,32 +5,20 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Members;
 
-/// <summary>The validated request of <c>GET /guilds/{guild_id}/members</c>.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
+/// <summary>The query of <c>GET /guilds/{guild_id}/members</c>.</summary>
 /// <param name="Limit">The page size, 1 when not sent (the documented default).</param>
 /// <param name="After">The highest user ID of the previous page, 0 when not sent.</param>
-internal sealed record ListMembersRequest(ulong GuildId, int Limit, ulong After);
+internal sealed record ListMembersQuery(int Limit, ulong After);
 
-/// <summary>The validated request of <c>GET /guilds/{guild_id}/members/search</c>.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
+/// <summary>The query of <c>GET /guilds/{guild_id}/members/search</c>.</summary>
 /// <param name="Query">The prefix to look for, 1-100 characters.</param>
 /// <param name="Limit">The maximum number of members, 1 when not sent (the documented default).</param>
-internal sealed record SearchMembersRequest(ulong GuildId, string Query, int Limit);
-
-/// <summary>The validated route of a request on one member.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
-/// <param name="UserId">The user ID of the route (the caller for <c>@me</c>).</param>
-internal sealed record MemberRoute(ulong GuildId, ulong UserId);
-
-/// <summary>The validated route of a request on a role of one member.</summary>
-/// <param name="GuildId">The guild ID of the route.</param>
-/// <param name="UserId">The user ID of the route.</param>
-/// <param name="RoleId">The role ID of the route.</param>
-internal sealed record MemberRoleRoute(ulong GuildId, ulong UserId, ulong RoleId);
+internal sealed record SearchMembersQuery(string Query, int Limit);
 
 /// <summary>
-/// Structural validators of the member routes (ADR 0005, step 3): no state is read. Whether the guild, the member and the roles exist,
-/// and what the bot may do to them, is decided by the state.
+/// Query readers and structural validators of the member routes (ADR 0005, steps 2 bis a and 3): no state is read. The IDs of the path are
+/// already judged by the pipeline, since every route declares a scope. Whether the guild, the member and the roles exist, and what the bot
+/// may do to them, is decided by the state.
 /// </summary>
 internal static class MemberValidators
 {
@@ -42,38 +30,23 @@ internal static class MemberValidators
     internal const int MaxAddRoles = 250;
     internal const int AccessTokenMaxLength = 10240;
 
-    /// <summary>Validates <c>GET /guilds/{guild_id}/members</c>: the guild ID, <c>limit</c> (1-1000, default 1) and <c>after</c>.</summary>
+    /// <summary>Reads the query of <c>GET /guilds/{guild_id}/members</c>: <c>limit</c> (1-1000, default 1) and <c>after</c>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="ListMembersRequest"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateListMembers(FakeRestRequest request)
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>A <see cref="ListMembersQuery"/>.</returns>
+    public static object ReadListMembersQuery(FakeRestRequest request, FormErrors errors)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
-        if (!errors.IsEmpty)
-        {
-            return DiscordError.InvalidFormBody(errors);
-        }
-
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxLimit, errors);
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
-
-        return errors.IsEmpty
-            ? RestValidation.Valid(new ListMembersRequest(guildId, limit ?? 1, after ?? 0))
-            : DiscordError.InvalidFormBody(errors);
+        return new ListMembersQuery(limit ?? 1, after ?? 0);
     }
 
-    /// <summary>Validates <c>GET /guilds/{guild_id}/members/search</c>: the guild ID, <c>query</c> (required, 1-100 characters) and <c>limit</c> (1-1000, default 1).</summary>
+    /// <summary>Reads the query of <c>GET /guilds/{guild_id}/members/search</c>: <c>query</c> (required, 1-100 characters) and <c>limit</c> (1-1000, default 1).</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="SearchMembersRequest"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateSearchMembers(FakeRestRequest request)
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>A <see cref="SearchMembersQuery"/>; ignored by the pipeline when <paramref name="errors"/> is not empty.</returns>
+    public static object ReadSearchMembersQuery(FakeRestRequest request, FormErrors errors)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
-        if (!errors.IsEmpty)
-        {
-            return DiscordError.InvalidFormBody(errors);
-        }
-
         var query = request.GetQuery("query");
         if (query is null)
         {
@@ -85,33 +58,7 @@ internal static class MemberValidators
         }
 
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxLimit, errors);
-
-        return errors.IsEmpty
-            ? RestValidation.Valid(new SearchMembersRequest(guildId, query!, limit ?? 1))
-            : DiscordError.InvalidFormBody(errors);
-    }
-
-    /// <summary>Validates a route with a guild and a user: <c>GET</c>, <c>DELETE</c> of <c>/guilds/{guild_id}/members/{user_id}</c>.</summary>
-    /// <param name="request">The request.</param>
-    /// <returns>A <see cref="MemberRoute"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateMemberRoute(FakeRestRequest request)
-    {
-        var errors = new FormErrors();
-        var route = ReadMemberRoute(request, errors);
-        return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
-    }
-
-    /// <summary>Validates <c>PUT</c> and <c>DELETE</c> of <c>/guilds/{guild_id}/members/{user_id}/roles/{role_id}</c>: the three IDs.</summary>
-    /// <param name="request">The request.</param>
-    /// <returns>A <see cref="MemberRoleRoute"/> payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateMemberRoleRoute(FakeRestRequest request)
-    {
-        var errors = new FormErrors();
-        var route = ReadMemberRoute(request, errors);
-        var roleId = FormValidation.ReadRouteSnowflake(request, "role_id", errors);
-        return errors.IsEmpty
-            ? RestValidation.Valid(new MemberRoleRoute(route.GuildId, route.UserId, roleId))
-            : DiscordError.InvalidFormBody(errors);
+        return new SearchMembersQuery(query ?? string.Empty, limit ?? 1);
     }
 
     /// <summary>
@@ -124,15 +71,14 @@ internal static class MemberValidators
     /// <returns>An <see cref="UpdateMemberInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateModifyMember(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var route = ReadMemberRoute(request, errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var root = document.RootElement;
             var nick = ReadNick(root, errors);
             var roles = FormValidation.ReadSnowflakeArray(root, "roles", 0, MaxModifyRoles, unique: true, errors);
@@ -144,7 +90,17 @@ internal static class MemberValidators
 
             return errors.IsEmpty
                 ? RestValidation.Valid(
-                    new UpdateMemberInput(route.GuildId, route.UserId, nick, roles, mute, deaf, timeout, flags, ChannelId: channelId)
+                    new UpdateMemberInput(
+                        request.GetRouteId("guild_id"),
+                        request.GetRouteId("user_id"),
+                        nick,
+                        roles,
+                        mute,
+                        deaf,
+                        timeout,
+                        flags,
+                        ChannelId: channelId
+                    )
                 )
                 : DiscordError.InvalidFormBody(errors);
         }
@@ -159,15 +115,14 @@ internal static class MemberValidators
     /// <returns>An <see cref="UpdateMemberInput"/> payload for the caller, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateModifyCurrentMember(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var root = document.RootElement;
             var nick = ReadNick(root, errors);
             var avatar = GuildValidators.ReadImage(root, "avatar", errors);
@@ -180,7 +135,14 @@ internal static class MemberValidators
 
             return errors.IsEmpty
                 ? RestValidation.Valid(
-                    new UpdateMemberInput(guildId, request.Caller.UserId, nick, Avatar: avatar, Banner: banner, CurrentMember: true)
+                    new UpdateMemberInput(
+                        request.GetRouteId("guild_id"),
+                        request.Caller.UserId,
+                        nick,
+                        Avatar: avatar,
+                        Banner: banner,
+                        CurrentMember: true
+                    )
                 )
                 : DiscordError.InvalidFormBody(errors);
         }
@@ -192,18 +154,17 @@ internal static class MemberValidators
     /// checked for their type. Whether the token is valid is decided by the handler.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="MemberRoute"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
+    /// <returns>No payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateAddMember(FakeRestRequest request)
     {
-        var errors = new FormErrors();
-        var route = ReadMemberRoute(request, errors);
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
-            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
+            return error;
         }
 
         using (document)
         {
+            var errors = new FormErrors();
             var root = document.RootElement;
             var token = FormValidation.ReadOptionalString(root, "access_token", errors);
             if (token is null)
@@ -224,12 +185,9 @@ internal static class MemberValidators
             _ = FormValidation.ReadOptionalBoolean(root, "deaf", errors);
             _ = FormValidation.ReadOptionalInteger(root, "flags", 0, int.MaxValue, errors);
 
-            return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
+            return errors.IsEmpty ? RestValidation.Valid(null) : DiscordError.InvalidFormBody(errors);
         }
     }
-
-    private static MemberRoute ReadMemberRoute(FakeRestRequest request, FormErrors errors) =>
-        new(FormValidation.ReadRouteSnowflake(request, "guild_id", errors), FormValidation.ReadRouteSnowflake(request, "user_id", errors));
 
     // `nick`: absent leaves it, null and the empty string clear it (NetCord sends "" to remove a nickname).
     private static Change<string> ReadNick(JsonElement root, FormErrors errors)

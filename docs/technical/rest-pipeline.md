@@ -3,7 +3,7 @@
 > Domaine : `src/Enx.NetCord.Testing/Rest/**`, `Recording/**` (côté REST) et `Serialization/**`.
 > Tenu par le `rest-implementer` ([règles](README.md)). Lecture et écriture JSON : « Sérialisation ». Le « pourquoi » est dans
 > l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) (table de routes, pipeline, interception)
-> et son amendement 05C (portée avant la validation), l'[ADR 0004](../adr/0004-fake-discord-public-api.md)
+> et ses amendements 05C (portée) et 05I (ordre de la portée et de la validation), l'[ADR 0004](../adr/0004-fake-discord-public-api.md)
 > (journal public) et l'[ADR 0006](../adr/0006-wire-serialization.md) (sérialisation).
 > Ce que chaque route valide, dans quel ordre et avec quels messages :
 > [`rest-validation.md`](rest-validation.md). Le modèle d'état : [`state.md`](state.md).
@@ -101,8 +101,9 @@ l'état, sauf la lecture de portée et l'opération du handler.
 | 0 | `context.ThrowIfClosed()` ; lecture de l'URI ; résolution ; chemin, query et paramètres masqués copiés dans `RestAttempt` | `ObjectDisposedException`, `InvalidOperationException` (fautes locales) ; route non implémentée ; 405 |
 | 1 | identité : `Authorization` de la requête, sinon celui des en-têtes par défaut **de ce client** ; `IRestIdentityResolver.Resolve` | — |
 | 2 | politique de l'opération : `RestCaller.Satisfies(entry.Operation.Security)` ; puis absence de handler ; puis **lecture du corps** (`ReadBodyAsync`, une fois, en octets) ; `X-Audit-Log-Reason` et locale | 401 code `0` ; route non implémentée |
-| 2 bis | liaisons à portée : forme du chemin et de la query (`ReadRouteForm`), puis portée (`ResolveScope`) | `50035` (ID du chemin ou query mal formés), `10003`, `10004`, `50001` |
+| 2 bis | liaisons à portée : forme du chemin et de la query (`ReadRouteForm`), puis portée si la liaison la juge avant le corps (`ApplyScope`, `BeforeValidation`) | `50035` (ID du chemin ou query mal formés), `10003`, `10004`, `50001` |
 | 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006` |
+| 3 bis | portée si la liaison la juge après le corps (`AfterValidation`) | `10004`, `50001` |
 | 4 | annulation vérifiée ; `Interceptions.TryTake(key)` ; effet ; annulation vérifiée ; handler | erreur injectée, 429 injecté ; refus d'état (phase 2) |
 | 5 | `FakeRestResponse.From(result)` : statut de l'opération, JSON ou aucun corps | — |
 | 6 | en-têtes de quota (`WithOrdinaryHeaders` ou `CreateRateLimited`), puis `Record` : instant, refus noté (`RefusalRecorder`), interaction nommée (`InteractionAttacher`), puis ajout au journal | — |
@@ -133,17 +134,21 @@ Précisions :
   `X-Discord-Locale` tel quel, sinon la balise d'`Accept-Language` de plus grande qualité (valeur
   décodée d'URL avant découpe ; `*`, `q <= 0` et `q > 1` ignorés).
 
-## Portée (étape 2 bis)
+## Portée (étapes 2 bis et 3 bis)
 
-Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I, § 1, pour la forme du chemin et de la
-query.
+Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la forme du chemin et de la query
+(§ 1) et pour l'ordre de la portée et du corps (§ 2 à § 4).
 
 - **Déclaration.** `RouteScope.Channel(parameter = "channel_id")` ou
-  `RouteScope.Guild(profile, parameter = "guild_id")`, passé à `RouteBinding.Of(…, scope: …)`. Le
-  profil d'une guilde est le `GuildAccessProfile` de son opération : `Hidden` pour
-  `/guilds/{guild_id}`, `…/preview` et les sous-ressources observées comme elles (guilde hors du bot : 404 `10004`),
-  `Denied` pour le reste (403 `50001`) ; liste : [`state.md`](state.md), `GuildAccess`. Une liaison sans portée saute
-  l'étape.
+  `RouteScope.Guild(profile, order = RouteScopeOrder.BeforeValidation, parameter = "guild_id")`, passé à
+  `RouteBinding.Of(…, scope: …)`. Une liaison sans portée saute les deux étapes.
+  - `profile` est le `GuildAccessProfile` de l'opération d'état de la route : `Hidden` pour
+    `/guilds/{guild_id}`, `…/preview` et les sous-ressources observées comme elles (guilde hors du bot : 404
+    `10004`), `Denied` pour le reste (403 `50001`) ; liste : [`state.md`](state.md), `GuildAccess`.
+  - `order` (`RouteScopeOrder`) dit quand la portée est résolue par rapport au validateur : `BeforeValidation`
+    (l'accès d'abord : les salons et la guilde elle-même) ou `AfterValidation` (le corps d'abord : les
+    sous-ressources d'une guilde). `RouteScope.Channel` n'a pas ce paramètre : un validateur de salon lit
+    `request.Scope.ChannelSchema`, qui n'existe qu'une fois le salon résolu.
 - **Forme du chemin et de la query** (pas 2 bis a, `RestPipeline.ReadRouteForm`) :
   1. chaque paramètre du template que `RouteInventory.IsSnowflakeParameter` dit Snowflake, dans l'ordre du
      chemin, est lu par `FormValidation.ReadRouteSnowflake` (portée et ID secondaires : `message_id`,
@@ -165,7 +170,8 @@ query.
   Observé pour un ID de message et pour la query (UR-014, UR-011), et sur une route pour le chemin sans la query
   (UR-160, extrapolé aux autres) ; l'union de plusieurs ID et la réponse seule, avant le corps, sont des
   hypothèses.
-- **Résolution** (pas 2 bis c, `RestPipeline.ResolveScope`) : avec l'ID lu au pas précédent, appelle
+- **Résolution** (pas 2 bis c avant le validateur, ou étape 3 bis après lui ; `RestPipeline.ApplyScope` puis
+  `ResolveScope`) : avec l'ID lu au pas 2 bis a, appelle
   `FakeDiscordState.ResolveChannelScope(StateCaller.Bot, id)` ou
   `ResolveGuildScope(StateCaller.Bot, id, profile)` (`State/RouteScopes.cs`), qui prennent le
   verrou, passent par `GuildAccess` comme toute opération et n'écrivent rien ; un refus est traduit par
@@ -175,21 +181,25 @@ query.
   (`Guild`, `Dm`, `GroupDm`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
   `Thread` s'y ajoutera avec M4-REST-01. `IsForumLike` (forum ou media, qui ne se convertissent pas)
   choisit la borne de `topic`.
-- **Pour le validateur.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?, IsForumLike)`). Le
-  validateur lit `request.Scope.Id` et ne relit pas le paramètre de chemin. Lire `Scope` sur une
-  opération sans portée lève `InvalidOperationException` avec la clé de l'opération (faute de
-  liaison).
+- **Pour le validateur et le handler.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?,
+  IsForumLike)`). Le validateur d'une portée `BeforeValidation` lit `request.Scope` et ne relit pas le paramètre
+  de chemin. Celui d'une portée `AfterValidation` s'exécute avant la résolution : il lit
+  `request.GetRouteId("guild_id")` (une portée de guilde ne porte que l'ID). Le handler lit `Scope.Id` ou
+  `GetRouteId`, indifféremment. Lire `Scope` sur une opération sans portée, ou avant sa résolution, lève
+  `InvalidOperationException` avec la clé de l'opération (faute de liaison). `WithScope` n'est appelé qu'après
+  une lecture d'état réussie : `TryGetScope` rend vrai si et seulement si la portée a été résolue.
 - **Seconde résolution.** L'opération d'état du handler résout de nouveau le salon ou la guilde
   sous son verrou, avec le même `GuildAccess`. Entre les deux, le salon peut être supprimé ou le
   bot quitter la guilde (autre client, effet `Delay`) : c'est l'opération qui répond alors.
 - **Journal et refus.** Un refus de forme (2 bis a) ou de portée est une réponse du pipeline : en-têtes de
   quota ordinaires, entrée de journal avec le corps lu, et `MarkRefused` comme pour un refus de
   validation.
-- **Profil écrit deux fois** (liaison, opération d'état). Deux gardes : le test d'architecture
-  compare le profil de chaque liaison au tableau de visibilité de l'amendement 04B de l'ADR 0004 ;
-  un test joue la course avec un effet `Delay`. Ce test (`RouteScopeArchitectureTests`) attend encore `Denied`
-  pour toute sous-ressource : PAR-ERR-03D l'aligne sur `Hidden` pour les sous-ressources observées (UR-001,
-  UR-019) en leur déclarant leur portée.
+- **Profil et ordre écrits à la liaison** (le profil l'est aussi dans l'opération d'état). Deux gardes :
+  `RouteScopeArchitectureTests` compare le profil de chaque liaison de guilde à sa liste des opérations
+  `Hidden` (UR-001, UR-019) et son ordre à la règle de l'amendement 05I (`AfterValidation` si et seulement si le
+  template est plus long que `/guilds/{guild_id}`, toute méthode ; sans corps, l'ordre n'a pas d'effet) ; une
+  liaison qu'une observation fait déroger y figure avec le point UR qui la justifie. Des tests jouent la course
+  avec un effet `Delay`.
 
 État des liaisons :
 
@@ -197,89 +207,52 @@ query.
 | --- | --- | --- |
 | `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel()` | livré |
 | `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel()` | livré (M4-REST-03) |
-| `GET /guilds/{guild_id}/invites` | `RouteScope.Guild(GuildAccessProfile.Denied)` | livré (M4-REST-03) |
 | 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` ; `queryReader` pour les messages, les pins et les réacteurs | livré |
-| 27 routes sous `/guilds/{guild_id}` (guildes, salons, membres, rôles, bans) | `RouteScope.Guild(profile)` ; les sous-ressources en `AfterValidation` (« Ordre de la portée ») | à implémenter (PAR-ERR-03D) |
+| `GET`, `PATCH /guilds/{guild_id}` | `RouteScope.Guild(GuildAccessProfile.Hidden)` ; `queryReader` pour `with_counts` | livré |
+| sous-ressources `/guilds/{guild_id}/…` (preview, salons, membres, rôles, bans, emojis, stickers, invitations) | `RouteScope.Guild(profile, RouteScopeOrder.AfterValidation)` ; `queryReader` pour la liste et la recherche de membres et la liste des bans | livré |
 | commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
 
-Tant qu'une route n'a pas de portée, son validateur lit lui-même l'ID et c'est l'opération d'état
-du handler qui résout le salon ou la guilde : un corps invalide y répond `50035` avant `10003`,
-`10004` ou `50001`. Une ressource secondaire du chemin (message, rôle, membre, utilisateur banni) n'est
-jamais une portée : le handler la cherche.
+Sur une route sans portée, le validateur lit lui-même les ID et c'est l'opération d'état du handler qui résout
+la ressource : un corps invalide y répond `50035` avant son refus. Une ressource secondaire du chemin (message,
+rôle, membre, utilisateur banni) n'est jamais une portée : le handler la cherche.
 
-Consignes pour PAR-ERR-03D :
-
-- déclarer la portée dans la liaison, faire lire au validateur `request.Scope` (portée résolue avant lui) ou
-  `request.GetRouteId` (portée résolue après lui, ID secondaires), et **retirer la clé** de
-  `RouteScopeArchitectureTests.NotYetScoped` dans le même commit (la liste finit vide) ;
-- passer la query d'une route à portée du validateur à un `queryReader` (pas 2 bis a) ;
-- reprendre les tests dont le **corps** mal formé vise une guilde inconnue ou hors du bot : sur la guilde
-  elle-même, ils attendent `10004` ou `50001` au lieu de `50035` ou `50109` ; les sous-ressources de guilde
-  gardent leur refus de forme ; un ID du chemin ou une query mal formés gardent leur `50035` partout ;
-- l'ordre à livrer par route se lit dans [`rest-validation.md`](rest-validation.md).
-
-### Ordre de la portée sous `/guilds` — à implémenter (PAR-ERR-03D)
+### Ordre de la portée
 
 Décision : [amendement 05I de l'ADR 0005](../adr/0005-rest-routing-and-pipeline.md#amendement-05i--ordre-de-la-portée-déclaré-par-la-route)
 (proposé). Observations et statuts par route : [`rest-validation.md`](rest-validation.md), « Ordre de la portée
-sous `/guilds/{guild_id}` ». L'étape 2 bis d'une liaison **à portée** peut compter quatre pas, et la lecture
-d'état de la portée se place avant ou après le validateur :
+sous `/guilds/{guild_id}` ». Une tentative sur une liaison **à portée** suit ces pas :
 
-| Pas | Contenu | Refus | Introduit par |
+| Pas | Contenu | Refus | État |
 | --- | --- | --- | --- |
-| 2 bis a | forme du chemin, puis de la query si le chemin est valide (`ReadRouteForm`, « Portée ») | `50035` du chemin, sinon `50035` de la query | livré |
-| 2 bis b | préalable, si la liaison en déclare un | `10013` | après PAR-ERR-03D (UR-019) |
+| 2 bis a | forme du chemin, puis de la query si le chemin est valide (`ReadRouteForm`) | `50035` du chemin, sinon `50035` de la query | livré |
+| 2 bis b | préalable, si la liaison en déclare un | `10013` | à implémenter (PAR-REST-07B, UR-019) |
 | 2 bis c | lecture d'état de la portée, ordre `BeforeValidation` | `10003`, `10004`, `50001` | livré |
 | 3 | validateur : le corps | `50109`, `50035`, `50006` | livré |
-| 3 bis | lecture d'état de la portée, ordre `AfterValidation` | `10004`, `50001` | PAR-ERR-03D |
+| 3 bis | lecture d'état de la portée, ordre `AfterValidation` | `10004`, `50001` | livré |
 | 4 | interception, handler | — | livré |
 
-- **Forme du chemin (2 bis a) sous `/guilds`.** Les validateurs des rôles, des membres et des bans réunissent
-  aujourd'hui les ID mal formés du chemin et les erreurs du corps ; avec la portée, le `50035` des ID sortira
-  seul, avant le corps. `RouteTable.Validate` refuse un `queryReader` sur une liaison sans portée : le
-  préalable, s'il arrive sans portée, élargira la condition.
-- **Préalable (2 bis b).** `RouteBinding.Of(…, precondition: …)`,
+- **Sous `/guilds`.** Le `50035` des ID du chemin sort seul, avant le corps, qui n'est pas lu. En
+  `AfterValidation`, l'accès suit un `50109` ou un `50035` du corps et précède `Interceptions.TryTake` : une
+  portée refusée ne consomme pas de règle. L'opération d'état résout de nouveau la guilde sous son verrou, en
+  premier.
+- **Préalable (2 bis b), à implémenter (PAR-REST-07B).** `RouteTable.Validate` refuse un `queryReader` sur une
+  liaison sans portée : le préalable, s'il arrive sans portée, élargira la condition.
+  `RouteBinding.Of(…, precondition: …)`,
   `delegate DiscordError? RestPrecondition(FakeRestRequest request)` : **une** lecture d'état sans écriture ni
   `GuildAccess`, qui lit ses ID par `GetRouteId`. Refus traité comme un refus de portée (`MarkRefused`, en-têtes
   ordinaires, règle `Intercept` non consommée). Réservé à un ordre observé : l'existence de l'utilisateur de
   `GET` et `PATCH /guilds/{guild_id}/members/{user_id}` (`10013`, UR-019), par `FakeDiscordState.FindUser`,
   qui existe et figure déjà dans `AllowedUnguardedMembers` de `RestIsolationTests`. Le membre (`10007`) reste
   au handler, après l'accès.
-- **Déclaration de l'ordre.**
-  `RouteScope.Guild(GuildAccessProfile profile, RouteScopeOrder order = RouteScopeOrder.BeforeValidation, string parameter = "guild_id")` ;
-  `enum RouteScopeOrder { BeforeValidation, AfterValidation }`. `RouteScope.Channel` n'a pas ce paramètre : un
-  validateur de salon lit `request.Scope.Schema`, qui n'existe qu'une fois le salon résolu.
-- **Lecture d'état de la portée (2 bis c ou 3 bis).** `ResolveGuildScope` ou `ResolveChannelScope`, inchangées,
-  avec l'ID de `GetRouteId`. En `AfterValidation`, elle suit un `50109` ou un `50035` du corps et précède
-  `Interceptions.TryTake` : une portée refusée ne consomme toujours pas de règle.
-- **Contrat de `Scope`.** `WithScope` n'est appelé qu'**après** une lecture d'état réussie, dans les deux
-  ordres : `TryGetScope` rend vrai si et seulement si la portée a été résolue, donc faux après un refus d'accès
-  (« Rattachement à une interaction » inchangé). Dans le validateur d'une route `AfterValidation`, la portée
-  n'existe pas encore : `request.Scope` lève (message à compléter : « not resolved yet, read the ID with
-  GetRouteId »), et le validateur lit `GetRouteId("guild_id")`. Une portée de guilde ne porte que l'ID : il n'y
-  perd rien. Le handler lit `Scope.Id` ou `GetRouteId`, indifféremment.
-- **Opération d'état.** Inchangée : elle résout de nouveau la guilde sous son verrou, en premier.
-- **Garde.** `RouteScopeArchitectureTests` compare l'ordre de chaque liaison de guilde à la règle :
-  `AfterValidation` si et seulement si le template est plus long que `/guilds/{guild_id}` (toute méthode ; sans
-  corps, l'ordre n'a pas d'effet). `GET /guilds/{guild_id}/invites`, livrée, passe donc à `AfterValidation` et
-  son validateur à `GetRouteId`, sans changement visible. Une liaison qu'une observation fait déroger, et toute
-  liaison à préalable, figurent dans une liste du test avec le point UR qui les justifie.
-- **Tests à écrire.** Les salons sont couverts par `Rest/ChannelRouteRefusalOrderTests.cs` et
-  `Rest/RouteScopePipelineTests.cs`. Sous `/guilds` :
-  - PAR-ERR-03D, pour une guilde inconnue et une guilde sans le bot : `POST …/channels` `{"name":""}` ⇒ 400
-    `50035` (cite UR-001) puis, corps valide, `10004` ou `50001` ; `PATCH /guilds/{guild_id}` `{"name":""}` ⇒
-    404 `10004` (cite UR-001) ; `PATCH …/members/{user_id}` à la date de timeout illisible ⇒ 400 `50035`
-    (cite UR-019 ; le timeout de plus de 28 jours répond de même, sa borne étant dans le validateur, voir
-    [`rest-validation.md`](rest-validation.md)) ;
-    `GET /guilds/1?with_counts=x` et `GET …/members?limit=abc` ⇒ 400 `50035` ; `Intercept` armé sur
-    `POST …/channels` et guilde hors du bot ⇒ refus d'accès, règle non consommée ; `guild_id` et `role_id` mal
-    formés ⇒ un seul `50035` aux deux clés.
-  - Préalable : `GET` et `PATCH …/members/{inexistant}` sur une guilde sans le bot ⇒ 404 `10013`, corps
-    invalide compris (cite UR-019) ; utilisateur existant ⇒ l'ordre de PAR-ERR-03D.
+  Une liaison à préalable figure dans une liste de `RouteScopeArchitectureTests` avec le point UR qui la
+  justifie. Tests à écrire avec lui : `GET` et `PATCH …/members/{inexistant}` sur une guilde sans le bot ⇒ 404
+  `10013`, corps invalide compris (cite UR-019) ; utilisateur existant ⇒ l'ordre ci-dessus.
+- **Tests.** `Rest/ChannelRouteRefusalOrderTests.cs` pour les salons, `Rest/GuildRouteRefusalOrderTests.cs` pour
+  les guildes, `Rest/RouteScopePipelineTests.cs` pour le mécanisme.
 
-Routes à venir (threads, webhooks de salon, emojis de guilde…) : portée déclarée dès
+Routes à venir (threads, webhooks de salon…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
-déclare `AfterValidation` (amendement 05I). Une route dont le salon ou
+déclare `AfterValidation` (amendement 05I), et son validateur lit `GetRouteId`. Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
 M4-REST-05 tranchera si la permission de la route (`50013`) se contrôle à cette étape.
 
@@ -338,9 +311,9 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
   07C). Une liaison peut donner `ulong? (FakeRestRequest)` : l'ID de l'interaction à laquelle ses
   tentatives appartiennent. Le pipeline le prépare dès que la requête détachée existe (après
   l'authentification et la lecture du corps) : `RestAttempt.PendingAttachment` garde le crochet et la
-  **dernière** requête vue (`Track` la remplace après la portée, puis après la validation). **Le
-  crochet ne lit que `RouteParameters`** (et `Payload`, `null` après un refus de validation ou de
-  portée). `FakeRestRequest.Scope` **lève** `InvalidOperationException` après un refus de portée
+  **dernière** requête vue (`Track` la remplace après la forme du chemin, la portée et la validation). **Le
+  crochet ne lit que `RouteParameters`** (et `Payload`, `null` après un refus de validation ou d'une portée
+  jugée avant le corps). `FakeRestRequest.Scope` **lève** `InvalidOperationException` après un refus de portée
   (404 `10003`, `10004`, 403 `50001`) et sur une liaison sans portée : une exception dans `Record`
   perdrait l'entrée de journal. S'il a besoin de la portée, il passe par `TryGetScope(out scope)`,
   qui ne lève jamais. `Record` l'appelle **une fois**, pour toute tentative d'issue `Responded`, handler
@@ -727,6 +700,7 @@ Aucun ne change une décision.
 
 - `tests/Enx.NetCord.Testing.Tests/Rest/` : table de routes, lecture de l'URI, pipeline,
   interception (`RestInterceptionTests`), portée (`RouteScopePipelineTests` : ordre des étapes, ID
-  de portée mal formé, règle `Intercept` non consommée, courses par `Delay`).
+  de portée mal formé, règle `Intercept` non consommée, courses par `Delay`), ordre des refus par route
+  (`ChannelRouteRefusalOrderTests`, `GuildRouteRefusalOrderTests`).
 - `tests/Enx.NetCord.Testing.Tests/Architecture/RouteScopeArchitectureTests.cs` : toute liaison
-  sous les deux préfixes déclare sa portée et son profil, ou figure dans `NotYetScoped`.
+  sous les deux préfixes déclare sa portée, son profil et, sous une guilde, son ordre.

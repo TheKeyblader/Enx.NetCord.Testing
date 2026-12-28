@@ -589,10 +589,10 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
   `InvalidOperationException`, jamais un `50001`.
 - **Ordre dans une opération** : accès à la guilde ou au salon, existence de la ressource visée
   (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
-  précède même la validation de forme quand la route déclare sa portée (amendement 05C de l'ADR 0005,
-  proposé) : le pipeline le résout à l'étape de portée ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
-  Livré pour toutes les routes sous `/channels/{channel_id}` ; à implémenter pour les routes sous
-  `/guilds/{guild_id}` qui figurent encore dans `NotYetScoped` (PAR-ERR-03D).
+  précède même la validation de forme sous `/channels/{channel_id}` et sur `/guilds/{guild_id}` ; sous une
+  guilde, le corps d'une sous-ressource est jugé avant l'accès (amendements 05C et 05I de l'ADR 0005, proposés) :
+  le pipeline résout la portée avant ou après le validateur, selon la liaison
+  ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
   Pour les commandes de guilde et les routes à jeton, la forme passe avant l'accès (E5, E6 de
   [`rest-validation.md`](rest-validation.md)). Un message inconnu dans un salon que le bot ne voit pas rend
   `50001`, pas `10008`.
