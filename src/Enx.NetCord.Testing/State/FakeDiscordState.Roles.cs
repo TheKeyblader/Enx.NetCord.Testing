@@ -290,7 +290,9 @@ internal sealed partial class FakeDiscordState
     /// Deletes a role (<c>DELETE /guilds/{guild_id}/roles/{role_id}</c>). The guild's <c>@everyone</c> role cannot be deleted
     /// (<see cref="StateFailureKind.InvalidRole"/>), nor the bot's managed role by the <see cref="StateCaller.Bot"/> caller
     /// (<see cref="StateFailureKind.ManagedRole"/>). The members that had the role lose it in the same commit; one
-    /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024). The emojis
+    /// <see cref="MemberUpdated"/> is published for each of them, then a <see cref="ChannelUpdated"/> for each channel that loses an
+    /// overwrite of the role, in creation order, then <see cref="RoleDeleted"/> (members before the role: observed, UR-024; the place of
+    /// the channels: hypothesis). The emojis
     /// restricted to the role lose it too, without a <see cref="GuildEmojisUpdated"/> (hypothesis, UR-081). The
     /// <see cref="StateCaller.Bot"/> caller needs <c>MANAGE_ROLES</c> and a role below its highest one
     /// (<see cref="StateFailureKind.MissingPermissions"/>).

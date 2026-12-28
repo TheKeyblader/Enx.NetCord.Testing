@@ -30,10 +30,10 @@ public sealed class MemberPermissionTests
     [Theory]
     [InlineData("nick", Permissions.ManageNicknames)]
     [InlineData("roles", Permissions.ManageRoles)]
-    [InlineData("mute", Permissions.MuteUsers)]
-    [InlineData("deaf", Permissions.DeafenUsers)]
+    [InlineData("mute", Permissions.MuteUsers | Permissions.Connect)]
+    [InlineData("deaf", Permissions.DeafenUsers | Permissions.Connect)]
     [InlineData("channel_id", Permissions.MoveUsers | Permissions.Connect)]
-    [InlineData("disconnect", Permissions.MoveUsers)]
+    [InlineData("disconnect", Permissions.MoveUsers | Permissions.Connect)]
     [InlineData("communication_disabled_until", Permissions.ModerateUsers)]
     [InlineData("flags", Permissions.ManageGuild)]
     [InlineData("flags", Permissions.ManageRoles)]
@@ -95,8 +95,7 @@ public sealed class MemberPermissionTests
         var without = field switch
         {
             "flags" => everything & ~(Permissions.ManageGuild | Permissions.ManageRoles | Permissions.KickUsers),
-            "channel_id" => everything & ~Permissions.MoveUsers, // CONNECT alone moves nobody
-            _ => everything & ~needed,
+            _ => everything & ~(needed & ~Permissions.Connect), // CONNECT alone mutes and moves nobody
         };
 
         await Run(needed, allowed: true);
@@ -120,7 +119,7 @@ public sealed class MemberPermissionTests
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     public async Task ModifyGuildUserAsync_MuteAndDeafen_AreJudgedInTheVoiceChannelOfTheMember()
     {
-        await using var r = Ranks.Create(Permissions.MuteUsers);
+        await using var r = Ranks.Create(Permissions.MuteUsers | Permissions.Connect);
         var alice = r.Member("alice");
         var voice = r.Guild.VoiceChannel("voice");
         voice.Join(alice);
@@ -129,6 +128,32 @@ public sealed class MemberPermissionTests
         // The overwrites of the channel the member is in count, both ways (hypothesis).
         await Missing(() => Modify(r, alice, o => o.Muted = true));
         await Modify(r, alice, o => o.Deafened = true);
+    }
+
+    [Theory]
+    [InlineData(Permissions.ViewChannel)]
+    [InlineData(Permissions.Connect)]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("50013")]
+    public async Task ModifyGuildUserAsync_VoiceChannelOfTheMemberClosedToTheBot_Returns50013ForMuteDeafenAndDisconnect(Permissions denied)
+    {
+        await using var r = Ranks.Create(Permissions.MuteUsers | Permissions.DeafenUsers | Permissions.MoveUsers | Permissions.Connect);
+        var alice = r.Member("alice");
+        var voice = r.Guild.VoiceChannel("voice");
+        voice.Join(alice);
+        voice.SetPermissionOverwrite(r.Guild.Id, deny: denied);
+
+        // The implicit permissions apply: a bot that cannot view or join the channel has no permission of it (permissions.mdx).
+        await Missing(() => Modify(r, alice, o => o.Muted = true));
+        await Missing(() => Modify(r, alice, o => o.Deafened = true));
+        await Missing(() =>
+            r.Rest.SendRequestAsync(
+                HttpMethod.Patch,
+                new StringContent("""{"channel_id":null}""", System.Text.Encoding.UTF8, "application/json"),
+                $"/guilds/{r.Guild.Id}/members/{alice}",
+                cancellationToken: Ct
+            )
+        );
     }
 
     [Fact]

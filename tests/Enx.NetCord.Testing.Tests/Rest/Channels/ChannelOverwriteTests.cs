@@ -183,6 +183,8 @@ public sealed class ChannelOverwriteTests
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 30060, () =>
             rest.ModifyGuildChannelPermissionsAsync(general.Id, ForRole(guild.Id), cancellationToken: Ct)
         );
+        var seeded = Assert.Throws<InvalidOperationException>(() => general.SetPermissionOverwrite(guild.Id));
+        Assert.Contains("already has 1000 permission overwrites", seeded.Message, StringComparison.Ordinal);
         // Replacing one of the thousand is not adding one.
         var first = discord.State.FindChannel(general.Id)!.Overwrites.First().TargetId;
         general.SetPermissionOverwrite(first, allow: Permissions.SendMessages);
@@ -255,6 +257,29 @@ public sealed class ChannelOverwriteTests
         Assert.Equal([category.Id, synced.Id], Updated(Drain(subscription)));
         Assert.Equal(Stored(discord, category.Id), Stored(discord, synced.Id));
         Assert.Equal([(guild.Id, PermissionOverwriteKind.Role, default, Permissions.Connect)], Stored(discord, apart.Id));
+    }
+
+    [Fact]
+    [Parity(Put)]
+    public async Task WritingACategory_ChildWithTheSameEntriesInAnotherOrder_IsStillSynchronised()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var role = guild.Role("role");
+        var category = guild.Category("category");
+        category.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages);
+        category.SetPermissionOverwrite(role, allow: Permissions.AddReactions);
+        var child = category.TextChannel("child");
+        child.RemovePermissionOverwrite(guild.Id);
+        child.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages); // now after the one of the role
+        Assert.NotEqual(Stored(discord, category.Id), Stored(discord, child.Id));
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.ModifyGuildChannelPermissionsAsync(category.Id, ForRole(role, Permissions.Speak), cancellationToken: Ct);
+
+        Assert.Equal([category.Id, child.Id], Updated(Drain(subscription)));
+        Assert.Equal(Stored(discord, category.Id), Stored(discord, child.Id));
     }
 
     [Fact]

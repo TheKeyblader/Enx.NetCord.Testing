@@ -428,21 +428,17 @@ internal sealed partial class FakeDiscordState
             }
         }
 
-        // Muting, deafening and disconnecting are judged in the voice channel the member is in, whose overwrites count, on the computed value:
-        // no implicit rule takes them from a bot that cannot connect there (hypotheses). In the guild for a member who is not in voice,
-        // refused afterwards anyway.
+        // Muting, deafening and disconnecting are judged in the voice channel the member is in, whose overwrites count (hypothesis), on the
+        // effective value: without VIEW_CHANNEL or CONNECT there, the bot has none of them (permissions.mdx, "Implicit Permissions"). In
+        // the guild for a member who is not in voice, refused afterwards anyway.
         var current = _voiceStates.TryGetValue((guild.Id, member.UserId), out var state) ? _channels[state.ChannelId] : null;
-        StateFailure? MissingWhereTheMemberIs(Permissions permissions) =>
-            current is null ? Missing(permissions)
-            : (ChannelPermissionsUnderLock(guild, current, BotMemberUnderLock(guild)) & (ulong)permissions) == (ulong)permissions ? null
-            : new StateFailure(StateFailureKind.MissingPermissions, current.Id);
 
-        if (input.Mute is not null && MissingWhereTheMemberIs(Permissions.MuteUsers) is { } mute)
+        if (input.Mute is not null && Missing(Permissions.MuteUsers, current) is { } mute)
         {
             return mute;
         }
 
-        if (input.Deaf is not null && MissingWhereTheMemberIs(Permissions.DeafenUsers) is { } deaf)
+        if (input.Deaf is not null && Missing(Permissions.DeafenUsers, current) is { } deaf)
         {
             return deaf;
         }
@@ -457,7 +453,7 @@ internal sealed partial class FakeDiscordState
                     : null;
             var move =
                 destination is not null ? Missing(Permissions.MoveUsers | Permissions.Connect, destination)
-                : input.ChannelId.Value is null ? MissingWhereTheMemberIs(Permissions.MoveUsers)
+                : input.ChannelId.Value is null ? Missing(Permissions.MoveUsers, current)
                 : Missing(Permissions.MoveUsers);
             if (move is not null)
             {

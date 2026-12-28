@@ -13,16 +13,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Creates a guild channel of any modeled type (ADR 0013). Seed and <c>POST /guilds/{guild_id}/channels</c> both come here, so the
     /// invariants hold for every caller. Checks, in order, before anything is allocated or written: the guild (and, for the bot,
-    /// membership), the 500-channel limit, the type (including, for the bot, what the features of the guild let it create:
-    /// <c>CanCreate</c>, ADR 0018), then the parent (it exists in the same guild, is a category, the channel is not
-    /// itself a category, the category holds fewer than 50 channels), the name (1-100 code points), the topic and the voice bounds of
-    /// the type (M1-REST-06). Settings that do not apply to the type are not stored. The position defaults to one more than the
+    /// membership), <c>MANAGE_CHANNELS</c> in the guild for the bot, the 500-channel limit, the type (including, for the bot, what the
+    /// features of the guild let it create: <c>CanCreate</c>, ADR 0018), then the parent (it exists in the same guild, is a category,
+    /// the channel is not itself a category, the category holds fewer than 50 channels), the name (1-100 code points), the topic and
+    /// the voice bounds of the type (M1-REST-06), and last the overwrites sent, entry by entry (the target, then, for the bot, what
+    /// the entry grants against its permissions in the guild alone), then their number (ADR 0019, § 5). Without a list, the channel
+    /// copies that of its category. Settings that do not apply to the type are not stored. The position defaults to one more than the
     /// highest of the sorting group, or 0.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The channel to create.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/>, <see cref="StateFailureKind.UnknownRole"/>,
+    /// <see cref="StateFailureKind.UnknownUser"/>, <see cref="StateFailureKind.MaxChannelOverwrites"/>,
     /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.StoreChannelRequiresSku"/> (type 6),
     /// <see cref="StateFailureKind.AppChannelRequiresApplication"/> (type 21), <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private
     /// channel, or another value that is no guild channel the fake models, such as 14; for the bot, a stage channel in a guild without
@@ -209,12 +213,16 @@ internal sealed partial class FakeDiscordState
     /// An update that moves a channel into a category (another one than its current parent) publishes, in the same commit and right after
     /// the <see cref="ChannelUpdated"/> of the channel, a second one for that category, unchanged (observed, UR-009). Nothing is published
     /// for the category the channel leaves, when it leaves its category for none, or when the current parent is sent again (not observed, UR-178).
+    /// The <see cref="StateCaller.Bot"/> caller needs <c>MANAGE_CHANNELS</c> in the channel and, when overwrites are sent to a guild channel,
+    /// <c>MANAGE_ROLES</c> there too. The list sent replaces that of the channel; a category passes it on to its synchronised children
+    /// (ADR 0019, § 5).
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
     /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, ADR 0018; a channel that
     /// never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic (its length, then a non-empty topic on a voice channel), the bitrate, the user
-    /// limit. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
+    /// limit, and last the overwrites, entry by entry (the target, then, for the bot, what the entry grants beyond the stored one, judged with
+    /// the category the channel is in once written), then their number. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
     /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values the channel may take in
     /// <see cref="StateFailure.Choices"/> (its own type and the conversions the caller may make, ascending).
     /// </summary>
@@ -222,6 +230,8 @@ internal sealed partial class FakeDiscordState
     /// <param name="input">The update.</param>
     /// <returns>
     /// The channel after the update, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/>, <see cref="StateFailureKind.UnknownRole"/>,
+    /// <see cref="StateFailureKind.UnknownUser"/>, <see cref="StateFailureKind.MaxChannelOverwrites"/>,
     /// <see cref="StateFailureKind.InvalidChannelType"/>, <see cref="StateFailureKind.ChannelTypeNotChangeable"/>, <see cref="StateFailureKind.InvalidChannelParent"/>,
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
@@ -525,7 +535,10 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="channelId">The channel ID.</param>
-    /// <returns>The channel, <see cref="StateFailureKind.UnknownChannel"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <returns>
+    /// The channel, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/> or
+    /// <see cref="StateFailureKind.MissingPermissions"/> (the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_CHANNELS</c>).
+    /// </returns>
     internal StateResult<ChannelSnapshot> DeleteChannel(StateCaller caller, ulong channelId)
     {
         lock (_gate)

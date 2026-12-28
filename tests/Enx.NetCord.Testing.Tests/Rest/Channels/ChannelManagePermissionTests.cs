@@ -88,6 +88,23 @@ public sealed class ChannelManagePermissionTests
     [Fact]
     [Parity(Positions)]
     [Parity("50001")]
+    public async Task Positions_ChannelTheBotDoesNotSee_TakesAPositionAloneButNoParent()
+    {
+        await using var f = Plain(Manager);
+        var category = f.Guild.Category("category");
+        f.General.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.ViewChannel);
+
+        // MANAGE_CHANNELS of the guild moves a channel, seen or not; a parent takes the channel seen (guild.mdx).
+        await Move(f, new GuildChannelPositionProperties(f.General.Id) { Position = 3 });
+        await NoAccess(() => Move(f, new GuildChannelPositionProperties(f.General.Id) { ParentId = category.Id }));
+
+        var stored = f.Discord.State.FindChannel(f.General.Id)!;
+        Assert.Equal((3, (ulong?)null), (stored.Position, stored.ParentId));
+    }
+
+    [Fact]
+    [Parity(Positions)]
+    [Parity("50001")]
     public async Task Positions_AParent_TakesManageChannelsOnTheChannelAndOnTheDestination()
     {
         await using var f = Plain(Manager);
