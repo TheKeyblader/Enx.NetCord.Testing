@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Conformance.Rest;
 
 /// <summary>
 /// Channel routes driven through the real NetCord <see cref="RestClient"/>, with every response checked against the OpenAPI contract.
-/// Guild channels are covered per seedable family on <c>GET</c> (category, text, announcement, voice, stage, forum), the other verbs on text channels and DMs.
+/// Guild channels are covered per seedable family on <c>GET</c> (category, text, announcement, voice, stage, forum, media), the other
+/// verbs on text channels, DMs and, where the channel type matters, media channels.
 /// </summary>
 [Trait("Category", "Conformance")]
 public sealed class ChannelsConformanceTests
@@ -57,6 +58,25 @@ public sealed class ChannelsConformanceTests
 
         // One journal entry per family: each response must match exactly one branch of the spec's oneOf.
         Assert.Equal(6, discord.Recorded.Requests.Count(r => r.Method == "GET" && r.RouteTemplate == "/channels/{channel_id}"));
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("GET /channels/{channel_id}")]
+    public async Task GetChannelAsync_SeededMediaChannel_ReturnsItAndConformsToGuildChannelResponse()
+    {
+        // Type 16 (GUILD_MEDIA) is documented but missing from the pinned spec: see ContractExceptions.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lobby = guild.Category("Lobby");
+        var gallery = lobby.MediaChannel("gallery", options: new SeededChannelOptions { Topic = "Show your work", Slowmode = 5 });
+        using var rest = discord.CreateRestClient();
+
+        var channel = await rest.GetChannelAsync(gallery.Id, cancellationToken: Ct);
+
+        var media = Assert.IsType<MediaForumGuildChannel>(channel);
+        Assert.Equal((gallery.Id, guild.Id, "gallery"), (media.Id, media.GuildId, media.Name));
+        Assert.Equal((lobby.Id, "Show your work", 5), (media.ParentId, media.Topic, media.Slowmode));
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}");
     }
 
@@ -135,6 +155,29 @@ public sealed class ChannelsConformanceTests
         var text = Assert.IsType<TextGuildChannel>(channel);
         Assert.Equal("announcements", text.Name);
         Assert.Equal("Read me", text.Topic);
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task ModifyGuildChannelAsync_MediaChannel_ReturnsTheUpdatedChannelAndConformsToGuildChannelResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var gallery = discord.Seed.Guild("Test").MediaChannel("gallery");
+        using var rest = discord.CreateRestClient();
+
+        var channel = await rest.ModifyGuildChannelAsync(
+            gallery.Id,
+            o =>
+            {
+                o.Name = "showcase";
+                o.Topic = "Read me";
+            },
+            cancellationToken: Ct
+        );
+
+        var media = Assert.IsType<MediaForumGuildChannel>(channel);
+        Assert.Equal(("showcase", "Read me"), (media.Name, media.Topic));
         ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
     }
 
@@ -319,6 +362,20 @@ public sealed class ChannelsConformanceTests
         var channel = await rest.DeleteChannelAsync(general.Id, cancellationToken: Ct);
 
         Assert.Equal(general.Id, channel.Id);
+        ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}")]
+    public async Task DeleteChannelAsync_MediaChannel_ReturnsTheDeletedChannelAndConformsToGuildChannelResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var gallery = discord.Seed.Guild("Test").MediaChannel("gallery");
+        using var rest = discord.CreateRestClient();
+
+        var channel = await rest.DeleteChannelAsync(gallery.Id, cancellationToken: Ct);
+
+        Assert.Equal(gallery.Id, Assert.IsType<MediaForumGuildChannel>(channel).Id);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}");
     }
 

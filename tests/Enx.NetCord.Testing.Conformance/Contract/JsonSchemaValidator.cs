@@ -28,6 +28,11 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 /// <c>oneOf</c>/<c>anyOf</c> branches that are all <c>const</c> (the form of the Discord spec). The exception accepts that one value on
 /// that one component: only the keyword that lists the values is skipped, every other constraint still applies.
 /// </para>
+/// <para>
+/// A component property may also narrow an enumeration with an <b>inline</b> <c>enum</c> (the <c>type</c> of a channel object). An entry
+/// that names both the property and the value accepts that one value on that one inline <c>enum</c>; the enumeration component it refers
+/// to, if any, needs its own entry.
+/// </para>
 /// </remarks>
 internal sealed class JsonSchemaValidator(
     IReadOnlyDictionary<string, JsonElement> schemas,
@@ -164,6 +169,30 @@ internal sealed class JsonSchemaValidator(
     /// <returns><see langword="true"/> when the schema is an enumeration that lists the value.</returns>
     public bool DeclaresValue(string schemaName, long value) =>
         Enumeration(Resolve(SchemaPrefix + schemaName)) is { } enumeration && enumeration.Values.Any(v => IsValue(v, value));
+
+    /// <summary>Returns whether a property listed directly by a component schema has an inline <c>enum</c>.</summary>
+    /// <param name="schemaName">The component schema name.</param>
+    /// <param name="property">The JSON property name.</param>
+    /// <returns><see langword="true"/> when the property schema lists the values it accepts with <c>enum</c>.</returns>
+    public bool HasInlineEnumeration(string schemaName, string property) => InlineEnumeration(schemaName, property) is not null;
+
+    /// <summary>Returns whether the inline <c>enum</c> of a component property lists an integer value.</summary>
+    /// <param name="schemaName">The component schema name.</param>
+    /// <param name="property">The JSON property name.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the property has an inline <c>enum</c> that lists the value.</returns>
+    public bool DeclaresValue(string schemaName, string property, long value) =>
+        InlineEnumeration(schemaName, property) is { } values && values.Any(v => IsValue(v, value));
+
+    private List<JsonElement>? InlineEnumeration(string schemaName, string property) =>
+        Resolve(SchemaPrefix + schemaName) is var schema
+        && schema.TryGetProperty("properties", out var properties)
+        && properties.TryGetProperty(property, out var propertySchema)
+            ? InlineValues(propertySchema)
+            : null;
+
+    private static List<JsonElement>? InlineValues(JsonElement schema) =>
+        schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("enum", out var values) ? [.. values.EnumerateArray()] : null;
 
     /// <summary>Returns whether the spec itself declares a property on a component schema, directly or through <c>$ref</c>, <c>allOf</c>, <c>oneOf</c> or <c>anyOf</c>.</summary>
     /// <param name="schemaName">The component schema name.</param>
@@ -397,7 +426,9 @@ internal sealed class JsonSchemaValidator(
     /// </summary>
     private string? ExceptedKeyword(JsonElement instance, JsonElement schema, string component)
     {
-        var exception = _exceptions.FirstOrDefault(e => e.Schema == component && e.EnumValue is { } value && IsValue(instance, value));
+        var exception = _exceptions.FirstOrDefault(e =>
+            e.Schema == component && e.Property is null && e.EnumValue is { } value && IsValue(instance, value)
+        );
         if (
             exception is null
             || Enumeration(schema) is not { } enumeration
@@ -409,6 +440,24 @@ internal sealed class JsonSchemaValidator(
 
         _hits.AddOrUpdate(exception, 1, static (_, n) => n + 1);
         return enumeration.Keyword;
+    }
+
+    /// <summary>
+    /// The same for a value the inline <c>enum</c> of a component property does not list: returns <c>"enum"</c>, the keyword to skip on
+    /// the property schema, or <see langword="null"/>.
+    /// </summary>
+    private string? ExceptedPropertyKeyword(JsonElement instance, JsonElement propertySchema, string component, string property)
+    {
+        var exception = _exceptions.FirstOrDefault(e =>
+            e.Schema == component && e.Property == property && e.EnumValue is { } value && IsValue(instance, value)
+        );
+        if (exception is null || InlineValues(propertySchema) is not { } values || values.Any(v => SameJson(v, instance)))
+        {
+            return null;
+        }
+
+        _hits.AddOrUpdate(exception, 1, static (_, n) => n + 1);
+        return "enum";
     }
 
     private JsonElement Resolve(string reference)
@@ -442,10 +491,10 @@ internal sealed class JsonSchemaValidator(
     }
 
     /// <summary>Checks an instance against the schema of one JSON node, then rejects the properties nothing declared.</summary>
-    private void Check(JsonElement instance, JsonElement schema, string path, List<string> errors)
+    private void Check(JsonElement instance, JsonElement schema, string path, List<string> errors, string? skipped = null)
     {
         var evaluation = new Evaluation();
-        Evaluate(instance, schema, path, errors, evaluation);
+        Evaluate(instance, schema, path, errors, evaluation, skipped: skipped);
         if (IsUnconstrained(schema, []))
         {
             evaluation.Open = true; // {} / annotations only / true, as the schema of the node itself: any value, so any property.
@@ -508,7 +557,7 @@ internal sealed class JsonSchemaValidator(
             }
 
             var exception = _exceptions.FirstOrDefault(e =>
-                e.Property == property.Name && evaluation.Schemas.Contains(e.Schema, StringComparer.Ordinal)
+                e.EnumValue is null && e.Property == property.Name && evaluation.Schemas.Contains(e.Schema, StringComparer.Ordinal)
             );
             if (exception is not null)
             {
@@ -526,13 +575,15 @@ internal sealed class JsonSchemaValidator(
     }
 
     // component is set when the schema is the root of a component reached through a $ref: the scope of an enumeration exception.
+    // skipped is the keyword an inline enumeration exception waives on this node, the schema of a property.
     private void Evaluate(
         JsonElement instance,
         JsonElement schema,
         string path,
         List<string> errors,
         Evaluation evaluation,
-        string? component = null
+        string? component = null,
+        string? skipped = null
     )
     {
         if (schema.ValueKind == JsonValueKind.True)
@@ -568,14 +619,14 @@ internal sealed class JsonSchemaValidator(
         }
 
         // An excepted value skips only the keyword that lists the values ("enum", "oneOf" or "anyOf" of const).
-        var excepted = component is null ? null : ExceptedKeyword(instance, schema, component);
+        var excepted = component is null ? skipped : ExceptedKeyword(instance, schema, component);
         CheckValue(instance, schema, path, errors, excepted);
         CheckCombinators(instance, schema, path, errors, evaluation, excepted);
 
         switch (instance.ValueKind)
         {
             case JsonValueKind.Object:
-                CheckObject(instance, schema, path, errors, evaluation);
+                CheckObject(instance, schema, path, errors, evaluation, component);
                 break;
             case JsonValueKind.Array:
                 CheckArray(instance, schema, path, errors);
@@ -696,7 +747,14 @@ internal sealed class JsonSchemaValidator(
 
     private static string Summarize(List<List<string>> failures) => string.Join(" | ", failures.Select(static f => f[0]));
 
-    private void CheckObject(JsonElement instance, JsonElement schema, string path, List<string> errors, Evaluation evaluation)
+    private void CheckObject(
+        JsonElement instance,
+        JsonElement schema,
+        string path,
+        List<string> errors,
+        Evaluation evaluation,
+        string? component
+    )
     {
         JsonElement properties = default;
         var hasProperties = schema.TryGetProperty("properties", out properties);
@@ -717,7 +775,8 @@ internal sealed class JsonSchemaValidator(
             if (hasProperties && properties.TryGetProperty(property.Name, out var propertySchema))
             {
                 evaluation.Names.Add(property.Name);
-                Check(property.Value, propertySchema, $"{path}.{property.Name}", errors);
+                var skipped = component is null ? null : ExceptedPropertyKeyword(property.Value, propertySchema, component, property.Name);
+                Check(property.Value, propertySchema, $"{path}.{property.Name}", errors, skipped);
             }
             else if (schema.TryGetProperty("additionalProperties", out var additional))
             {

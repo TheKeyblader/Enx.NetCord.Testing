@@ -165,6 +165,25 @@ public sealed class GuildsConformanceTests
 
     [Fact]
     [Parity("GET /guilds/{guild_id}/channels")]
+    public async Task GetGuildChannelsAsync_MediaChannelNextToAForum_ConformsToTheGuildChannelBranch()
+    {
+        // Type 16 (GUILD_MEDIA) is documented but missing from the pinned spec: see ContractExceptions.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var forum = guild.ForumChannel("help");
+        var gallery = guild.MediaChannel("gallery");
+        using var rest = discord.CreateRestClient();
+
+        var channels = await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct);
+
+        Assert.Equal(2, channels.Count);
+        Assert.IsType<ForumGuildChannel>(channels.Single(c => c.Id == forum.Id));
+        Assert.IsType<MediaForumGuildChannel>(channels.Single(c => c.Id == gallery.Id));
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/channels");
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/channels")]
     [Parity("50001")]
     public async Task GetGuildChannelsAsync_GuildWithoutTheBot_Returns50001WithTheDiscordErrorEnvelope()
     {

@@ -27,6 +27,8 @@ public sealed class ContractExceptionsTests
     private const string GetMe = "GET /users/{user_id}";
     private const string MessageTemplate = "/channels/{channel_id}/messages/{message_id}";
     private const string GetMessage = "GET " + MessageTemplate;
+    private const string ChannelTemplate = "/channels/{channel_id}";
+    private const string GetChannel = "GET " + ChannelTemplate;
 
     [Fact]
     public void Collection_DisplayName_IsTheOneTheOrdererPutsLast()
@@ -180,13 +182,77 @@ public sealed class ContractExceptionsTests
     }
 
     [Fact]
-    public void Audit_PropertyAndEnumValueInOneEntry_IsReported()
+    public async Task Default_MediaChannelExceptions_AcceptType16OfARealResponseAndNoOtherValue()
     {
-        var entry = RegisteredValue("MessageReferenceType", 1, GetMessage) with { Property = "type" };
+        var media = await ReadMediaChannelAsync();
+        var strict = OpenApiContract.Create([]);
+        var excepted = OpenApiContract.Create(ContractExceptions.Default);
+        var other = JsonNode.Parse(media.ResponseBody!.Value.GetRawText())!;
+        other["type"] = 17;
 
-        var problems = ContractExceptions.Audit([entry], OpenApiContract.Current);
+        var refused = strict.Validate(media);
+        var accepted = excepted.Validate(media);
+        var unknown = excepted.Validate(Attempt(other.ToJsonString(), template: ChannelTemplate));
 
-        Assert.Contains("not both", Assert.Single(problems), StringComparison.Ordinal);
+        Assert.Contains("$.type: 16 is not one of [0,2,4,5,13,14,15]", Assert.Single(refused), StringComparison.Ordinal);
+        Assert.Empty(accepted);
+        Assert.Contains("$.type: 17 is not one of [0,2,4,5,13,14,15]", Assert.Single(unknown), StringComparison.Ordinal);
+    }
+
+    // The spec lists the channel types twice: waiving one of the two lists leaves the other to refuse the value.
+    [Theory]
+    [InlineData(null, "$.type: 16 is not one of")]
+    [InlineData("type", "$.type: matches none of the oneOf branches")]
+    public async Task Validate_MediaChannelWithOnlyOneOfTheTwoExceptions_IsStillRefused(string? property, string expected)
+    {
+        var entry = ContractExceptions.Default.Single(e => e.EnumValue == 16 && e.Property == property);
+        var contract = OpenApiContract.Create([entry]);
+
+        var violations = contract.Validate(await ReadMediaChannelAsync());
+
+        Assert.Contains(expected, Assert.Single(violations), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FindDeadExceptions_InlineEnumValueNoResponseNeeded_IsReported()
+    {
+        var exception = RegisteredInlineValue("GuildChannelResponse", "type", 16, GetChannel);
+        var contract = OpenApiContract.Create([exception]);
+
+        Assert.Empty(contract.Validate(await ReadChannelAsync(static guild => guild.TextChannel("general").Id)));
+
+        Assert.Equal([exception], contract.FindDeadExceptions([exception]));
+    }
+
+    [Fact]
+    public void Validate_InlineEnumValueException_DoesNotDeclareAnUndeclaredPropertyOfTheSameName()
+    {
+        var contract = OpenApiContract.Create([RegisteredInlineValue("UserResponse", "legacy_flag", 1, GetMe)]);
+
+        var violations = contract.Validate(Attempt(UserJson.Replace("}", ""","legacy_flag":1}""", StringComparison.Ordinal)));
+
+        Assert.Contains("undeclared property 'legacy_flag'", Assert.Single(violations), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Audit_SoundInlineEnumValueException_HasNoProblem()
+    {
+        Assert.Empty(
+            ContractExceptions.Audit([RegisteredInlineValue("GuildChannelResponse", "type", 16, GetChannel)], OpenApiContract.Current)
+        );
+    }
+
+    [Theory]
+    [InlineData("GuildChannelResponse", "type", 15, "the spec now declares this value")]
+    [InlineData("GuildChannelResponse", "name", 16, "has no inline enumeration on property 'name'")]
+    [InlineData("GuildChannelResponse", "legacy_flag", 16, "has no inline enumeration on property 'legacy_flag'")]
+    [InlineData("MessageReferenceType", "type", 1, "has no inline enumeration on property 'type'")]
+    [InlineData("NoSuchSchema", "type", 16, "the spec has no schema")]
+    public void Audit_InlineEnumValueExceptionTheSpecDoesNotJustify_IsReported(string schema, string property, long value, string expected)
+    {
+        var problems = ContractExceptions.Audit([RegisteredInlineValue(schema, property, value, GetChannel)], OpenApiContract.Current);
+
+        Assert.Contains(expected, Assert.Single(problems), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -380,6 +446,23 @@ public sealed class ContractExceptionsTests
 
     private static ContractException RegisteredValue(string enumeration, long value, string operation) =>
         new(enumeration, null, "The spec forgot it.", "developers/resources/message.mdx:348", operation, "M1-T-06", value);
+
+    private static ContractException RegisteredInlineValue(string schema, string property, long value, string operation) =>
+        new(schema, property, "The spec forgot it.", "developers/resources/channel.mdx:80", operation, "M1-T-07", value);
+
+    private static Task<RecordedRestRequest> ReadMediaChannelAsync() => ReadChannelAsync(static guild => guild.MediaChannel("gallery").Id);
+
+    // The GET of a seeded guild channel, as the fake really answers it.
+    private static async Task<RecordedRestRequest> ReadChannelAsync(Func<SeededGuild, ulong> seed)
+    {
+        await using var discord = FakeDiscord.Create();
+        var channelId = seed(discord.Seed.Guild("Test"));
+        using var rest = discord.CreateRestClient();
+
+        await rest.GetChannelAsync(channelId, cancellationToken: TestContext.Current.CancellationToken);
+
+        return discord.Recorded.Requests[^1];
+    }
 
     // The GET of a reply or of a forward, as the fake really answers it.
     private static async Task<RecordedRestRequest> ReadMessageAsync(bool forward)

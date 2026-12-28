@@ -14,6 +14,12 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 /// </remarks>
 internal static partial class ContractExceptions
 {
+    // Type 16 is listed twice by the spec (the ChannelTypes component and the inline enum of the guild channel), hence two entries.
+    private const string MediaChannelType =
+        "The documented Channel Types include GUILD_MEDIA (16), which the fake sends for a media channel, but the pinned spec enumerations of channel types stop at GUILD_FORUM (15).";
+
+    private const string MediaChannelTypeReference = "developers/resources/channel.mdx:80";
+
     /// <summary>Gets the exceptions applied to every conformance scenario.</summary>
     public static IReadOnlyList<ContractException> Default { get; } =
     [
@@ -34,12 +40,30 @@ internal static partial class ContractExceptions
             Task: "M1-T-06",
             EnumValue: 1
         ),
+        new(
+            Schema: "ChannelTypes",
+            Property: null,
+            Justification: MediaChannelType,
+            Reference: MediaChannelTypeReference,
+            Operation: "GET /channels/{channel_id}",
+            Task: "M1-T-07",
+            EnumValue: 16
+        ),
+        new(
+            Schema: "GuildChannelResponse",
+            Property: "type",
+            Justification: MediaChannelType,
+            Reference: MediaChannelTypeReference,
+            Operation: "GET /channels/{channel_id}",
+            Task: "M1-T-07",
+            EnumValue: 16
+        ),
     ];
 
     /// <summary>
     /// Statically audits a list of exceptions against the contract: every field filled in, the reference pointing at a line of
     /// <c>discord-api-docs</c>, the schema and operation present in the extract, no duplicate, and the property really undeclared by the
-    /// spec, or the schema really an enumeration that does not list the value.
+    /// spec, or the schema (or its property) really an enumeration that does not list the value.
     /// </summary>
     /// <param name="exceptions">The list to audit.</param>
     /// <param name="contract">The contract the exceptions apply to.</param>
@@ -76,12 +100,6 @@ internal static partial class ContractExceptions
                 continue;
             }
 
-            if (enumValue is not null && property is not null)
-            {
-                problems.Add($"{label}: an exception is for a property or for an enumeration value, not both");
-                continue;
-            }
-
             if (string.IsNullOrWhiteSpace(justification))
             {
                 problems.Add($"{label}: a justification is required");
@@ -105,6 +123,17 @@ internal static partial class ContractExceptions
             if (!validator.HasSchema(schema))
             {
                 problems.Add($"{label}: the spec has no schema '{schema}'");
+            }
+            else if (enumValue is { } inlineValue && property is not null)
+            {
+                if (!validator.HasInlineEnumeration(schema, property))
+                {
+                    problems.Add($"{label}: the spec schema '{schema}' has no inline enumeration on property '{property}'");
+                }
+                else if (validator.DeclaresValue(schema, property, inlineValue))
+                {
+                    problems.Add($"{label}: the spec now declares this value, remove the exception");
+                }
             }
             else if (enumValue is { } value)
             {
