@@ -270,7 +270,8 @@ public sealed class ModalComponentValidationTests
         FakeDiscord discord,
         bool dispatch,
         Func<Interaction, RestClient, Task> handler,
-        SeededGuild? where = null
+        SeededGuild? where = null,
+        InteractionTransport transport = InteractionTransport.Gateway
     )
     {
         var guild = where ?? discord.Seed.Guild("Test");
@@ -278,7 +279,7 @@ public sealed class ModalComponentValidationTests
         if (!dispatch)
         {
             using var rest = discord.CreateRestClient();
-            return await request.ExecuteAsync(i => handler(i, rest), cancellationToken: Ct);
+            return await request.ExecuteAsync(i => handler(i, rest), new InteractionExecutionOptions { Transport = transport }, Ct);
         }
 
         using var client = discord.CreateGatewayClient();
@@ -366,6 +367,7 @@ public sealed class ModalComponentValidationTests
     [Parity("component:21")]
     [Parity("component:22")]
     [Parity("component:23")]
+    [Parity("component:1")]
     [Parity("50035")]
     [MemberData(nameof(Refusals))]
     public async Task SendRequest_InvalidModalOnTheDirectPath_IsRefusedAndTheInteractionStaysUnanswered(string components, string expected)
@@ -383,6 +385,7 @@ public sealed class ModalComponentValidationTests
     [Parity("callback:9")]
     [Parity("component:validation")]
     [Parity("harness:gateway-dispatch")]
+    [Parity("component:1")]
     [Parity("50035")]
     [MemberData(nameof(Refusals))]
     public async Task SendRequest_InvalidModalFromAGatewayDispatch_IsRefusedAndTheInteractionStaysUnanswered(
@@ -458,6 +461,9 @@ public sealed class ModalComponentValidationTests
             { "one radio option", "0.component.options BASE_TYPE_BAD_LENGTH" },
         };
 
+    /// <summary>The names of <see cref="NetCordFaults"/>, for the inline entry, whose refusal has no error tree to read.</summary>
+    public static TheoryData<string> NetCordFaultNames => [.. NetCordFaults.Select(row => row.Data.Item1)];
+
     private static IModalComponentProperties[] FaultOf(string fault) =>
         fault switch
         {
@@ -504,10 +510,9 @@ public sealed class ModalComponentValidationTests
     [Parity("callback:9")]
     [Parity("component:validation")]
     [Parity("harness:direct-http-transport")]
-    [MemberData(nameof(NetCordFaults))]
-    public async Task SendResponseAsync_InvalidModalInline_IsARejectedCallback(string fault, string expected)
+    [MemberData(nameof(NetCordFaultNames))]
+    public async Task SendResponseAsync_InvalidModalInline_IsARejectedCallback(string fault)
     {
-        Assert.NotEmpty(expected);
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
 
@@ -558,7 +563,8 @@ public sealed class ModalComponentValidationTests
         Assert.True(JsonElement.DeepEquals(expected.RootElement, result.Modal!.Components));
     }
 
-    // Every component NetCord writes in a modal: with its defaults only (required, so filled by the submission), then with every property set.
+    // Every component NetCord writes in a modal: with its defaults only (required, so filled by the submission), then with every property a
+    // modal takes set (a disabled menu is refused).
     private static IModalComponentProperties[] EveryComponent(ulong user, ulong role, ulong channel, ulong emoji) =>
         [
             new TextDisplayProperties("Tell us"),
@@ -605,15 +611,41 @@ public sealed class ModalComponentValidationTests
                 }
             ),
             new LabelProperties("User", new UserMenuProperties("user")),
-            new LabelProperties("Full user", new UserMenuProperties("full-user") { DefaultValues = [user] }),
+            new LabelProperties(
+                "Full user",
+                new UserMenuProperties("full-user")
+                {
+                    Id = 106,
+                    Placeholder = "p",
+                    MinValues = 0,
+                    MaxValues = 25,
+                    Required = false,
+                    DefaultValues = [user],
+                }
+            ),
             new LabelProperties("Role", new RoleMenuProperties("role")),
-            new LabelProperties("Full role", new RoleMenuProperties("full-role") { DefaultValues = [role] }),
+            new LabelProperties(
+                "Full role",
+                new RoleMenuProperties("full-role")
+                {
+                    Id = 107,
+                    Placeholder = "p",
+                    MinValues = 0,
+                    MaxValues = 25,
+                    Required = false,
+                    DefaultValues = [role],
+                }
+            ),
             new LabelProperties("Mentionable", new MentionableMenuProperties("mentionable")),
             new LabelProperties(
                 "Full mentionable",
                 new MentionableMenuProperties("full-mentionable")
                 {
+                    Id = 108,
+                    Placeholder = "p",
+                    MinValues = 0,
                     MaxValues = 2,
+                    Required = false,
                     DefaultValues =
                     [
                         new MentionableValueProperties(user, MentionableValueType.User),
@@ -624,7 +656,16 @@ public sealed class ModalComponentValidationTests
             new LabelProperties("Channel", new ChannelMenuProperties("channel")),
             new LabelProperties(
                 "Full channel",
-                new ChannelMenuProperties("full-channel") { DefaultValues = [channel], ChannelTypes = [.. Enum.GetValues<ChannelType>()] }
+                new ChannelMenuProperties("full-channel")
+                {
+                    Id = 109,
+                    Placeholder = "p",
+                    MinValues = 0,
+                    MaxValues = 25,
+                    Required = false,
+                    DefaultValues = [channel],
+                    ChannelTypes = [.. Enum.GetValues<ChannelType>()],
+                }
             ),
             new LabelProperties("File", new FileUploadProperties("file")),
             new LabelProperties(
@@ -679,9 +720,11 @@ public sealed class ModalComponentValidationTests
     [Parity("component:22")]
     [Parity("component:23")]
     [Parity("interaction:5")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendResponseAsync_ModalWithEveryComponentOfNetCord_IsShownAndSubmitted(bool dispatch)
+    [Parity("harness:direct-http-transport")]
+    [InlineData(false, InteractionTransport.Gateway)]
+    [InlineData(false, InteractionTransport.Http)]
+    [InlineData(true, InteractionTransport.Gateway)]
+    public async Task SendResponseAsync_ModalWithEveryComponentOfNetCord_IsShownAndSubmitted(bool dispatch, InteractionTransport transport)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -693,10 +736,15 @@ public sealed class ModalComponentValidationTests
             dispatch,
             (i, _) =>
                 i.SendResponseAsync(InteractionCallback.Modal(new ModalProperties("form", "Form", components)), cancellationToken: Ct),
-            guild
+            guild,
+            transport
         );
 
         Assert.Empty(opened.RejectedCallbacks);
+        Assert.Equal(
+            transport == InteractionTransport.Http ? InteractionCallbackEntry.Inline : InteractionCallbackEntry.Rest,
+            opened.Callback!.Entry
+        );
         Assert.Equal(components.Length, opened.Modal!.Components.GetArrayLength());
 
         // The fields that only have their defaults are required: filled here. The others keep what the modal shows.

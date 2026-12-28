@@ -628,7 +628,8 @@ requis, bornes, `custom_id` et `id` uniques, options, valeurs par défaut) : rè
 UR-098) dans [`rest-validation.md`](rest-validation.md), « Composants d'un modal ». Le lecteur rend le tableau même quand il
 contient des composants refusés : `ReadModal` ne le clone, et ne crée l'`InteractionModalValue`, que si la vue `data` des
 erreurs est vide (`scope.IsEmpty`). Les fautes de `custom_id`, de `title` et des composants sont réunies dans un seul `50035`
-sous `data`. Le refus est le même par la route (voie directe, dispatch) et par l'entrée inline.
+sous `data` ; comme partout, une erreur de conversion (`BASE_TYPE_BAD_TYPE`, `ENUM_TYPE_COERCE`…) masque les autres fautes, et
+seules les conversions sont alors rendues (UR-074, `FormErrors`). Le refus est le même par la route (voie directe, dispatch) et par l'entrée inline.
 
 Un modal refusé ne change rien : aucun fait, pas de `Callback` ni de `Modal` ; le refus (type 9, 400, `50035`) va dans
 `RejectedCallbacks`, l'interaction reste sans réponse et le bot peut encore répondre. `ModalSubmit(opened)` ne reçoit donc que
