@@ -95,9 +95,10 @@ internal sealed class MessageReactionAddPayload
     [JsonPropertyName("emoji")]
     public required PartialEmojiPayload Emoji { get; init; }
 
-    /// <summary>Gets the ID of the author of the message.</summary>
+    /// <summary>Gets the ID of the author of the message, omitted when an incoming webhook sent it (hypothesis, UR-187).</summary>
     [JsonPropertyName("message_author_id")]
-    public required string MessageAuthorId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MessageAuthorId { get; init; }
 
     /// <summary>Gets whether it is a super reaction.</summary>
     [JsonPropertyName("burst")]

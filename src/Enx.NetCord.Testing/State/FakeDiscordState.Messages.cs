@@ -166,7 +166,8 @@ internal sealed partial class FakeDiscordState
             var attachments = AllocateAttachments(input.Attachments, now);
 
             var type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type;
-            var repliedAuthorId = type == ReplyMessageType ? referenced?.AuthorId : null;
+            // A webhook is no user: a reply to its message pings nobody (hypothesis, UR-187).
+            var repliedAuthorId = type == ReplyMessageType && referenced?.Webhook is null ? referenced?.AuthorId : null;
             var message = new MessageEntity(id, channel.Id, author.Id, NextOrdinal())
             {
                 Content = input.Content,
@@ -193,7 +194,7 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, channel.GuildId, input.AllowedMentions, referenced?.AuthorId);
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, referenced?.Webhook is null ? referenced?.AuthorId : null);
             if (message.PinnedAt is { } pinnedAt)
             {
                 channel.LastPinTimestamp = pinnedAt;
@@ -434,14 +435,7 @@ internal sealed partial class FakeDiscordState
             message.Content = content;
             message.EditedTimestamp = ReadClock();
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(
-                new MessageEdited(
-                    NextChangeNumber(),
-                    snapshot,
-                    _users[message.AuthorId].ToSnapshot(),
-                    AuthorMemberOf(channel, message.AuthorId)
-                )
-            );
+            Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
             return snapshot;
         }
     }
@@ -579,14 +573,7 @@ internal sealed partial class FakeDiscordState
             RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions, input.ChangeContent, input.Components is not null);
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(
-                new MessageEdited(
-                    NextChangeNumber(),
-                    snapshot,
-                    _users[message.AuthorId].ToSnapshot(),
-                    AuthorMemberOf(channel, message.AuthorId)
-                )
-            );
+            Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
             return snapshot;
         }
     }
@@ -630,6 +617,9 @@ internal sealed partial class FakeDiscordState
         requested is { } flags
             ? (message.Flags & ~SuppressEmbedsFlag) | (flags & (SuppressEmbedsFlag | MessageComponents.ComponentsV2Flag))
             : message.Flags;
+
+    /// <summary>The author of a message: the synthetic one of a webhook message, otherwise the user. Call only under the lock.</summary>
+    private UserSnapshot AuthorOf(MessageEntity message) => message.Webhook?.Author ?? _users[message.AuthorId].ToSnapshot();
 
     /// <summary>The author's membership in the channel's guild as of now, or null (DM, or not a member).</summary>
     private MemberSnapshot? AuthorMemberOf(ChannelEntity channel, ulong authorId) =>
@@ -762,14 +752,7 @@ internal sealed partial class FakeDiscordState
 
             message.Flags |= CrosspostedFlag;
             var snapshot = Snapshot(message, channel.GuildId);
-            Publish(
-                new MessageEdited(
-                    NextChangeNumber(),
-                    snapshot,
-                    _users[message.AuthorId].ToSnapshot(),
-                    AuthorMemberOf(channel, message.AuthorId)
-                )
-            );
+            Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
             return snapshot;
         }
     }

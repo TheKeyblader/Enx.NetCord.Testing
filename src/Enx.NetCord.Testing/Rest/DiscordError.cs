@@ -112,6 +112,28 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError InvalidWebhookToken() => new(HttpStatusCode.Unauthorized, 50027, "Invalid Webhook Token");
 
+    /// <summary>400 with code 30007: the channel already holds 15 webhooks. The code and message are documented; the status is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxWebhooksReached() => new(HttpStatusCode.BadRequest, 30007, "Maximum number of webhooks reached (15)");
+
+    /// <summary>
+    /// 400 with code 220001: a webhook execution in a forum or media channel names no thread. The code and message are documented; the status
+    /// is a hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError WebhookThreadRequired() =>
+        new(HttpStatusCode.BadRequest, 220001, "Webhooks posted to forum channels must have a thread_name or thread_id");
+
+    /// <summary>400 with code 220002: a webhook execution names both a thread and a thread to create (status is a hypothesis).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError WebhookThreadConflict() =>
+        new(HttpStatusCode.BadRequest, 220002, "Webhooks posted to forum channels cannot have both a thread_name and thread_id");
+
+    /// <summary>400 with code 220003: a webhook execution names a thread to create outside a forum or media channel (status is a hypothesis).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError WebhookThreadNameOutsideForum() =>
+        new(HttpStatusCode.BadRequest, 220003, "Webhooks can only create threads in forum channels");
+
     /// <summary>
     /// 400 <c>50035</c> on <c>type</c>: the callback type is not one the interaction type allows. The field code reuses
     /// <c>BASE_TYPE_CHOICES</c>; the whole error is a hypothesis (see <c>docs/parity/errors.md</c>).
@@ -758,6 +780,12 @@ internal sealed class DiscordError
         {
             StateFailureKind.UnknownGuild => UnknownGuild(),
             StateFailureKind.UnknownChannel => UnknownChannel(),
+            StateFailureKind.UnknownWebhook => UnknownWebhook(),
+            StateFailureKind.InvalidWebhookToken => InvalidWebhookToken(),
+            StateFailureKind.MaxWebhooks => MaxWebhooksReached(),
+            StateFailureKind.WebhookThreadRequired => WebhookThreadRequired(),
+            StateFailureKind.WebhookThreadConflict => WebhookThreadConflict(),
+            StateFailureKind.WebhookThreadNameOutsideForum => WebhookThreadNameOutsideForum(),
             StateFailureKind.UnknownMessage => UnknownMessage(),
             StateFailureKind.UnknownUser => UnknownUser(),
             StateFailureKind.UnknownInvite => UnknownInvite(),
@@ -904,6 +932,10 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 40094) => FollowupLimitReached(),
             (HttpStatusCode.NotFound, 10015) => UnknownWebhook(),
             (HttpStatusCode.Unauthorized, 50027) => InvalidWebhookToken(),
+            (HttpStatusCode.BadRequest, 30007) => MaxWebhooksReached(),
+            (HttpStatusCode.BadRequest, 220001) => WebhookThreadRequired(),
+            (HttpStatusCode.BadRequest, 220002) => WebhookThreadConflict(),
+            (HttpStatusCode.BadRequest, 220003) => WebhookThreadNameOutsideForum(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
             (HttpStatusCode.Forbidden, 160014) => CannotForwardUnreadableMessage(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),

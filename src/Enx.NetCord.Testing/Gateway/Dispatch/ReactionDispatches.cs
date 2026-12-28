@@ -21,8 +21,9 @@ internal static class ReactionDispatches
     public const string MessageReactionRemoveEmoji = "MESSAGE_REACTION_REMOVE_EMOJI";
 
     /// <summary>
-    /// Translates an added reaction: <c>member</c> (with its user) in a guild, <c>message_author_id</c>, and <c>burst_colors</c> for a super
-    /// reaction only (absent from a normal one: observed on 2026-12-27, UR-089), empty because the fake models no color.
+    /// Translates an added reaction: <c>member</c> (with its user) in a guild, <c>message_author_id</c> unless an incoming webhook sent the
+    /// message (hypothesis, UR-187), and <c>burst_colors</c> for a super reaction only (absent from a normal one: observed on 2026-12-27,
+    /// UR-089), empty because the fake models no color.
     /// </summary>
     /// <param name="added">The fact.</param>
     /// <returns>The dispatch.</returns>
@@ -36,7 +37,7 @@ internal static class ReactionDispatches
             GuildId = DispatchJson.OptionalId(added.GuildId),
             Member = DispatchJson.FullMember(added.GuildId, added.Member, added.User),
             Emoji = Emoji(added.Emoji, added.EmojiDeleted),
-            MessageAuthorId = DispatchJson.Id(added.MessageAuthorId),
+            MessageAuthorId = DispatchJson.OptionalId(added.MessageAuthorId),
             Burst = added.Burst,
             BurstColors = added.Burst ? [] : null,
             Type = added.Burst ? 1 : 0,

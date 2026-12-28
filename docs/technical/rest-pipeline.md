@@ -250,7 +250,7 @@ sous `/guilds/{guild_id}` ». Une tentative sur une liaison **à portée** suit 
 - **Tests.** `Rest/ChannelRouteRefusalOrderTests.cs` pour les salons, `Rest/GuildRouteRefusalOrderTests.cs` pour
   les guildes, `Rest/RouteScopePipelineTests.cs` pour le mécanisme.
 
-Routes à venir (threads, webhooks de salon…) : portée déclarée dès
+Routes à venir (threads…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
 déclare `AfterValidation` (amendement 05I), et son validateur lit `GetRouteId`. Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
@@ -396,6 +396,10 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   résolu, tout segment de plus de 32 caractères ou qui contient un point est masqué.
   `Authorization` n'est jamais enregistré. `FakeRestRequest.RouteParameters`, lui, n'est pas
   masqué : les handlers ont besoin des jetons de webhook.
+  Seuls corps masqués : ceux des **réponses** des routes `/webhooks/…` et `…/webhooks`, dont le `token`
+  d'un objet webhook est remplacé par `[redacted]` dans la copie journalisée
+  (`RestRedaction.RedactResponseBody`, qui réutilise `GatewayFrameRedaction.MaskTokens`) ; le client le
+  reçoit intact.
 - **Stockage.** `RestJournal` (verrou feuille) : `Record`, `Snapshot`, `SnapshotFrom(start)`,
   `SnapshotAttachedTo(interactionId)` (les tentatives rattachées à une interaction, dans l'ordre
   d'enregistrement) et `ArmAttachedSignal()`.
@@ -473,7 +477,9 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   DTO pour les trois formes de la spec : les champs propres à une forme sont omis quand elle ne les a pas ;
   `triggering_interaction_metadata` est récursif ; `authorizing_integration_owners` est écrit par
   `InteractionWire.ToOwners`, comme dans le payload d'interaction) et, pour une commande, l'`interaction` dépréciée
-  (`MessageInteractionResponse`) ; rien de tout cela pour un autre message (champs omis, jamais `null`). La
+  (`MessageInteractionResponse`) ; rien de tout cela pour un autre message (champs omis, jamais `null`), sauf
+  celui d'un webhook entrant (`MessageSnapshot.Webhook`), qui écrit `webhook_id`, `application_id` et un `author`
+  synthétique (`UserWire.ToWebhookAuthor`). La
   réponse à une commande de message (type 23) et celle à un composant (type 0) ont de plus un `message_reference`
   vers la cible ou le message du composant ; seule la première écrit `referenced_message`
   (`MessageReferenceValue.IsResolvedFor`, partagée avec l'état), `null` si la cible a été supprimée.

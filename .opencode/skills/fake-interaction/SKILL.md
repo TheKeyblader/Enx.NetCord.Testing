@@ -247,10 +247,12 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   `tests/…/Architecture/RestIsolationTests.cs` (comme toute opération d'état à jeton appelée
   depuis `Rest/`). Ses refus passent par `InteractionCallbackRefusals.ToError` /
   `WebhookRoutes.ToError`, jamais par du JSON d'erreur écrit à la main. Ordre des refus : `interactions.md`.
+  Les clés à jeton servent aussi les webhooks entrants : aiguiller par `IsApplicationWebhook(webhook_id)`
+  (`interactions.md`, « Routes à jeton »).
 - Règles Discord à respecter par tout nouveau type : un seul callback initial (`40060`), followup
   ou édition avant callback (`10015`), jeton expiré à 15 min via `TimeProvider` (`50027`), type de
   callback permis par `AllowedCallbackTypes` (`50035`), modal seulement depuis commande/composant,
-  édition (callback 7, jeton, salon) qui viderait le message (`50006`, composants comptés).
+  édition (callback 7, jeton, salon) qui viderait le message (`50006`, composants comptés ; jamais pour un message à sondage ou à stickers).
 - Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les octets
   de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne). Tests de
   route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` (les routes à jeton y aussi, par les

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
-/// <summary>The message readers shared by the message routes, the interaction callback and, later, the webhook and follow-up routes (M2-03, M4-REST-02) (<see cref="MessageFormReaders"/>).</summary>
+/// <summary>The message readers shared by the message routes, the interaction callback and the webhook and follow-up routes (M2-03, M4-REST-02) (<see cref="MessageFormReaders"/>).</summary>
 public sealed class MessageFormReadersTests
 {
     private static JsonElement Root(string json)

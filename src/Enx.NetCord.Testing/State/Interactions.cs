@@ -592,7 +592,10 @@ internal sealed record InteractionOutcomeSnapshot(
 /// </summary>
 internal enum InteractionWebhookRefusal
 {
-    /// <summary><c>webhook_id</c> is not the application: an ordinary webhook, none of which exists before M4-REST-02: 404 <c>10015</c>.</summary>
+    /// <summary>
+    /// <c>webhook_id</c> is not the application, so no interaction answers to it: 404 <c>10015</c>. The routes send such a webhook to the
+    /// operations of the incoming webhooks instead.
+    /// </summary>
     UnknownWebhook,
 
     /// <summary>No interaction of this fake has the token, or its 15 minutes have passed (ADR 0007, § 5): 401 <c>50027</c>.</summary>

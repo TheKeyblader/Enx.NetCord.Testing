@@ -22,6 +22,24 @@ internal enum StateFailureKind
     /// </summary>
     MissingPermissions,
 
+    /// <summary>No webhook has this ID: 404 <c>10015</c>.</summary>
+    UnknownWebhook,
+
+    /// <summary>The token is not the webhook's one: 401 <c>50027</c>.</summary>
+    InvalidWebhookToken,
+
+    /// <summary>The channel already holds 15 webhooks: 400 <c>30007</c> (status is a hypothesis).</summary>
+    MaxWebhooks,
+
+    /// <summary>A webhook execution in a forum or media channel names no thread: 400 <c>220001</c> (status is a hypothesis).</summary>
+    WebhookThreadRequired,
+
+    /// <summary>A webhook execution names both <c>thread_id</c> and <c>thread_name</c>: 400 <c>220002</c> (status is a hypothesis).</summary>
+    WebhookThreadConflict,
+
+    /// <summary>A webhook execution names a <c>thread_name</c> outside a forum or media channel: 400 <c>220003</c> (status is a hypothesis).</summary>
+    WebhookThreadNameOutsideForum,
+
     /// <summary>A member timeout ends more than 28 days from now (documented limit): 400 <c>50035</c> on <c>communication_disabled_until</c> (form observed, UR-019).</summary>
     InvalidMemberTimeout,
 

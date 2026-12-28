@@ -45,6 +45,22 @@ internal static class UserWire
             GlobalName = user.GlobalName,
         };
 
+    /// <summary>Projects the synthetic author of a webhook message, whose discriminator is <c>0000</c> (hypothesis).</summary>
+    /// <param name="author">The author the message keeps.</param>
+    /// <returns>The DTO.</returns>
+    public static UserResponse ToWebhookAuthor(UserSnapshot author) =>
+        new()
+        {
+            Id = Id(author.Id),
+            Username = author.Username,
+            Avatar = author.AvatarHash,
+            Discriminator = "0000",
+            PublicFlags = 0,
+            Flags = 0,
+            Bot = true,
+            GlobalName = null,
+        };
+
     public static CurrentUserResponse ToCurrentUser(UserSnapshot user) =>
         new()
         {

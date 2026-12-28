@@ -90,7 +90,7 @@ internal sealed partial class FakeDiscordState
                     channel.GuildId,
                     channel.Id,
                     message.Id,
-                    message.AuthorId,
+                    message.Webhook is null ? message.AuthorId : null,
                     userId,
                     AuthorMemberOf(channel, userId),
                     reaction.Emoji,

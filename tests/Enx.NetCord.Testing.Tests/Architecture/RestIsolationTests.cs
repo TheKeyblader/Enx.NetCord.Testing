@@ -56,6 +56,18 @@ public sealed class RestIsolationTests
         // return an ID and nothing of the interaction; HasInteraction and GetInteractionOutcome stay forbidden to Rest/.
         nameof(FakeDiscordState.FindCallbackRouteInteraction),
         nameof(FakeDiscordState.FindWebhookRouteInteraction),
+        // Tells an interaction token from a webhook one on the shared /webhooks/{webhook_id}/{webhook_token} routes: a comparison with the
+        // application ID, fixed for the fake's lifetime, which reads no resource (M4-REST-02, ADR 0007).
+        nameof(FakeDiscordState.IsApplicationWebhook),
+        // Token-scoped routes of an incoming webhook (M4-REST-02): the webhook token gives the scope, a message is read only if that webhook
+        // sent it, and the bot's membership is not checked (ADR 0004, amendment 04B).
+        nameof(FakeDiscordState.GetWebhookByToken),
+        nameof(FakeDiscordState.ModifyWebhookByToken),
+        nameof(FakeDiscordState.DeleteWebhookByToken),
+        nameof(FakeDiscordState.ExecuteWebhook),
+        nameof(FakeDiscordState.GetWebhookMessage),
+        nameof(FakeDiscordState.EditWebhookMessage),
+        nameof(FakeDiscordState.DeleteWebhookMessage),
     ];
 
     private const BindingFlags InstanceMembers =

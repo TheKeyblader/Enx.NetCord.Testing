@@ -704,7 +704,20 @@ guilde elle-même) ou **après** lui (sous-ressources d'une guilde). Description
 
 ### Route à jeton (callback d'interaction, webhooks)
 
-Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Routes à jeton ».
+Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Routes à jeton », et pour les webhooks
+entrants [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Webhooks ».
+
+- **Une clé `/webhooks/{webhook_id}/{webhook_token}…`, deux cibles** : `request.State.IsApplicationWebhook(id)`
+  (identité immuable) départage le jeton d'interaction du webhook entrant, dans le validateur comme dans le handler.
+  Ne jamais enregistrer un second handler pour la même clé.
+- **Auteur d'un message** : un message de webhook entrant a pour `AuthorId` l'ID du webhook, qui n'est pas un
+  utilisateur. Dans l'état, lire l'auteur par `AuthorOf(message)` ; dans `Rest/`, par `MessageSnapshot.Webhook`
+  (`MessageWire`). Jamais `_users[message.AuthorId]`.
+- **Secret dans une réponse** : le journal masque le `token` des corps de réponse des routes `/webhooks/…` et
+  `…/webhooks` (`RestRedaction.RedactResponseBody`). Une route qui rend un secret hors de ces préfixes l'y ajoute, avec
+  un test sur `discord.Recorded`.
+- **Client de webhook en test** : `new WebhookClient(id, token, new WebhookClientConfiguration { Client = rest })` ;
+  sans `Client`, NetCord crée un vrai client HTTP.
 
 - Le validateur rend un record détaché (`InteractionCallbackRequest(Input, WithResponse)`) : ID de route par
   `ReadRouteSnowflake`, rendu seul, puis la query par `ReadQueryBoolean`, puis le lecteur partagé avec

@@ -384,6 +384,12 @@ internal sealed record MessageSnapshot(
     /// M2-15), or <see langword="null"/> for a message no interaction created.
     /// </summary>
     internal MessageInteractionValue? Interaction { get; init; }
+
+    /// <summary>
+    /// Gets what the message keeps of the incoming webhook that sent it, its author included, or <see langword="null"/> for a message of a
+    /// user or of an interaction.
+    /// </summary>
+    internal MessageWebhookValue? Webhook { get; init; }
 }
 
 /// <summary>
