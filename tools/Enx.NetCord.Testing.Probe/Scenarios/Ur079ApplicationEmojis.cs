@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-079: the application emojis. Every expectation is what the run of 2026-12-27 observed, and what the point supposed before it
 /// (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative. The fake follows them (M4-REST-04) except 3.b: it has a single
-/// application and answers "unknown application" for any other.
+/// application and answers "unknown application" for any other. 4.a2 (<c>user</c> on an accepted rename) was not observed: its
+/// expectation is the fake's.
 /// </summary>
 internal sealed class Ur079ApplicationEmojis : IProbeScenario
 {
@@ -37,6 +38,9 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
         scenario.Deviation("3.b: the other application is taken to have the ID of its bot user ($OtherBot, optional key)");
         scenario.Deviation("4 (rename to a taken name, get, delete) is not in the procedure: the point is about the five routes");
         scenario.Deviation("5: the 2001st emoji and its 30008 are not automated");
+        scenario.Deviation(
+            "4.a2 is added: the run of 2026-12-27 read no accepted rename, so whether its answer carries user is what the fake extrapolates from the creation"
+        );
 
         scenario
             .Step("0", "list the application emojis before the run")
@@ -108,6 +112,15 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
             .Json($$"""{"name": "probe_ur079_<run>"}""")
             .Expect(Expect.Status(400).Code(50035).FieldError("name", NameTaken).Or("accepted", Expect.Status(200)))
             .Observe("errors tree", "errors");
+
+        scenario
+            .Step("4.a2", "rename the first emoji to a free name: is user sent?")
+            .Rest(HttpMethod.Patch, $"/applications/{application}/emojis/{first}")
+            .Json($$"""{"name": "probe_ur079p_<run>"}""")
+            .Expect(
+                Expect.Status(200).WithBody("user", Json.Absent).Or("user is sent", Expect.Status(200).WithBody("user.id", Json.Is(bot)))
+            )
+            .Observe("renamed emoji", "$");
 
         scenario
             .Step("4.b", "get an application emoji")

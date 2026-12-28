@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-081: <c>GUILD_EMOJIS_UPDATE</c>, <c>GUILD_STICKERS_UPDATE</c> and the emojis and stickers inside the guild object. The run
 /// creates a role and an emoji restricted to it; a human uploads and deletes a sticker, which the tool cannot create. The fake
-/// writes the guild object and publishes none of the two events yet: their expectations are the hypothesis of the point.
+/// writes the guild object and publishes both events (M3-03E): the expectations, none of them observed, are what it does.
 /// </summary>
 internal sealed class Ur081ExpressionEvents : IProbeScenario
 {
@@ -172,7 +172,9 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
             .Rest(HttpMethod.Delete, $"/guilds/{g1}/emojis/{emoji}")
             .Expect(Expect.Status(204))
             .ExpectDispatches(bot, w =>
-                w.Scope(g1).InOrder(Event(Emojis, g1).Observing("emojis")).Or("no event", other => other.Never(Event(Emojis, g1)))
+                w.Scope(g1)
+                    .InOrder(Event(Emojis, g1).Observing("emojis"))
+                    .Or(ScenarioLabels.FormerFake("no event", "M3-03E"), other => other.Never(Event(Emojis, g1)))
             );
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
@@ -196,7 +198,7 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
             .Scope(guild)
             .InOrder(Event(Emojis, guild).Where("emojis[0].id", Json.Present).Where("emojis[0].user", Json.Absent).Observing("emojis"))
             .Or("emojis with their user", other => other.InOrder(Event(Emojis, guild).Where("emojis[0].user", Json.Present)))
-            .Or("no event", other => other.Never(Event(Emojis, guild)));
+            .Or(ScenarioLabels.FormerFake("no event", "M3-03E"), other => other.Never(Event(Emojis, guild)));
 
     private static void Nested(ScenarioBuilder scenario, string number, string title, ProbeRoute route) =>
         scenario

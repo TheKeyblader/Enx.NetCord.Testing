@@ -422,8 +422,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Json(…)` comme `payload_json`.
 - **Formulaire à champs nommés** : `.Form("file", ProbeFile.Binary(nom, type, octets), ("name", "probe_urNNN_<run>"),
   …)`, sur `POST /guilds/{g}/stickers` seulement (erreur de plan ailleurs : aucune route de message n'en prend,
-  la garde des mentions lit du JSON). Fichiers engendrés par `GeneratedImages` (PNG, APNG, GIF, Lottie, PNG
-  incompressible), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
+  la garde des mentions lit du JSON). Fichiers engendrés par `GeneratedImages` (PNG, APNG, GIF, Lottie, JPEG,
+  PNG incompressible, en 16 bits pour passer 512 Kio à 320×320), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
   créer dans un quota de places, un `GET` avec `Json.CountAtMost(n)` + `CaptureIfMatched`, et `.Needs(…)` sur
   les créations.
 - **Octets et texte non Unicode** (UR-162) : `.RawBytes(octets, asPayloadJson)` sur

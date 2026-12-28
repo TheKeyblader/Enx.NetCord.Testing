@@ -734,8 +734,10 @@ caractères) n'est donc pas tronqué et ne laisse aucun base64 au journal.
 deflate « stored »), pour que les octets, et l'empreinte d'un plan, soient les mêmes sur toute machine.
 `Png(taille)` (palette de deux couleurs), `AnimatedPng` (`acTL`, deux images d'une demi-seconde),
 `AnimatedGif` (deux images, un code « clear » tous les deux pixels, sans table LZW), `Lottie()` (un
-carré de 320×320) et `NoisePng` (RVB pseudo-aléatoire à graine fixe, incompressible). UR-080 envoie
-des carrés de 320×320.
+carré de 320×320), `NoisePng` (RVB pseudo-aléatoire à graine fixe, incompressible, 8 ou 16 bits par
+canal) et `Jpeg` (un gris uni en JPEG « baseline », deux bits par bloc de 8×8). UR-080 envoie des carrés
+de 320×320 ; son 4.h prend le `NoisePng` de 16 bits (environ 600 Kio), qui ne dépasse que la limite de
+taille.
 
 Un reste est identifié par la requête qui le défait (`UndoKey`) : listé une seule fois, et pas du
 tout si un nettoyage inscrit la couvre (`ScenarioRunner.Covers`) : la même requête (le timeout retiré
@@ -1296,10 +1298,10 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m, 10.a, 10.d (forum et stage absents) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus de 0 à 9 sont l'observé du 2026-12-10 ; 4, 6.d et le groupe 10 n'ont jamais été observés (10 attend l'extrapolation du fake). Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
 | UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
 | UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
-| UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
+| UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c et 4.e attendent `name: null` (le fake depuis M3-03E, selon `emoji.mdx` ; « the name is kept » nomme l'ancien), 4.f le nom gardé ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
 | UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4 (image incompressible), 5.b (WebP fixe), 6.a, 6.b et 7.b (rôle inconnu au `PATCH`) n'ont jamais été observées. Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
-| UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations et les suites n'ont jamais été observées : leurs attendus sont l'hypothèse du point et la spec. Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
+| UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d, 4.h et 4.i avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations, les suites et 7 (pack inexistant) n'ont jamais été observées : leurs attendus sont l'hypothèse du point, la spec et le fake (`user` au `POST` de 4.a et au `PATCH` de 4.f, 400 `50035` au-delà de 512 Kio en 4.h, 400 `50046` pour le JPEG de 4.i, 404 `10061` en 7). Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 n'est en `mismatch` « current fake, before PAR-REST-04B » que si Discord rend `max_members` 500000 comme le fake ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
@@ -1851,8 +1853,8 @@ rétablissement de positions.
 Chaque emoji, rôle et sticker créés par UR-077, UR-078, UR-079, UR-080 et UR-081 sont supprimés à la
 fin, y compris ceux qu'un refus attendu aurait laissé créer (`CaptureIfCreated`) ; aucun emoji ni
 sticker antérieur n'est modifié ni supprimé. Après une run tuée, `sweep` les retrouve. Restent : les
-créations comptées dans le quota propre aux routes d'emojis et de stickers (UR-080 : dix créations au
-plus), et le sticker déposé à la main pour UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
+créations comptées dans le quota propre aux routes d'emojis et de stickers (UR-080 : douze demandes de
+création au plus, dont trois attendues refusées), et le sticker déposé à la main pour UR-081 7.a si 7.d est passé (`sweep` le retrouve s'il a gardé son nom `probe-ur081`) ; il reste alors
 listé « à défaire à la main » tant que `7.e` n'a pas lu son absence (7.a passé : `7.e` n'a pas d'ID
 et la ligne reste).
 
@@ -1873,14 +1875,20 @@ Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRES
 
 Le fake a les routes d'emojis et de stickers (M4-REST-04) et leurs events (M3-03E). Les attendus
 viennent de la spec, des docs, de l'hypothèse du point ou de l'observé du 2026-12-27 (UR-078, UR-079,
-UR-080 1 à 3) : aucun n'a d'alternative `FormerFake`, les routes n'existant pas avant cet observé.
+UR-080 1 à 3). Les routes n'existant pas avant cet observé, elles n'ont pas d'alternative
+`FormerFake` ; seuls les events en ont (M3-03E).
 
 - **UR-078 et UR-080** : le fake répond l'attendu principal de chaque étape. Les hypothèses non
-  observées (UR-078 4, 5.b, 6.b, 7.b ; UR-080 4 à 6) sont donc aussi les siennes : un `match` les
+  observées (UR-078 4, 5.b, 6.b, 7.b ; UR-080 4 à 7) sont donc aussi les siennes : un `match` les
   confirme, un écart change le fake.
 - **UR-079** : de même, sauf 3.b : le fake n'a qu'une application et répond 404 `10002` à une autre
-  (alternative « unknown application »), là où l'attendu est 403 `20012`.
-- **UR-077 et UR-081** : leurs attendus n'ont pas été comparés au code du fake.
+  (alternative « unknown application »), là où l'attendu est 403 `20012`. 4.a2 (`user` absent d'un
+  renommage accepté) est extrapolé de la création.
+- **UR-077** : le fake répond l'attendu principal. Pour un emoji supprimé, `name` vaut `null` dans
+  `MESSAGE_REACTION_ADD` et `_REMOVE` (4.c, 4.e ; « the name is kept (the fake before M3-03E) ») et
+  reste dans `_REMOVE_EMOJI` (4.f ; alternative « name null »).
+- **UR-081** : le fake répond l'attendu principal, events compris (2, 3, 8 ; « no event (the fake
+  before M3-03E) »). 4 attend qu'un rôle supprimé ne publie pas de `GUILD_EMOJIS_UPDATE`.
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 
