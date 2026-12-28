@@ -2764,16 +2764,16 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert (scénario de sonde à joindre à MP-PERM-01)
 - **Origine** : M1-REST-03C (`c1de33b`) ; hypothèses HM5 à HM9 de [`rest-validation.md`](technical/rest-validation.md), « Permissions des messages »
-- **Concerne** : routes `/channels/{channel_id}/messages` ; `50013` ; `MessagePermissionTests`
+- **Concerne** : routes `/channels/{channel_id}/messages` ; `50013`, `160002`, `50173` ; `MessagePermissionTests`
 - **Procédure**, avec un bot sans `ADMINISTRATOR`, la permission visée étant refusée par un overwrite du salon :
-  1. Envoyer un embed (sans `EMBED_LINKS`), un fichier (sans `ATTACH_FILES`), un sondage (sans `SEND_POLLS`), un message vocal (sans `SEND_VOICE_MESSAGES`, mais avec `ATTACH_FILES`).
+  1. Envoyer un embed (sans `EMBED_LINKS`), un fichier (sans `ATTACH_FILES`), un sondage (sans `SEND_POLLS`), un message vocal (sans `SEND_VOICE_MESSAGES`, mais avec `ATTACH_FILES` ; puis sans les deux).
   2. Envoyer avec `tts: true` sans `SEND_TTS_MESSAGES`.
   3. Sans `SEND_MESSAGES`, modifier le texte d'un message du bot ; puis, sans `EMBED_LINKS`, y ajouter un embed.
   4. `PATCH` du message d'un autre avec `{}`, sans `MANAGE_MESSAGES`.
   5. Sans `READ_MESSAGE_HISTORY`, répondre à un message, puis en transférer un depuis ce salon.
   6. Guilde neuve : relever les permissions d'`@everyone`, dont `SEND_POLLS` et `SEND_VOICE_MESSAGES`.
   7. Sans `SEND_MESSAGES` mais avec `MENTION_EVERYONE`, modifier un message du bot pour y ajouter `@everyone`.
-- **Résultat attendu (fake)** : 1 ⇒ 403 `50013`, et `50173` pour le message vocal (code documenté, emploi et statut supposés) ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ `160002` (documenté ; statut 403 supposé), puis 200 (`160009` laisse un doute) ; 6 ⇒ absents dans le fake, à comparer ; 7 ⇒ 200, `mention_everyone` vrai.
+- **Résultat attendu (fake)** : 1 ⇒ 403 `50013`, et `50173` pour le message vocal (code documenté, emploi et statut supposés), `50013` s'il manque aussi `ATTACH_FILES` ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ `160002` (documenté ; statut 403 supposé), puis 200 (`160009` laisse un doute) ; 6 ⇒ absents dans le fake, à comparer ; 7 ⇒ 200, `mention_everyone` vrai.
 - **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
 - **Réponse** : _(à remplir)_
 
