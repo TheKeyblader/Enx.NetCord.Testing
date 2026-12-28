@@ -5,7 +5,7 @@ Mis à jour par `parity-auditor` via `/parity/sync`. Les matrices reflètent **c
 | Référence (alias opencode) | Dépôt | Branche | SHA | Date du commit | Fichiers suivis |
 | --- | --- | --- | --- | --- | --- |
 | `discord-api-spec` | discord/discord-api-spec | main | `1d9e9cc2ed937baa4d584a1d0fdc885979ea78cf` | 2026-12-17 | `specs/openapi.json` |
-| `discord-api-docs` | discord/discord-api-docs | main | `f97af6638fef6c6a9bf372c22ac8a1bde754b37b` | 2026-12-18 | `developers/events/**`, `developers/interactions/**`, `developers/components/**`, `developers/topics/opcodes-and-status-codes.mdx`, `developers/topics/rate-limits.mdx` |
+| `discord-api-docs` | discord/discord-api-docs | main | `f97af6638fef6c6a9bf372c22ac8a1bde754b37b` | 2026-12-18 | `developers/events/**`, `developers/interactions/**`, `developers/components/**`, `developers/resources/**`, `developers/topics/permissions.mdx`, `developers/topics/opcodes-and-status-codes.mdx`, `developers/topics/rate-limits.mdx` |
 | `netcord` | NetCordDev/NetCord | main | `92e737cb450a819f222d7c43978a7769d084d248` | 2026-12-05 | `NetCord/Rest/RestClient.*.cs`, `NetCord/Gateway/**`, `NetCord/JsonModels/**`, `NetCord/*Interaction.cs`, `NetCord/Components/**`, `NetCord.Services/**`, `Hosting/**` |
 
 Version NuGet ciblée : **1.0.0-beta.30** pour `NetCord`, `NetCord.Services`, `NetCord.Hosting`,
