@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using Enx.NetCord.Testing.State;
 using NetCord;
+using NetCord.Gateway;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
@@ -47,6 +49,31 @@ public sealed class SeedPermissionOverwriteTests
             Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id)
         );
         Assert.Empty(discord.Recorded.Requests);
+    }
+
+    [Fact]
+    [Parity("CHANNEL_UPDATE")]
+    public async Task SetPermissionOverwrite_ConnectedBot_ReceivesOneChannelUpdateWithTheOverwrites()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        var updates = new ConcurrentQueue<IGuildChannel>();
+        client.GuildChannelUpdate += update =>
+        {
+            updates.Enqueue(update);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.SendMessages);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var overwrite = Assert.Single(Assert.Single(updates).PermissionOverwrites).Value;
+        Assert.Equal((guild.Id, Permissions.SendMessages), (overwrite.Id, overwrite.Denied));
+        Assert.Equal(Permissions.SendMessages, client.Cache.Guilds[guild.Id].Channels[general.Id].PermissionOverwrites[guild.Id].Denied);
     }
 
     [Fact]

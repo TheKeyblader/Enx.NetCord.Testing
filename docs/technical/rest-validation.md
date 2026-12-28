@@ -462,7 +462,7 @@ Schéma `Guild`, dans l'ordre de lecture :
 | `default_forum_layout` | `ReadEnumeration` parmi `(0, 1, 2)` |
 | `default_tag_setting` | chaîne nullable parmi `match_some`, `match_all` ; autre valeur : `ENUM_TYPE_COERCE` (observé, UR-010) ; puis ignoré (M4-REST-01) |
 | `flags`, `default_reaction_emoji`, `available_tags` | validés, puis ignorés (M4-REST-01) |
-| `permission_overwrites` | ni validé ni appliqué (M4-REST-05C) |
+| `permission_overwrites` | au plus 100 objets, erreurs à `permission_overwrites.N.champ` ; remplace la liste (« Overwrites de salon ») |
 
 - Règle de lecture des énumérations : un champ d'énumération se lit par
   `FormValidation.ReadEnumeration` (`ENUM_TYPE_COERCE`, qui coupe aussi un nom trop court), une
@@ -644,11 +644,11 @@ Opération : `FakeDiscordState.CreateGuildChannel`.
 
 - Phase 1 : ID de guilde ; corps ; `type` d'abord (`ReadChannelType`) ; puis, réunis : `name`
   requis (`BASE_TYPE_REQUIRED`) et jugé par `CheckGuildChannelName`, et les mêmes champs et bornes
-  que le `PATCH` (la borne de `topic` suit le `type` lu) ; `permission_overwrites` n'est jugé que pour
-  son type et sa taille.
+  que le `PATCH` (la borne de `topic` suit le `type` lu), `permission_overwrites` compris.
 - Phase 2, dans l'ordre : accès à la guilde ; 500 salons ⇒ 400 `30013` « Maximum number of guild
   channels reached (500) » (code documenté, statut supposé) ; type non créable ⇒ 400 `50024` ;
-  parent ; nom ; `topic` (invariant, déjà refusé en phase 1) ; `bitrate` ; `user_limit`. Un `topic`
+  parent ; nom ; `topic` (invariant, déjà refusé en phase 1) ; `bitrate` ; `user_limit` ; overwrites.
+  `MANAGE_CHANNELS` se juge avec l'accès. Un `topic`
   donné à un salon vocal ou stage est ignoré à la création (seul le `PATCH` d'un salon vocal le refuse).
   `rate_limit_per_user` s'applique aussi à un salon d'annonces (extrapolé du `PATCH`, UR-010).
 - Portée de la route : résolue **après** le corps (section suivante). `{"name":""}` sur une guilde hors du
@@ -703,11 +703,11 @@ Validateur : `GuildValidators.ValidateChannelPositions`. Opération :
 
 - Phase 1 : le corps est un tableau (`BASE_TYPE_BAD_TYPE` à la racine sinon) d'objets
   (`MODEL_TYPE_CONVERT` à l'indice sinon) ; `id` requis ; `position` ≥ 0, `null` = inchangé ;
-  `parent_id` à trois états ; `lock_permissions` validé, sans effet avant M4-REST-05C. Erreurs à
-  `N.champ`.
+  `parent_id` à trois états ; `lock_permissions` booléen. Erreurs à `N.champ`.
 - Phase 2, dans l'ordre : accès à la guilde ; plus d'une entrée qui porte `parent_id` (parent courant
   ou salon répété compris : observé, UR-009 ; `null` et ID inconnu comptés : extrapolation) ⇒ 400
-  `40009` « Only one channel can have a parent_id modified at a time » ; invariants de parent.
+  `40009` « Only one channel can have a parent_id modified at a time » ; puis, entrée par entrée, droits
+  sur le salon, invariants de parent, droits d'arrivée (« Permission par route »).
 - Une entrée dont l'ID n'est pas un salon de la guilde est ignorée (observé pour un ID inconnu,
   UR-009 ; autre guilde : extrapolation) ; il n'y a pas de `10003` sur cette route.
 - Réponse 204 ; un `ChannelUpdated` par salon réellement changé.
@@ -1652,7 +1652,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05B | `DELETE …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
 | 05B | `PATCH …/roles` | `MANAGE_ROLES` (403) | par entrée, dans l'ordre : `@everyone` ignoré ; rôle inconnu ⇒ 404 `10011` ; rôle déplacé, puis position d'arrivée, sous le bot, sinon **400** `50013` (observé, UR-024, 4 ; « Exception » plus haut) |
 | 05B | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
-| 05B | `PATCH …/members/{user_id}` | — | par champ **envoyé**, qu'il change quelque chose ou non, dans cet ordre : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, jugé avant) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` et `CONNECT` jugés dans le salon d'arrivée, ou `MOVE_MEMBERS` dans la guilde pour une déconnexion ou un salon qui n'est pas un salon vocal de la guilde (refusé ensuite) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout, levée comprise (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5). Le bot renommé par `…/members/{son ID}` est refusé par la hiérarchie : c'est `…/members/@me` qui le permet |
+| 05B | `PATCH …/members/{user_id}` | — | par champ **envoyé**, qu'il change quelque chose ou non, dans cet ordre : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, jugé avant) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS`, tous deux dans le salon vocal actuel du membre (dans la guilde s'il n'est pas en vocal) ; `channel_id` `MOVE_MEMBERS` et `CONNECT` jugés dans le salon d'arrivée, `MOVE_MEMBERS` dans le salon actuel pour une déconnexion, ou dans la guilde pour un salon qui n'est pas un salon vocal de la guilde (refusé ensuite) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout, levée comprise (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5). Le bot renommé par `…/members/{son ID}` est refusé par la hiérarchie : c'est `…/members/@me` qui le permet |
 | 05B | `PUT …/members/{user_id}` | `CREATE_INSTANT_INVITE` (H19) | permissions par champ (`nick`, `roles`, `mute`, `deaf`) **non jugées** : le fake n'accepte aucun jeton et la route s'arrête à 403 `50025` ; leur rang par rapport à ce refus n'est pas documenté |
 | 05B | `PATCH …/members/@me` | — | `nick` : `CHANGE_NICKNAME` |
 | 05B | `DELETE …/members/{user_id}` | `KICK_MEMBERS` | membre sous le bot |
@@ -1660,7 +1660,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang ; propriétaire et bot refusés pour tout appelant |
 | 05B | `DELETE …/bans/{user_id}` | `BAN_MEMBERS` | — |
 | 05B | `POST …/bulk-ban` | `BAN_MEMBERS` et `MANAGE_GUILD` | membre hors d'atteinte ⇒ `failed_users` |
-| 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, puis les bits (« Overwrites, mentions… », plus bas) |
+| 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, puis les bits (« Overwrites de salon », plus bas) |
 | 05C | `PUT`, `DELETE /channels/{channel_id}/permissions/{overwrite_id}` | `MANAGE_ROLES` | `PUT` : les bits (plus bas) ; `DELETE` : aucun |
 | 05C | `POST /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : les bits (plus bas) |
 | 05C | `PATCH /guilds/{guild_id}/channels` | `RoutePermissions.None` | **par entrée** (`guild.mdx`, « Modify Guild Channel Positions ») : `position` seule ⇒ `MANAGE_CHANNELS` dans la guilde **ou** sur la catégorie parente actuelle, **sans** exiger de voir le salon (H18 pour le code) ; `parent_id` ⇒ salon vu et `MANAGE_CHANNELS` sur le salon et sur la destination, sinon 403 `50001` (documenté) ; `lock_permissions` ⇒ `MANAGE_ROLES` en plus (H18) |
@@ -1682,16 +1682,50 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
 ces tâches ajoutent leurs lignes ici.
 
-### Overwrites, mentions, voix et events réservés : à implémenter
+### Overwrites de salon
 
-Décisions de l'[ADR 0019](../adr/0019-permissions.md), § 2, § 5 et § 7 ; consignes dans [`state.md`](state.md) :
-« Overwrites (05C) », « Gateway (05E) » et, sous « Messages, pins et réactions », « Permissions de mention ». Le lot
+Décision : [ADR 0019](../adr/0019-permissions.md), § 5 ; opérations et ordre des écritures : [`state.md`](state.md),
+« Overwrites ». Routes `PUT` et `DELETE /channels/{channel_id}/permissions/{overwrite_id}`
+(`Routes/Channels/ChannelRoutes.cs`), validateurs `ChannelValidators.ValidateSetOverwrite` et `ValidateOverwriteId`, liste
+d'un corps `ChannelValidators.ReadPermissionOverwrites`. Tests : `Rest/Channels/ChannelOverwrite*Tests.cs`.
+
+- Forme : `id` requis dans une liste (Snowflake) ; `type` `ReadEnumeration` parmi `(0, 1)` (`ENUM_TYPE_COERCE`) ;
+  `allow`, `deny` par `FormValidation.ReadPermissionBits` (chaîne ou entier non négatif, sinon `NUMBER_TYPE_COERCE`),
+  absents ou `null` = aucun bit ; `permission_overwrites: null` = non envoyé, `[]` = aucun overwrite (à la création
+  aussi, donc sans copie de la catégorie).
+- Réponse 204 pour `PUT` et `DELETE`.
+
+| Route ou geste | Règle | Réponse |
+| --- | --- | --- |
+| `PUT …/permissions/{overwrite_id}` ; `permission_overwrites` de `PATCH /channels/{channel_id}` | entrée par entrée, cible puis bits. Bits accordés ou refusés **de plus** que l'entrée en place : tous admis, `MANAGE_ROLES` compris, si un overwrite du salon accorde `MANAGE_ROLES` au bot ; sinon ⊆ ceux du bot dans la guilde ou la catégorie parente (celle d'arrivée si `parent_id` est envoyé), et le bit `MANAGE_ROLES` réservé à `ADMINISTRATOR` ou au propriétaire | 403 `50013` (H16, H17) |
+| `permission_overwrites` de `POST /guilds/{guild_id}/channels` | tous les bits ⊆ ceux du bot dans la guilde ; `MANAGE_ROLES` : `ADMINISTRATOR` ou propriétaire ; aucune exception | 403 `50013` (H16, H17) |
+| cible inconnue | rôle d'une autre guilde ou inexistant ; utilisateur inconnu | 404 `10011` ; 404 `10013` (H6) |
+| `DELETE` d'une cible sans overwrite ; 1 001ᵉ overwrite | — | 404 `10009` ; 400 `30060` (H7) |
+| salon privé | les deux routes | 403 `50003` |
+
+Statut « hypothèse » ; les points UR sont attribués par l'orchestrateur.
+
+| | Règle retenue |
+| --- | --- |
+| HO1 | bits jugés d'un overwrite : ceux que l'écriture accorde ou refuse **de plus** que l'entrée stockée de la même cible ; un bit rendu au neutre, une entrée retirée et le `DELETE` ne sont pas jugés, une liste copiée (naissance dans une catégorie, synchronisation, `lock_permissions`) non plus. Les docs disent « can be allowed/denied » sans parler de l'existant ; retenu parce qu'un `PUT` porte l'overwrite entier : jugé en entier, il interdirait de modifier une entrée qui contient déjà un bit que le bot n'a pas |
+| HO2 | base : l'**union** de la valeur du bot dans la guilde et de sa valeur calculée dans la catégorie parente (« in the guild or parent channel (if applicable) ») ; l'autre lecture, la catégorie seule quand il y en a une, refuserait un bit que la catégorie retire au bot. La liste du salon visé n'est pas lue |
+| HO3 | exception documentée, bit `MANAGE_ROLES` compris (`channel.mdx` : « unless your bot has a `MANAGE_ROLES` overwrite in the channel » ; `change-log.mdx`, 2021-01-22 : « only possible for guild administrators or users with `MANAGE_ROLES` as a permission overwrite in the channel ») ; hypothèses : un overwrite d'un rôle du bot ou d'`@everyone` compte comme le sien ; l'overwrite lu est celui d'avant l'écriture ; elle ne vaut pas à la création d'un salon (`guild.mdx` : « only possible for guild administrators », et aucun salon n'existe) |
+| HO4 | `PATCH /channels/{channel_id}` avec `parent_id` et `permission_overwrites` ensemble : la catégorie de la base (HO2) est celle **d'arrivée**, aucune si le salon sort de sa catégorie ; non documenté, retenu parce que les autres champs du même `PATCH` sont jugés contre le salon tel qu'il sera (type converti, `UpdateChannel`). L'autre lecture, la catégorie de départ, ne change qu'un test |
+| HO5 | liste d'un corps : une seule passe, entrée par entrée, cible puis bits (une cible inconnue citée après un bit interdit ⇒ `50013`) ; une cible répétée est acceptée, toutes ses occurrences jugées, la dernière écrite. Non documenté ; l'autre lecture, un 400 `50035` pour le doublon, attend une observation |
+| HO6 | `type` absent d'un overwrite : déduit de la cible (rôle de la guilde, sinon utilisateur). La spec le dit facultatif, la table des paramètres de `channel.mdx` requis |
+| HO7 | `permission_overwrites: []` à la création dans une catégorie : aucun overwrite, pas de copie ; `null` : comme absent |
+| HO8 | routes d'overwrites d'un salon privé : 403 `50003`, avant toute permission |
+| HO9 | application installée sans utilisateur bot : `app_permissions` = `@everyone` puis son overwrite dans le salon, réduit aux permissions d'une réponse |
+| HO10 | `mute`, `deaf` et déconnexion d'un membre : jugés dans son salon vocal actuel, sur la valeur calculée (sans la règle implicite de `CONNECT`) ; un déplacement, dans le salon d'arrivée seul |
+
+### Mentions, voix et events réservés : à implémenter
+
+Décisions de l'[ADR 0019](../adr/0019-permissions.md), § 2 et § 7 ; consignes dans [`state.md`](state.md) :
+« Gateway (05E) » et, sous « Messages, pins et réactions », « Permissions de mention ». Le lot
 de chaque ligne récrit ici ce qu'il livre.
 
 | Lot | Route ou geste | Règle | Réponse |
 | --- | --- | --- | --- |
-| 05C | `PUT …/permissions/{overwrite_id}` ; `permission_overwrites` de `PATCH /channels/{channel_id}` | entrée par entrée, cible puis bits. Bits accordés ou refusés **de plus** que l'entrée en place : tous admis, `MANAGE_ROLES` compris, si un overwrite du salon accorde `MANAGE_ROLES` au bot ; sinon ⊆ ceux du bot dans la guilde ou la catégorie parente (celle d'arrivée si `parent_id` est envoyé), et le bit `MANAGE_ROLES` réservé à `ADMINISTRATOR` ou au propriétaire | 403 `50013` (H16, H17) |
-| 05C | `permission_overwrites` de `POST /guilds/{guild_id}/channels` | tous les bits ⊆ ceux du bot dans la guilde ; `MANAGE_ROLES` : `ADMINISTRATOR` ou propriétaire ; aucune exception | 403 `50013` (H16, H17) |
 | M1-REST-03C | `POST`, `PATCH …/messages` par le bot, en guilde, message d'interaction compris | sans `MENTION_EVERYONE` : ni `mention_everyone`, ni rôle non `mentionable` dans `mention_roles` | 200, message écrit ; jamais d'erreur (HM1) |
 | PAR-PERM-02 | `POST /webhooks/{webhook_id}/{webhook_token}`, `PATCH …/messages/{message_id}` par le jeton d'un webhook entrant | la même, sur les permissions du **bot créateur** du webhook dans le salon du message | 200 ou 204 ; jamais d'erreur |
 | PAR-PERM-04 | callbacks 4 et 7, followup, éditions par le jeton d'une interaction, quel que soit le message écrit | la même, sur l'`app_permissions` gardée de l'interaction qui écrit | jamais d'erreur |
@@ -1703,11 +1737,6 @@ Statut « hypothèse » sauf mention ; points UR attribués par l'orchestrateur 
 
 | | Règle retenue |
 | --- | --- |
-| HO1 | bits jugés d'un overwrite : ceux que l'écriture accorde ou refuse **de plus** que l'entrée stockée de la même cible ; un bit rendu au neutre, une entrée retirée et le `DELETE` ne sont pas jugés, une liste copiée (naissance dans une catégorie, synchronisation, `lock_permissions`) non plus. Les docs disent « can be allowed/denied » sans parler de l'existant ; retenu parce qu'un `PUT` porte l'overwrite entier : jugé en entier, il interdirait de modifier une entrée qui contient déjà un bit que le bot n'a pas |
-| HO2 | base : l'**union** de la valeur du bot dans la guilde et de sa valeur calculée dans la catégorie parente (« in the guild or parent channel (if applicable) ») ; l'autre lecture, la catégorie seule quand il y en a une, refuserait un bit que la catégorie retire au bot. La liste du salon visé n'est pas lue |
-| HO3 | exception documentée, bit `MANAGE_ROLES` compris (`channel.mdx` : « unless your bot has a `MANAGE_ROLES` overwrite in the channel » ; `change-log.mdx`, 2021-01-22 : « only possible for guild administrators or users with `MANAGE_ROLES` as a permission overwrite in the channel ») ; hypothèses : un overwrite d'un rôle du bot ou d'`@everyone` compte comme le sien ; l'overwrite lu est celui d'avant l'écriture ; elle ne vaut pas à la création d'un salon (`guild.mdx` : « only possible for guild administrators », et aucun salon n'existe) |
-| HO4 | `PATCH /channels/{channel_id}` avec `parent_id` et `permission_overwrites` ensemble : la catégorie de la base (HO2) est celle **d'arrivée**, aucune si le salon sort de sa catégorie ; non documenté, retenu parce que les autres champs du même `PATCH` sont jugés contre le salon tel qu'il sera (type converti, `UpdateChannel`). L'autre lecture, la catégorie de départ, ne change qu'un test |
-| HO5 | liste d'un corps : une seule passe, entrée par entrée, cible puis bits (une cible inconnue citée après un bit interdit ⇒ `50013`) ; une cible répétée est acceptée, toutes ses occurrences jugées, la dernière écrite. Non documenté ; l'autre lecture, un 400 `50035` pour le doublon, attend une observation |
 | HM1 | règle documentée (`message.mdx` @ `391bea7` : « role mentions require the role's `mentionable` field to be `true` or the bot to have the `MENTION_EVERYONE` permission ») ; hypothèse : le message est accepté et la mention seulement ignorée, `mention_everyone` faux, rôle absent de `mention_roles` |
 | HM2 | la même règle à l'édition, sur les permissions du moment (les docs ne parlent que de la création : « In those creation requests ») ; le porteur est celui de la voie qui édite, non celui qui a créé le message (un message d'interaction édité par une route de salon : le bot) |
 | HM3 | webhook entrant créé par un bot : permissions de ce bot dans le salon, overwrites compris (documenté : `message.mdx` ; `change-log.mdx`, 2022-06-29, « including any overwrites ») ; hypothèses : aucune permission s'il a quitté la guilde, valeur calculée sans règle implicite (le webhook écrit même si son créateur n'a plus `SEND_MESSAGES`) |
@@ -1757,8 +1786,8 @@ Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-20
 Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
 
 - chaque champ **envoyé** d'un `PATCH` de membre exige sa permission, même sans changement ;
-- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans la guilde ; un déplacement exige aussi
-  `CONNECT` dans le salon d'arrivée ;
+- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans le salon vocal du membre (HO10) ; un
+  déplacement exige aussi `CONNECT` dans le salon d'arrivée ;
 - lever un timeout demande la même hiérarchie que le poser ; le pseudo d'un membre supérieur ou égal est refusé, le bot
   visé par son ID compris ;
 - un rôle trop haut donné ou retiré est refusé même quand rien ne changerait ;
@@ -1824,6 +1853,5 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 | M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |

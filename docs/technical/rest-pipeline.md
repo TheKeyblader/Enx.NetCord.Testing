@@ -259,7 +259,7 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 ### Permission d'une route
 
 Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
-(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
+(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05C, 05D). Calcul et refus d'état : [`state.md`](state.md), « Permissions » ; table par route et
 hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
 
 - **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
@@ -272,10 +272,8 @@ hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions ».
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
   `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (`M4-REST-05C`, `M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son
-  lot (`PATCH /guilds/{guild_id}/channels` : 05C). Chaque lot retire ses lignes en déclarant. La garde échoue pour une
-  liaison qui ne
-  déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
+  (`M1-REST-03C`, `M4-REST-03C`). Une liaison aux droits conditionnels y reste jusqu'à son lot. Chaque lot retire ses
+  lignes en déclarant. La garde échoue pour une liaison qui ne déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
   le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
   sur toute route de salon.
 - **Pas.** `ApplyScope` passe les bits à `ResolveChannelScope` et `ResolveGuildScope`, qui jugent sous le verrou, dans
@@ -688,7 +686,7 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 
 | Champ JSON | `TextChannelResponse` (0, 5) | `VoiceChannelResponse` (2, 13) | `CategoryChannelResponse` (4) | `ForumChannelResponse` (15, 16) |
 | --- | --- | --- | --- | --- |
-| `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`[]`), `parent_id` | présents | présents | présents (`parent_id: null`) | présents |
+| `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`{id, type, allow, deny}`, bits en chaînes ; `[]` sans overwrite), `parent_id` | présents | présents | présents (`parent_id: null`) | présents |
 | `nsfw` | présent | présent | absent | présent |
 | `topic` | nullable | absent | absent | nullable |
 | `last_message_id` | nullable | nullable | absent | nullable |
