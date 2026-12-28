@@ -92,10 +92,9 @@ public sealed class GuildDispatchTests
     }
 
     [Fact, Parity("GUILD_UPDATE"), Parity("CHANNEL_DELETE")]
-    public async Task DeleteChannel_DesignatedAsSystemChannel_GuildUpdateCarriesTheClearedSetting()
+    public async Task DeleteChannel_DesignatedAsSystemChannel_GuildUpdateWithTheClearedSettingThenChannelDelete()
     {
-        // Observed on 2026-12-10 (UR-016): GUILD_UPDATE comes *before* CHANNEL_DELETE and already carries system_channel_id: null. The state
-        // still publishes ChannelDeleted first (PAR-REST-04A fixes it): only the presence and the content are asserted, not the order.
+        // Observed on 2026-12-10 (UR-016): GUILD_UPDATE comes before CHANNEL_DELETE and already carries system_channel_id: null.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var system = guild.TextChannel("system");
@@ -105,25 +104,24 @@ public sealed class GuildDispatchTests
         await client.Rest.ModifyGuildAsync(guild.Id, o => o.SystemChannelId = system.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(system.Id, client.Cache.Guilds[guild.Id].SystemChannelId);
-        var updates = new ConcurrentQueue<Guild>();
-        var deleted = new ConcurrentQueue<ulong>();
+        var events = new ConcurrentQueue<string>();
         client.GuildUpdate += updated =>
         {
-            updates.Enqueue(updated);
+            events.Enqueue($"update {updated.Id} system={updated.SystemChannelId?.ToString() ?? "null"}");
             return default;
         };
         client.GuildChannelDelete += channel =>
         {
-            deleted.Enqueue(channel.Id);
+            events.Enqueue($"delete {channel.Id}");
             return default;
         };
 
         await client.Rest.DeleteChannelAsync(system.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal(system.Id, Assert.Single(deleted));
-        Assert.Null(Assert.Single(updates).SystemChannelId);
+        Assert.Equal([$"update {guild.Id} system=null", $"delete {system.Id}"], events);
         Assert.Null(client.Cache.Guilds[guild.Id].SystemChannelId);
+        Assert.False(client.Cache.Guilds[guild.Id].Channels.ContainsKey(system.Id));
     }
 
     [Fact, Parity("GUILD_UPDATE"), Parity("intents-filter")]
