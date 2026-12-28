@@ -16,6 +16,7 @@ using Xunit;
 ```
 
 - [Tester une guilde Community](#tester-une-guilde-community) : salons d'annonces, de stage, média
+- [Provoquer un `50013 Missing Permissions`](#provoquer-un-50013-missing-permissions)
 - [Réagir avec un emoji personnalisé](#réagir-avec-un-emoji-personnalisé)
 
 ## Tester une guilde Community
@@ -96,11 +97,34 @@ Assert.IsType<StageGuildChannel>(await rest.GetChannelAsync(stage.Id, cancellati
 Assert.IsType<MediaForumGuildChannel>(await rest.GetChannelAsync(media.Id, cancellationToken: Ct));
 ```
 
-**Limite actuelle** : le champ `guild` du payload d'une interaction porte encore `features: []`. En
-transport Gateway, `Interaction.Guild`, lue du cache de NetCord, porte la liste.
-
 Détail : [ADR 0018](../adr/0018-guild-features.md),
 [`state.md`](../technical/state.md) (« Fonctionnalités de la guilde »).
+
+## Provoquer un `50013 Missing Permissions`
+
+Le bot d'une guilde seedée est administrateur par son rôle géré (`guild.BotRoleId`). Réduisez ce rôle avec
+`botPermissions`, ou placez un rôle au-dessus de lui avec `SeededRoleOptions.AboveBot` : la hiérarchie
+s'applique même à un administrateur. Les routes REST qui contrôlent les permissions sont indiquées dans la
+[matrice de parité](../parity/rest.md).
+
+```csharp
+await using var discord = FakeDiscord.Create();
+using var rest = discord.CreateRestClient();
+
+var limited = discord.Seed.Guild("Limited", botPermissions: Permissions.ViewChannel | Permissions.SendMessages);
+var noPermission = await Assert.ThrowsAsync<RestException>(() =>
+    rest.CreateGuildRoleAsync(limited.Id, new() { Name = "helpers" }, cancellationToken: Ct)
+);
+Assert.Equal(50013, noPermission.Error!.Code);
+
+var guild = discord.Seed.Guild("Test"); // the bot is an administrator
+var alice = guild.Member("alice");
+var boss = guild.Role("boss", options: new() { AboveBot = true });
+var tooHigh = await Assert.ThrowsAsync<RestException>(() =>
+    rest.AddGuildUserRoleAsync(guild.Id, alice, boss, cancellationToken: Ct)
+);
+Assert.Equal(50013, tooHigh.Error!.Code);
+```
 
 ## Réagir avec un emoji personnalisé
 
@@ -141,9 +165,13 @@ Assert.Throws<InvalidOperationException>(() => general.Reaction(message, "gone:4
 Pour **commencer** une réaction, le bot doit en outre pouvoir utiliser l'emoji : un emoji de son
 application, ou un emoji disponible d'une guilde dont il est membre. Un emoji d'une guilde sans le bot,
 ou seedé avec `new SeededEmojiOptions { Available = false }`, est refusé (`10014`). Le seed, lui,
-demande seulement que l'emoji existe. Rejoindre une réaction déjà posée ne vérifie pas l'emoji. Les
-rôles auxquels un emoji est réservé (`SeededEmojiOptions.Roles`) ne restreignent pas les réactions dans
-le fake. Les emojis Unicode (`"👍"`) n'ont besoin de rien.
+demande seulement que l'emoji existe. Rejoindre une réaction déjà posée ne vérifie pas l'emoji.
+
+Un emoji réservé à des rôles (`SeededEmojiOptions.Roles`) demande que le bot ait l'un d'eux : sinon il ne
+peut pas commencer de réaction avec lui (`10014`), même administrateur. Donnez-lui le rôle avec
+`guild.SetMemberRoles(discord.ApplicationId, [roleId])`. Les emojis Unicode (`"👍"`) n'ont pas ces
+exigences. Quel que soit l'emoji, la réaction reste soumise aux permissions du bot
+([`50013`](#provoquer-un-50013-missing-permissions)).
 
 Ces règles d'utilisation des emojis restent à confirmer sur Discord (UR-077) : seul le refus d'un emoji
 inconnu y a été observé.
