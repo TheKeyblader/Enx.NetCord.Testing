@@ -106,6 +106,10 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; restes à implémenter :
   M4-REST-10B à 10E).
 - Détail : [`state.md`](technical/state.md).
+- Fils : [ADR 0020](adr/0020-threads.md) (proposée, à implémenter par M4-REST-01A à 01G) : un fil est un salon de
+  l'état, rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, le seed
+  `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
+  [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Fils ».
 
 ### REST
 
