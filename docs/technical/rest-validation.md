@@ -1333,6 +1333,88 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 | routes d'application : `50035` du corps avant `10002` (« Ordre ») | hypothèse | UR-079 |
 | format lu dans le fichier, `description` vide, 512 Kio, `50046`, `30039`, `user` rendu au `POST` et au `PATCH`, `GET /stickers/{id}` sans adhésion | hypothèse | UR-080 |
 
+## Permissions — à implémenter (M4-REST-05A à 05D)
+
+Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Rien n'est livré ; chaque lot réécrit ici ce qu'il livre et
+reporte ses règles dans la section de sa famille. Calcul et refus d'état : [`state.md`](state.md), « Permissions — à
+implémenter » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route ».
+
+### Place dans l'ordre d'une tentative
+
+Rangs du tableau « Ordre des refus d'une tentative », pour l'appelant `Bot` :
+
+| Rang | Ajout | Refus |
+| --- | --- | --- |
+| 4 ou 5 bis (portée) | après l'accès : vue du salon, puis permission déclarée par la liaison | 403 `50001` ; 403 `50013` |
+| 7 (opération d'état) | accès, vue et permission rejugés ; existence de la cible (`10007`, `10011`, `10008`…) ; permission conditionnelle et hiérarchie ; règles métier | 403 `50013` |
+
+Sous `/channels/{channel_id}` et sur `/guilds/{guild_id}`, la permission déclarée précède donc le corps ; pour une
+sous-ressource de guilde, elle le suit (H1). Une cible inconnue répond son `Unknown *` avant un refus de hiérarchie, et
+après un refus de permission déclarée (H2).
+
+### Permission par route
+
+« Déclarée » : jugée à la portée. « Dans l'opération » : dépend du corps ou de la cible. Source : la page de chaque
+ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un salon, des membres, des rôles, des emojis,
+des stickers, `preview`, `members/search`, `members-search`) : `RoutePermissions.None`.
+
+| Lot | Route | Déclarée | Dans l'opération |
+| --- | --- | --- | --- |
+| 05A | `PUT`, `DELETE …/messages/pins/{message_id}` | `PIN_MESSAGES` | — |
+| 05A | `GET …/messages/pins` | — | sans `READ_MESSAGE_HISTORY` : page vide, 200 |
+| 05A | `POST …/typing` | `SEND_MESSAGES` (H3) | — |
+| 05B | `POST …/roles` | `MANAGE_ROLES` | bits accordés ⊆ ceux du bot |
+| 05B | `PATCH …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; bits ajoutés ⊆ ceux du bot |
+| 05B | `DELETE …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5) |
+| 05B | `PATCH …/roles` | `MANAGE_ROLES` | chaque rôle déplacé et sa position d'arrivée sous le bot ⇒ **400** `50013` (observé, UR-024) |
+| 05B | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5) |
+| 05B | `PATCH …/members/{user_id}` | — | par champ envoyé : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` (et `CONNECT` dans le salon d'arrivée) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick`, `roles` et le timeout |
+| 05B | `PATCH …/members/@me` | — | `nick` : `CHANGE_NICKNAME` |
+| 05B | `DELETE …/members/{user_id}` | `KICK_MEMBERS` | membre sous le bot |
+| 05B | `GET …/bans`, `GET …/bans/{user_id}` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` | — |
+| 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang |
+| 05B | `DELETE …/bans/{user_id}` | `BAN_MEMBERS` | — |
+| 05B | `POST …/bulk-ban` | `BAN_MEMBERS` et `MANAGE_GUILD` | membre hors d'atteinte ⇒ `failed_users` |
+| 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, règles des overwrites |
+| 05C | `PUT`, `DELETE /channels/{channel_id}/permissions/{overwrite_id}` | `MANAGE_ROLES` | règles des overwrites ([`state.md`](state.md)) |
+| 05C | `POST /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | bits des overwrites ⊆ ceux du bot ; `MANAGE_ROLES` dans un overwrite : `ADMINISTRATOR` |
+| 05C | `PATCH /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | `parent_id` : salon vu, `MANAGE_CHANNELS` sur le salon et la destination, sinon 403 `50001` (documenté) ; `lock_permissions` : `MANAGE_ROLES` |
+| 05C | `GET /guilds/{guild_id}/channels` | — | salons non vus omis |
+| 05C | `GET /channels/{channel_id}/invites` ; `POST` | `MANAGE_CHANNELS` ; `CREATE_INSTANT_INVITE` | reste : M4-REST-03C |
+| 05D | `PATCH /guilds/{guild_id}` | `MANAGE_GUILD` | — |
+| 05D | `GET /guilds/{guild_id}/invites` | `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` | — |
+| 05D | `POST …/emojis`, `POST …/stickers` | `CREATE_GUILD_EXPRESSIONS` | — |
+| 05D | `PATCH`, `DELETE …/emojis/{emoji_id}`, `…/stickers/{sticker_id}` | — | créé par le bot : `CREATE_GUILD_EXPRESSIONS` ou `MANAGE_GUILD_EXPRESSIONS` ; sinon `MANAGE_GUILD_EXPRESSIONS` |
+| 05D | `GET` d'emojis et de stickers | — | `user` rendu selon les mêmes permissions (docs) |
+| 05D | `PUT …/reactions/{emoji_name}/@me` | `READ_MESSAGE_HISTORY` | `ADD_REACTIONS` si personne n'a encore réagi avec cet emoji |
+| 05D | `DELETE …/reactions/{emoji_name}/{user_id}`, `DELETE …/reactions`, `DELETE …/reactions/{emoji_name}` | `MANAGE_MESSAGES` | — |
+
+Les routes de messages relèvent de M1-REST-03C, la visibilité des commandes de M2-11B, `USE_EXTERNAL_APPS` de M2-13E :
+ces tâches ajoutent leurs lignes ici.
+
+### Hypothèses
+
+Statut « hypothèse » sauf mention ; le point UR est attribué par l'orchestrateur à partir du rapport de M4-ADR-19.
+Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissions` ou la traduction d'un refus.
+
+| | Règle retenue |
+| --- | --- |
+| H1 | la permission déclarée suit l'accès et précède ou suit le corps comme lui (avant sous `/channels` et sur `/guilds/{guild_id}`, après pour une sous-ressource de guilde) |
+| H2 | permission déclarée avant l'existence de la cible ; hiérarchie après elle |
+| H3 | `POST …/typing` sans `SEND_MESSAGES` ⇒ 403 `50013` (les docs ne citent aucune permission) |
+| H4 | refus de hiérarchie : 403 `50013` (kick, ban, timeout, pseudo, don, modification et suppression d'un rôle), le bot lui-même et le propriétaire compris ; seul le lot de positions répond 400 (observé, UR-024). Reprend UR-019, UR-027, UR-030 |
+| H5 | rôle géré : suppression, don et retrait ⇒ 403 `50013` |
+| H6 | overwrite dont la cible n'existe pas : rôle ⇒ 404 `10011`, utilisateur ⇒ 404 `10013` ; un utilisateur qui n'est pas membre est accepté |
+| H7 | `DELETE` d'un overwrite absent ⇒ 404 `10009` ; 1 001ᵉ overwrite ⇒ 400 `30060` (code documenté, statut supposé) |
+| H8 | timeout rendu dans `member.permissions` et `app_permissions` ; un bot en timeout reçoit 403 `50013` sur une route qui exige autre chose que `VIEW_CHANNEL` et `READ_MESSAGE_HISTORY` |
+| H9 | salon vocal ou stage sans `CONNECT` ⇒ 403 `50001`, comme sans `VIEW_CHANNEL` |
+| H10 | un salon créé dans une catégorie sans `permission_overwrites` en copie la liste ; modifier la catégorie modifie les enfants de même liste, avec un `CHANNEL_UPDATE` chacun |
+| H11 | `permissions` de `GET /users/@me/guilds` : toutes pour le propriétaire et un administrateur |
+| H12 | suppression d'un rôle : `CHANNEL_UPDATE` des salons qui perdent son overwrite, après les `GUILD_MEMBER_UPDATE` et avant `GUILD_ROLE_DELETE` |
+| H13 | à position égale, le rôle au plus petit ID est le plus haut (`permissions.mdx` : « sorted by id ») |
+| H14 | `@everyone` d'une guilde neuve : `DefaultEveryonePermissions`, sans `USE_EXTERNAL_APPS`, `SEND_POLLS`, `PIN_MESSAGES` ni `CREATE_GUILD_EXPRESSIONS` (valeur à relever sur une guilde créée aujourd'hui) |
+| H15 | le rôle géré d'un bot invité porte le nom du bot et `tags.bot_id` ; un bot invité sans permission n'en a pas |
+
 ## Observé, extrapolé, à confirmer
 
 Les identifiants O et E sont ceux que citent le code, les tests et les matrices de parité
@@ -1391,5 +1473,5 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
+| M4-REST-05A à 05D | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions — à implémenter » (place du `50013`, table par route, hypothèses) ; 05C : `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |

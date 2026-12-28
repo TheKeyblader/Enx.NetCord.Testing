@@ -254,7 +254,34 @@ Routes à venir (threads, webhooks de salon…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
 déclare `AfterValidation` (amendement 05I), et son validateur lit `GetRouteId`. Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
-M4-REST-05 tranchera si la permission de la route (`50013`) se contrôle à cette étape.
+La permission de la route (`50013`) se contrôle à cette étape : section suivante.
+
+### Permission d'une route — à implémenter (M4-REST-05A)
+
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Rien n'est livré. Calcul et refus d'état :
+[`state.md`](state.md), « Permissions — à implémenter » ; table par route et hypothèses :
+[`rest-validation.md`](rest-validation.md), « Permissions ».
+
+- **Déclaration.** Un paramètre de plus sur la portée : `RouteScope.Channel(permissions: …)` et
+  `RouteScope.Guild(profile, order, permissions: …)`, de type `RequiredPermissions` (`All` : tous les bits ; `Any` :
+  l'un d'eux, pour « `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` »), dont la valeur est une constante nommée de
+  `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Il est **obligatoire** : une liaison qui n'exige rien
+  écrit `RoutePermissions.None`.
+- **Pas.** `ApplyScope` passe les bits à `ResolveChannelScope` et `ResolveGuildScope`, qui jugent sous le verrou, dans
+  l'ordre : accès (`10003`, `10004`, `50001`), vue du salon (`50001`), permission (`50013`). Aucun pas nouveau : le
+  refus sort au pas 2 bis c ou à l'étape 3 bis, selon l'ordre de la liaison, avec le traitement d'un refus de portée
+  (`MarkRefused`, en-têtes ordinaires, règle `Intercept` non consommée).
+- **Ce qui n'est pas déclaré** : une permission qui dépend du corps, de la query ou de la cible (`MANAGE_ROLES` quand
+  `roles` est envoyé, `MANAGE_MESSAGES` pour le message d'autrui, hiérarchie) est jugée par l'opération d'état, au
+  rang 7. Une route sans portée (commandes de guilde, routes à jeton) n'a pas de permission de bot.
+- **Seconde résolution.** L'opération d'état rejuge accès, vue et permission sous son verrou : entre les deux, un rôle
+  ou un overwrite peut changer (autre client, effet `Delay`).
+- **Gardes.** `RouteScopeArchitectureTests` : toute liaison à portée déclare ses permissions ; une table du test
+  associe chaque clé d'opération à la permission documentée (source : `permissions.mdx` et la page de la ressource), et
+  une ligne qui déroge cite son point UR. `RestIsolationTests` : aucun handler de `Rest/` ne lit de bits de permission.
+- **Preuve du mécanisme (05A)** : pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste ne déclare rien, elle rend une
+  page vide sans `READ_MESSAGE_HISTORY`, règle de l'opération) et saisie (`SEND_MESSAGES`, hypothèse) ; tests dans `Rest/RoutePermissionPipelineTests.cs` (ordre par rapport au corps, règle
+  `Intercept` gardée, course avec `Delay`).
 
 ## Interception
 
