@@ -589,6 +589,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `InviteCreated`, `InviteDeleted` | `INVITE_CREATE`, `INVITE_DELETE` (la guilde) |
 | `GuildEmojisUpdated`, `GuildStickersUpdated` | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (la guilde) |
 | `ApplicationEmojisUpdated` | aucun (Discord n'a pas d'event) |
+| `WebhooksUpdated` | aucun pour l'instant (`WEBHOOKS_UPDATE` : à implémenter, M3-03G) |
 | tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
@@ -626,7 +627,9 @@ autres dispatchs).
   (`MessageWire.ToResponse`, recopié par `DispatchJson.CopyProperties`), puis les champs en plus
   (`gateway-events.mdx`, « Message Create Extra Fields ») : `guild_id` ; `member` de l'auteur, **partiel** (le
   membre des routes REST sans `user`, `MemberWire.ToPartialMember`) ; `mentions` réécrit, chaque utilisateur avec son `member` partiel s'il est
-  membre de la guilde. `MESSAGE_UPDATE` est le message complet (observé, UR-017) avec `tts` toujours faux (docs).
+  membre de la guilde. Un message de webhook entrant n'a pas de `member` (docs : « Missing for […] messages from
+  webhooks ») : son auteur, synthétique, n'est membre d'aucune guilde ([`state.md`](state.md), « Webhooks entrants »).
+  `MESSAGE_UPDATE` est le message complet (observé, UR-017) avec `tts` toujours faux (docs).
   `channel_type` (facultatif) n'est pas écrit : NetCord ne le lit pas.
 - **Éphémère** (drapeau 64 sur le message, ou `MessageDeleted.IsEphemeral`) : dispatch sans guilde (ni
   `guild_id`, ni `member`, ni `member` des mentions), donc shard 0, et intent `DIRECT_MESSAGES` (avertissement
@@ -661,8 +664,11 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   `member`, mentions, drapeaux, références, réactions, champs d'interaction.
 - **Lisible sans l'intent** (`CanRead`) : message sans guilde (DM ; group DM par hypothèse, UR-128), message du
   bot (donc ses réponses d'interaction, éphémères compris : la règle lit le message, pas la guilde du dispatch),
-  message dont `mentions` contient le bot. Une réponse qui le notifie le mentionne ; une réponse à une **réponse
-  d'interaction** ne compte pas, sauf, par hypothèse (UR-128), si son contenu nomme le bot (`<@id>`, `<@!id>`).
+  message d'un webhook entrant que l'application possède (`MessageSnapshot.Webhook.ApplicationId` ; hypothèse,
+  `gateway.mdx` ne cite pas les webhooks : à confirmer, UR-187), message dont `mentions` contient le bot. Une réponse
+  qui le notifie le mentionne ; une réponse à une **réponse d'interaction** ne compte pas, sauf, par hypothèse (UR-128),
+  si son contenu nomme le bot (`<@id>`, `<@!id>`). Le contenu cherché (`NamesInContent`) est `content` ou, pour un
+  message Components V2 (`IS_COMPONENTS_V2`), celui de ses Text Display.
   Une édition est jugée sur les mentions que le message a après elle. L'exclusion lit
   `MessageSnapshot.RepliesToInteractionResponse`, fixé à la création ([`state.md`](state.md), « `MESSAGE_CONTENT` ») :
   elle tient après la suppression de la réponse d'interaction citée (`MESSAGE_UPDATE` d'un pin ou des drapeaux,
@@ -676,7 +682,8 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 ### Réactions (`ReactionDispatches`) et utilisateur (`UserDispatches`)
 
 - `MESSAGE_REACTION_ADD` : `user_id`, `channel_id`, `message_id`, `guild_id` (absent en DM), `member` complet
-  (en guilde, si l'utilisateur est membre), `emoji` partiel (ci-dessous), `message_author_id`, `burst`,
+  (en guilde, si l'utilisateur est membre), `emoji` partiel (ci-dessous), `message_author_id` (omis quand l'auteur du
+  message est un webhook, qui n'est pas un utilisateur : hypothèse, à confirmer, UR-187), `burst`,
   `burst_colors` d'une super réaction seulement (vide : couleurs non modélisées ; absent d'une réaction normale, donc
   `BurstColors` nul dans NetCord, UR-089), `type` (0 normal, 1 super). L'objet réaction d'un message, lui, garde
   `burst_colors: []` (`message.mdx`).
@@ -1233,6 +1240,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
+| message d'un webhook de l'application lisible sans `MESSAGE_CONTENT` ; `MESSAGE_REACTION_ADD` sans `message_author_id` sur le message d'un webhook | hypothèse : à confirmer | UR-187 |
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **puis** de la catégorie | observé le 2026-12-10 ; reproduit : l'état publie deux `ChannelUpdated` ([`state.md`](state.md)), traduits sans règle propre | UR-009 |
 | aucun `CHANNEL_UPDATE` de catégorie pour l'ancienne catégorie, la sortie d'une catégorie, un `parent_id` inchangé, un déplacement par le lot de positions ou la création sous une catégorie | hypothèse : à confirmer | UR-178 |
 
@@ -1241,6 +1249,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
+- **M3-03G** : `WEBHOOKS_UPDATE` (`guild_id`, `channel_id`, sous `GUILD_WEBHOOKS`) à partir du fait `WebhooksUpdated`,
+  que l'état publie déjà ([`state.md`](state.md), « Webhooks entrants »).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
