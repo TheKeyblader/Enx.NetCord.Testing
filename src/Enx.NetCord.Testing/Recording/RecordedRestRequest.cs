@@ -8,8 +8,9 @@ namespace Enx.NetCord.Testing;
 /// <summary>Describes one completed attempt at the in-memory REST transport.</summary>
 /// <remarks>
 /// An instance is a detached copy: it holds no HTTP stream, no disposable <see cref="JsonDocument"/> and no reference to the
-/// fake's state, and it never contains a credential. Request headers are not recorded, and the token segments of the path
-/// and query are masked. The journal of a test is not a redacted export of its application content: bodies are kept as sent.
+/// fake's state, and it never contains a credential. Request headers are not recorded, the token segments of the path and query are
+/// masked, and so is the <c>token</c> of a webhook in a response body. The journal of a test is not a redacted export of its application
+/// content: bodies are otherwise kept as sent.
 /// </remarks>
 public sealed class RecordedRestRequest
 {

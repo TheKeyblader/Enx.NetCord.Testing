@@ -1005,14 +1005,7 @@ internal sealed partial class FakeDiscordState
         RebuildEditedMentions(message, channel.GuildId, data.AllowedMentions, data.ChangeContent, data.Components is not null);
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
-        Publish(
-            new MessageEdited(
-                NextChangeNumber(),
-                snapshot,
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)
-            )
-        );
+        Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
         return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
         {
             Callback = callback,

@@ -263,8 +263,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Resolves the interaction of a token route, in this order: the webhook is the application (otherwise an ordinary webhook, none of which
-    /// exists yet: <c>10015</c>), the token was issued by this fake (<c>50027</c>, hypothesis against fauxcord's <c>10015</c>, ADR 0007, § 5),
+    /// Resolves the interaction of a token route, in this order: the webhook is the application (otherwise it has no interaction:
+    /// <c>10015</c>; the routes send an ordinary webhook to <c>ResolveWebhookTokenUnderLock</c> instead), the token was issued by this fake (<c>50027</c>, hypothesis against fauxcord's <c>10015</c>, ADR 0007, § 5),
     /// it is less than 15 minutes old (exclusive bound: <c>50027</c>), and the interaction has an initial response (<c>10015</c>).
     /// Call only under the lock.
     /// </summary>
@@ -330,6 +330,7 @@ internal sealed partial class FakeDiscordState
             !editsContent
             || input.HasOtherParts
             || message.Stickers.Length > 0
+            || message.Poll is not null
             || (input.Components is null && MessageComponents.HasAny(message.Components))
         )
         {
@@ -343,8 +344,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Applies an edit to a message of an interaction where it is (the ephemeral state never changes), completes a loading response, sets
-    /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Call only under the lock, after every check.
+    /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, sets
+    /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
+    /// Call only under the lock, after every check.
     /// </summary>
     private MessageSnapshot ApplyInteractionEditUnderLock(MessageEntity message, InteractionWebhookMessageInput input, DateTimeOffset now)
     {
@@ -376,14 +378,7 @@ internal sealed partial class FakeDiscordState
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
-        Publish(
-            new MessageEdited(
-                NextChangeNumber(),
-                snapshot,
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)
-            )
-        );
+        Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
         return snapshot;
     }
 }

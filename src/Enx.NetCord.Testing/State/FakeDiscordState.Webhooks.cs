@@ -1,0 +1,511 @@
+using System.Buffers.Binary;
+using System.Buffers.Text;
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+
+namespace Enx.NetCord.Testing.State;
+
+// The incoming webhooks of M4-REST-02. A webhook belongs to one channel of a guild and lives and dies with it. The routes that carry the bot
+// token take a StateCaller; the ones that carry the webhook token take none, like the token routes of an interaction: the token gives the scope,
+// so neither GuildAccess nor the bot's membership is checked. MANAGE_WEBHOOKS is not computed yet (M4-REST-05).
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>The most webhooks a channel holds (<c>opcodes-and-status-codes.mdx</c>, <c>30007</c>).</summary>
+    internal const int MaxWebhooksPerChannel = 15;
+
+    // SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS and IS_COMPONENTS_V2: the only flags an execution sets (webhook.mdx, Execute Webhook).
+    private const int WebhookMessageFlags = (1 << 2) | (1 << 12) | (1 << 15);
+
+    private const int WebhookTokenLength = 68;
+
+    private readonly Dictionary<ulong, WebhookEntity> _webhooks = [];
+
+    /// <summary>
+    /// Tells whether a <c>webhook_id</c> is the application's own, whose tokens are those of interactions, not of webhooks (ADR 0007). The
+    /// identity is fixed for the life of the fake.
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of a route.</param>
+    /// <returns><see langword="true"/> for the application ID.</returns>
+    internal bool IsApplicationWebhook(ulong webhookId)
+    {
+        lock (_gate)
+        {
+            return _botId == webhookId;
+        }
+    }
+
+    // ----- Routes of the bot ------------------------------------------------------------------
+
+    /// <summary>
+    /// Lists the webhooks of a channel in creation order. Refusals, in order: the channel (<see cref="StateFailureKind.UnknownChannel"/>,
+    /// <see cref="StateFailureKind.MissingAccess"/>), a private channel (<see cref="StateFailureKind.CannotExecuteInDm"/>) and a category
+    /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>).
+    /// </summary>
+    internal StateResult<ImmutableArray<WebhookDetails>> ListChannelWebhooks(StateCaller caller, ulong channelId)
+    {
+        lock (_gate)
+        {
+            var access = ResolveWebhookChannel(caller, channelId);
+            if (!access.TryGetValue(out var channel))
+            {
+                return access.Failure;
+            }
+
+            return _webhooks
+                .Values.Where(webhook => webhook.ChannelId == channel.Id)
+                .OrderBy(webhook => webhook.Ordinal)
+                .Select(DetailsOf)
+                .ToImmutableArray();
+        }
+    }
+
+    /// <summary>Lists the webhooks of every channel of a guild, in creation order.</summary>
+    internal StateResult<ImmutableArray<WebhookDetails>> ListGuildWebhooks(StateCaller caller, ulong guildId)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            return _webhooks
+                .Values.Where(webhook => webhook.GuildId == guild.Id)
+                .OrderBy(webhook => webhook.Ordinal)
+                .Select(DetailsOf)
+                .ToImmutableArray();
+        }
+    }
+
+    /// <summary>
+    /// Creates an incoming webhook owned by the application. Refusals, in order: the channel and its type as
+    /// <see cref="ListChannelWebhooks"/>, then the 15 webhooks of the channel (<see cref="StateFailureKind.MaxWebhooks"/>). Its token derives
+    /// from its ID, so a deterministic generator gives a deterministic token. Publishes <see cref="WebhooksUpdated"/>.
+    /// </summary>
+    internal StateResult<WebhookDetails> CreateWebhook(StateCaller caller, CreateWebhookInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var access = ResolveWebhookChannel(caller, input.ChannelId);
+            if (!access.TryGetValue(out var channel))
+            {
+                return access.Failure;
+            }
+
+            if (CountWebhooksUnderLock(channel.Id) >= MaxWebhooksPerChannel)
+            {
+                return new StateFailure(StateFailureKind.MaxWebhooks, channel.Id);
+            }
+
+            var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
+            var id = ResolveNewId(null, ReadClock());
+            _assigned.Add(id);
+            var webhook = new WebhookEntity(id, channel.GuildId!.Value, botId, input.CreatorId, WebhookTokenOf(id), NextOrdinal())
+            {
+                ChannelId = channel.Id,
+                Name = input.Name,
+                AvatarHash = input.AvatarHash,
+            };
+            _webhooks.Add(id, webhook);
+            Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+            return DetailsOf(webhook);
+        }
+    }
+
+    /// <summary>Reads a webhook by its ID: <see cref="StateFailureKind.UnknownWebhook"/>, then the guild of the webhook.</summary>
+    internal StateResult<WebhookDetails> GetWebhook(StateCaller caller, ulong webhookId)
+    {
+        lock (_gate)
+        {
+            var found = ResolveWebhookUnderLock(caller, webhookId);
+            return found.TryGetValue(out var webhook) ? DetailsOf(webhook) : found.Failure;
+        }
+    }
+
+    /// <summary>
+    /// Changes a webhook of the bot. Refusals, in order: as <see cref="GetWebhook"/>, then the channel to move it to: unknown or of another
+    /// guild (<see cref="StateFailureKind.UnknownChannel"/>), its type and its 15 webhooks. Publishes <see cref="WebhooksUpdated"/>, for the
+    /// channel left first when the webhook moves.
+    /// </summary>
+    internal StateResult<WebhookDetails> ModifyWebhook(StateCaller caller, ulong webhookId, ModifyWebhookInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookUnderLock(caller, webhookId);
+            if (!found.TryGetValue(out var webhook))
+            {
+                return found.Failure;
+            }
+
+            if (input.ChannelId is { } targetId && targetId != webhook.ChannelId)
+            {
+                var access = ResolveWebhookChannel(caller, targetId);
+                if (!access.TryGetValue(out var target))
+                {
+                    return access.Failure;
+                }
+
+                if (target.GuildId != webhook.GuildId)
+                {
+                    return new StateFailure(StateFailureKind.UnknownChannel, target.Id);
+                }
+
+                if (CountWebhooksUnderLock(target.Id) >= MaxWebhooksPerChannel)
+                {
+                    return new StateFailure(StateFailureKind.MaxWebhooks, target.Id);
+                }
+            }
+
+            return ApplyWebhookChangeUnderLock(webhook, input);
+        }
+    }
+
+    /// <summary>Deletes a webhook of the bot; the messages it sent stay. Refusals as <see cref="GetWebhook"/>.</summary>
+    internal StateResult<WebhookDetails> DeleteWebhook(StateCaller caller, ulong webhookId)
+    {
+        lock (_gate)
+        {
+            var found = ResolveWebhookUnderLock(caller, webhookId);
+            return found.TryGetValue(out var webhook) ? RemoveWebhookUnderLock(webhook) : found.Failure;
+        }
+    }
+
+    // ----- Routes of the webhook token ---------------------------------------------------------
+
+    /// <summary>
+    /// Reads a webhook through its token: <see cref="StateFailureKind.UnknownWebhook"/>, then
+    /// <see cref="StateFailureKind.InvalidWebhookToken"/>.
+    /// </summary>
+    internal StateResult<WebhookDetails> GetWebhookByToken(ulong webhookId, string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookTokenUnderLock(webhookId, token);
+            return found.TryGetValue(out var webhook) ? DetailsOf(webhook) : found.Failure;
+        }
+    }
+
+    /// <summary>Changes the name and avatar of a webhook through its token (no <c>channel_id</c> this way).</summary>
+    internal StateResult<WebhookDetails> ModifyWebhookByToken(ulong webhookId, string token, ModifyWebhookInput input)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookTokenUnderLock(webhookId, token);
+            return found.TryGetValue(out var webhook)
+                ? ApplyWebhookChangeUnderLock(webhook, input with { ChannelId = null })
+                : found.Failure;
+        }
+    }
+
+    /// <summary>Deletes a webhook through its token.</summary>
+    internal StateResult<WebhookDetails> DeleteWebhookByToken(ulong webhookId, string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookTokenUnderLock(webhookId, token);
+            return found.TryGetValue(out var webhook) ? RemoveWebhookUnderLock(webhook) : found.Failure;
+        }
+    }
+
+    /// <summary>
+    /// Sends a message as a webhook (<c>Execute Webhook</c>). Its author is synthetic (the webhook's ID, the name and avatar given or the
+    /// webhook's ones), it has no member and every mention it writes counts unless <c>allowed_mentions</c> says otherwise
+    /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). Refusals, in order: the webhook and token, both <c>thread_id</c> and
+    /// <c>thread_name</c>, a <c>thread_id</c> (no thread exists yet, M4-REST-01: <see cref="StateFailureKind.UnknownChannel"/>), then the
+    /// forum or media channel without a thread (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
+    /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>). Publishes <see cref="MessageCreated"/>.
+    /// </summary>
+    /// <exception cref="NotSupportedException">A <c>thread_name</c> in a forum or media channel: the fake creates no thread yet.</exception>
+    internal StateResult<MessageSnapshot> ExecuteWebhook(ulong webhookId, string token, ExecuteWebhookInput input)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookTokenUnderLock(webhookId, token);
+            if (!found.TryGetValue(out var webhook))
+            {
+                return found.Failure;
+            }
+
+            var channel = _channels[webhook.ChannelId];
+            var isForum = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum;
+            if (input.ThreadId is { } threadId)
+            {
+                return input.HasThreadName
+                    ? new StateFailure(StateFailureKind.WebhookThreadConflict, webhook.Id)
+                    : new StateFailure(StateFailureKind.UnknownChannel, threadId);
+            }
+
+            if (!isForum && input.HasThreadName)
+            {
+                return new StateFailure(StateFailureKind.WebhookThreadNameOutsideForum, channel.Id);
+            }
+
+            if (isForum)
+            {
+                return input.HasThreadName
+                    ? throw new NotSupportedException("The fake does not implement the creation of a thread by a webhook (thread_name).")
+                    : new StateFailure(StateFailureKind.WebhookThreadRequired, channel.Id);
+            }
+
+            var now = ReadClock();
+            var sent = input.Message;
+            var id = ResolveNewId(null, now);
+            _assigned.Add(id);
+            var attachments = AllocateAttachments(sent.Attachments, now);
+            var author = new UserSnapshot(
+                webhook.Id,
+                input.Username ?? webhook.Name,
+                GlobalName: null,
+                input.AvatarHash ?? webhook.AvatarHash,
+                BannerHash: null,
+                IsBot: true,
+                Snowflake.CreatedAt(webhook.Id),
+                Ordinal: 0
+            );
+            var message = new MessageEntity(id, channel.Id, webhook.Id, NextOrdinal())
+            {
+                Content = sent.Content ?? string.Empty,
+                Tts = sent.Tts,
+                Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
+                Components = ResolveComponentMedia(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
+                Webhook = new MessageWebhookValue(webhook.ApplicationId, author),
+            };
+            if (sent.Embeds is { } embeds)
+            {
+                message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, attachments));
+            }
+
+            message.Attachments.AddRange(attachments);
+            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null);
+
+            _messages.Add(id, message);
+            channel.MessageIds.Add(id);
+            if (channel.LastMessageId is not { } lastId || id > lastId)
+            {
+                channel.LastMessageId = id;
+            }
+
+            var snapshot = Snapshot(message, channel.GuildId);
+            Publish(new MessageCreated(NextChangeNumber(), snapshot, author, AuthorMember: null));
+            return snapshot;
+        }
+    }
+
+    /// <summary>
+    /// Reads a message the webhook sent. Refusals, in order: the webhook and token, a <c>thread_id</c> (no thread exists yet:
+    /// <see cref="StateFailureKind.UnknownChannel"/>), then <see cref="StateFailureKind.UnknownMessage"/>. A message sent before the webhook
+    /// moved is still read.
+    /// </summary>
+    internal StateResult<MessageSnapshot> GetWebhookMessage(ulong webhookId, string token, ulong? messageId, ulong? threadId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            return found.TryGetValue(out var message) ? Snapshot(message, _channels[message.ChannelId].GuildId) : found.Failure;
+        }
+    }
+
+    /// <summary>
+    /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. Refusals as <see cref="GetWebhookMessage"/>, then an
+    /// unknown retained attachment, the components the flags do not allow and a message left empty. Publishes <see cref="MessageEdited"/>.
+    /// </summary>
+    internal StateResult<MessageSnapshot> EditWebhookMessage(
+        ulong webhookId,
+        string token,
+        ulong? messageId,
+        ulong? threadId,
+        InteractionWebhookMessageInput input
+    )
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            if (!found.TryGetValue(out var message))
+            {
+                return found.Failure;
+            }
+
+            if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
+            {
+                return new StateFailure(StateFailureKind.UnknownAttachment, message.Id, Index: unknown);
+            }
+
+            if (
+                MessageComponents.CheckEdited(
+                    EditedFlags(message, input.Flags),
+                    input.Components,
+                    input.ChangeContent ? input.Content ?? string.Empty : message.Content,
+                    input.Embeds?.Count ?? message.Embeds.Count,
+                    message.Stickers.Length > 0,
+                    message.Poll is not null
+                ) is
+                { } refusal
+            )
+            {
+                return new StateFailure(StateFailureKind.InvalidMessageComponents, message.Id, Components: refusal);
+            }
+
+            if (WouldBeEmpty(message, input))
+            {
+                return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
+            }
+
+            return ApplyInteractionEditUnderLock(message, input, ReadClock());
+        }
+    }
+
+    /// <summary>Deletes a message the webhook sent and publishes <see cref="MessageDeleted"/>. Refusals as <see cref="GetWebhookMessage"/>.</summary>
+    internal StateResult<MessageSnapshot> DeleteWebhookMessage(ulong webhookId, string token, ulong? messageId, ulong? threadId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            if (!found.TryGetValue(out var message))
+            {
+                return found.Failure;
+            }
+
+            var channel = _channels[message.ChannelId];
+            var snapshot = Snapshot(message, channel.GuildId);
+            _messages.Remove(message.Id);
+            channel.MessageIds.Remove(message.Id);
+            Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channel.Id, message.Id));
+            return snapshot;
+        }
+    }
+
+    // ----- Helpers (call only under the lock) ----------------------------------------------------
+
+    // A channel that takes webhooks: a text, announcement, voice, stage, forum or media channel of a guild.
+    private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
+    {
+        var access = _access.ResolveChannel(caller, channelId);
+        if (!access.TryGetValue(out var channel))
+        {
+            return access.Failure;
+        }
+
+        return ChannelTraits.Of(channel.Kind).Family switch
+        {
+            ChannelFamily.Private => new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id),
+            ChannelFamily.Category => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
+            _ => channel,
+        };
+    }
+
+    private StateResult<WebhookEntity> ResolveWebhookUnderLock(StateCaller caller, ulong webhookId)
+    {
+        if (!_webhooks.TryGetValue(webhookId, out var webhook))
+        {
+            return new StateFailure(StateFailureKind.UnknownWebhook, webhookId);
+        }
+
+        var access = _access.ResolveGuild(caller, webhook.GuildId, GuildAccessProfile.Denied);
+        return access.IsSuccess ? webhook : access.Failure;
+    }
+
+    private StateResult<WebhookEntity> ResolveWebhookTokenUnderLock(ulong webhookId, string token)
+    {
+        if (!_webhooks.TryGetValue(webhookId, out var webhook))
+        {
+            return new StateFailure(StateFailureKind.UnknownWebhook, webhookId);
+        }
+
+        return string.Equals(webhook.Token, token, StringComparison.Ordinal)
+            ? webhook
+            : new StateFailure(StateFailureKind.InvalidWebhookToken, webhookId);
+    }
+
+    // A null message ID is @original, which names the response to an interaction: an incoming webhook has none (hypothesis).
+    private StateResult<MessageEntity> ResolveWebhookMessageUnderLock(ulong webhookId, string token, ulong? messageId, ulong? threadId)
+    {
+        var found = ResolveWebhookTokenUnderLock(webhookId, token);
+        if (!found.TryGetValue(out _))
+        {
+            return found.Failure;
+        }
+
+        if (threadId is { } thread)
+        {
+            return new StateFailure(StateFailureKind.UnknownChannel, thread);
+        }
+
+        return messageId is { } id && _messages.TryGetValue(id, out var message) && message.Webhook?.WebhookId == webhookId
+            ? message
+            : new StateFailure(StateFailureKind.UnknownMessage, messageId ?? 0);
+    }
+
+    private WebhookDetails ApplyWebhookChangeUnderLock(WebhookEntity webhook, ModifyWebhookInput input)
+    {
+        webhook.Name = input.Name ?? webhook.Name;
+        if (input.ChangeAvatar)
+        {
+            webhook.AvatarHash = input.AvatarHash;
+        }
+
+        if (input.ChannelId is { } target && target != webhook.ChannelId)
+        {
+            Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+            webhook.ChannelId = target;
+        }
+
+        Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+        return DetailsOf(webhook);
+    }
+
+    private WebhookDetails RemoveWebhookUnderLock(WebhookEntity webhook)
+    {
+        var details = DetailsOf(webhook);
+        _webhooks.Remove(webhook.Id);
+        Publish(new WebhooksUpdated(NextChangeNumber(), webhook.GuildId, webhook.ChannelId));
+        return details;
+    }
+
+    // The webhooks of a channel leave the state with it, without a fact of their own.
+    private void RemoveWebhooksOfChannelUnderLock(ulong channelId)
+    {
+        foreach (var id in _webhooks.Values.Where(webhook => webhook.ChannelId == channelId).Select(webhook => webhook.Id).ToArray())
+        {
+            _webhooks.Remove(id);
+        }
+    }
+
+    private int CountWebhooksUnderLock(ulong channelId) => _webhooks.Values.Count(webhook => webhook.ChannelId == channelId);
+
+    private WebhookDetails DetailsOf(WebhookEntity webhook) => new(webhook.ToSnapshot(), _users[webhook.CreatorId].ToSnapshot());
+
+    // 68 characters of the URL-safe base 64 alphabet, the shape of a Discord webhook token, derived from the webhook's ID.
+    private static string WebhookTokenOf(ulong webhookId)
+    {
+        Span<byte> seed = stackalloc byte[sizeof(ulong) + 1];
+        BinaryPrimitives.WriteUInt64LittleEndian(seed, webhookId);
+        Span<byte> bytes = stackalloc byte[2 * SHA256.HashSizeInBytes];
+        SHA256.HashData(seed, bytes);
+        seed[^1] = 1;
+        SHA256.HashData(seed, bytes[SHA256.HashSizeInBytes..]);
+        return Base64Url.EncodeToString(bytes)[..WebhookTokenLength];
+    }
+}

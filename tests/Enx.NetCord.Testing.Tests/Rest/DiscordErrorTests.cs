@@ -143,7 +143,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(63, names.Length);
+        Assert.Equal(67, names.Length);
     }
 
     [Fact]

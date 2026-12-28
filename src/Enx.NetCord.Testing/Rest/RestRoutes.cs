@@ -44,6 +44,7 @@ internal static class RestRoutes
         .. InteractionRoutes.Bindings,
         .. CommandRoutes.Bindings,
         .. WebhookRoutes.Bindings,
+        .. WebhookResourceRoutes.Bindings,
         .. InviteRoutes.Bindings,
         .. GatewayRoutes.Bindings,
     ];

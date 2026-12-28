@@ -35,7 +35,8 @@ internal sealed partial class FakeDiscordState
                 ?? throw new InvalidOperationException(
                     $"The message {input.MessageId} of the component '{input.CustomId}' does not exist in this fake."
                 );
-            if (message.AuthorId != botId)
+            // A webhook the application owns sends interactive components too: clicking them interacts with the application.
+            if (message.AuthorId != botId && message.Webhook?.ApplicationId != botId)
             {
                 throw new InvalidOperationException(
                     $"The message {message.Id} was sent by the user {message.AuthorId}, not by the application: only the application's messages carry its components."

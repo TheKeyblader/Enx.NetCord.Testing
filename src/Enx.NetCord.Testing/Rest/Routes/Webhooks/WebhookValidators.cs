@@ -8,24 +8,38 @@ namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
 /// <param name="WebhookId">The <c>webhook_id</c>: the application ID for an interaction.</param>
 /// <param name="Token">The <c>webhook_token</c>, an opaque string the state compares (never decoded, never a <c>50035</c>).</param>
 /// <param name="MessageId">The <c>message_id</c>, or <see langword="null"/> for <c>@original</c> and for the execute route.</param>
-internal sealed record WebhookRoute(ulong WebhookId, string Token, ulong? MessageId);
+/// <param name="ThreadId">The <c>thread_id</c> of the query, or <see langword="null"/>; only an incoming webhook reads it.</param>
+internal sealed record WebhookRoute(ulong WebhookId, string Token, ulong? MessageId, ulong? ThreadId = null);
 
-/// <summary>The validated input of a token-scoped webhook route that carries a message: a followup, or an edit.</summary>
+/// <summary>The validated input of a token-scoped webhook route that carries a message: a followup, an execution or an edit.</summary>
 /// <param name="Route">The route parameters.</param>
 /// <param name="Message">The message part.</param>
-internal sealed record WebhookMessageRequest(WebhookRoute Route, InteractionWebhookMessageInput Message);
+/// <param name="Execution">What an incoming webhook execution adds to the message; <see langword="null"/> for a followup and an edit.</param>
+internal sealed record WebhookMessageRequest(
+    WebhookRoute Route,
+    InteractionWebhookMessageInput Message,
+    WebhookExecution? Execution = null
+);
+
+/// <summary>The part of <c>Execute Webhook</c> only an incoming webhook has.</summary>
+/// <param name="Input">The validated execution.</param>
+/// <param name="Wait">Whether the message is returned: <c>wait</c>, or an uploaded file.</param>
+internal sealed record WebhookExecution(ExecuteWebhookInput Input, bool Wait);
 
 /// <summary>
-/// Structural validators of the token-scoped webhook routes (ADR 0005, step 3): no state is read, so a malformed body sent with an unknown or
-/// expired token is refused with <c>50035</c>, <c>50109</c> or <c>50006</c>, not with <c>50027</c>. The message is read by the shared readers
-/// of <see cref="MessageFormReaders"/> (JSON or multipart), with the rules of the message routes: <c>allowed_mentions.parse</c> exclusive with
+/// Structural validators of the token-scoped webhook routes (ADR 0005, step 3): no state is read but the identity of the application, fixed
+/// for the life of the fake, which tells an interaction token from a webhook one. So a malformed body sent with an unknown or expired token
+/// is refused with <c>50035</c>, <c>50109</c> or <c>50006</c>, not with <c>50027</c>. The message is read by the shared readers of
+/// <see cref="MessageFormReaders"/> (JSON or multipart), with the rules of the message routes: <c>allowed_mentions.parse</c> exclusive with
 /// its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042, as for the callback); and their size limits, <c>40005</c>
 /// judged after the route and query parameters but before the body (hypothesis, UR-106).
 /// </summary>
 /// <remarks>
-/// The query parameters of the spec are read by type, then ignored: <c>wait</c> (always true for a followup), <c>thread_id</c> (not
-/// supported by followups), <c>with_components</c>. So are <c>username</c>, <c>avatar_url</c>, <c>thread_name</c> and <c>applied_tags</c>
-/// of the execute route, whose bounds are not checked (ADR 0007, § 5: ignored rather than refused, hypothesis).
+/// For the application's own ID (a followup or an edit of an interaction), the query parameters of the spec are read by type, then ignored:
+/// <c>wait</c> (always true for a followup), <c>thread_id</c> (not supported by followups), <c>with_components</c>. So are <c>username</c>,
+/// <c>avatar_url</c>, <c>thread_name</c> and <c>applied_tags</c> of the execute route, whose bounds are not checked (ADR 0007, § 5: ignored
+/// rather than refused, hypothesis). An incoming webhook bounds them, keeps <c>wait</c> and <c>thread_id</c> and ignores
+/// <c>with_components</c>: it is owned by the application, so its components are always read.
 /// </remarks>
 internal static class WebhookValidators
 {
@@ -43,8 +57,8 @@ internal static class WebhookValidators
             return DiscordError.InvalidFormBody(errors);
         }
 
-        _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
-        return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
+        var threadId = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
+        return errors.IsEmpty ? RestValidation.Valid(route with { ThreadId = threadId }) : DiscordError.InvalidFormBody(errors);
     }
 
     /// <summary>
@@ -62,8 +76,8 @@ internal static class WebhookValidators
             return DiscordError.InvalidFormBody(errors);
         }
 
-        _ = FormValidation.ReadQueryBoolean(request, "wait", errors);
-        _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
+        var wait = FormValidation.ReadQueryBoolean(request, "wait", errors) ?? false;
+        var threadId = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
         _ = FormValidation.ReadQueryBoolean(request, "with_components", errors);
         if (!errors.IsEmpty)
         {
@@ -81,13 +95,20 @@ internal static class WebhookValidators
             var message = ReadMessage(root, files, creating: true, errors);
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
 
-            // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds, so
-            // that a value Discord ignores is not refused (ADR 0007, § 5: ignore rather than refuse). The ordinary webhooks of M4-REST-02 will
-            // bound them.
-            _ = FormValidation.ReadNullableString(root, "username", errors, out _);
-            _ = FormValidation.ReadNullableString(root, "avatar_url", errors, out _);
-            _ = FormValidation.ReadNullableString(root, "thread_name", errors, out _);
-            _ = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, int.MaxValue, false, errors);
+            ExecuteWebhookInput? incoming = null;
+            if (request.State.IsApplicationWebhook(route.WebhookId))
+            {
+                // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds,
+                // so that a value Discord ignores is not refused (ADR 0007, § 5: ignore rather than refuse).
+                _ = FormValidation.ReadNullableString(root, "username", errors, out _);
+                _ = FormValidation.ReadNullableString(root, "avatar_url", errors, out _);
+                _ = FormValidation.ReadNullableString(root, "thread_name", errors, out _);
+                _ = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, int.MaxValue, false, errors);
+            }
+            else
+            {
+                incoming = WebhookResourceValidators.ReadExecution(root, message, threadId, errors);
+            }
 
             if (!errors.IsEmpty)
             {
@@ -104,7 +125,9 @@ internal static class WebhookValidators
                 return DiscordError.EmptyMessage();
             }
 
-            return RestValidation.Valid(new WebhookMessageRequest(route, message with { Tts = tts, RetainedAttachments = null }));
+            var sent = message with { Tts = tts, RetainedAttachments = null };
+            var execution = incoming is null ? null : new WebhookExecution(incoming with { Message = sent }, wait || files.Count > 0);
+            return RestValidation.Valid(new WebhookMessageRequest(route, sent, execution));
         }
     }
 
@@ -124,7 +147,7 @@ internal static class WebhookValidators
             return DiscordError.InvalidFormBody(errors);
         }
 
-        _ = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
+        var threadId = FormValidation.ReadQuerySnowflake(request, "thread_id", errors);
         _ = FormValidation.ReadQueryBoolean(request, "with_components", errors);
         if (!errors.IsEmpty)
         {
@@ -139,7 +162,9 @@ internal static class WebhookValidators
         using (document)
         {
             var message = ReadMessage(document.RootElement, files, creating: false, errors);
-            return errors.IsEmpty ? RestValidation.Valid(new WebhookMessageRequest(route, message)) : DiscordError.InvalidFormBody(errors);
+            return errors.IsEmpty
+                ? RestValidation.Valid(new WebhookMessageRequest(route with { ThreadId = threadId }, message))
+                : DiscordError.InvalidFormBody(errors);
         }
     }
 

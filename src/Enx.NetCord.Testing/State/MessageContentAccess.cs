@@ -36,7 +36,8 @@ internal static class MessageContentAccess
     }
 
     /// <summary>
-    /// Tells whether an app without the intent reads the content of a message: one it sent, one of a DM, or one that mentions it. A reply that
+    /// Tells whether an app without the intent reads the content of a message: one it sent (itself or through a webhook it owns, hypothesis,
+    /// UR to assign, M4-REST-02), one of a DM, or one that mentions it. A reply that
     /// pings the bot mentions it, but not a reply to an interaction response (<c>you-might-not-need-a-privileged-intent.mdx</c>), a fact the
     /// message keeps when that response is deleted (<see cref="MessageSnapshot.RepliesToInteractionResponse"/>). Not documented, to confirm
     /// (UR-128): a group DM counts as a DM (hypothesis); a reply to an interaction response is readable again when its content names the bot
@@ -52,15 +53,21 @@ internal static class MessageContentAccess
         ArgumentNullException.ThrowIfNull(message);
         return message.GuildId is null
             || message.AuthorId == botId
+            || message.Webhook?.ApplicationId == botId
             || (message.MentionUserIds.Contains(botId) && (!message.RepliesToInteractionResponse || NamesInContent(message, botId)));
     }
 
-    // The bot authors every Components V2 message, so reading Content alone is enough; revisit if an ordinary webhook can write one (M4-REST-02).
+    // The text of a message is its content, or the content of its text displays when it is Components V2.
     private static bool NamesInContent(MessageSnapshot message, ulong botId)
     {
         var id = botId.ToString(CultureInfo.InvariantCulture);
-        return message.Content.Contains($"<@{id}>", StringComparison.Ordinal)
-            || message.Content.Contains($"<@!{id}>", StringComparison.Ordinal);
+        var texts =
+            (message.Flags & MessageComponents.ComponentsV2Flag) != 0
+                ? MessageComponents.TextDisplayContents(message.Components)
+                : [message.Content];
+        return texts.Any(text =>
+            text.Contains($"<@{id}>", StringComparison.Ordinal) || text.Contains($"<@!{id}>", StringComparison.Ordinal)
+        );
     }
 
     private static MessageSnapshot Hide(MessageSnapshot message) =>

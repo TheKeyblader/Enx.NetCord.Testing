@@ -233,6 +233,9 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal ulong? RepliedAuthorId { get; init; }
     internal bool PingsRepliedAuthor { get; init; }
 
+    // The incoming webhook that sent the message (M4-REST-02): AuthorId is then the webhook ID, which is no user of the state.
+    internal MessageWebhookValue? Webhook { get; init; }
+
     internal string? Nonce { get; set; }
 
     // Whether the client sent the nonce as a JSON number: it is given back with the same type.
@@ -278,5 +281,6 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Forwarded = Forwarded,
             Stickers = Stickers,
             Interaction = Interaction,
+            Webhook = Webhook,
         };
 }

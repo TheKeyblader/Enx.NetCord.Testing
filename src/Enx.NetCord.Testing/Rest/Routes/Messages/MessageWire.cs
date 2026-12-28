@@ -52,7 +52,8 @@ internal static class MessageWire
         {
             Id = Id(message.Id),
             ChannelId = Id(message.ChannelId),
-            Author = User(message.AuthorId, findUser),
+            // The author of a webhook message is no user of the state: the message carries it.
+            Author = message.Webhook is { } hook ? UserWire.ToWebhookAuthor(hook.Author) : User(message.AuthorId, findUser),
             Content = message.Content,
             Timestamp = message.Timestamp.ToString("O", CultureInfo.InvariantCulture),
             EditedTimestamp = message.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
@@ -94,10 +95,17 @@ internal static class MessageWire
                 ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }]
                 : null,
 
-            // The message an interaction created: its webhook is the application (message.mdx, webhook_id / application_id), and the
-            // interaction it answers is described by its metadata, plus the deprecated object for a command (M2-15).
-            WebhookId = message.Interaction is { } interaction ? Id(interaction.ApplicationId) : null,
-            ApplicationId = message.Interaction is { } owner ? Id(owner.ApplicationId) : null,
+            // The message of an incoming webhook names it, and the application that owns it. The message an interaction created has the
+            // application as webhook (message.mdx, webhook_id / application_id), and the interaction it answers is described by its metadata,
+            // plus the deprecated object for a command (M2-15).
+            WebhookId =
+                message.Webhook is { } sender ? Id(sender.WebhookId)
+                : message.Interaction is { } interaction ? Id(interaction.ApplicationId)
+                : null,
+            ApplicationId =
+                message.Webhook is { } webhookOwner ? Id(webhookOwner.ApplicationId)
+                : message.Interaction is { } owner ? Id(owner.ApplicationId)
+                : null,
             InteractionMetadata = message.Interaction is { } source ? ToMetadata(source.Metadata, findUser) : null,
             Interaction = message.Interaction is { DeprecatedName: { } name } named
                 ? new MessageInteractionResponse

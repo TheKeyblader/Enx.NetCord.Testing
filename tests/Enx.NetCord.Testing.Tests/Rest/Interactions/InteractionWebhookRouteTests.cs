@@ -257,7 +257,7 @@ public sealed class InteractionWebhookRouteTests
         using var rest = discord.CreateRestClient();
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
-        // An ordinary webhook: the fake has none before M4-REST-02.
+        // Not the application: the ID names an incoming webhook, and none has this one.
         var send = await Assert.ThrowsAsync<RestException>(() =>
             rest.SendInteractionFollowupMessageAsync(424242, interaction.Token, "hi", cancellationToken: Ct)
         );

@@ -396,6 +396,10 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   résolu, tout segment de plus de 32 caractères ou qui contient un point est masqué.
   `Authorization` n'est jamais enregistré. `FakeRestRequest.RouteParameters`, lui, n'est pas
   masqué : les handlers ont besoin des jetons de webhook.
+  Seuls corps masqués : ceux des **réponses** des routes `/webhooks/…` et `…/webhooks`, dont le `token`
+  d'un objet webhook est remplacé par `[redacted]` dans la copie journalisée
+  (`RestRedaction.RedactResponseBody`, qui réutilise `GatewayFrameRedaction.MaskTokens`) ; le client le
+  reçoit intact.
 - **Stockage.** `RestJournal` (verrou feuille) : `Record`, `Snapshot`, `SnapshotFrom(start)`,
   `SnapshotAttachedTo(interactionId)` (les tentatives rattachées à une interaction, dans l'ordre
   d'enregistrement) et `ArmAttachedSignal()`.

@@ -523,8 +523,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, in the same commit
-    /// (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild channel, a
+    /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, and its webhooks, in the
+    /// same commit (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild channel, a
     /// category, a group DM the bot leaves, and later a thread or a deleted guild, channel by channel) goes through it, so that every
     /// message, in either dictionary, always has its channel in the state. The function publishes no fact, for the channel or for a message:
     /// the caller publishes what it needs (a <see cref="ChannelDeleted"/> for a deleted channel or a group DM left), and Discord sends no event
@@ -557,6 +557,8 @@ internal sealed partial class FakeDiscordState
                 _ephemeralMessages.Remove(messageId);
             }
         }
+
+        RemoveWebhooksOfChannelUnderLock(channel.Id);
 
         _channels.Remove(channel.Id);
         if (channel.GuildId is { } guildId && _guilds.TryGetValue(guildId, out var guild))

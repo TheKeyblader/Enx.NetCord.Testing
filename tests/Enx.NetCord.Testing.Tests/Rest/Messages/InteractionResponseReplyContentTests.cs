@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -47,6 +48,40 @@ public sealed class InteractionResponseReplyContentTests
         Assert.Null(after.ReferencedMessage);
         Assert.All(new[] { before, after, listed }, message => Assert.Equal(string.Empty, message.Content));
         Assert.Equal("thanks", discord.State.FindMessage(general.Id, reply)!.Content);
+    }
+
+    [Fact]
+    [Parity("message-content")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task GetMessage_ComponentsV2ReplyToAResponse_ReadableOnlyWhenATextDisplayNamesTheBot()
+    {
+        // The text of a Components V2 message is that of its text displays.
+        await using var discord = WithoutContentIntent();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var (response, _) = await RespondAsync(discord, general.Id, alice);
+        // Neither the seed nor a route lets a third party send components: the state operation writes such a reply.
+        ulong Reply(string text)
+        {
+            using var components = JsonDocument.Parse($$"""[{"type":10,"id":1,"content":"{{text}}"}]""");
+            var input = new CreateMessageInput(
+                general.Id,
+                alice,
+                string.Empty,
+                Flags: (int)MessageFlags.IsComponentsV2,
+                Reference: new MessageReferenceInput(response, null, true),
+                Components: components.RootElement.Clone()
+            );
+            return discord.State.CreateMessage(StateCaller.Fixture, input).ValueOrThrow().Id;
+        }
+
+        var silent = Reply("thanks");
+        var naming = Reply($"thanks <@{discord.ApplicationId}>");
+        using var rest = discord.CreateRestClient();
+
+        Assert.Empty((await rest.GetMessageAsync(general.Id, silent, cancellationToken: Ct)).Components);
+        Assert.Single((await rest.GetMessageAsync(general.Id, naming, cancellationToken: Ct)).Components);
     }
 
     [Fact]

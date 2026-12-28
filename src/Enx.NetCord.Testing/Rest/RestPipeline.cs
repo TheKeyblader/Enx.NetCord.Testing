@@ -40,7 +40,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
 
             attempt.StatusCode = response.Status;
             attempt.ResponseHeaders = [.. response.Headers];
-            attempt.ResponseBody = response.Body;
+            attempt.ResponseBody = RestRedaction.RedactResponseBody(attempt.RouteTemplate, response.Body);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
