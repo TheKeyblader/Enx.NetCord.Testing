@@ -264,7 +264,7 @@ L'`emoji` d'un bouton ou d'une option de menu de chaînes (`ReadEmoji`, messages
 
 La réponse (`ComponentEmojiResponse`) exige un `name` et veut l'`id` en chaîne : `MessageComponents.Normalize` écrit les
 Snowflakes en chaîne, puis l'état complète les messages **à l'écriture** (`MessageComponents.CompleteEmojis`, voir
-[`state.md`](state.md), « Emoji d'un composant désigné par son seul `id` ») avec le nom (s'il n'a pas été envoyé) et
+[`state.md`](state.md), « Emojis et Snowflakes des composants ») avec le nom (s'il n'a pas été envoyé) et
 `animated` de l'emoji qu'il connaît, et avec un nom vide pour un `id` inconnu (hypothèse, UR-196). L'`animated` de la
 requête n'est ni jugé ni repris. Un `id` inconnu n'est pas refusé, qu'un `name` l'accompagne ou non. Les composants d'un
 modal ne sont pas complétés : `InteractionModal.Components` les rend tels que le bot les a envoyés.
@@ -356,7 +356,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
-| emoji d'un composant désigné par son seul `id`, messages et modals | accepté malgré le `required: ["name"]` de la spec (NetCord l'écrit ainsi) ; rendu avec le nom et `animated` (écrit seulement s'il est vrai) de l'emoji connu, lus à l'écriture et non réécrits par un renommage ; `id` inconnu : accepté, `name` `""`. **Hypothèses** (UR-196) : Discord refuse peut-être un `id` inconnu |
+| emoji d'un composant désigné par son seul `id`, messages et modals | accepté malgré le `required: ["name"]` de la spec (NetCord l'écrit ainsi) ; rendu avec le nom et `animated` (écrit seulement s'il est vrai) de l'emoji connu, lus à l'écriture et non réécrits par un renommage ; `id` inconnu : accepté, `name` `""`. Un `name` envoyé avec l'`id` est gardé même s'il diffère du vrai nom (UR-196, étape 7). **Hypothèses** (UR-196) : Discord refuse peut-être un `id` inconnu, ou rend le vrai nom |
 
 ## Composants d'un modal
 

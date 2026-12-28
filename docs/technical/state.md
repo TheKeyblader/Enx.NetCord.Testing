@@ -2135,7 +2135,7 @@ comportement des messages de webhook (UR-187).
   désigne aucune pièce reste tel qu'envoyé (hypothèse, comme les embeds, UR-107) ; pour un lien externe,
   `proxy_url` vaut l'URL (hypothèse : Discord passe par `images-ext-N.discordapp.net`). Les composants sont
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
-- **Emoji d'un composant désigné par son seul `id`** (PAR-INT-10, UR-196) : `MessageComponents.Normalize` ne garde d'un
+- **Emojis et Snowflakes des composants** (PAR-INT-10, UR-196) : `MessageComponents.Normalize` ne garde d'un
   `emoji` (bouton, option de menu) que son `id` et son `name` non `null` ; il écrit en **chaîne** tous les Snowflakes d'un
   composant (`emoji.id`, `sku_id`, `default_values.K.id` ; NetCord les envoie en nombre) et omet un `sku_id` `null`. À
   l'écriture, `CompleteEmojis` complète chaque emoji qui a un `id` : `name` absent, celui de l'`EmojiEntity` du fake, ou

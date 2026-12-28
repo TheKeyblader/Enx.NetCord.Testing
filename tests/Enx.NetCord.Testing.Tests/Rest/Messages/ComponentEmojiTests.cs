@@ -346,6 +346,34 @@ public sealed class ComponentEmojiTests
         }
     }
 
+    [Fact]
+    [Parity(CreateRoute)]
+    [Parity(GetRoute)]
+    [Parity("component:2")]
+    public async Task SendRequest_ButtonWithANullSkuId_IsAnsweredWithoutSkuId()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var sent = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"components":[{"type":1,"components":[{"type":2,"style":1,"label":"x","custom_id":"a","sku_id":null}]}]}"""
+        );
+        var id = sent.RootElement.GetProperty("id").GetString();
+        using var read = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{id}");
+
+        // ButtonComponentResponse.sku_id is a snowflake, never null.
+        foreach (var message in new[] { sent, read })
+        {
+            var button = message.RootElement.GetProperty("components")[0].GetProperty("components")[0];
+            Assert.Equal("a", button.GetProperty("custom_id").GetString());
+            Assert.False(button.TryGetProperty("sku_id", out _));
+        }
+    }
+
     [Theory]
     [Parity(CreateRoute)]
     [Parity("component:validation")]
