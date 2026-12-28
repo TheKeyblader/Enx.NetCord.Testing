@@ -31,9 +31,10 @@ internal sealed partial class FakeDiscordState
     /// Finds the command an invocation names among the commands visible where it is invoked, and checks the invocation against it. Visible:
     /// the commands of the channel's guild while the application is installed there, then the global ones the place can use
     /// (<see cref="IsGlobalCommandUsable"/>); of two commands of the same type and name, the guild's wins (UR-049). Without any visible command,
-    /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply. The command found must then be shown to the
-    /// invoking user (<see cref="HiddenCommandMessageUnderLock"/>, M2-11B); a hidden one still counts as registered: its name is refused, and so
-    /// is an unknown one, neither being ad hoc.
+    /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks and the permissions any command needs
+    /// (<see cref="UninvocableCommandMessageUnderLock"/>, M2-11C) apply. The command found must then be shown to the invoking user
+    /// (<see cref="HiddenCommandMessageUnderLock"/>, M2-11B); a hidden one still counts as registered: its name is refused, and so is an unknown
+    /// one, neither being ad hoc.
     /// </summary>
     /// <param name="type">The command type (1, 2 or 3).</param>
     /// <param name="name">The command name.</param>
@@ -73,8 +74,10 @@ internal sealed partial class FakeDiscordState
             var visible = VisibleCommandsUnderLock(ownGuildId, place);
             if (visible.Count == 0)
             {
-                // Ad hoc (ADR 0007, § 1): nothing is registered where the command is invoked.
-                return null;
+                // Ad hoc (ADR 0007, § 1): nothing is registered where the command is invoked. What any command needs still applies.
+                return UninvocableCommandMessageUnderLock(type, label, channel, guild, member, place) is { } uninvocable
+                    ? throw new InvalidOperationException(uninvocable)
+                    : null;
             }
 
             var listed = visible.Select(c =>

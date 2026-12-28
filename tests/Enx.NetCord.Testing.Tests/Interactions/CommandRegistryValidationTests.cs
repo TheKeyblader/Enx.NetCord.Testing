@@ -440,7 +440,10 @@ public sealed class CommandRegistryValidationTests
     public async Task Materialize_InAGuildOfTheBot_WritesTheInstallationsTheCommandAllows()
     {
         await using var f = Seed();
-        f.Guild.SetRolePermissions(f.Guild.Id, Permissions.ViewChannel | Permissions.EmbedLinks);
+        // What a command needs of alice (M2-11C), and one bit a response uses.
+        const Permissions everyone =
+            Permissions.ViewChannel | Permissions.SendMessages | Permissions.UseApplicationCommands | Permissions.EmbedLinks;
+        f.Guild.SetRolePermissions(f.Guild.Id, everyone);
         await RegisterGlobalAsync(f, "guild", [ApplicationIntegrationType.GuildInstall]);
         await RegisterGlobalAsync(f, "user", [ApplicationIntegrationType.UserInstall]);
         await RegisterGlobalAsync(f, "both", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
@@ -461,10 +464,7 @@ public sealed class CommandRegistryValidationTests
         Assert.Equal("0", Owners(Invoke("local")));
 
         // The key written decides whose permissions the application has: the bot's, or the invoking user's limited to a response's.
-        Assert.Equal(
-            Id((ulong)(Permissions.ViewChannel | Permissions.EmbedLinks)),
-            Invoke("both").GetProperty("app_permissions").GetString()
-        );
+        Assert.Equal(Id((ulong)everyone), Invoke("both").GetProperty("app_permissions").GetString());
         Assert.Equal(Id((ulong)Permissions.EmbedLinks), Invoke("user").GetProperty("app_permissions").GetString());
     }
 
