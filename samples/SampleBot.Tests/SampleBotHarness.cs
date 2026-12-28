@@ -1,6 +1,7 @@
 using Enx.NetCord.Testing;
 using Enx.NetCord.Testing.Services;
 using Microsoft.Extensions.DependencyInjection;
+using NetCord;
 using NetCord.Services.ApplicationCommands;
 using NetCord.Services.Commands;
 using NetCord.Services.ComponentInteractions;
@@ -9,7 +10,7 @@ using Xunit;
 namespace SampleBot.Tests;
 
 /// <summary>
-/// A fake Discord with one guild, its owner, two members, a channel, and the sample bot registered against it:
+/// A fake Discord with one guild, its owner, two members, a moderator, a channel, and the sample bot registered against it:
 /// the setup every test of this project shares, written once so each test reads as a single scenario.
 /// </summary>
 public sealed class SampleBotHarness : IAsyncDisposable
@@ -21,18 +22,22 @@ public sealed class SampleBotHarness : IAsyncDisposable
         FakeDiscord discord,
         FakeDiscordServices bot,
         ServiceProvider? services,
-        ulong owner,
+        SeededGuild guild,
         ulong alice,
         ulong bob,
+        ulong moderator,
+        ulong moderatorRole,
         SeededTextChannel general
     )
     {
         Discord = discord;
         Bot = bot;
         _services = services;
-        Owner = owner;
+        Guild = guild;
         Alice = alice;
         Bob = bob;
+        Moderator = moderator;
+        ModeratorRole = moderatorRole;
         _general = general;
     }
 
@@ -42,14 +47,23 @@ public sealed class SampleBotHarness : IAsyncDisposable
     /// <summary>The sample bot's NetCord services, driven by the harness.</summary>
     public FakeDiscordServices Bot { get; }
 
+    /// <summary>The guild, to change it during a test as its administrators would.</summary>
+    public SeededGuild Guild { get; }
+
     /// <summary>The owner of the guild, who has every permission.</summary>
-    public ulong Owner { get; }
+    public ulong Owner => Guild.OwnerId;
 
     /// <summary>A member of the guild, with no particular permission.</summary>
     public ulong Alice { get; }
 
     /// <summary>Another member of the guild.</summary>
     public ulong Bob { get; }
+
+    /// <summary>A member who is not the owner, and can manage messages because of <see cref="ModeratorRole"/>.</summary>
+    public ulong Moderator { get; }
+
+    /// <summary>The role of <see cref="Moderator"/>.</summary>
+    public ulong ModeratorRole { get; }
 
     /// <summary>The text channel the members talk in.</summary>
     public ulong General => _general.Id;
@@ -85,6 +99,8 @@ public sealed class SampleBotHarness : IAsyncDisposable
         var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var (alice, bob, general) = (guild.Member("alice"), guild.Member("bob"), guild.TextChannel("general"));
+        var moderatorRole = guild.Role("moderators", options: new() { Permissions = Permissions.ManageMessages });
+        var moderator = guild.Member("carol", options: new() { RoleIds = [moderatorRole] });
 
         var commands = new ApplicationCommandService<ApplicationCommandContext>();
         commands.AddModule<CommandModule>();
@@ -116,7 +132,7 @@ public sealed class SampleBotHarness : IAsyncDisposable
         try
         {
             var bot = await builder.BuildAsync(TestContext.Current.CancellationToken);
-            return new SampleBotHarness(discord, bot, services, guild.OwnerId, alice, bob, general);
+            return new SampleBotHarness(discord, bot, services, guild, alice, bob, moderator, moderatorRole, general);
         }
         catch
         {
