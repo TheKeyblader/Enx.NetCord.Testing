@@ -18,14 +18,18 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Lists the bans of a guild by ascending user ID (<c>GET /guilds/{guild_id}/bans</c>). With <paramref name="before"/> the page is the
     /// <paramref name="limit"/> bans closest below that user, still in ascending order, and <paramref name="after"/> is ignored (the docs:
-    /// "If both <c>before</c> and <c>after</c> are provided, only <c>before</c> is respected").
+    /// "If both <c>before</c> and <c>after</c> are provided, only <c>before</c> is respected"). The <see cref="StateCaller.Bot"/> caller
+    /// needs <c>BAN_MEMBERS</c> or <c>VIEW_AUDIT_LOG</c>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="limit">The page size.</param>
     /// <param name="before">Only bans of users below this ID, or <see langword="null"/>.</param>
     /// <param name="after">Only bans of users above this ID, or <see langword="null"/>.</param>
-    /// <returns>The page, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <returns>
+    /// The page, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or
+    /// <see cref="StateFailureKind.MissingPermissions"/>.
+    /// </returns>
     internal StateResult<ImmutableArray<BanDetails>> ListGuildBans(
         StateCaller caller,
         ulong guildId,
@@ -55,11 +59,17 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Reads the ban of one user (<c>GET /guilds/{guild_id}/bans/{user_id}</c>).</summary>
+    /// <summary>
+    /// Reads the ban of one user (<c>GET /guilds/{guild_id}/bans/{user_id}</c>). The <see cref="StateCaller.Bot"/> caller needs
+    /// <c>BAN_MEMBERS</c> or <c>VIEW_AUDIT_LOG</c>.
+    /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>The ban, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownBan"/>.</returns>
+    /// <returns>
+    /// The ban, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/> or <see cref="StateFailureKind.UnknownBan"/>.
+    /// </returns>
     internal StateResult<BanDetails> GetGuildBan(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
@@ -94,7 +104,8 @@ internal sealed partial class FakeDiscordState
     /// Bans a user (<c>PUT /guilds/{guild_id}/bans/{user_id}</c>), who need not be a member. Refusals, in order: the guild, <c>BAN_MEMBERS</c>
     /// for the <see cref="StateCaller.Bot"/> caller, an unknown user (<see cref="StateFailureKind.UnknownUser"/>), then
     /// <see cref="StateFailureKind.MissingPermissions"/>: for the <see cref="StateCaller.Bot"/> caller a member whose highest role is not
-    /// below its own, and for every caller the guild owner and the bot user (<see cref="CannotBeBanned"/>). In one commit the membership is removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
+    /// below its own, and for every caller the guild owner and the bot user (<see cref="CannotBeBanned"/>). In one commit the membership is
+    /// removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
     /// and the messages the user sent in the guild during the last <see cref="BanUserInput.DeleteMessageSeconds"/> of the fake's clock are
     /// deleted, channel by channel in ID order: a <see cref="MessageDeleted"/> for a channel with one such message, a
     /// <see cref="MessagesBulkDeleted"/> for a channel with several. Banning a banned user is accepted: the reason is replaced and the
@@ -145,12 +156,16 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Lifts a ban (<c>DELETE /guilds/{guild_id}/bans/{user_id}</c>): the guild, then the ban. The user does not become a member again.
+    /// Lifts a ban (<c>DELETE /guilds/{guild_id}/bans/{user_id}</c>): the guild, <c>BAN_MEMBERS</c> for the <see cref="StateCaller.Bot"/>
+    /// caller, then the ban. The user does not become a member again.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>Success, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownBan"/>.</returns>
+    /// <returns>
+    /// Success, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/> or <see cref="StateFailureKind.UnknownBan"/>.
+    /// </returns>
     internal StateResult<bool> UnbanGuildUser(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)

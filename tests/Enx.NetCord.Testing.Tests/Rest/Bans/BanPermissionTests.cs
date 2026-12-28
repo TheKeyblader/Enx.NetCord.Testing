@@ -77,7 +77,7 @@ public sealed class BanPermissionTests
         await using var r = Ranks.Create(Permissions.BanUsers);
         var target = r.Target(who);
 
-        await Missing(() => Ban(r, target));
+        await Missing(() => Ban(r, target)); // hypothesis (UR-201)
 
         Assert.NotNull(r.Discord.State.FindMember(r.Guild.Id, target));
         Assert.Null(r.Discord.State.FindBan(r.Guild.Id, target));
@@ -137,7 +137,7 @@ public sealed class BanPermissionTests
 
         var result = await r.Rest.BanGuildUsersAsync(r.Guild.Id, [higher, lower, equal, r.Guild.OwnerId, r.Bot], cancellationToken: Ct);
 
-        Assert.Equal([lower], result.BannedUsers);
+        Assert.Equal([lower], result.BannedUsers); // members out of reach as failed users: a hypothesis (UR-201)
         Assert.Equal([higher, equal, r.Guild.OwnerId, r.Bot], result.FailedUsers);
     }
 

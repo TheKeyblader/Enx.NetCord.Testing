@@ -136,15 +136,16 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Checks what comes before the OAuth2 token of <c>PUT /guilds/{guild_id}/members/{user_id}</c>: the guild and the ban. Whether the
-    /// user is already a member is not looked at: Discord reads the token first (observed, UR-019), and the fake has no valid token.
+    /// Checks what comes before the OAuth2 token of <c>PUT /guilds/{guild_id}/members/{user_id}</c>: the guild,
+    /// <c>CREATE_INSTANT_INVITE</c> for the <see cref="StateCaller.Bot"/> caller (<see cref="StateFailureKind.MissingPermissions"/>) and
+    /// the ban. Whether the user is already a member is not looked at: Discord reads the token first (observed, UR-019), and the fake has no valid token.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
     /// <returns>
-    /// Success, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-019) or
-    /// <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).
+    /// Success, <see cref="StateFailureKind.UnknownGuild"/> (also for a guild the bot is not in, observed, UR-019),
+    /// <see cref="StateFailureKind.MissingPermissions"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).
     /// </returns>
     internal StateResult<bool> CheckGuildMemberAdd(StateCaller caller, ulong guildId, ulong userId)
     {
@@ -484,7 +485,8 @@ internal sealed partial class FakeDiscordState
     /// (observed, UR-019). <see cref="StateFailureKind.UnknownRole"/> answers a role of another guild or none, and <c>@everyone</c>, which
     /// these routes do not know. Idempotent: a member that already has the role changes nothing and publishes nothing. A guild the bot is
     /// not in answers <see cref="StateFailureKind.UnknownGuild"/> (observed, UR-019), where the removal, not observed, answers
-    /// <see cref="StateFailureKind.MissingAccess"/>.
+    /// <see cref="StateFailureKind.MissingAccess"/>. The <see cref="StateCaller.Bot"/> caller needs <c>MANAGE_ROLES</c> and a role below its
+    /// highest one, whether or not anything would change (<see cref="StateFailureKind.MissingPermissions"/>).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>

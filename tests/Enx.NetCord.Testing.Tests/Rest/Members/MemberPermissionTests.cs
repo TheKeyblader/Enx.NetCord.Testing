@@ -87,14 +87,17 @@ public sealed class MemberPermissionTests
             | Permissions.MuteUsers
             | Permissions.DeafenUsers
             | Permissions.MoveUsers
+            | Permissions.Connect
             | Permissions.ModerateUsers
             | Permissions.ManageGuild
             | Permissions.KickUsers
             | Permissions.BanUsers;
-        var without =
-            field == "flags"
-                ? everything & ~(Permissions.ManageGuild | Permissions.ManageRoles | Permissions.KickUsers)
-                : everything & ~needed;
+        var without = field switch
+        {
+            "flags" => everything & ~(Permissions.ManageGuild | Permissions.ManageRoles | Permissions.KickUsers),
+            "channel_id" => everything & ~Permissions.MoveUsers, // CONNECT alone moves nobody
+            _ => everything & ~needed,
+        };
 
         await Run(needed, allowed: true);
         await Run(without, allowed: false);
@@ -110,7 +113,7 @@ public sealed class MemberPermissionTests
         var second = r.Guild.VoiceChannel("second");
         first.Join(alice);
 
-        await Missing(() => Modify(r, alice, o => o.ChannelId = second.Id)); // MOVE_MEMBERS without CONNECT
+        await Missing(() => Modify(r, alice, o => o.ChannelId = second.Id)); // MOVE_MEMBERS without CONNECT (hypothesis, UR-201)
     }
 
     [Theory]
@@ -125,6 +128,7 @@ public sealed class MemberPermissionTests
         await using var r = Ranks.Create(Permissions.ManageNicknames | Permissions.ModerateUsers | Permissions.KickUsers);
         var target = r.Target(who);
 
+        // The nickname of a higher member and the lifting of a timeout are hypotheses (UR-201).
         await Missing(() => Modify(r, target, o => o.Nickname = "Renamed"));
         await Missing(() => Modify(r, target, o => o.TimeOutUntil = VirtualTimeProvider.DefaultNow.AddHours(1)));
         await Missing(() => Modify(r, target, o => o.TimeOutUntil = default(DateTimeOffset))); // lifting a timeout too
@@ -191,6 +195,7 @@ public sealed class MemberPermissionTests
         var without = r.Member("without");
         var holder = r.Member("holder", role);
 
+        // Refusing a request that would change nothing is a hypothesis (UR-201).
         await Missing(() => Give(r, without, role));
         await Missing(() => Give(r, holder, role));
         await Missing(() => Take(r, holder, role));

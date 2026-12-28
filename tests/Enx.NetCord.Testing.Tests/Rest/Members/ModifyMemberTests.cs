@@ -252,7 +252,7 @@ public sealed class ModifyMemberTests
         );
 
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
-        AssertError(bot, HttpStatusCode.Forbidden, 50013); // provisional rule, a hypothesis (UR-019, UR-030)
+        AssertError(bot, HttpStatusCode.Forbidden, 50013); // the bot is not below itself, a hypothesis (UR-030)
         AssertError(administrator, HttpStatusCode.Forbidden, 50013);
         Assert.Equal("Missing Permissions", owner.Error!.Message);
         Assert.Null(discord.State.FindMember(guild.Id, guild.OwnerId)!.CommunicationDisabledUntil);

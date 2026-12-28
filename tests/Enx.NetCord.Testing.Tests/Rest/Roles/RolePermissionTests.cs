@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
@@ -72,6 +73,24 @@ public sealed class RolePermissionTests
 
         Assert.Null(r.Discord.State.FindRole(r.Low));
         Assert.Equal(1, PositionOf(r, created.Id));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/roles")]
+    public async Task CreateGuildRoleAsync_InvalidBodyWithoutManageRoles_Returns50035BeforeThePermission()
+    {
+        await using var r = Ranks.Create(Permissions.ManageGuild);
+
+        // Under a sub-resource of a guild the body is judged before the permission (ADR 0019, hypothesis H1, UR-192).
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, async () =>
+        {
+            await using var response = await r.Rest.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("""{"color":-1}""", Encoding.UTF8, "application/json"),
+                $"/guilds/{r.Guild.Id}/roles",
+                cancellationToken: Ct
+            );
+        });
     }
 
     [Theory]
@@ -159,7 +178,8 @@ public sealed class RolePermissionTests
         // The valid entry that comes first is not written either.
         var exception = await Assert.ThrowsAsync<RestException>(() => Move(r, (r.Low, 0), (moved, arrival)));
 
-        Assert.Equal((HttpStatusCode.BadRequest, 50013), (exception.StatusCode, exception.Error!.Code)); // observed, UR-024
+        // Observed for a bot whose role is too low (UR-024); the arrival position alone is a hypothesis (UR-201).
+        Assert.Equal((HttpStatusCode.BadRequest, 50013), (exception.StatusCode, exception.Error!.Code));
         Assert.Equal((1, 3), (PositionOf(r, r.Low), PositionOf(r, r.High)));
     }
 

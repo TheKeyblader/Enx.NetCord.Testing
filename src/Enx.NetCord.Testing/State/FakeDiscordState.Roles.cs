@@ -95,11 +95,13 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial update to a role (<c>PATCH /guilds/{guild_id}/roles/{role_id}</c>). A <see cref="RoleUpdated"/> is published only
-    /// when a value actually changes. <c>@everyone</c> can be edited like any role.
+    /// when a value actually changes. <c>@everyone</c> can be edited like any role. The <see cref="StateCaller.Bot"/> caller needs
+    /// <c>MANAGE_ROLES</c>, a role below its highest one and, for the permissions it adds, to hold them
+    /// (<see cref="StateFailureKind.MissingPermissions"/>).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The update.</param>
-    /// <returns>The role after the update, or the refusal of the guild or the role.</returns>
+    /// <returns>The role after the update, or the refusal of the guild, the permission or the role.</returns>
     internal StateResult<RoleSnapshot> UpdateGuildRole(StateCaller caller, UpdateRoleInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -288,7 +290,9 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.InvalidRole"/>), nor the bot's managed role by the <see cref="StateCaller.Bot"/> caller
     /// (<see cref="StateFailureKind.ManagedRole"/>). The members that had the role lose it in the same commit; one
     /// <see cref="MemberUpdated"/> is published for each of them, then <see cref="RoleDeleted"/> (order observed, UR-024). The emojis
-    /// restricted to the role lose it too, without a <see cref="GuildEmojisUpdated"/> (hypothesis, UR-081).
+    /// restricted to the role lose it too, without a <see cref="GuildEmojisUpdated"/> (hypothesis, UR-081). The
+    /// <see cref="StateCaller.Bot"/> caller needs <c>MANAGE_ROLES</c> and a role below its highest one
+    /// (<see cref="StateFailureKind.MissingPermissions"/>).
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>

@@ -28,7 +28,7 @@ public sealed class SeededRoleOptions
     /// Without it, a seeded role is below the bot's managed role, which sits at the top of the guild. The role stays above the rank of the
     /// bot in a guild where the bot has no managed role (see the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>). Through REST the bot
     /// can neither edit, move, delete, give nor take away a role above its own, nor kick, ban, time out or rename the members who have it,
-    /// whatever its permissions (<c>50013</c>); the seed is not judged.
+    /// whatever its permissions (<c>50013</c>). A bot that owns the guild is not limited by it, and the seed is not judged.
     /// </remarks>
     public bool AboveBot { get; init; }
 }

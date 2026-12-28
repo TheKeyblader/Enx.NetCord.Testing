@@ -1485,7 +1485,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | --- | --- | --- | --- |
 | 05A | toute route sous `/channels/{channel_id}` d'un salon de guilde | — | salon **accessible** (vu, et `CONNECT` ou bot connecté s'il est vocal ou stage), avec l'accès ⇒ 403 `50001` ([`state.md`](state.md), « Vu et accessible ») |
 | 05A | `GET /guilds/{guild_id}/channels` | — | salons **non vus** omis ; un salon vocal vu sans `CONNECT` est listé, comme la catégorie d'un enfant vu |
-| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5), après les permissions de 05B |
+| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5). Jugé après `MANAGE_ROLES`, sauf pour `roles` du `PATCH` de membre, où il précède les permissions des champs |
 | 05A | `PUT`, `DELETE …/messages/pins/{message_id}` | `PIN_MESSAGES` | — |
 | 05A | `GET …/messages/pins` | — | sans `READ_MESSAGE_HISTORY` : page vide, 200 |
 | 05A | `POST …/typing` | `SEND_MESSAGES` (H3) | — |
@@ -1549,6 +1549,18 @@ Corriger une ligne change l'ordre d'une liaison, une constante de `RoutePermissi
 | H18 | lot de positions de salons : `position` seule sans le droit, ou `lock_permissions` sans `MANAGE_ROLES` ⇒ 403 `50013` (les docs ne donnent que le `50001` de `parent_id`) |
 | H19 | `PUT …/members/{user_id}` sans `CREATE_INSTANT_INVITE` ⇒ 403 `50013`, après le corps et l'accès, avant `40007` et `50025` |
 | H20 | `PATCH`, `DELETE /webhooks/{webhook_id}` sans `MANAGE_WEBHOOKS` ⇒ 403 `50013`, après `10015` et l'accès à la guilde ; au déplacement, la permission est exigée aussi dans le salon d'arrivée (les docs disent « Requires the `MANAGE_WEBHOOKS` permission », sans salon ni rang) |
+
+Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
+
+- chaque champ **envoyé** d'un `PATCH` de membre exige sa permission, même sans changement ;
+- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans la guilde ; un déplacement exige aussi
+  `CONNECT` dans le salon d'arrivée ;
+- lever un timeout demande la même hiérarchie que le poser ; le pseudo d'un membre supérieur ou égal est refusé, le bot
+  visé par son ID compris ;
+- un rôle trop haut donné ou retiré est refusé même quand rien ne changerait ;
+- le ban d'un membre supérieur ou égal est refusé, et le met dans `failed_users` d'un `bulk-ban` ;
+- dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
+  aussi.
 
 ## Observé, extrapolé, à confirmer
 

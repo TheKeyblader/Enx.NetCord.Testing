@@ -3053,8 +3053,8 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 - **`IsBelowUnderLock(guild, actor, rank)`** : vrai si l'acteur est le propriétaire, sinon si `rank` est strictement sous
   `HighestRoleUnderLock(actor)`. `ADMINISTRATOR` ne joue pas, et le timeout ne change rien au rang.
 - **`CheckRoleBelowBotUnderLock(caller, guild, role, position?)`** et **`CheckMemberBelowBotUnderLock(caller, guild,
-  member)`** : `null` pour `Fixture` ; la seconde refuse aussi le propriétaire, qui n'est sous personne, et donc le bot
-  lui-même sauf s'il est propriétaire. Un administrateur sous un rôle `AboveBot` ne touche ni à ce rôle ni à son porteur.
+  member)`** : `null` pour `Fixture` ; la seconde refuse aussi le propriétaire, qui n'est sous personne, et le bot
+  lui-même, propriétaire ou non. Un administrateur sous un rôle `AboveBot` ne touche ni à ce rôle ni à son porteur.
 - **Seuls les rôles donnés ou retirés** sont jugés par `roles` d'un `PATCH` de membre et par les routes `…/roles/{role_id}`,
   pas le rang du membre qui les reçoit.
 - **Permissions d'un `PATCH` de membre** (`CheckMemberUpdateUnderLock`), après le membre et les rôles, avant le timeout et
@@ -3144,6 +3144,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | un bot expulsé reçoit les mêmes events qu'un bot qui part | hypothèse | UR-025 |
 | `50055` au départ d'un propriétaire ; `owner` de `GET /users/@me/guilds` | hypothèse | UR-025, UR-026 |
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
+| permissions et hiérarchie des membres : champ sans changement jugé, déconnexion et `CONNECT`, levée d'un timeout, pseudo et ban d'un membre supérieur, rôle trop haut sans changement, position d'arrivée et entrée sans `position` d'un lot de rôles ([`rest-validation.md`](rest-validation.md), « Permissions », « Hypothèses ») | hypothèse | UR-201 |
 | un modérateur (le seed) peut mettre le bot en timeout | hypothèse | UR-123 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
