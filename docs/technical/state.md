@@ -765,7 +765,9 @@ crée un salon d'annonces dans toute guilde.
   enfants gardent position et messages.
 - Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
-  est effacée dans le même commit et un `GuildUpdated` suit le `ChannelDeleted` (hypothèse).
+  est effacée dans le même commit et un `GuildUpdated`, qui la porte déjà effacée, **précède** le
+  `ChannelDeleted` (observé pour le salon système, UR-016 ; les autres réglages extrapolés). Sa place après les
+  `InviteDeleted` et les `ChannelUpdated` des enfants d'une catégorie est une hypothèse.
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
 
 ### `UpdateChannelPositions(caller, guildId, placements)` — `FakeDiscordState.Guilds.cs`
@@ -1153,8 +1155,8 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `GuildUpdated` est publié, et seulement si quelque chose a changé ; une valeur égale à l'état courant ne
   publie rien.
 - **Un réglage qui désigne un autre objet** (un salon) est effacé dans le **même commit** que la suppression
-  de l'objet : `DeleteChannel` appelle `ClearChannelReferences` et publie un `GuildUpdated` après le
-  `ChannelDeleted` (voir « `DeleteChannel` »).
+  de l'objet : `DeleteChannel` appelle `ClearChannelReferences` et publie un `GuildUpdated`, réglage déjà effacé,
+  **avant** le `ChannelDeleted` (observé pour le salon système, UR-016 ; voir « `DeleteChannel` »).
 - **Une valeur que plusieurs lecteurs rendent pareil se résout dans l'état**, jamais par un repli dans un
   `*Wire` : le propriétaire est `GuildEntity.OwnerId` (voir « Création »). Toute projection d'une guilde passe
   par `SnapshotOf(guild)`, sous le verrou ; `GuildDetails(Guild, Roles, MemberCount)` réunit la guilde, ses
@@ -2793,7 +2795,6 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 

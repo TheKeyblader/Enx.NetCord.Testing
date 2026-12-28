@@ -700,6 +700,24 @@ relèvent d'UR-003.
 | Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
 | salon privé sans le bot, toute route de salon | 403 `50001`, et non 404 `10003`, extrapolé du salon d'une guilde sans le bot | hypothèse | UR-139 |
 
+## Réglages d'une guilde
+
+`PATCH /guilds/{guild_id}` : la forme est jugée par `GuildValidators` (`Rest/Routes/Guilds/GuildValidators.cs`),
+les réglages qui désignent un salon par `FakeDiscordState.UpdateGuild`, après l'accès.
+
+- Un réglage vise un salon **de la guilde** du bon type (`afk_channel_id` : voix ; `system_channel_id`,
+  `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id` : texte ou annonces), sinon 400
+  `50035` sur ce champ, code `INVALID_CHANNEL` « Channel is invalid. » (`DiscordError.InvalidGuildChannelReference`),
+  et rien n'est écrit.
+- **Un seul** refus, dans l'ordre `afk`, `system`, `rules`, `public_updates`, `safety_alerts`.
+- `region` est validé puis ignoré ; la réponse rend la constante `"us-east"` (`GuildWire`).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| code et message `INVALID_CHANNEL` | observé le 2026-12-10 pour `afk_channel_id` (salon texte) et `system_channel_id` (salon vocal) ; les trois autres réglages et un salon d'une autre guilde : extrapolés | UR-016 |
+| un seul refus quand deux réglages sont fautifs, sur `afk_channel_id` | observé ; que ce soit le premier refus ou l'ordre `afk` avant `system` n'est pas tranché, l'ordre des trois autres est celui du schéma | UR-016 |
+| `region` = `"us-east"` | observé sur une guilde ; valeur fixe ou propre à la guilde : non tranché | UR-016 |
+
 ## Membres de guilde
 
 Validateurs : `MemberValidators` (`Rest/Routes/Members/MemberValidators.cs`). Opérations d'état :

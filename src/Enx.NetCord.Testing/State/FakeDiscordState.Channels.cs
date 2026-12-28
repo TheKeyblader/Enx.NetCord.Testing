@@ -462,7 +462,8 @@ internal sealed partial class FakeDiscordState
     /// Deleting a category does not delete its children (ADR 0013, § 3): in the same commit each of them, by ascending ID, loses
     /// its parent and publishes a <see cref="ChannelUpdated"/> carrying it after the change, then the category publishes its
     /// <see cref="ChannelDeleted"/>. The live invites of the channel are deleted with it: one <see cref="InviteDeleted"/> each, in creation order,
-    /// before the <see cref="ChannelDeleted"/> (hypothesis, UR-088).
+    /// before the <see cref="ChannelDeleted"/> (hypothesis, UR-088). A guild setting that named the channel is cleared, and the
+    /// <see cref="GuildUpdated"/> comes before the <see cref="ChannelDeleted"/> (observed, UR-016).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="channelId">The channel ID.</param>
@@ -505,16 +506,17 @@ internal sealed partial class FakeDiscordState
 
             DeleteInvitesOfChannelUnderLock(channelId);
             RemoveChannelUnderLock(channel);
-            Publish(new ChannelDeleted(NextChangeNumber(), snapshot));
-            EndVoiceStatesOfChannelUnderLock(channelId);
 
-            // A guild setting never points to a channel that is gone (hypothesis, M1-REST-06): the reference is cleared in the same
-            // commit and the guild is published as updated, after the channel's own fact.
+            // A guild setting never points to a channel that is gone: the reference is cleared in the same commit, and the guild is
+            // published as updated before the channel's own fact (observed for the system channel, UR-016).
             if (ClearChannelReferences(guild.Settings, channelId) is { } cleared)
             {
                 guild.Settings = cleared;
                 Publish(new GuildUpdated(NextChangeNumber(), SnapshotOf(guild)));
             }
+
+            Publish(new ChannelDeleted(NextChangeNumber(), snapshot));
+            EndVoiceStatesOfChannelUnderLock(channelId);
 
             return snapshot;
         }

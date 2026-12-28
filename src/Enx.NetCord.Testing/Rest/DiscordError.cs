@@ -371,13 +371,17 @@ internal sealed class DiscordError
     public static DiscordError OnlyOneParentChange() =>
         new(HttpStatusCode.BadRequest, 40009, "Only one channel can have a parent_id modified at a time");
 
-    /// <summary>400 <c>50035</c> on a guild setting that names a channel: it is not a channel of the guild, or of the wrong type. The field code and message are hypotheses.</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on a guild setting that names a channel: it is not a channel of the guild, or of the wrong type. The field code and
+    /// message were observed on Discord for a wrong type on the AFK and system channel settings (UR-016); the other settings and a channel of
+    /// another guild are extrapolated.
+    /// </summary>
     /// <param name="field">The wire field, such as <c>afk_channel_id</c>.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidGuildChannelReference(string field)
     {
         ArgumentException.ThrowIfNullOrEmpty(field);
-        return InvalidFormBody(new FormErrors().Add(field, "GUILD_CHANNEL_INVALID", "Invalid channel for this setting."));
+        return InvalidFormBody(new FormErrors().Add(field, "INVALID_CHANNEL", "Channel is invalid."));
     }
 
     /// <summary>
