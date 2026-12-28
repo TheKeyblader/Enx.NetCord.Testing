@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.State;
 using Xunit;
@@ -31,6 +32,102 @@ public sealed class RouteScopeArchitectureTests
         "PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}",
         "GET /guilds/{guild_id}/roles",
     ];
+
+    /// <summary>
+    /// ADR 0019, § 2: what each route that declares its permissions requires with its scope (<c>permissions.mdx</c> and the page of the
+    /// resource in the docs; a row that departs from them cites its point of <c>docs/user-review.md</c> or says it is a hypothesis).
+    /// </summary>
+    private static readonly Dictionary<string, RequiredPermissions> DeclaredRoutePermissions = new(StringComparer.Ordinal)
+    {
+        // Reading a guild, its preview, channels, members and roles requires nothing; the channel list omits what the bot does not see.
+        ["GET /guilds/{guild_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/preview"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/channels"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/members"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/members/search"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/members-search"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/members/{user_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/roles"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/roles/{role_id}"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RoutePermissions.None,
+        // ADD_REACTIONS and USE_EXTERNAL_EMOJIS, for a first reaction only, are judged by the operation (message.mdx).
+        ["PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ReadMessageHistory
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["DELETE /channels/{channel_id}/messages/{message_id}/reactions"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ManageMessages
+        ),
+        ["PATCH /guilds/{guild_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageGuild),
+        // Reading emojis and stickers requires nothing (the creator is hidden instead); changing and deleting one depend on who created
+        // it, judged by the operation (emoji.mdx, sticker.mdx).
+        ["GET /guilds/{guild_id}/emojis"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/emojis"] = RequiredPermissions.All(global::NetCord.Permissions.CreateGuildExpressions),
+        ["GET /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["DELETE /guilds/{guild_id}/emojis/{emoji_id}"] = RoutePermissions.None,
+        ["GET /guilds/{guild_id}/stickers"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/stickers"] = RequiredPermissions.All(global::NetCord.Permissions.CreateGuildExpressions),
+        ["GET /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["DELETE /guilds/{guild_id}/stickers/{sticker_id}"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        ["POST /channels/{channel_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        ["GET /guilds/{guild_id}/webhooks"] = RequiredPermissions.All(global::NetCord.Permissions.ManageWebhooks),
+        // Group DM only: a private channel has no permission.
+        ["PUT /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}/recipients/{user_id}"] = RoutePermissions.None,
+        // Without READ_MESSAGE_HISTORY the list is empty (message.mdx): a rule of the operation, not a refusal.
+        ["GET /channels/{channel_id}/messages/pins"] = RoutePermissions.None,
+        ["PUT /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
+        ["DELETE /channels/{channel_id}/messages/pins/{message_id}"] = RequiredPermissions.All(global::NetCord.Permissions.PinMessages),
+        // Hypothesis: the docs cite no permission for the typing indicator (ADR 0019).
+        ["POST /channels/{channel_id}/typing"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
+    };
+
+    /// <summary>
+    /// The routes whose permissions, those of their state operation included, come with a later task (ADR 0019, § 8): they declare nothing and
+    /// nothing is judged for them. Each task removes its rows; the one that empties the table removes it and makes the declaration mandatory.
+    /// </summary>
+    private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
+    {
+        ["GET /guilds/{guild_id}/bans"] = "M4-REST-05B",
+        ["GET /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
+        ["PUT /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
+        ["DELETE /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
+        ["POST /guilds/{guild_id}/bulk-ban"] = "M4-REST-05B",
+        ["PATCH /guilds/{guild_id}/members/@me"] = "M4-REST-05B",
+        ["PATCH /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
+        ["PUT /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
+        ["DELETE /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
+        ["PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
+        ["DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
+        ["POST /guilds/{guild_id}/roles"] = "M4-REST-05B",
+        ["PATCH /guilds/{guild_id}/roles"] = "M4-REST-05B",
+        ["PATCH /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
+        ["DELETE /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
+        ["PATCH /channels/{channel_id}"] = "M4-REST-05C",
+        ["DELETE /channels/{channel_id}"] = "M4-REST-05C",
+        ["POST /guilds/{guild_id}/channels"] = "M4-REST-05C",
+        ["PATCH /guilds/{guild_id}/channels"] = "M4-REST-05C",
+        ["GET /channels/{channel_id}/messages"] = "M1-REST-03C",
+        ["POST /channels/{channel_id}/messages"] = "M1-REST-03C",
+        ["POST /channels/{channel_id}/messages/bulk-delete"] = "M1-REST-03C",
+        ["GET /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
+        ["PATCH /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
+        ["DELETE /channels/{channel_id}/messages/{message_id}"] = "M1-REST-03C",
+        ["POST /channels/{channel_id}/messages/{message_id}/crosspost"] = "M1-REST-03C",
+        ["GET /channels/{channel_id}/invites"] = "M4-REST-03C",
+        ["POST /channels/{channel_id}/invites"] = "M4-REST-03C",
+        ["GET /guilds/{guild_id}/invites"] = "M4-REST-03C",
+    };
 
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
 
@@ -91,6 +188,59 @@ public sealed class RouteScopeArchitectureTests
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void Bindings_WithAScope_DeclareTheirPermissionsOrAreListedAsPending()
+    {
+        var problems = new List<string>();
+        foreach (var binding in RestRoutes.Bindings.Where(binding => binding.Scope is not null))
+        {
+            var declared = binding.Scope!.Permissions;
+            var pending = PendingRoutePermissions.TryGetValue(binding.Key, out var task);
+            if (declared is null && !pending)
+            {
+                problems.Add($"{binding.Key}: declare the permissions of its scope (RoutePermissions), RoutePermissions.None included");
+            }
+            else if (declared is not null && pending)
+            {
+                problems.Add($"{binding.Key}: declares its permissions, so remove its pending row ({task})");
+            }
+            else if (declared is { } permissions)
+            {
+                if (!DeclaredRoutePermissions.TryGetValue(binding.Key, out var expected))
+                {
+                    problems.Add($"{binding.Key}: add the documented permissions of this route to the table of this test");
+                }
+                else if (permissions != expected)
+                {
+                    problems.Add($"{binding.Key}: declares {permissions}, the table of this test says {expected}");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void PermissionTables_EveryKey_IsARealBindingWithAScope()
+    {
+        var scoped = RestRoutes.Bindings.Where(binding => binding.Scope is not null).Select(binding => binding.Key).ToHashSet();
+
+        Assert.All(DeclaredRoutePermissions.Keys.Concat(PendingRoutePermissions.Keys), key => Assert.Contains(key, scoped));
+    }
+
+    [Fact]
+    public void RestSources_ScannedForPermissionBits_ReadNone()
+    {
+        // ADR 0019, § 2: the state computes every permission; a handler of Rest/ never reads a bit. A binding names a RoutePermissions constant.
+        var rest = Path.Combine(RestIsolationScanner.FindRepositoryRoot(), "src", "Enx.NetCord.Testing", "Rest");
+        var names = string.Join('|', Enum.GetNames<global::NetCord.Permissions>());
+        var bit = new Regex($@"\bPermissions\.({names})\b|\bAllPermissions\b|PermissionsUnderLock", RegexOptions.CultureInvariant);
+        var files = Directory.GetFiles(rest, "*.cs", SearchOption.AllDirectories);
+
+        Assert.NotEmpty(files);
+        Assert.Empty(files.Where(file => bit.IsMatch(File.ReadAllText(file))).Select(Path.GetFileName));
     }
 
     [Fact]

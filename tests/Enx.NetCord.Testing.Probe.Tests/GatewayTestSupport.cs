@@ -258,17 +258,15 @@ internal sealed class ScriptedGatewayClient(
                             ["shard"] = new JsonArray(shard, spec.Shards),
                         },
                     }.ToJsonString();
+                    // The spacing of the IDENTIFY is a wait on the virtual clock: while it lasts, the clock must be able to move.
+                    VirtualWait.Holder.Value = server.Inbox;
                     var send = connection.SendAsync(
                         Encoding.UTF8.GetBytes(identify),
                         WebSocketMessageType.Text,
                         WebSocketMessageFlags.EndOfMessage,
                         _stop.Token
                     );
-                    if (!send.IsCompleted)
-                    {
-                        // Held by the spacing of the IDENTIFY, a wait on the virtual clock: the clock must be able to move.
-                        server.Inbox.Park();
-                    }
+                    VirtualWait.Holder.Value = null;
 
                     await send;
                 }

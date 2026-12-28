@@ -22,4 +22,12 @@ public sealed class SeededRoleOptions
 
     /// <summary>Gets whether anyone may mention the role.</summary>
     public bool Mentionable { get; init; }
+
+    /// <summary>Gets whether the role is placed above the bot's own role; below it by default.</summary>
+    /// <remarks>
+    /// Without it, a seeded role is below the bot's managed role, which sits at the top of the guild. The role stays above the rank of the
+    /// bot in a guild where the bot has no managed role (see the <c>botPermissions</c> of <c>DiscordSeed.Guild</c>). This only sets the
+    /// position of the role: the fake does not judge the role hierarchy on the routes yet.
+    /// </remarks>
+    public bool AboveBot { get; init; }
 }

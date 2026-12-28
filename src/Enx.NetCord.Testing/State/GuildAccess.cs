@@ -35,13 +35,15 @@ internal enum GuildAccessProfile
 /// <remarks>
 /// Correcting a row of the visibility table means changing the profile a family passes here, not its handlers.
 /// A private channel belongs to no guild: the bot reaches it exactly when it is part of it, which is fixed when the channel is created
-/// (ADR 0014, amendment 14B).
+/// (ADR 0014, amendment 14B). A channel of a guild the bot is in must also be accessible to it (ADR 0019, § 2), which the permission
+/// computation of the state answers.
 /// </remarks>
 internal sealed class GuildAccess(
     Dictionary<ulong, GuildEntity> guilds,
     Dictionary<ulong, ChannelEntity> channels,
     Dictionary<(ulong GuildId, ulong UserId), MemberEntity> members,
-    Func<ulong?> botId
+    Func<ulong?> botId,
+    Func<ChannelEntity, bool> isAccessibleToBot
 )
 {
     /// <summary>Resolves a guild for a caller.</summary>
@@ -81,7 +83,7 @@ internal sealed class GuildAccess(
     /// <param name="channelId">The channel ID given by the caller.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownChannel"/>, or <see cref="StateFailureKind.MissingAccess"/> when it
-    /// belongs to a guild the bot is not a member of, or is a private channel the bot is not part of.
+    /// belongs to a guild the bot is not a member of, is not accessible to it there, or is a private channel the bot is not part of.
     /// </returns>
     internal StateResult<ChannelEntity> ResolveChannel(StateCaller caller, ulong channelId)
     {
@@ -91,7 +93,10 @@ internal sealed class GuildAccess(
             return new StateFailure(StateFailureKind.UnknownChannel, channelId);
         }
 
-        if (caller == StateCaller.Bot && (channel.GuildId is { } guildId ? !BotIsMember(guildId) : channel.BotAbsent))
+        if (
+            caller == StateCaller.Bot
+            && (channel.GuildId is { } guildId ? !BotIsMember(guildId) || !isAccessibleToBot(channel) : channel.BotAbsent)
+        )
         {
             return new StateFailure(StateFailureKind.MissingAccess, channelId);
         }

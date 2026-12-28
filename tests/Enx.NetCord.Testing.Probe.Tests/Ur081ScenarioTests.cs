@@ -47,6 +47,13 @@ public sealed class Ur081ScenarioTests
         Assert.Equal((verdict, alternative), (evaluation.Verdict.ToString(), evaluation.Alternative));
     }
 
+    [Theory]
+    [InlineData("2")]
+    [InlineData("3")]
+    [InlineData("8")]
+    public void Evaluate_NoEmojisUpdate_IsWhatTheFakeDidBeforeItPublishedIt(string step) =>
+        Assert.Equal("no event (the fake before M3-03E)", Evaluate(step).Alternative);
+
     [Fact]
     public void Evaluate_AfterTheRoleIsDeleted_AnEmojiUpdateIsNamed()
     {

@@ -466,7 +466,10 @@ internal sealed class Ur011Messages : IProbeScenario
                 Expect
                     .Status(400)
                     .Code(50024)
-                    .Or("the media channel is created (the fake creates it in any guild)", Expect.Status(201).WithBody("type", Json.Is(16)))
+                    .Or(
+                        ScenarioLabels.FormerFake("the media channel is created", "M4-REST-10"),
+                        Expect.Status(201).WithBody("type", Json.Is(16))
+                    )
             )
             .Observe("errors tree", "errors");
 

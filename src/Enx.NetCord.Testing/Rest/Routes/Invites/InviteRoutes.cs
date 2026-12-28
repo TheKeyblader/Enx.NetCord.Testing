@@ -10,7 +10,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Invites;
 /// guild resolve it, access included (amendments 05C and 05I of ADR 0005, <c>10003</c>/<c>10004</c>/<c>50001</c>); <c>GET
 /// /invites/{code}</c> is public and <c>DELETE /invites/{code}</c> needs the bot to be a member of the guild of the invite. The state
 /// publishes <see cref="InviteCreated"/> and <see cref="InviteDeleted"/>, which the Gateway translates. The permissions
-/// (<c>CREATE_INSTANT_INVITE</c>, <c>MANAGE_CHANNELS</c>, <c>MANAGE_GUILD</c>) are not computed yet (M4-REST-05). The
+/// (<c>CREATE_INSTANT_INVITE</c>, <c>MANAGE_CHANNELS</c>, <c>MANAGE_GUILD</c>) are not required yet (M4-REST-03C). The
 /// <c>/invites/{code}/target-users</c> routes are not served yet.
 /// </remarks>
 internal static class InviteRoutes

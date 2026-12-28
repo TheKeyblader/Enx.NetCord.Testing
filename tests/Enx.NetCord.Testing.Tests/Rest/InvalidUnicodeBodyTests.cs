@@ -159,7 +159,7 @@ public sealed class InvalidUnicodeBodyTests
     public async Task CreateGuildRole_BodyThatIsNotUnicodeText_Returns50109(string latin1)
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0); // @everyone is the only role
         using var rest = discord.CreateRestClient();
 
         var exception = await SendRefusedAsync(rest, HttpMethod.Post, Content(Bytes(latin1)), $"/guilds/{guild.Id}/roles");

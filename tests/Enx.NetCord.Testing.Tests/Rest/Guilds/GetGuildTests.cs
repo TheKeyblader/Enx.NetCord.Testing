@@ -31,7 +31,7 @@ public sealed class GetGuildTests
         Assert.Equal(guild.OwnerId, read.OwnerId);
         Assert.NotEqual(discord.ApplicationId, read.OwnerId); // the default owner is a synthetic member, not the bot
         Assert.Equal((300, VerificationLevel.None, "en-US"), (read.AfkTimeout, read.VerificationLevel, read.PreferredLocale));
-        Assert.Equal([guild.Id, moderators], read.Roles.Keys.Order());
+        Assert.Equal([guild.Id, guild.BotRoleId!.Value, moderators], read.Roles.Keys.Order()); // the bot's managed role included
         Assert.Equal("@everyone", read.EveryoneRole!.Name);
         Assert.Null(read.ApproximateUserCount); // not requested
         var attempt = Assert.Single(discord.Recorded.Requests);
@@ -247,7 +247,7 @@ public sealed class GetGuildTests
         Assert.Equal(JsonValueKind.Array, body.GetProperty("features").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("incidents_data").ValueKind);
         Assert.Equal(Raw(guild.Id), body.GetProperty("roles")[0].GetProperty("id").GetString());
-        Assert.Equal("1071698660929", body.GetProperty("roles")[0].GetProperty("permissions").GetString());
+        Assert.Equal("1126971605503553", body.GetProperty("roles")[0].GetProperty("permissions").GetString());
         Assert.False(body.TryGetProperty("approximate_member_count", out _));
         Assert.Equal("us-east", body.GetProperty("region").GetString()); // observed on a real guild (UR-016)
     }

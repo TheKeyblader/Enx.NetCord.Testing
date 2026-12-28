@@ -6,9 +6,6 @@ namespace Enx.NetCord.Testing.State;
 // CreateUserAndMember (FakeDiscordState.cs); the bot's own membership is part of the seed (ADR 0004, amendment 04B).
 internal sealed partial class FakeDiscordState
 {
-    /// <summary>The <c>ADMINISTRATOR</c> permission bit.</summary>
-    private const ulong AdministratorPermission = 1UL << 3;
-
     /// <summary>The furthest a member timeout may end from now, in days (documented by <c>PATCH /guilds/{guild_id}/members/{user_id}</c>).</summary>
     internal const int MaxMemberTimeoutDays = 28;
 
@@ -230,6 +227,20 @@ internal sealed partial class FakeDiscordState
                         roleIds.Add(roleId);
                     }
                 }
+
+                if (guild.BotRoleId is { } botRoleId)
+                {
+                    // The seed never takes the managed role from the bot; the route refuses a list that does (ADR 0019, § 4).
+                    if (caller == StateCaller.Fixture && member.UserId == _botId && !roleIds.Contains(botRoleId))
+                    {
+                        roleIds.Add(botRoleId);
+                    }
+
+                    if (roleIds.Contains(botRoleId) != member.RoleIds.Contains(botRoleId))
+                    {
+                        return ManagedRoleFailure(botRoleId);
+                    }
+                }
             }
 
             var now = ReadClock();
@@ -409,6 +420,12 @@ internal sealed partial class FakeDiscordState
                 return resolved.Failure;
             }
 
+            // A managed role is neither given nor taken away by the bot, whether or not the request would change anything.
+            if (caller == StateCaller.Bot && role.Id == _guilds[guildId].BotRoleId)
+            {
+                return ManagedRoleFailure(role.Id);
+            }
+
             var has = member.RoleIds.Contains(role.Id);
             if (has == give)
             {
@@ -434,7 +451,7 @@ internal sealed partial class FakeDiscordState
     /// be removed by any caller (<see cref="StateFailureKind.MissingPermissions"/>, the invariant of amendment 04D). The bot cannot be
     /// removed by the <see cref="StateCaller.Bot"/> caller either (same failure): it leaves a guild by <c>DELETE /users/@me/guilds/{guild_id}</c>.
     /// With <see cref="StateCaller.Fixture"/> the bot's membership goes like any other (amendment 04F). The role hierarchy that would also
-    /// protect other members is M4-REST-05.
+    /// protect other members is M4-REST-05B.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -467,6 +484,7 @@ internal sealed partial class FakeDiscordState
             if (userId == _botId)
             {
                 guild.ApplicationAuthorized = false; // the installation ends with the bot's membership (amendment 04L, § 1)
+                RemoveBotRoleUnderLock(guild);
             }
 
             Publish(new MemberRemoved(NextChangeNumber(), snapshot, user));
@@ -508,7 +526,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// The one provisional protection rule of the ban and the bulk-ban (ADR 0004, amendment 04D § 3): the bot itself and the guild owner
-    /// cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it. The kick and the timeout no longer use
+    /// cannot be acted on. It stands in for the role hierarchy until M4-REST-05B, which replaces it. The kick and the timeout no longer use
     /// it: they separate the refusal of the owner, for every caller, from the refusal of the bot, for the bot caller only (amendments 04F
     /// and 04K).
     /// </summary>
@@ -518,15 +536,10 @@ internal sealed partial class FakeDiscordState
     private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member) =>
         member.UserId == guild.OwnerId || HasAdministratorUnderLock(guild, member.RoleIds);
 
-    /// <summary>Whether <c>@everyone</c> or one of the given roles of the guild has the <c>ADMINISTRATOR</c> permission. Call only under the lock.</summary>
-    private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds) =>
-        roleIds
-            .Append(guild.Id)
-            .Any(roleId => _roles.TryGetValue(roleId, out var role) && (role.Permissions & AdministratorPermission) != 0);
-
     /// <summary>
     /// The one check of what a new membership starts with, shared by <see cref="CreateUserAndMember"/> and <see cref="AddMember"/>, before
-    /// any allocation or write: the first role that is not of the guild (<see cref="StateFailureKind.UnknownRole"/>), then, with a timeout,
+    /// any allocation or write: the first role that is not of the guild (<see cref="StateFailureKind.UnknownRole"/>), then the bot's managed
+    /// role (<see cref="StateFailureKind.ManagedRole"/>: nobody else gets it), then, with a timeout,
     /// an administrator (<see cref="StateFailureKind.MissingPermissions"/>). The result is the fixture to store: roles without duplicates
     /// nor <c>@everyone</c>, an empty nickname as none, and <c>joined_at</c> as the same instant in UTC. Call only under the lock.
     /// </summary>
@@ -544,6 +557,11 @@ internal sealed partial class FakeDiscordState
             {
                 roleIds.Add(roleId);
             }
+        }
+
+        if (guild.BotRoleId is { } botRoleId && roleIds.Contains(botRoleId))
+        {
+            return ManagedRoleFailure(botRoleId);
         }
 
         // The owner is a member from the creation of the guild on, so only the administrator permission can refuse a timeout here.

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -67,6 +68,24 @@ public sealed class Ur077ScenarioTests
         );
 
         Assert.All(changes, s => Assert.True(s.Dispatches is not null, s.Number));
+    }
+
+    // Since M3-03E the fake writes a null name for a deleted emoji in _ADD and _REMOVE, and keeps it in _REMOVE_EMOJI.
+    [Theory]
+    [InlineData("4.c", "MESSAGE_REACTION_ADD", "null", "Match", null)]
+    [InlineData("4.c", "MESSAGE_REACTION_ADD", "\"10\"", "Mismatch", "the name is kept (the fake before M3-03E)")]
+    [InlineData("4.e", "MESSAGE_REACTION_REMOVE", "null", "Match", null)]
+    [InlineData("4.f", "MESSAGE_REACTION_REMOVE_EMOJI", "\"10\"", "Match", null)]
+    [InlineData("4.f", "MESSAGE_REACTION_REMOVE_EMOJI", "null", "Mismatch", "name null")]
+    public void Evaluate_Ur077_TheNameOfADeletedEmoji(string step, string type, string name, string verdict, string? alternative)
+    {
+        var expectation = Step(step).Dispatches!.Expectation;
+        var data = $$"""{"channel_id":"10","message_id":"10","emoji":{"id":"10","name":{{name}}} }""";
+        var frame = new CapturedFrame(0, 0, GatewayFrame.Parse(Wire.Dispatch(type, 1, data)), 1, Dropped: false);
+
+        var evaluation = DispatchEvaluator.Evaluate(expectation, [frame], DispatchEvaluator.ScopeIds(expectation, _ => "10"), _ => "10");
+
+        Assert.Equal((verdict, alternative), (evaluation.Verdict.ToString(), evaluation.Alternative));
     }
 
     [Fact]

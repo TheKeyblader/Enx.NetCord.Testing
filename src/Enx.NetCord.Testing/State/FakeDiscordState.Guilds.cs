@@ -69,12 +69,14 @@ internal sealed partial class FakeDiscordState
     /// Applies a partial update to a guild (<c>PATCH /guilds/{guild_id}</c>). Every refusal comes before the first write: a channel
     /// setting must name a channel of this guild of the right type (AFK: voice; system, rules, public updates and safety alerts: text
     /// or announcement), checked in the order of the spec's schema. A <see cref="GuildUpdated"/> is published only when a value
-    /// actually changes. Profile <see cref="GuildAccessProfile.Hidden"/>, like the read.
+    /// actually changes. Profile <see cref="GuildAccessProfile.Hidden"/>, like the read. The bot needs
+    /// <see cref="RoutePermissions.ModifyGuild"/>, judged after its access and before the channel settings.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The update.</param>
     /// <returns>
-    /// The guild after the update, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.InvalidGuildChannelReference"/>.
+    /// The guild after the update, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingPermissions"/> or
+    /// <see cref="StateFailureKind.InvalidGuildChannelReference"/>.
     /// </returns>
     internal StateResult<GuildDetails> UpdateGuild(StateCaller caller, UpdateGuildInput input)
     {
@@ -86,6 +88,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ModifyGuild) is { } missing)
+            {
+                return missing;
             }
 
             var current = guild.Settings;

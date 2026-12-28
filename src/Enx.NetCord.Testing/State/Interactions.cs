@@ -169,7 +169,7 @@ internal sealed record ResolvedMember(MemberSnapshot Member, ulong Permissions);
 /// <param name="Permissions">The invoking user's permission bits.</param>
 /// <param name="AppPermissions">
 /// The bot user's permission bits, whatever the installations of the interaction (<c>resources/channel.mdx</c>; channel overwrites wait for
-/// M4-REST-05), or <see langword="null"/> when it is not a member of the guild (<c>change-log.mdx</c>, 2026-07-16) and for a private channel.
+/// M4-REST-05C), or <see langword="null"/> when it is not a member of the guild (<c>change-log.mdx</c>, 2026-07-16) and for a private channel.
 /// </param>
 internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong? AppPermissions);
 
@@ -228,6 +228,12 @@ internal sealed record InteractionSnapshot(
     /// command allows, or those of its message or opener that still hold. Fixed at creation, whatever the bot does afterwards.
     /// </summary>
     internal required InteractionOwners Owners { get; init; }
+
+    /// <summary>
+    /// Gets whether every message created in response is ephemeral, whatever its flags say (M2-13E): the application is not installed in the
+    /// guild and the invoking user may not post publicly with it. Fixed at creation, as <c>app_permissions</c> is.
+    /// </summary>
+    internal bool ForcesEphemeral { get; init; }
 
     /// <summary>
     /// Gets the message holding the component of a component interaction, or of the component that opened a submitted modal (callbacks 6 and 7

@@ -7,7 +7,8 @@ namespace Enx.NetCord.Testing.State;
 
 // The incoming webhooks of M4-REST-02. A webhook belongs to one channel of a guild and lives and dies with it. The routes that carry the bot
 // token take a StateCaller; the ones that carry the webhook token take none, like the token routes of an interaction: the token gives the scope,
-// so neither GuildAccess nor the bot's membership is checked. MANAGE_WEBHOOKS is not computed yet (M4-REST-05).
+// so neither GuildAccess nor the bot's membership is checked, nor any permission. The routes of the bot take MANAGE_WEBHOOKS (ADR 0019),
+// except the read of one webhook, which its owner is excused from (webhook.mdx, "Get Webhook").
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The most webhooks a channel holds (<c>opcodes-and-status-codes.mdx</c>, <c>30007</c>).</summary>
@@ -38,8 +39,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Lists the webhooks of a channel in creation order. Refusals, in order: the channel (<see cref="StateFailureKind.UnknownChannel"/>,
-    /// <see cref="StateFailureKind.MissingAccess"/>), a private channel (<see cref="StateFailureKind.CannotExecuteInDm"/>) and a category
-    /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>).
+    /// <see cref="StateFailureKind.MissingAccess"/>), <see cref="RoutePermissions.ManageWebhooks"/>
+    /// (<see cref="StateFailureKind.MissingPermissions"/>), a private channel (<see cref="StateFailureKind.CannotExecuteInDm"/>) and a
+    /// category (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>).
     /// </summary>
     internal StateResult<ImmutableArray<WebhookDetails>> ListChannelWebhooks(StateCaller caller, ulong channelId)
     {
@@ -59,7 +61,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Lists the webhooks of every channel of a guild, in creation order.</summary>
+    /// <summary>
+    /// Lists the webhooks of every channel of a guild, in creation order; the bot needs <see cref="RoutePermissions.ManageWebhooks"/> in
+    /// the guild.
+    /// </summary>
     internal StateResult<ImmutableArray<WebhookDetails>> ListGuildWebhooks(StateCaller caller, ulong guildId)
     {
         lock (_gate)
@@ -68,6 +73,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
+            }
+
+            if (CheckPermissionsUnderLock(caller, guild, channel: null, RoutePermissions.ManageWebhooks) is { } missing)
+            {
+                return missing;
             }
 
             return _webhooks
@@ -79,7 +89,7 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Creates an incoming webhook owned by the application. Refusals, in order: the channel and its type as
+    /// Creates an incoming webhook owned by the application. Refusals, in order: the channel, the permission and the type as
     /// <see cref="ListChannelWebhooks"/>, then the 15 webhooks of the channel (<see cref="StateFailureKind.MaxWebhooks"/>). Its token derives
     /// from its ID, so a deterministic generator gives a deterministic token. Publishes <see cref="WebhooksUpdated"/>.
     /// </summary>
@@ -126,9 +136,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Changes a webhook of the bot. Refusals, in order: as <see cref="GetWebhook"/>, then the channel to move it to: unknown or of another
-    /// guild (<see cref="StateFailureKind.UnknownChannel"/>), its type and its 15 webhooks. Publishes <see cref="WebhooksUpdated"/>, for the
-    /// channel left first when the webhook moves.
+    /// Changes a webhook of the bot. Refusals, in order: as <see cref="GetWebhook"/>, <see cref="RoutePermissions.ManageWebhooks"/> in the
+    /// channel of the webhook (<see cref="StateFailureKind.MissingPermissions"/>), then the channel to move it to: unknown, its access,
+    /// the same permission there, its type, of another guild (<see cref="StateFailureKind.UnknownChannel"/>) and its 15 webhooks.
+    /// Publishes <see cref="WebhooksUpdated"/>, for the channel left first when the webhook moves.
     /// </summary>
     internal StateResult<WebhookDetails> ModifyWebhook(StateCaller caller, ulong webhookId, ModifyWebhookInput input)
     {
@@ -136,7 +147,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var found = ResolveWebhookUnderLock(caller, webhookId);
+            var found = ResolveManagedWebhookUnderLock(caller, webhookId);
             if (!found.TryGetValue(out var webhook))
             {
                 return found.Failure;
@@ -165,12 +176,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Deletes a webhook of the bot; the messages it sent stay. Refusals as <see cref="GetWebhook"/>.</summary>
+    /// <summary>
+    /// Deletes a webhook of the bot; the messages it sent stay. Refusals as <see cref="GetWebhook"/>, then
+    /// <see cref="RoutePermissions.ManageWebhooks"/> in the channel of the webhook.
+    /// </summary>
     internal StateResult<WebhookDetails> DeleteWebhook(StateCaller caller, ulong webhookId)
     {
         lock (_gate)
         {
-            var found = ResolveWebhookUnderLock(caller, webhookId);
+            var found = ResolveManagedWebhookUnderLock(caller, webhookId);
             return found.TryGetValue(out var webhook) ? RemoveWebhookUnderLock(webhook) : found.Failure;
         }
     }
@@ -399,13 +413,19 @@ internal sealed partial class FakeDiscordState
 
     // ----- Helpers (call only under the lock) ----------------------------------------------------
 
-    // A channel that takes webhooks: a text, announcement, voice, stage, forum or media channel of a guild.
+    // A channel that takes webhooks: a text, announcement, voice, stage, forum or media channel of a guild. The bot needs
+    // MANAGE_WEBHOOKS there, judged after the access and before the type; a private channel has no permission.
     private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
     {
         var access = _access.ResolveChannel(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;
+        }
+
+        if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageWebhooks) is { } missing)
+        {
+            return missing;
         }
 
         return ChannelTraits.Of(channel.Kind).Family switch
@@ -425,6 +445,21 @@ internal sealed partial class FakeDiscordState
 
         var access = _access.ResolveGuild(caller, webhook.GuildId, GuildAccessProfile.Denied);
         return access.IsSuccess ? webhook : access.Failure;
+    }
+
+    // A webhook the caller may change or delete: these routes have no scope, so the permission is judged here alone, in the channel of the
+    // webhook, after its existence and the access to its guild.
+    private StateResult<WebhookEntity> ResolveManagedWebhookUnderLock(StateCaller caller, ulong webhookId)
+    {
+        var found = ResolveWebhookUnderLock(caller, webhookId);
+        if (!found.TryGetValue(out var webhook))
+        {
+            return found.Failure;
+        }
+
+        return CheckChannelPermissionsUnderLock(caller, _channels[webhook.ChannelId], RoutePermissions.ManageWebhooks) is { } missing
+            ? missing
+            : webhook;
     }
 
     private StateResult<WebhookEntity> ResolveWebhookTokenUnderLock(ulong webhookId, string token)

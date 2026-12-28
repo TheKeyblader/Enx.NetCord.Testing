@@ -12,7 +12,7 @@ internal sealed partial class FakeDiscordState
     /// Joins, moves in or leaves a voice or stage channel, or changes the self mute and deafen flags there. Every refusal comes before the first
     /// write: the guild and the member, then the channel (<see cref="StateFailureKind.UnknownChannel"/> when it is not of the guild,
     /// <see cref="StateFailureKind.CannotExecuteOnChannelType"/> when it is neither voice nor stage). A <see cref="VoiceStateUpdated"/> is
-    /// published only when something changes, the session included. The <c>CONNECT</c> permission and the user limit are not checked (M4-REST-05).
+    /// published only when something changes, the session included. The <c>CONNECT</c> permission (M4-REST-05E) and the user limit are not checked.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The request.</param>

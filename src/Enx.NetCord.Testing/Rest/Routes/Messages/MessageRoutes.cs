@@ -8,7 +8,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 /// <remarks>
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): an
 /// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>, an unknown message <c>10008</c> (after the
-/// channel). The permissions (<c>SEND_MESSAGES</c>, <c>READ_MESSAGE_HISTORY</c>, <c>MANAGE_MESSAGES</c>…) are not computed yet (M4-REST-05).
+/// channel). The permissions (<c>SEND_MESSAGES</c>, <c>READ_MESSAGE_HISTORY</c>, <c>MANAGE_MESSAGES</c>…) are not required yet (M1-REST-03C).
 /// The state operations publish the <see cref="StateChange"/> facts; the Gateway translation is M3.
 /// </remarks>
 internal static class MessageRoutes

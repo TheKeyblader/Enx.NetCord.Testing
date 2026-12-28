@@ -20,11 +20,21 @@ public sealed class DiscordSeed
 
     /// <summary>Creates a guild, its everyone role, its owner and, by default, the bot's membership; returns the guild handle.</summary>
     /// <remarks>
+    /// <para>
     /// Every guild has an owner who is one of its members. Without <paramref name="ownerId"/> the owner is a new ordinary user
     /// named <c>owner</c>, created for this guild in the same commit: it allocates one ID, after the guild's. The owner and the bot
-    /// join as ordinary members (no roles, joined at the fake's clock), and neither membership allocates an ID. Everything is
-    /// committed with the guild, so no reader or Gateway subscriber ever sees the guild without its owner or its bot. The seed
-    /// itself is not subject to access control: children of a guild without the bot are created freely.
+    /// join at the fake's clock, and neither membership allocates an ID. Everything is committed with the guild, so no reader or
+    /// Gateway subscriber ever sees the guild without its owner or its bot. The seed itself is not subject to access control:
+    /// children of a guild without the bot are created freely.
+    /// </para>
+    /// <para>
+    /// With the bot, the guild also gets the managed role Discord creates when a bot is invited with permissions, which only the bot
+    /// has (<see cref="SeededGuild.BotRoleId"/>): it is named after the bot, grants <paramref name="botPermissions"/> and sits at
+    /// the top of the guild, above the roles seeded afterwards unless <see cref="SeededRoleOptions.AboveBot"/> says otherwise. Its ID
+    /// is allocated after the owner's, and it takes one of the 250 roles of the guild. Neither the bot nor the seed deletes it, gives
+    /// it to another member or takes it from the bot, and it leaves with the bot. A bot added later by
+    /// <see cref="SeededGuild.Member(ulong, SeededMemberOptions?)"/> has no managed role.
+    /// </para>
     /// </remarks>
     /// <param name="name">The guild name.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
@@ -42,6 +52,11 @@ public sealed class DiscordSeed
     /// The features of the guild, as Discord writes them (<see cref="GuildFeatures"/>), or <see langword="null"/> for none. The
     /// sequence is read once; a name given twice counts once.
     /// </param>
+    /// <param name="botPermissions">
+    /// What the bot's own managed role grants; <see cref="Permissions.Administrator"/> by default. Zero describes a bot invited
+    /// without permissions: no role is created and the bot only has what <c>@everyone</c> grants. Ignored when
+    /// <paramref name="withBot"/> is <see langword="false"/>.
+    /// </param>
     /// <returns>A handle on the guild.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
@@ -58,7 +73,8 @@ public sealed class DiscordSeed
         ulong? id = null,
         bool withBot = true,
         ulong? ownerId = null,
-        IEnumerable<string>? features = null
+        IEnumerable<string>? features = null,
+        Permissions botPermissions = Permissions.Administrator
     )
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -73,9 +89,16 @@ public sealed class DiscordSeed
             );
         }
 
-        var input = new CreateGuildInput(name, id, ownerId, WithBot: withBot, Features: guildFeatures);
+        var input = new CreateGuildInput(
+            name,
+            id,
+            ownerId,
+            WithBot: withBot,
+            Features: guildFeatures,
+            BotPermissions: (ulong)botPermissions
+        );
         var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(input));
-        return new SeededGuild(_fake, creation.Guild.Id, creation.Guild.OwnerId);
+        return new SeededGuild(_fake, creation.Guild.Id, creation.Guild.OwnerId, creation.BotRole?.Id);
     }
 
     /// <summary>Creates a user and returns the user ID.</summary>

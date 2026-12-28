@@ -70,12 +70,12 @@ public sealed class DiscordSeedTests
     }
 
     [Fact]
-    public async Task Guild_Default_TheBotIsAnOrdinaryMemberFromTheSameCommit()
+    public async Task Guild_BotWithoutPermissions_TheBotIsAnOrdinaryMemberFromTheSameCommit()
     {
         await using var discord = FakeDiscord.Create();
         using var subscription = discord.State.SubscribeGateway();
 
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
 
         var created = Assert.IsType<GuildCreated>(StateTestSupport.Drain(subscription)[1]);
         var membership = discord.State.FindMember(guild.Id, discord.ApplicationId)!;
@@ -95,7 +95,7 @@ public sealed class DiscordSeedTests
         await using var discord = FakeDiscord.Create();
         using var subscription = discord.State.SubscribeGateway();
 
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
 
         var changes = StateTestSupport.Drain(subscription);
         Assert.Equal(2, changes.Count); // UserCreated then GuildCreated: no MemberAdded
@@ -121,7 +121,7 @@ public sealed class DiscordSeedTests
         var alice = discord.Seed.User("alice");
         using var subscription = discord.State.SubscribeGateway();
 
-        var guild = discord.Seed.Guild("Alice's", ownerId: alice);
+        var guild = discord.Seed.Guild("Alice's", ownerId: alice, botPermissions: 0);
         var next = discord.Seed.User("bob");
 
         Assert.Equal(alice, guild.OwnerId);
@@ -217,7 +217,7 @@ public sealed class DiscordSeedTests
         await using var with = FakeDiscord.Create();
         await using var without = FakeDiscord.Create();
 
-        var a = with.Seed.Guild("g");
+        var a = with.Seed.Guild("g", botPermissions: 0);
         var b = without.Seed.Guild("g", withBot: false);
 
         Assert.Equal(b.Id, a.Id);

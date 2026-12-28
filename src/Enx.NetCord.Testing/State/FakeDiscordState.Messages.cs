@@ -922,14 +922,18 @@ internal sealed partial class FakeDiscordState
     private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>
         TryGetMessage(StateCaller.Fixture, channelId, messageId, out channel, out message, out _);
 
-    /// <summary>Channel access first, then the existence of the message (ADR 0004, amendment 04B: access before <c>10008</c>).</summary>
+    /// <summary>
+    /// Channel access first, then the permission of the route when it has one (ADR 0019, § 2), then the existence of the message
+    /// (ADR 0004, amendment 04B: access before <c>10008</c>).
+    /// </summary>
     private bool TryGetMessage(
         StateCaller caller,
         ulong channelId,
         ulong messageId,
         out ChannelEntity channel,
         out MessageEntity message,
-        out StateFailure failure
+        out StateFailure failure,
+        RequiredPermissions required = default
     )
     {
         message = null!;
@@ -937,6 +941,12 @@ internal sealed partial class FakeDiscordState
         if (!access.TryGetValue(out channel!))
         {
             failure = access.Failure;
+            return false;
+        }
+
+        if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } refusal)
+        {
+            failure = refusal;
             return false;
         }
 

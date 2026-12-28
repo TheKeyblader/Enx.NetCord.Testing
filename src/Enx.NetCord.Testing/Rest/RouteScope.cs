@@ -31,12 +31,19 @@ internal enum RouteScopeOrder
 /// </summary>
 internal sealed record RouteScope
 {
-    private RouteScope(RouteScopeKind kind, string parameter, GuildAccessProfile profile, RouteScopeOrder order)
+    private RouteScope(
+        RouteScopeKind kind,
+        string parameter,
+        GuildAccessProfile profile,
+        RouteScopeOrder order,
+        RequiredPermissions? permissions
+    )
     {
         Kind = kind;
         Parameter = parameter;
         Profile = profile;
         Order = order;
+        Permissions = permissions;
     }
 
     /// <summary>Gets what the scope addresses.</summary>
@@ -52,15 +59,23 @@ internal sealed record RouteScope
     public RouteScopeOrder Order { get; }
 
     /// <summary>
-    /// A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot is <c>50001</c>. It is always resolved before the
-    /// validation, which needs the request schema of the channel (ADR 0005, amendment 05I, § 6).
+    /// Gets what the route requires of the bot, judged with the scope, just after the access (ADR 0019, § 2): a constant of
+    /// <see cref="RoutePermissions"/>. <see cref="RoutePermissions.None"/> says the route requires nothing there;
+    /// <see langword="null"/> that its permissions are not delivered yet, which the architecture guard lists with the task expected.
+    /// </summary>
+    public RequiredPermissions? Permissions { get; }
+
+    /// <summary>
+    /// A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot, or that the bot cannot access, is <c>50001</c>. It is
+    /// always resolved before the validation, which needs the request schema of the channel (ADR 0005, amendment 05I, § 6).
     /// </summary>
     /// <param name="parameter">The name of the path parameter.</param>
+    /// <param name="permissions">What the route requires in the channel (<see cref="Permissions"/>).</param>
     /// <returns>The scope.</returns>
-    public static RouteScope Channel(string parameter = "channel_id")
+    public static RouteScope Channel(string parameter = "channel_id", RequiredPermissions? permissions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
-        return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation);
+        return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation, permissions);
     }
 
     /// <summary>A guild scope with the profile of the operation (ADR 0004, amendment 04B, § 2).</summary>
@@ -70,15 +85,17 @@ internal sealed record RouteScope
     /// <see cref="RouteScopeOrder.AfterValidation"/> (ADR 0005, amendment 05I, § 4).
     /// </param>
     /// <param name="parameter">The name of the path parameter.</param>
+    /// <param name="permissions">What the route requires in the guild (<see cref="Permissions"/>).</param>
     /// <returns>The scope.</returns>
     public static RouteScope Guild(
         GuildAccessProfile profile,
         RouteScopeOrder order = RouteScopeOrder.BeforeValidation,
-        string parameter = "guild_id"
+        string parameter = "guild_id",
+        RequiredPermissions? permissions = null
     )
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
-        return new(RouteScopeKind.Guild, parameter, profile, order);
+        return new(RouteScopeKind.Guild, parameter, profile, order, permissions);
     }
 }
 

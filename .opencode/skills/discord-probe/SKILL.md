@@ -422,8 +422,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `Json(…)` comme `payload_json`.
 - **Formulaire à champs nommés** : `.Form("file", ProbeFile.Binary(nom, type, octets), ("name", "probe_urNNN_<run>"),
   …)`, sur `POST /guilds/{g}/stickers` seulement (erreur de plan ailleurs : aucune route de message n'en prend,
-  la garde des mentions lit du JSON). Fichiers engendrés par `GeneratedImages` (PNG, APNG, GIF, Lottie, PNG
-  incompressible), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
+  la garde des mentions lit du JSON). Fichiers engendrés par `GeneratedImages` (PNG, APNG, GIF, Lottie, JPEG,
+  PNG incompressible, en 16 bits pour passer 512 Kio à 320×320), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
   créer dans un quota de places, un `GET` avec `Json.CountAtMost(n)` + `CaptureIfMatched`, et `.Needs(…)` sur
   les créations.
 - **Octets et texte non Unicode** (UR-162) : `.RawBytes(octets, asPayloadJson)` sur
@@ -538,11 +538,13 @@ scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne 
 qui dément le point devient de même l'attendu principal, et ce que le point supposait une
 alternative `ScenarioLabels.FormerHypothesis(libellé, date du run)`. Quand l'attendu est une observation ou la cible d'une
 correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
-(`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
-[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Une observation que le
+(`… (current fake, before PAR-REST-07B)`) : tableau et lecture dans
+[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». **La tâche livrée, le
+libellé passe à `FormerFake`** : le vérifier dans le code du fake, pas dans la roadmap. Une observation que le
 fake ne suit pas est donc **toujours** l'attendu principal, même sans tâche de correction : l'alternative dit
-alors en clair ce que fait le fake (salon media, UR-004 24.g et UR-011 9.d : 400 `50024`, alternative
-`the media channel is created (the fake creates it in any guild)`). Quand le **point** et le
+alors en clair ce que fait le fake (UR-009 6.a : 500 code 0 observé, alternative
+`BASE_TYPE_REQUIRED, the fake choice`). Une étape **jamais observée** attend au contraire ce que fait le fake
+(UR-019 19.b : 403 `50001`, alternative `the guild is hidden`). Quand le **point** et le
 **fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
 signale la contradiction à l'orchestrateur. Quand le fake ne fait pas encore ce que le point

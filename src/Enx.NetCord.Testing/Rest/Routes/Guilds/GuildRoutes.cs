@@ -8,23 +8,31 @@ namespace Enx.NetCord.Testing.Rest.Routes.Guilds;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): the
 /// guild itself (<c>GET</c>, <c>PATCH</c>, <c>preview</c>) is <c>10004</c> when the bot is not a member, its channels are <c>50001</c>.
 /// The guild itself answers its access before anything about the body; its sub-resources judge the body first (ADR 0005, amendment 05I).
-/// The <c>MANAGE_GUILD</c>/<c>MANAGE_CHANNELS</c> permissions are not computed yet (M4-REST-05).
+/// The channel list omits the channels the bot does not see (ADR 0019, § 2). <c>PATCH</c> of the guild takes <c>MANAGE_GUILD</c>;
+/// <c>MANAGE_CHANNELS</c> is not required yet (M4-REST-05C).
 /// </remarks>
 internal static class GuildRoutes
 {
-    private static RouteScope Itself => RouteScope.Guild(GuildAccessProfile.Hidden);
+    private static RouteScope Itself => RouteScope.Guild(GuildAccessProfile.Hidden, permissions: RoutePermissions.ModifyGuild);
 
-    private static RouteScope Preview => RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation);
+    // Reading the guild, its preview and its channels requires no permission (the list omits what the bot does not see).
+    private static RouteScope Read => RouteScope.Guild(GuildAccessProfile.Hidden, permissions: RoutePermissions.None);
+
+    private static RouteScope Preview =>
+        RouteScope.Guild(GuildAccessProfile.Hidden, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
+
+    private static RouteScope ChannelList =>
+        RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None);
 
     private static RouteScope Channels => RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation);
 
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /guilds/{guild_id}", GetGuild, scope: Itself, queryReader: GuildValidators.ReadGetGuildQuery),
+        RouteBinding.Of("GET /guilds/{guild_id}", GetGuild, scope: Read, queryReader: GuildValidators.ReadGetGuildQuery),
         RouteBinding.Of("PATCH /guilds/{guild_id}", ModifyGuild, GuildValidators.ValidateGuildPatch, scope: Itself),
         RouteBinding.Of("GET /guilds/{guild_id}/preview", GetGuildPreview, scope: Preview),
-        RouteBinding.Of("GET /guilds/{guild_id}/channels", ListGuildChannels, scope: Channels),
+        RouteBinding.Of("GET /guilds/{guild_id}/channels", ListGuildChannels, scope: ChannelList),
         RouteBinding.Of(
             "POST /guilds/{guild_id}/channels",
             CreateGuildChannel,

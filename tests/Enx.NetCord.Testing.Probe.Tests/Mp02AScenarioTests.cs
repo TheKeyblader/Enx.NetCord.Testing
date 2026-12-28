@@ -187,10 +187,10 @@ public sealed partial class Mp02AScenarioTests
     // --- UR-001 -------------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("2.b", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
-    [InlineData("2.c", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
-    [InlineData("2.f", 403, 50001, "access refused like the other sub-resources (current fake, before PAR-ERR-02A)")]
-    [InlineData("4.b", 404, 10004, "the unknown guild is 404 (current fake, before PAR-ERR-02A)")]
+    [InlineData("2.b", 403, 50001, "access refused like the other sub-resources (the fake before PAR-ERR-02A)")]
+    [InlineData("2.c", 403, 50001, "access refused like the other sub-resources (the fake before PAR-ERR-02A)")]
+    [InlineData("2.f", 403, 50001, "access refused like the other sub-resources (the fake before PAR-ERR-02A)")]
+    [InlineData("4.b", 404, 10004, "the unknown guild is 404 (the fake before PAR-ERR-02A)")]
     [InlineData("9.c", 403, 50001, "the access is judged before the form")]
     [InlineData("2.g", 404, 10004, "the guild is hidden")]
     [InlineData("2.h", 404, 10004, "the guild is hidden")]
@@ -207,14 +207,14 @@ public sealed partial class Mp02AScenarioTests
     [Theory]
     [InlineData("9.a")]
     [InlineData("9.b")]
-    public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheCurrentFake_AndTheAccessFirstIsTheExpectation(string step)
+    public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheFormerFake_AndTheAccessFirstIsTheExpectation(string step)
     {
         var (harness, _) = await RunAsync("UR-001", replica =>
             replica.Overrides[step] = Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")
         );
 
         Assert.Equal("mismatch", harness.Verdicts()[step]);
-        Assert.Equal("structure checked first (current fake, before PAR-ERR-03D)", harness.AlternativeOf(step));
+        Assert.Equal("structure checked first (the fake before PAR-ERR-03D)", harness.AlternativeOf(step));
     }
 
     [Fact]
@@ -255,7 +255,7 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Fact]
-    public async Task Ur001_Case7_TheBodyErrorsGatheredWithThePath_IsTheCurrentFake()
+    public async Task Ur001_Case7_TheBodyErrorsGatheredWithThePath_IsTheFormerFake()
     {
         var (harness, _) = await RunAsync("UR-001", replica =>
             replica.Overrides["10.7"] = Replies.Json(
@@ -266,7 +266,7 @@ public sealed partial class Mp02AScenarioTests
 
         Assert.Equal("mismatch", harness.Verdicts()["10.7"]);
         Assert.Equal(
-            "the errors of the body are gathered with those of the path (current fake, before PAR-ERR-03D)",
+            "the errors of the body are gathered with those of the path (the fake before PAR-ERR-03D)",
             harness.AlternativeOf("10.7")
         );
     }
@@ -323,7 +323,7 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Theory]
-    [InlineData(400, 50007, "refused like another bot, the form observed in 2.c")]
+    [InlineData(403, 50007, "refused as a permission (the fake before PAR-REST-01A)")]
     [InlineData(400, 50033, "an invalid recipient, like 2.a")]
     public async Task Ur003_TheOtherRefusalsOfTheDmOfTheBot_AreNamed(int status, int code, string label)
     {
@@ -403,16 +403,21 @@ public sealed partial class Mp02AScenarioTests
         );
 
         Assert.Equal("mismatch", harness.Verdicts()["2.c"]);
-        Assert.Equal("a DM channel with a bot is created (current fake, before PAR-REST-01A)", harness.AlternativeOf("2.c"));
+        Assert.Equal("a DM channel with a bot is created (the fake before PAR-REST-01A)", harness.AlternativeOf("2.c"));
         Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^1].Path);
         Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
         Assert.Empty(outcome.CleanupFailures);
     }
 
     [Theory]
-    [InlineData("1", 403, 50025, "the grant is refused as a permission (current fake, before PAR-REST-01A)")]
-    [InlineData("2.a", 404, 10013, "the user is unknown (current fake, before PAR-REST-01A)")]
-    public async Task Ur003_TheObservedRefusalIsTheExpectation_AndTheAnswerOfTheFakeIsNamed(string step, int status, int code, string label)
+    [InlineData("1", 403, 50025, "the grant is refused as a permission (the fake before PAR-REST-01A)")]
+    [InlineData("2.a", 404, 10013, "the user is unknown (the fake before PAR-REST-01A)")]
+    public async Task Ur003_TheObservedRefusalIsTheExpectation_AndTheAnswerOfTheFormerFakeIsNamed(
+        string step,
+        int status,
+        int code,
+        string label
+    )
     {
         var (harness, _) = await RunAsync("UR-003", replica => replica.Overrides[step] = Error(status, code, "replica"));
 
@@ -489,12 +494,12 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Fact]
-    public void Ur009_TheMoveUnderACategoryExpectsTheChannelThenTheCategory_AndOneUpdateIsTheCurrentFake()
+    public void Ur009_TheMoveUnderACategoryExpectsTheChannelThenTheCategory_AndOneUpdateIsTheFormerFake()
     {
         var window = PlanOf("UR-009").Steps.Single(s => s.Number == "4").Dispatches!.Expectation;
 
         Assert.Equal(["CHANNEL_UPDATE", "CHANNEL_UPDATE"], window.Ordered.Select(m => m.Name));
-        Assert.Equal("only the moved channel is published (current fake, before M3-03C)", Assert.Single(window.Alternatives).Label);
+        Assert.Equal("only the moved channel is published (the fake before M3-03C)", Assert.Single(window.Alternatives).Label);
     }
 
     [Fact]
@@ -661,7 +666,7 @@ public sealed partial class Mp02AScenarioTests
             )
         );
 
-        Assert.Equal("guild without NEWS (the fake has no other)", harness.AlternativeOf(step));
+        Assert.Equal("guild without NEWS", harness.AlternativeOf(step));
     }
 
     [Fact]

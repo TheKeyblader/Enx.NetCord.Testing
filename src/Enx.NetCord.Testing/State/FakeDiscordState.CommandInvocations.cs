@@ -31,7 +31,9 @@ internal sealed partial class FakeDiscordState
     /// Finds the command an invocation names among the commands visible where it is invoked, and checks the invocation against it. Visible:
     /// the commands of the channel's guild while the application is installed there, then the global ones the place can use
     /// (<see cref="IsGlobalCommandUsable"/>); of two commands of the same type and name, the guild's wins (UR-049). Without any visible command,
-    /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply.
+    /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply. The command found must then be shown to the
+    /// invoking user (<see cref="HiddenCommandMessageUnderLock"/>, M2-11B); a hidden one still counts as registered: its name is refused, and so
+    /// is an unknown one, neither being ad hoc.
     /// </summary>
     /// <param name="type">The command type (1, 2 or 3).</param>
     /// <param name="name">The command name.</param>
@@ -41,6 +43,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="isAutocomplete">Whether the invocation is an autocompletion: required options may be missing, and the focused one must enable autocomplete.</param>
     /// <param name="channel">The channel the command is invoked in.</param>
     /// <param name="guild">The channel's guild, or <see langword="null"/> in a DM.</param>
+    /// <param name="member">The invoking member, or <see langword="null"/> in a DM.</param>
     /// <param name="place">The context and the installations of the channel and the request (ADR 0007, amendment 07D).</param>
     /// <returns>The registered command, or <see langword="null"/> for an ad hoc command.</returns>
     /// <exception cref="InvalidOperationException">The invocation does not match the visible commands.</exception>
@@ -53,6 +56,7 @@ internal sealed partial class FakeDiscordState
         bool isAutocomplete,
         ChannelEntity channel,
         GuildEntity? guild,
+        MemberEntity? member,
         InteractionPlace place
     )
     {
@@ -73,10 +77,19 @@ internal sealed partial class FakeDiscordState
                 return null;
             }
 
+            var listed = visible.Select(c =>
+                CommandLabel(c.Definition.Type, c.Definition.Name)
+                + (HiddenCommandMessageUnderLock(c, channel, guild, member, place) is null ? string.Empty : " (hidden here)")
+            );
             throw new InvalidOperationException(
-                $"The {label} is not one of the commands visible in the channel {channel.Id}: {string.Join(", ", visible.Select(c => CommandLabel(c.Definition.Type, c.Definition.Name)))}. "
+                $"The {label} is not one of the commands visible in the channel {channel.Id}: {string.Join(", ", listed)}. "
                     + "Register it (or fix the name and type of the request), or invoke it where no command is registered to use an ad hoc command."
             );
+        }
+
+        if (HiddenCommandMessageUnderLock(registered, channel, guild, member, place) is { } hidden)
+        {
+            throw new InvalidOperationException(hidden);
         }
 
         if (type == CommandType.ChatInput)
@@ -89,7 +102,7 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// The commands visible where an interaction is invoked, as a user would see them: the guild's own commands, then the usable global ones
+    /// The commands visible where an interaction is invoked, whoever invokes it: the guild's own commands, then the usable global ones
     /// that no guild command of the same type and name hides, ordered by type then list order. Call only under the lock.
     /// </summary>
     private List<CommandEntity> VisibleCommandsUnderLock(ulong? ownGuildId, InteractionPlace place)

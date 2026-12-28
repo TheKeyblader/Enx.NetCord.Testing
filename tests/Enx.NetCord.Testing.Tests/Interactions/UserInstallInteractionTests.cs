@@ -16,14 +16,15 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// </summary>
 public sealed class UserInstallInteractionTests
 {
-    private const ulong InvokerPermissions = (1UL << 10) | (1UL << 11) | (1UL << 14);
+    private const ulong InvokerPermissions = (1UL << 10) | (1UL << 11) | (1UL << 14) | (1UL << 50);
     private const ulong ResponseBits = 442368;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// A guild of the bot, one without it, the bot's DM and a group DM. In both guilds alice only holds VIEW_CHANNEL, SEND_MESSAGES and
-    /// EMBED_LINKS, and bob is the owner: what derives from alice, from bob and from a bot with a role of its own differs.
+    /// A guild of the bot, one without it, the bot's DM and a group DM. In both guilds alice only holds VIEW_CHANNEL, SEND_MESSAGES,
+    /// EMBED_LINKS and USE_EXTERNAL_APPS (without which the responses would be ephemeral, M2-13E), and bob is the owner: what derives from
+    /// alice, from bob and from a bot with a role of its own differs.
     /// </summary>
     private sealed record Fixture(
         FakeDiscord Discord,
@@ -54,8 +55,8 @@ public sealed class UserInstallInteractionTests
         var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var bob = discord.Seed.User("bob");
-        var home = discord.Seed.Guild("Home", ownerId: bob);
-        var elsewhere = discord.Seed.Guild("Elsewhere", ownerId: bob);
+        var home = discord.Seed.Guild("Home", ownerId: bob, botPermissions: 0); // the bot with what @everyone grants
+        var elsewhere = discord.Seed.Guild("Elsewhere", ownerId: bob, botPermissions: 0);
         foreach (var guild in new[] { home, elsewhere })
         {
             guild.Member(alice);

@@ -30,7 +30,9 @@ internal sealed record CreateGuildInput(
     string? Description = null,
     ulong? EveryonePermissions = null,
     bool WithBot = false,
-    EquatableArray<string> Features = default
+    EquatableArray<string> Features = default,
+    // What the bot's managed role grants; zero creates no role (ADR 0019, § 3). Ignored without the bot.
+    ulong BotPermissions = 0
 );
 
 // Creates any guild channel (ADR 0013). Position null means "after the others of the sorting group". Settings that do not
@@ -111,7 +113,9 @@ internal sealed record CreateRoleInput(
     bool InheritEveryonePermissions = false,
     RoleColorsValue? Colors = null,
     string? IconHash = null,
-    string? UnicodeEmoji = null
+    string? UnicodeEmoji = null,
+    // Seed only: stacks the role above the bot's own managed role (ADR 0019, § 3).
+    bool AboveBot = false
 );
 
 // JoinedAt is an explicit instant, allowed by ADR 0003 ("instant explicite" for seeded fixtures): a member that
