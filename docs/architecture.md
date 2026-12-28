@@ -104,7 +104,10 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   `GUILD_STICKERS_UPDATE` ; détail dans [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
   ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; restes à implémenter :
-  M4-REST-10B à 10E).
+  M4-REST-10B à 10E) ; fils ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil
+  est un salon de l'état, rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur
+  l'horloge, le seed `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
+  [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Fils »).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
