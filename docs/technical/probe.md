@@ -1347,9 +1347,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-162 | 3.b et 4.b (messages à substitut isolé : un corps illisible qui porte `\u` ne part pas sur une route de message ; à envoyer par `curl`, procédure du point) ; exige `Guilds:G1` | aucun connu, jamais observé : les attendus sont l'hypothèse E20 du fake. 3.a et 4.a portent le substitut sur un `PATCH` du salon temporaire : ils ne disent rien de `content`. Si 1, 2 ou 5 crée un message, 7 est en `mismatch` |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 | UR-176 | 4.a sans `Channels:Media` (clé facultative) ; 5.e et 6.e (`NotAutomated`) ; 2, 3 et 6 si `$G5` a `NEWS` ou une fonctionnalité modifiable (0.a) ; 1.c à 1.f hors geste passé (2 gestes) ; 1.d à 1.f si `NEWS` part avec `COMMUNITY` ; exige `Guilds:G5` sans Community | aucun connu : 1, 2.a, 2.b, 3, 5 et 6 n'ont jamais été observées (attendus : ADR 0018, fake permissif pour 5, `features` ignoré pour 6) |
-| UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | contre le fake : les alternatives « current fake, before M4-REST-05B/C » (1, 7, 9.a) et « the fake before M4-REST-05A/D » (5, 11.b, 11.c, 12.a, 12.b, 13 : encore vraies tant que les overwrites ne sont pas lus). Contre Discord, aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024) |
-| UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; le fake ne sait pas encore faire les overwrites (M4-REST-05C) |
-| UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
+| UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | contre le fake : les alternatives « current fake, before M4-REST-05B » (7, 9.a) et « current fake, before M4-REST-05C » (1, 5, 11.b, 11.c, 12.a, 12.b, 13 : les overwrites ne sont pas lus). Contre Discord, aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024) |
+| UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; le fake ne sait pas encore faire les overwrites (M4-REST-05C) |
+| UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 3.b si le témoin 3.0 n'est pas passé (pas de `SEND_MESSAGES`) ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1982,11 +1982,10 @@ UR-014 attendent cet ordre, l'ancien étant nommé `FormerFake`. Restent en avan
 | UR-016 3 | `max_members` 25000000 (observé) | 500000 | PAR-REST-04B |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 
-UR-192 attend l'ADR 0019, que le fake ne suit qu'en partie (M4-REST-05A et 05D livrés) : ses
-alternatives « (current fake, before M4-REST-05B / 05C) » restent, celles des lots livrés disent « (the
-fake before …) ». Tant que M4-REST-05C manque, le fake ne lit pas les overwrites : là où la run refuse
-une permission par overwrite (1, 5, 11, 12, 13), il répond encore comme avant, quel que soit le
-libellé. À la livraison d'un lot, passer ses libellés à `FormerFake`.
+UR-192 attend l'ADR 0019, que le fake ne suit qu'en partie : ses alternatives « (current fake, before
+M4-REST-05B / 05C) » nomment ce qu'il répond encore. Là où la run refuse une permission par overwrite
+(1, 5, 11, 12, 13), c'est 05C qui manque, M4-REST-05A et 05D livrés ou non : le fake ne lit pas les
+overwrites. À la livraison d'un de ces lots, passer ses libellés à `FormerFake`.
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'observation, et le fake **doit
 changer** ; un résultat égal à la réponse actuelle du fake contredit une observation datée. À la

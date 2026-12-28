@@ -331,6 +331,7 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
                 $"remove $OtherBot from $G1 (Members, then Kick)",
                 HumanCompletion.Event(Dispatch.Named("GUILD_ROLE_DELETE").Where("role_id", Json.Is(managed))).On(bot)
             )
+            .Capture("role_id", out var removed)
             .Undoes(invited);
         scenario
             .Step("1.d", "you invite $OtherBot with permissions=0")
@@ -342,6 +343,8 @@ internal sealed class Ur193ManagedRoleOverwrites : IProbeScenario
         scenario
             .Step("1.e", "read $OtherBot: no role")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{otherBot}")
+            // Still a member from 1.a, it would be read with the role of the first invitation.
+            .Needs(removed)
             .Expect(
                 Expect
                     .Status(200)

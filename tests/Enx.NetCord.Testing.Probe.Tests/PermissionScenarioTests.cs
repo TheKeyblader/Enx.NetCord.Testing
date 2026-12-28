@@ -137,6 +137,43 @@ public sealed class PermissionScenarioTests
         Assert.Equal(!member, harness.Transport.Requests.Any(r => !r.IsCleanup && r.Step == "3.c"));
     }
 
+    [Theory(Timeout = 30_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Ur194_TheCommandOnTheMember_IsOnlyAskedOnceTheTimeoutIsSet(bool timeoutSet)
+    {
+        var plan = PlanOf("UR-194");
+        var fixture = new GatewayFixture();
+        fixture.Transports.Client = fixture.ScriptedClient(null, Ids.G1);
+        var replica = new PlanReplica(plan, fixture.Configuration);
+        if (!timeoutSet)
+        {
+            replica.Overrides["1.a"] = Replies.Json(403, """{"code":50013}""");
+        }
+
+        // The user skips every gesture asked: what counts is whether it is asked at all.
+        var lines = System.Threading.Channels.Channel.CreateUnbounded<string?>();
+        fixture.Typed = async token => await lines.Reader.ReadAsync(token);
+        var asked = new List<string>();
+        fixture.Say = text =>
+        {
+            if (text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                asked.Add(fixture.Runtime.CurrentStep!);
+                lines.Writer.TryWrite("skip");
+            }
+        };
+
+        var running = fixture
+            .Runner(replica.Answer)
+            .RunAsync(plan, GatewayFixture.Settings(["0", "1"]), TestContext.Current.CancellationToken);
+        var outcome = await fixture.Time.CompleteRealAsync(running, fixture.Transports.World);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Equal(timeoutSet ? ["1.b"] : [], asked);
+        Assert.Equal("inconclusive", fixture.Verdicts()["1.b"]);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task AWaitThatNeedsAMissingCapture_IsNotWaited()
     {

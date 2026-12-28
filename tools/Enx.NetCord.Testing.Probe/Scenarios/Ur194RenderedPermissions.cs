@@ -47,7 +47,7 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
         scenario.Costs(
             Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "1 needs Moderate Members for the bot and $Second below the bot, not timed out; 3 needs a bot that is NOT an administrator (Discord times out none); 2 answers the point only for a bot that IS one"
+                "1 needs Moderate Members for the bot and $Second below the bot, not timed out; 3 needs Send Messages for the bot in $G1 and a bot that is NOT an administrator (Discord times out none); 2 answers the point only for a bot that IS one"
             )
         );
         scenario.CostsOf(Cost.Destructive("1.a times $Second out for 10 minutes; the cleanup lifts it"), "1.a");
@@ -114,10 +114,19 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
             )
             .Observe("guilds of the bot", "$");
 
+        // Without SEND_MESSAGES, 3.b would answer 50013 with or without the timeout.
+        scenario
+            .Step("3.0", "post a message before the timeout: the bot may send there")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+            .Json($$"""{"content": "probe ur194 before <run>"}""")
+            .CaptureIfCreated("id", out var before)
+            .Cleanup(HttpMethod.Delete, $"/channels/{channel}/messages/{before}")
+            .CaptureIfMatched("id", out var canSend)
+            .Expect(Expect.Status(200));
         scenario
             .Step("3.a", "you time the bot out")
             .Human(
-                $"in $G1, right click the bot, Timeout, choose 60 SECS, confirm (type skip if the bot is an administrator: Discord refuses it)",
+                $"in $G1, right click the bot, Timeout, choose 60 SECS, confirm (type skip if the bot is an administrator: Discord refuses it). Once this wait is over, do not set the timeout any more",
                 HumanCompletion
                     .Event(
                         Dispatch
@@ -133,7 +142,7 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
         scenario
             .Step("3.b", "post a message while in timeout")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
-            .Needs(timedOut)
+            .Needs(timedOut, canSend)
             .Json($$"""{"content": "probe ur194 <run>"}""")
             .CaptureIfCreated("id", out var posted)
             .Cleanup(HttpMethod.Delete, $"/channels/{channel}/messages/{posted}")
