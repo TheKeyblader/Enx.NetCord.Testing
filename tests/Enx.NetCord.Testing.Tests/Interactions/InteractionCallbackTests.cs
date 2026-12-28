@@ -180,6 +180,7 @@ public sealed class InteractionCallbackTests
     [Parity("callback:1")]
     [Parity("callback:6")]
     [Parity("callback:7")]
+    [Parity("rule:callback-type")]
     [InlineData(1)]
     [InlineData(6)]
     [InlineData(7)]

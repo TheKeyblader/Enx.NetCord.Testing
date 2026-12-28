@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
+using static Enx.NetCord.Testing.Tests.Interactions.ComponentInteractionTests;
 using static Enx.NetCord.Testing.Tests.Rest.Users.UsersTestSupport;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
@@ -402,6 +403,7 @@ public sealed class InteractionCallbackRouteTests
     [Parity("callback:1")]
     [Parity("callback:6")]
     [Parity("callback:7")]
+    [Parity("rule:callback-type")]
     [InlineData(1)]
     [InlineData(6)]
     [InlineData(7)]
@@ -430,11 +432,45 @@ public sealed class InteractionCallbackRouteTests
         Assert.Equal(((InteractionCallbackType?)type, 50035), (rejected.Type, rejected.ErrorCode));
     }
 
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("50035")]
+    [Parity("rule:callback-type")]
+    public async Task SendResponseAsync_AutocompleteResultToAButton_Throws50035ListingTheComponentTypes()
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        var panel = await PanelAsync(
+            discord,
+            alice,
+            channel,
+            new ActionRowProperties([new ButtonProperties("ok", "OK", ButtonStyle.Primary)])
+        );
+        RestException? refused = null;
+
+        var result = await discord
+            .Interactions.Button("ok", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                    refused = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Autocomplete([new("one", "1")]), cancellationToken: Ct)
+                    ),
+                cancellationToken: Ct
+            );
+
+        var error = Assert.Single(FieldErrors(refused!, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (4, 5, 6, 7, 9, 12)."), (error.Code, error.Message));
+        Assert.Null(result.Callback);
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal((InteractionCallbackType.Autocomplete, 50035), (rejected.Type, rejected.ErrorCode));
+    }
+
     // M2-T-04: a list of one value is printed as a tuple with a trailing comma (FormValidation.FormatChoices, M1-03C; hypothesis, UR-041).
     [Theory]
     [Parity(CallbackRoute)]
     [Parity("50035")]
     [Parity("rule:autocomplete")]
+    [Parity("rule:callback-type")]
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(9)]
