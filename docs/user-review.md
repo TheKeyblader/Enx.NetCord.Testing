@@ -2523,10 +2523,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   3. un bouton avec l'`id` d'un emoji inexistant ;
   4. un bouton `"emoji":{}` ;
   5. un bouton avec l'`id` d'un emoji **animé** ;
-  6. renommer `$E`, puis relire le message de 1.
+  6. renommer `$E`, puis relire le message de 1 ;
+  7. un bouton `"emoji":{"id":"$E","name":"autre"}`, où `name` n'est pas le vrai nom.
 
   Relever le statut, l'arbre `errors`, puis l'`emoji` rendu par `GET`.
-- **Résultat attendu (fake)** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 ⇒ 200, `name` `""` (à surveiller : Discord pourrait répondre 400 `50035`) ; 4 ⇒ 400 `50035` ; 5 ⇒ `animated: true` ; 6 ⇒ ancien nom.
+- **Résultat attendu (fake)** : 1 et 2 ⇒ 200, avec l'`id` et le nom de l'emoji ; 3 ⇒ 200, `name` `""` (à surveiller : Discord pourrait répondre 400 `50035`) ; 4 ⇒ 400 `50035` ; 5 ⇒ `animated: true` ; 6 ⇒ ancien nom ; 7 ⇒ 200, nom envoyé gardé.
 - **Si différent** : `ComponentValidation.ReadEmoji`, `MessageComponents` et leurs tests.
 - **Réponse** : _(à remplir)_
 

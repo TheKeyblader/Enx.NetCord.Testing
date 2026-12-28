@@ -471,7 +471,7 @@ internal static class SeedGuard
 
         var result = fake.State.BanGuildUser(StateCaller.Fixture, new BanUserInput(guildId, userId, reason));
 
-        // Today only IsProtectedMember (the bot or the stored owner) yields MissingPermissions here, and the bot was refused above.
+        // The fixture caller is never judged: only the bot (refused above) and the stored owner yield MissingPermissions here.
         // The owner check keeps that assumption honest: any other cause falls through to the generic description of Unwrap.
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions && userId == ownerId)
         {
@@ -493,7 +493,7 @@ internal static class SeedGuard
         fake.ThrowIfDisposed();
         var result = fake.State.RemoveGuildMember(StateCaller.Fixture, guildId, userId);
 
-        // Only the owner protection yields MissingPermissions for the fixture caller (the bot rule is the route's alone).
+        // Only the owner protection yields MissingPermissions for the fixture caller, which no permission nor hierarchy judges.
         // The owner check keeps that assumption honest: any other cause falls through to the generic description of Unwrap.
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions && userId == ownerId)
         {
@@ -598,7 +598,7 @@ internal static class SeedGuard
             : new UpdateMemberInput(guildId, userId, TimeoutDuration: timeout);
         var result = fake.State.UpdateGuildMember(StateCaller.Fixture, input);
 
-        // For the fixture caller, only the owner and the administrators yield MissingPermissions here (the bot rule is the route's alone).
+        // For the fixture caller, only the owner and the administrators yield MissingPermissions here.
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
         {
             throw new InvalidOperationException(

@@ -811,11 +811,12 @@ l'emporte.
 | --- | --- | --- |
 | `GET …/members` | `limit` : entier de 1 à 1000, 1 par défaut (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) ; `after` : Snowflake | accès à la guilde |
 | `GET …/members/search` | `query` requis (`BASE_TYPE_REQUIRED`), 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `limit` 1 à 1000, 1 par défaut | accès à la guilde |
-| `GET`, `DELETE …/members/{user_id}` | les deux ID | `ResolveMember` ; pour `DELETE`, ensuite `MissingPermissions` (voir plus bas) |
-| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, `MissingPermissions` (timeout), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
-| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; le membre est l'appelant (`request.Caller.UserId`) |
-| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
-| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), puis `UnknownUser` / `UnknownMember` |
+| `GET …/members/{user_id}` | les deux ID | `ResolveMember` |
+| `DELETE …/members/{user_id}` | les deux ID | accès, `KICK_MEMBERS`, `ResolveMember`, hiérarchie, propriétaire |
+| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, rôle géré, permissions et hiérarchie des champs envoyés (« Permission par route »), timeout (`InvalidMemberTimeout`, puis `MissingPermissions`), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
+| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; `CHANGE_NICKNAME` si `nick` est envoyé ; le membre est l'appelant (`request.Caller.UserId`) |
+| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `CREATE_INSTANT_INVITE`, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
+| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `MANAGE_ROLES`, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), `UnknownUser` / `UnknownMember`, rôle géré, hiérarchie du rôle |
 
 Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 
@@ -839,7 +840,7 @@ Refus d'état des membres :
 | `UserNotConnectedToVoice` | 400 `40032` « Target user is not connected to voice. » : `mute`, `deaf` ou `channel_id` (`null` compris) pour un membre qui n'est pas en vocal (observé pour `mute`, UR-019, 7). Règle de l'état pour tout appelant, seed compris (`guild.SetMemberMute`, `SetMemberDeaf`) |
 | `UnknownChannel` | 404 `10003` : `channel_id` inconnu ou d'une autre guilde (hypothèse) |
 | `CannotExecuteOnChannelType` | 400 `50024` : `channel_id` d'un salon qui n'est ni vocal ni stage (hypothèse) |
-| `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire ou un membre `ADMINISTRATOR` (tout appelant) ou le bot lui-même (appelant `Bot` seulement), **seulement** pour un timeout futur |
+| `MissingPermissions` | 403 `50013` « Missing Permissions » : pour l'appelant `Bot`, permission absente ou cible hors d'atteinte (« Permissions ») ; pour tout appelant, expulser le propriétaire, et mettre en timeout (timeout futur seulement) le propriétaire ou un membre `ADMINISTRATOR` |
 | `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant le jeton (hypothèse) |
 
 Observé (UR-019) : `10013` pour un utilisateur inexistant et `10007` pour un non-membre ; le rôle avant le membre sur
@@ -848,7 +849,7 @@ inconnus et `@everyone` ignorés dans `roles` ; `40032` pour `mute`. Hypothèses
 suit le `PUT` ; un rôle d'une autre guilde vaut « inconnu » ; `10011` avant `10013` ; `40007` avant `50025` ; 28 jours
 juste acceptés. Hypothèses d'UR-145 : hors vocal, `mute: false`, `deaf` (quelle que soit sa valeur) et `channel_id`
 suivent `mute: true` ; `40032` vient après le membre, le timeout et `50013` ; les codes d'un salon refusé. Le timeout
-du bot par lui-même refusé relève d'UR-030.
+du bot par lui-même refusé relève d'UR-030 : c'est la hiérarchie qui le refuse (le bot n'est pas sous lui-même).
 
 ## Rôles de guilde
 
@@ -880,15 +881,16 @@ be of type array. » sinon), puis une `errors.Scope("<indice>")` par élément (
 | Route | Phase 2, dans l'ordre |
 | --- | --- |
 | `GET …/roles` | accès à la guilde |
-| `POST …/roles` | accès ; `MaxGuildRoles` (400 `30005` « Maximum number of server roles reached (250) », observé), contrôlé **avant** l'allocation d'un ID |
-| `GET`, `PATCH …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
-| `DELETE …/roles/{role_id}` | accès ; `UnknownRole` ; `InvalidRole` (400 `50028`) pour `@everyone` |
-| `PATCH …/roles` | accès ; **par entrée** : `UnknownRole` ; rien n'est écrit en cas de refus. `@everyone` déplacé n'est pas un refus : l'entrée est ignorée (observé) |
+| `POST …/roles` | accès ; `MANAGE_ROLES` ; bits de `permissions` que le bot n'a pas ; `MaxGuildRoles` (400 `30005` « Maximum number of server roles reached (250) », observé), contrôlé **avant** l'allocation d'un ID |
+| `GET …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
+| `PATCH …/roles/{role_id}` | accès ; `MANAGE_ROLES` ; `UnknownRole` ; rôle sous le bot ; bits **ajoutés** que le bot n'a pas |
+| `DELETE …/roles/{role_id}` | accès ; `MANAGE_ROLES` ; `UnknownRole` ; rôle géré ; rôle sous le bot ; `InvalidRole` (400 `50028`) pour `@everyone` |
+| `PATCH …/roles` | accès ; `MANAGE_ROLES` ; **par entrée** : `UnknownRole`, puis hiérarchie ; rien n'est écrit en cas de refus. `@everyone` déplacé n'est pas un refus : l'entrée est ignorée (observé) |
 
 La réponse de `POST` est 200 (la spec ne liste pas de 201) ; celle de `DELETE`, 204 ; celle du `PATCH …/roles`, la
-liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024). Discord répond aussi **400**
-`50013` à un lot qui touche un rôle au-dessus de celui du bot (observé) : la hiérarchie n'est pas modélisée
-(M4-REST-05B). La suppression du rôle géré du bot répond 403 `50013` (« Permissions »).
+liste de tous les rôles. Statut 400 de `30005` et de `50028` : observé (UR-024). Un lot de positions qui touche un
+rôle non inférieur à celui du bot répond **400** `50013` (observé), la suppression du rôle géré du bot 403 `50013`
+(« Permissions »).
 
 ## Bans de guilde
 
@@ -899,11 +901,11 @@ un validateur.
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/bans` | `limit` 1 à 1000, **1000 par défaut** ; `before`, `after` : Snowflakes | accès à la guilde |
-| `GET …/bans/{user_id}` | les deux ID | accès ; `UnknownBan` (404 `10026` « Unknown Ban ») |
-| `PUT …/bans/{user_id}` | corps requis (`50109` s'il est absent) ; `delete_message_seconds` 0 à 604800 ; `delete_message_days` 0 à 7 (déprécié) | accès ; `UnknownUser` ; `MissingPermissions` (le bot, le propriétaire) |
-| `DELETE …/bans/{user_id}` | les deux ID ; le corps (un objet vide dans la spec) **n'est pas lu** : NetCord n'en envoie pas | accès ; `UnknownBan` |
-| `POST …/bulk-ban` | `user_ids` requis (`BASE_TYPE_REQUIRED` si absent ou `null`), 200 au plus et uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; `delete_message_seconds` 0 à 604800 | accès ; `BanFailed` si personne n'a pu être banni |
+| `GET …/bans` | `limit` 1 à 1000, **1000 par défaut** ; `before`, `after` : Snowflakes | accès à la guilde ; `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` |
+| `GET …/bans/{user_id}` | les deux ID | accès ; `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; `UnknownBan` (404 `10026` « Unknown Ban ») |
+| `PUT …/bans/{user_id}` | corps requis (`50109` s'il est absent) ; `delete_message_seconds` 0 à 604800 ; `delete_message_days` 0 à 7 (déprécié) | accès ; `BAN_MEMBERS` ; `UnknownUser` ; hiérarchie d'un membre ; `MissingPermissions` (le bot, le propriétaire) |
+| `DELETE …/bans/{user_id}` | les deux ID ; le corps (un objet vide dans la spec) **n'est pas lu** : NetCord n'en envoie pas | accès ; `BAN_MEMBERS` ; `UnknownBan` |
+| `POST …/bulk-ban` | `user_ids` requis (`BASE_TYPE_REQUIRED` si absent ou `null`), 200 au plus et uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; `delete_message_seconds` 0 à 604800 | accès ; `BAN_MEMBERS` et `MANAGE_GUILD` ; `BanFailed` si personne n'a pu être banni |
 
 - Un entier hors bornes donne `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; si `delete_message_seconds` et
   `delete_message_days` sont tous deux envoyés, les **secondes l'emportent** (hypothèse : la doc ne dit rien) et
@@ -911,11 +913,12 @@ un validateur.
 - La raison est l'en-tête `X-Audit-Log-Reason` (`FakeRestRequest.AuditLogReason`), que le validateur recopie dans
   son payload (`BanUserInput.Reason`, `BulkBanInput.Reason`) ; l'état la stocke, ce n'est pas un journal d'audit.
 - **Un lot où un échec n'en est pas un** : dans `bulk-ban`, un utilisateur inconnu, protégé (le bot, le
-  propriétaire), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
+  propriétaire, un membre hors d'atteinte du bot), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
   utilisateur banni » (liste vide comprise) est une erreur : 500 `500000` « Failed to ban users » (statut
   supposé), rien n'est écrit. `banned_users` et `failed_users` suivent l'ordre de la requête.
 - `PUT` d'un utilisateur inconnu : 404 `10013` ; `GET` et `DELETE` d'un utilisateur inconnu : 404 `10026`. Ban du
-  bot ou du propriétaire : 403 `50013`, sans calcul de permissions (UR-027).
+  propriétaire ou du bot : 403 `50013` pour **tout** appelant (UR-027) ; le ban du bot n'est pas modélisé, il
+  laisserait derrière lui son rôle géré et l'installation.
 
 ## Invitations
 
@@ -1594,14 +1597,15 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
-salons, rôle géré du bot, pins, saisie) et « 05D » (réactions, réglages de guilde, emojis, stickers, webhooks) de la
-table ci-dessous. Les autres sont **à implémenter** par le lot de leur ligne, qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
+salons, rôle géré du bot, pins, saisie), « 05B » (rôles, membres, bans, hiérarchie) et « 05D » (réactions, réglages de
+guilde, emojis, stickers, webhooks) de la table ci-dessous. Les autres sont **à implémenter** par le lot de leur ligne,
+qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une
 route ».
 
 Les deux refus ont le corps ordinaire de Discord : `50001` « Missing Access » (`DiscordError.MissingAccess()`) et
-`50013` « Missing Permissions » (`StateFailureKind.MissingPermissions` et `ManagedRole`), en 403. `Fixture` n'est jamais
-jugé.
+`50013` « Missing Permissions » (`StateFailureKind.MissingPermissions` et `ManagedRole`, en 403 ;
+`RolePositionForbidden`, en 400). `Fixture` n'est jamais jugé.
 
 ### Place dans l'ordre d'une tentative
 
@@ -1625,7 +1629,7 @@ inconnu répond donc `50013` et non `10011` : c'est l'observé (UR-024, 4 : `[{c
 réponse à un ID inconnu cité avant un rôle hors d'atteinte (le fake : `10011`).
 
 **Statuts de `50013`.** 400 : la hiérarchie du lot de positions de rôles, seul refus de permission observé (UR-024, 4 ;
-`StateFailureKind.RolePositionForbidden`, fabrique `DiscordError.MissingPermissions(HttpStatusCode.BadRequest)`). 403 :
+`StateFailureKind.RolePositionForbidden`, fabrique `DiscordError.RolePositionForbidden()`). 403 :
 tout le reste, permission déclarée de ce même lot (`MANAGE_ROLES` absent) comprise ; documenté pour le seul timeout du
 propriétaire ou d'un administrateur (`guild.mdx`, « Modify Guild Member »), supposé ailleurs (H4).
 
@@ -1639,7 +1643,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | --- | --- | --- | --- |
 | 05A | toute route sous `/channels/{channel_id}` d'un salon de guilde | — | salon **accessible** (vu, et `CONNECT` ou bot connecté s'il est vocal ou stage), avec l'accès ⇒ 403 `50001` ([`state.md`](state.md), « Vu et accessible ») |
 | 05A | `GET /guilds/{guild_id}/channels` | — | salons **non vus** omis ; un salon vocal vu sans `CONNECT` est listé, comme la catégorie d'un enfant vu |
-| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5), sans autre permission jugée avant 05B |
+| 05A | `DELETE …/roles/{role_id}` ; `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` ; `roles` de `PATCH …/members/{user_id}` | — | rôle géré du bot : ni supprimé, ni donné, ni retiré ⇒ 403 `50013` (H5). Jugé après `MANAGE_ROLES`, sauf pour `roles` du `PATCH` de membre, où il précède les permissions des champs |
 | 05A | `PUT`, `DELETE …/messages/pins/{message_id}` | `PIN_MESSAGES` | — |
 | 05A | `GET …/messages/pins` | — | sans `READ_MESSAGE_HISTORY` : page vide, 200 |
 | 05A | `POST …/typing` | `SEND_MESSAGES` (H3) | — |
@@ -1648,12 +1652,12 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05B | `DELETE …/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
 | 05B | `PATCH …/roles` | `MANAGE_ROLES` (403) | par entrée, dans l'ordre : `@everyone` ignoré ; rôle inconnu ⇒ 404 `10011` ; rôle déplacé, puis position d'arrivée, sous le bot, sinon **400** `50013` (observé, UR-024, 4 ; « Exception » plus haut) |
 | 05B | `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | `MANAGE_ROLES` | rôle sous le bot ; rôle géré refusé (H5, dès 05A) |
-| 05B | `PATCH …/members/{user_id}` | — | par champ envoyé : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, dès 05A) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` (et `CONNECT` dans le salon d'arrivée) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5) |
+| 05B | `PATCH …/members/{user_id}` | — | par champ **envoyé**, qu'il change quelque chose ou non, dans cet ordre : `nick` `MANAGE_NICKNAMES` ; `roles` `MANAGE_ROLES`, chaque rôle ajouté ou retiré sous le bot, rôle géré refusé (H5, jugé avant) ; `mute` `MUTE_MEMBERS` ; `deaf` `DEAFEN_MEMBERS` ; `channel_id` `MOVE_MEMBERS` et `CONNECT` jugés dans le salon d'arrivée, ou `MOVE_MEMBERS` dans la guilde pour une déconnexion ou un salon qui n'est pas un salon vocal de la guilde (refusé ensuite) ; `communication_disabled_until` `MODERATE_MEMBERS` ; `flags` `MANAGE_GUILD` ou `MANAGE_ROLES` ou les trois de modération. Membre sous le bot pour `nick` (documenté) et le timeout, levée comprise (H4) ; **pas** pour `roles` : seuls les rôles donnés ou retirés sont limités (`permissions.mdx`, « Permission Hierarchy »). `roles` du bot lui-même : l'omission de son rôle géré est un retrait, refusé (H5). Le bot renommé par `…/members/{son ID}` est refusé par la hiérarchie : c'est `…/members/@me` qui le permet |
 | 05B | `PUT …/members/{user_id}` | `CREATE_INSTANT_INVITE` (H19) | permissions par champ (`nick`, `roles`, `mute`, `deaf`) **non jugées** : le fake n'accepte aucun jeton et la route s'arrête à 403 `50025` ; leur rang par rapport à ce refus n'est pas documenté |
 | 05B | `PATCH …/members/@me` | — | `nick` : `CHANGE_NICKNAME` |
 | 05B | `DELETE …/members/{user_id}` | `KICK_MEMBERS` | membre sous le bot |
 | 05B | `GET …/bans`, `GET …/bans/{user_id}` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` | — |
-| 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang |
+| 05B | `PUT …/bans/{user_id}` | `BAN_MEMBERS` | membre sous le bot ; un non-membre n'a pas de rang ; propriétaire et bot refusés pour tout appelant |
 | 05B | `DELETE …/bans/{user_id}` | `BAN_MEMBERS` | — |
 | 05B | `POST …/bulk-ban` | `BAN_MEMBERS` et `MANAGE_GUILD` | membre hors d'atteinte ⇒ `failed_users` |
 | 05C | `PATCH`, `DELETE /channels/{channel_id}` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : `MANAGE_ROLES`, règles des overwrites |
@@ -1715,6 +1719,18 @@ Choix de M4-REST-05D, hors des H1 à H20 de l'ADR, à confirmer eux aussi (UR-20
   `ADMINISTRATOR` ne les remplace pas et `@everyone` dans la liste l'ouvre à tous les membres ;
 - un salon de guilde qui refuse `MANAGE_WEBHOOKS` répond `50013` avant le `50024` d'une catégorie.
 
+Hypothèses propres au lot 05B, qu'UR-192 ne teste pas (**UR-201**) :
+
+- chaque champ **envoyé** d'un `PATCH` de membre exige sa permission, même sans changement ;
+- une déconnexion vocale (`channel_id: null`) exige `MOVE_MEMBERS` dans la guilde ; un déplacement exige aussi
+  `CONNECT` dans le salon d'arrivée ;
+- lever un timeout demande la même hiérarchie que le poser ; le pseudo d'un membre supérieur ou égal est refusé, le bot
+  visé par son ID compris ;
+- un rôle trop haut donné ou retiré est refusé même quand rien ne changerait ;
+- le ban d'un membre supérieur ou égal est refusé, et le met dans `failed_users` d'un `bulk-ban` ;
+- dans le lot de positions de rôles, la position d'arrivée est jugée comme le rôle, et une entrée sans `position` l'est
+  aussi.
+
 ## Observé, extrapolé, à confirmer
 
 Les identifiants O et E sont ceux que citent le code, les tests et les matrices de parité
@@ -1773,6 +1789,6 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
-| M4-REST-05B, 05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; 05B : rôles, membres, bans ; 05C : `permission_overwrites`, `lock_permissions` |
+| M4-REST-05C | permissions ([ADR 0019](../adr/0019-permissions.md)) : « Permissions » (place du `50013`, table par route, hypothèses) ; `permission_overwrites`, `lock_permissions` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 | M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |

@@ -118,7 +118,7 @@ public sealed class RolesConformanceTests
     public async Task CreateGuildRoleAsync_GuildAtTheLimit_Returns30005WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         for (var i = 1; i < 250; i++)
         {
             guild.Role($"role-{i}");
@@ -139,7 +139,7 @@ public sealed class RolesConformanceTests
     public async Task ModifyGuildRolePositionsAsync_Entries_ReturnTheRolesAndConformToTheListOfGuildRoleResponse()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         var first = guild.Role("First");
         var second = guild.Role("Second");
         using var rest = discord.CreateRestClient();
@@ -159,7 +159,7 @@ public sealed class RolesConformanceTests
     public async Task ModifyGuildRolePositionsAsync_MovingTheEveryoneRole_ReturnsTheRolesUnchanged()
     {
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0); // the bot may do anything
         using var rest = discord.CreateRestClient();
 
         var roles = await rest.ModifyGuildRolePositionsAsync(

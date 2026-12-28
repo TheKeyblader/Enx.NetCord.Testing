@@ -50,6 +50,29 @@ public sealed class RouteScopeArchitectureTests
         ["GET /guilds/{guild_id}/members/{user_id}"] = RoutePermissions.None,
         ["GET /guilds/{guild_id}/roles"] = RoutePermissions.None,
         ["GET /guilds/{guild_id}/roles/{role_id}"] = RoutePermissions.None,
+        ["POST /guilds/{guild_id}/roles"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PATCH /guilds/{guild_id}/roles"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PATCH /guilds/{guild_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["DELETE /guilds/{guild_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        // Permissions by field, judged by the operation.
+        ["PATCH /guilds/{guild_id}/members/@me"] = RoutePermissions.None,
+        ["PATCH /guilds/{guild_id}/members/{user_id}"] = RoutePermissions.None,
+        // Hypothesis: the place of the refusal of this route, which no token ever passes (ADR 0019).
+        ["PUT /guilds/{guild_id}/members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),
+        ["DELETE /guilds/{guild_id}/members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.KickUsers),
+        ["GET /guilds/{guild_id}/bans"] = RequiredPermissions.Any(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ViewAuditLog
+        ),
+        ["GET /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.Any(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ViewAuditLog
+        ),
+        ["PUT /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.BanUsers),
+        ["DELETE /guilds/{guild_id}/bans/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.BanUsers),
+        ["POST /guilds/{guild_id}/bulk-ban"] = RequiredPermissions.All(
+            global::NetCord.Permissions.BanUsers | global::NetCord.Permissions.ManageGuild
+        ),
         ["GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}"] = RoutePermissions.None,
         ["DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me"] = RoutePermissions.None,
         // ADD_REACTIONS and USE_EXTERNAL_EMOJIS, for a first reaction only, are judged by the operation (message.mdx).
@@ -98,21 +121,6 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
     {
-        ["GET /guilds/{guild_id}/bans"] = "M4-REST-05B",
-        ["GET /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/bans/{user_id}"] = "M4-REST-05B",
-        ["POST /guilds/{guild_id}/bulk-ban"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/members/@me"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/members/{user_id}"] = "M4-REST-05B",
-        ["PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["POST /guilds/{guild_id}/roles"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/roles"] = "M4-REST-05B",
-        ["PATCH /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
-        ["DELETE /guilds/{guild_id}/roles/{role_id}"] = "M4-REST-05B",
         ["PATCH /channels/{channel_id}"] = "M4-REST-05C",
         ["DELETE /channels/{channel_id}"] = "M4-REST-05C",
         ["POST /guilds/{guild_id}/channels"] = "M4-REST-05C",
