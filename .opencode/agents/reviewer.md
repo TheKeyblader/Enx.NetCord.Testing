@@ -136,7 +136,7 @@ Pour ne pas être refusé :
 8. **Parité** : chaque comportement ajouté/modifié a sa ligne mise à jour dans
    `docs/parity/*.md` avec le bon statut ; ✅ ⇒ test existant ; ➖/⛔ ⇒ justification.
 9. **Roadmap** : l'orchestrateur la tient ; vérifie que le rapport liste les tâches à créer
-   (dette, suites) et que le diff ne touche pas `docs/roadmap.md`.
+   (dette, suites) et que le diff ne touche ni `docs/roadmap.md` ni `docs/roadmap-done.md`.
 10. **Skills** : une convention nouvelle et réutilisable (helper, règle d'appel) est reportée
    dans la skill de la famille (`.opencode/skills/**`) ; sinon `[MINOR]`.
 11. **Documentation** ([ADR 0016](../../docs/adr/0016-documentation-governance.md),

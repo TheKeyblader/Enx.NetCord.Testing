@@ -30,7 +30,7 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 | La vue d'ensemble des couches | [`docs/architecture.md`](../architecture.md), qui renvoie aux ADR et ici |
 | Le statut de parité d'une route, d'un event, d'une erreur | [`docs/parity/`](../parity/README.md) |
 | Une observation du vrai Discord, une décision à revoir | [`docs/user-review.md`](../user-review.md) |
-| L'avancement des tâches | [`docs/roadmap.md`](../roadmap.md) |
+| L'avancement des tâches | [`docs/roadmap.md`](../roadmap.md) (à faire), [`docs/roadmap-done.md`](../roadmap-done.md) (fait) |
 
 ## Règles d'écriture
 

@@ -25,5 +25,5 @@ Contraintes (lis d'abord `AGENTS.md`, `docs/architecture.md`, `docs/adr/*.md`) :
   `discord/discord-api-spec`, `discord/discord-api-docs` et `NetCordDev/NetCord` (pas de push de code).
 - Vérifie : `dotnet build -c Release` et `dotnet test` passent.
 
-Coche les tâches M0 dans `docs/roadmap.md`. Ne fais ni `git push`
+Coche les tâches M0 et déplace-les de `docs/roadmap.md` vers `docs/roadmap-done.md`. Ne fais ni `git push`
 ni publication.

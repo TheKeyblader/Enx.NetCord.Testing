@@ -17,4 +17,4 @@ Cible : $ARGUMENTS
    (références `discord-api-spec`, `discord-api-docs`, `netcord`, `fauxcord`), les dossiers
    autorisés et la définition de « Fini » d'`AGENTS.md`.
 4. Fais relire par `reviewer` ; boucle jusqu'à `APPROVE`.
-5. Mets à jour `docs/roadmap.md` et résume (fichiers, statut de parité, build/tests).
+5. Déplace la tâche faite de `docs/roadmap.md` vers `docs/roadmap-done.md` et résume (fichiers, statut de parité, build/tests).

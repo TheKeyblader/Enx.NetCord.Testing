@@ -15,7 +15,7 @@ Points : $ARGUMENTS
    d'`AGENTS.md`.
 3. Fais relire par `reviewer` (même worktree), avec la checklist « Outil de sonde » de son
    fichier ; boucle jusqu'à `APPROVE`.
-4. Fusionne, relance build/tests/format sur `main`, coche la roadmap, reporte les points
+4. Fusionne, relance build/tests/format sur `main`, coche la tâche et déplace-la dans `docs/roadmap-done.md`, reporte les points
    utilisateur (prérequis nouveaux compris).
 5. Donne à l'utilisateur les commandes à lancer **dans un terminal hors d'OpenCode**, depuis
    le checkout principal : au tout premier lancement, `-- configure` (les IDs) puis

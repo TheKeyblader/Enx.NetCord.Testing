@@ -14,7 +14,7 @@ Aucun paquet NuGet publié.
 - Recettes (guilde Community, permissions, emojis personnalisés) : [`docs/guides/07-recipes.md`](docs/guides/07-recipes.md)
 - Vision : [`docs/vision.md`](docs/vision.md)
 - Architecture : [`docs/architecture.md`](docs/architecture.md) · ADR : [`docs/adr/`](docs/adr/)
-- Roadmap / tableau de bord : [`docs/roadmap.md`](docs/roadmap.md)
+- Roadmap : [ce qui reste à faire](docs/roadmap.md) et [ce qui est fait](docs/roadmap-done.md)
 - Parité Discord : [`docs/parity/`](docs/parity/README.md)
 
 ## Parité

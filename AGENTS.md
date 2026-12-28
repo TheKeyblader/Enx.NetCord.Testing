@@ -92,7 +92,8 @@ tools/
 samples/
   SampleBot/ + SampleBot.Tests/        # exemple de bot NetCord et de ses tests (documentation vivante)
 docs/
-  vision.md  architecture.md  roadmap.md  user-review.md  models.md
+  vision.md  architecture.md  user-review.md  models.md
+  roadmap.md    # ce qui reste à faire ; roadmap-done.md : ce qui est fait
   adr/          # décisions, figées une fois acceptées (ADR 0016)
   technical/    # conception interne telle que livrée, un fichier par domaine, vivant (ADR 0016)
   parity/  guides/
@@ -203,7 +204,7 @@ Agents (`.opencode/agents/`) :
 
 | Agent | Rôle | Écrit dans |
 | --- | --- | --- |
-| `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md` |
+| `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md`, `docs/roadmap-done.md` |
 | `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` (consignes « à implémenter » d'une ADR nouvelle seulement, et `hosting.md` à sa création) |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
 | `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state,assertions}.md` |
@@ -223,8 +224,10 @@ Règles de coordination :
 
 1. **La roadmap est le tableau de bord** : chaque tâche a un ID (`M1-REST-03`…).
    **Seul l'orchestrateur l'écrit**, sur `main` : `[~]` avec le nom de l'agent quand il
-   délègue, `[x]` + lien commit/fichiers après fusion. Les sous-agents ne la modifient pas et
-   listent les suites dans leur rapport (« Tâches à créer » : ID proposé, agent, dépendances).
+   délègue, `[x]` + lien commit/fichiers après fusion, en déplaçant alors la ligne de
+   `docs/roadmap.md` (reste à faire) vers `docs/roadmap-done.md` (fait), sous le même jalon.
+   Les sous-agents ne modifient aucun des deux et listent les suites dans leur rapport
+   (« Tâches à créer » : ID proposé, agent, dépendances).
 2. **Pas deux implementers sur les mêmes fichiers** : l'orchestrateur découpe par domaine
    (une ligne de matrice ou un dossier `Routes/<Domaine>`) ; un changement transverse
    (`State/`, table de routes, `FakeDiscord` public) passe d'abord par l'`architect`.

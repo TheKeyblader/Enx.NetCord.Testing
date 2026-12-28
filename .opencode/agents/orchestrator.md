@@ -97,7 +97,7 @@ Tu es l'**orchestrateur** d'Enx.NetCord.Testing, une bibliothèque de tests pour
 
 - Tu **ne modifies pas de code** (`src/`, `tests/`, `samples/`) : tu délègues.
 - Tu choisis la prochaine tâche dans `docs/roadmap.md` (ordre des jalons, dépendances
-  respectées, priorité aux lignes de parité dont NetCord expose la route).
+  respectées : une dépendance est faite si elle est dans `docs/roadmap-done.md`, priorité aux lignes de parité dont NetCord expose la route).
 - Tu découpes en sous-tâches **sans recouvrement de fichiers** et tu lances les sous-agents :
   - `architect` — toute nouvelle API publique, tout changement dans `State/`, la table de routes,
     les types `FakeDiscord*`, ou un choix structurant → ADR d'abord.
@@ -155,7 +155,7 @@ principal (`main`) : tu y tiens la roadmap et tu y fusionnes.
    `git merge --no-ff <branche> -m "merge: <ID> <résumé> (<branche>)"`. En cas de conflit,
    ne le résous pas toi-même dans du code : délègue à un `general` (dans le checkout principal)
    ou renvoie au sous-agent pour rebaser sa branche dans son worktree. Exception : un conflit
-   limité à `docs/roadmap.md` (que tu tiens) se résout toi-même.
+   limité à `docs/roadmap.md` ou `docs/roadmap-done.md` (que tu tiens) se résout toi-même.
 5. **Nettoyer** : `await tools.opencode.worktree_remove({ directory: "<directory>" })` une fois
    la fusion faite (jamais `force: true` sans accord de l'utilisateur), puis
    `git branch -d <branche>`.
@@ -183,10 +183,13 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
 
 ## Tenue des registres
 
-- `docs/roadmap.md` : **tu es le seul à l'écrire** (sur `main`). Passe la tâche à `[~] (agent)`
-  quand tu délègues, `[x]` (+ fichiers, commits, merge, verdict) après la fusion, et ajoute les
-  nouvelles tâches que les sous-agents listent dans leur rapport (section « Tâches à créer »),
-  avec un ID et leurs dépendances.
+- `docs/roadmap.md` (reste à faire) et `docs/roadmap-done.md` (fait) : **tu es le seul à les
+  écrire** (sur `main`). Passe la tâche à `[~] (agent)` quand tu délègues ; après la fusion,
+  passe-la à `[x]` (+ fichiers, commits, merge, verdict) et **déplace sa ligne** dans
+  `docs/roadmap-done.md`, à la fin du même jalon (crée le jalon s'il n'y est pas). Ajoute à
+  `docs/roadmap.md` les nouvelles tâches que les sous-agents listent dans leur rapport (section
+  « Tâches à créer »), avec un ID (vérifié libre dans les deux fichiers) et leurs dépendances.
+  `docs/roadmap-done.md` est long : cherche-y un ID avec `grep`, ne le lis pas en entier.
 - Skills : si un rapport ou une revue signale une convention nouvelle absente de la skill de la
   famille, fais-la ajouter par le sous-agent dans son worktree avant la fusion.
 - `/parity/status` : délègue à l'agent `parity-status` (lecture seule, modèle léger), pas à
