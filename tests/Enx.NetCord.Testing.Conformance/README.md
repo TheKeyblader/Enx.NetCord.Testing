@@ -51,8 +51,12 @@ Review the diff of `openapi-contract.json`: it is the contract drift. Then run `
 
 - `Contract_Extract_IsProducedFromThePinnedSpecCommit` / `…DescribeTheSameSpecOperations` fail when the extract and the inventory disagree.
 - `…UsesOnlyKeywordsTheValidatorSupports` fails when the spec introduced a keyword to support (extend `JsonSchemaValidator`).
-- The script's guarded errata fail loudly when the spec fixed what they correct. Current erratum **E-001**: the spec types
-  the field-error `code` of a `50035` as an integer, whereas Discord (docs `reference.mdx`) and the fake send a string.
+- The script's guarded errata fail loudly when the spec fixed what they correct. Current errata:
+  - **E-001**: the spec types the field-error `code` of a `50035` as an integer, whereas Discord (docs `reference.mdx`)
+    and the fake send a string.
+  - **E-002**: `CollapsibleComponentResponse` and `OverflowMenuComponentResponse` declare only `id`, so they match any
+    component and every `oneOf` listing them matches twice. The extract adds their required `type` (24 and 25, docs
+    `components/reference.mdx`).
 
 ## Strict mode and justified exceptions
 

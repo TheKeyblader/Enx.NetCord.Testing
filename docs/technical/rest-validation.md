@@ -305,8 +305,8 @@ Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
 pas une chaîne, avec un `label` trop long ailleurs dans le même corps, ne rend que le `BASE_TYPE_BAD_TYPE`.
 
-Hors du contrôle : les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec courante
-nomme et que la liste du premier niveau (épinglée à la dernière synchro) ne contient pas (PAR-INT-03, après PAR-REST-13) ; la
+Hors du contrôle : les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec épinglée
+nomme, mais que les listes du fake n'admettent pas (absents de NetCord, PAR-INT-03) ; la
 **structure** de `shared_client_theme` (couleurs, angle, mélange, thème de base : le champ n'est lu que pour sa présence avec V2, ailleurs il
 est accepté et ignoré, et il ne compte pas pour la règle « message vide » `50006`, bien que `message.mdx` le compte parmi les parties
 suffisantes) ; le total de 4000 caractères des textes d'un modal.
