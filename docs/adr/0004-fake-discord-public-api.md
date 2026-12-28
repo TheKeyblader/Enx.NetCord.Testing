@@ -5,7 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
   M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K, M2-13C, M1-ADR-04M,
-  M3-ADR-VOICE, M3-ADR-PRESENCE
+  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -29,6 +29,8 @@
     (**Accepté**, 2026-12-22)
   - [04N — Un tiers en vocal par le seed](#amendement-04n--un-tiers-en-vocal-par-le-seed) (**Accepté**, 2026-12-22)
   - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Accepté**, 2026-12-22)
+  - [04P — Permissions d'un rôle par le seed](#amendement-04p--permissions-dun-rôle-par-le-seed) (**Proposé**, 2026-12-28)
+  - [04Q — Stickers d'un message seedé](#amendement-04q--stickers-dun-message-seedé) (**Proposé**, 2026-12-28)
 
 ## Contexte
 
@@ -1468,3 +1470,180 @@ async Task SeedPresence_AliceStartsPlaying_ReachesTheBotUnderGuildPresences()
   `PRESENCE_UPDATE`, notes de `GUILD_CREATE` et `GUILD_MEMBERS_CHUNK`. Consignes, dont la règle de chaque projection :
   [`state.md`](../technical/state.md) et [`gateway.md`](../technical/gateway.md), « À implémenter (M3-07C) ». Tâche : M3-07C
   (rest-implementer pour l'état et le seed, puis gateway-implementer). Points utilisateur : UR-149, UR-150, UR-151.
+
+---
+
+## Amendement 04P — Permissions d'un rôle par le seed
+
+- **Statut** : Proposé
+- **Date** : 2026-12-28
+- **Tâche** : M1-ADR-04P, agent `architect` (implémentation : M1-06H ; 04H reste réservée à M4-ADR-04H)
+
+### Contexte
+
+`guild.Role(name, id)` crée un rôle sans permission : un modérateur qui n'est pas le propriétaire ne se met en scène que par le
+`PATCH` du rôle par le bot, journalisé et refusé dans une guilde sans lui (relevé par M3-T-02). `@everyone` naît avec la guilde,
+hors d'atteinte d'une option : rien ne retire au bot ou à un membre une permission qu'il donne. L'état calcule déjà sur ces bits
+(`permissions` du membre et `app_permissions` d'une interaction, timeout refusé à un `ADMINISTRATOR`), et NetCord les relit du
+rôle mis en cache pour ses préconditions de commandes texte (`RequireUserPermissions`, `NetCord.Services` @ `92e737cb`).
+
+### Options
+
+Création : **A** un paramètre `permissions` de plus sur `Role` ; **B** un type `SeededRoleOptions`, dernier paramètre facultatif,
+comme pour un membre, un emoji ou un sticker ; **C** le `RoleProperties` de NetCord, qui redouble le nom et porte une icône et un
+dégradé à refuser. Rôle existant : **G1** rien ; **G2** un paramètre `everyonePermissions` de `Seed.Guild`, sans effet une fois
+la guilde créée ; **G3** un geste `SetRolePermissions` ; **G4** un geste `UpdateRole(roleId, options)` (même forme que l'option E,
+rejetée par 04K).
+
+### Décision
+
+**B et G3** : la forme de 04K, un état à la création et un geste ensuite.
+
+- **`SeededRoleOptions`** : `Permissions` (`NetCord.Permissions`), `Color` (`NetCord.Color`), `Hoist` et `Mentionable`, les
+  réglages simples que l'opération de la route prend déjà. Le rôle **naît** ainsi : un seul fait, `GUILD_ROLE_CREATE`.
+- **Défaut inchangé** : sans option, aucune permission, incolore, ni `hoist` ni `mentionable`, au sommet de la pile. La route du
+  bot copie celles d'`@everyone` (`resources/guild.mdx`) : le calcul ajoutant toujours `@everyone`, un membre y gagne autant.
+- **`guild.SetRolePermissions(roleId, permissions)`** remplace les permissions d'un rôle de la guilde, `@everyone` compris
+  (`guild.Id`). Opération de la route, appelant `Fixture` : un fait (`GUILD_ROLE_UPDATE`) si la valeur change, rien sinon. 04G
+  écartait tout geste sur un rôle : celui-ci seul entre, car seules les permissions pèsent dans ce que le fake calcule, et le
+  bot ne les change qu'avec `MANAGE_ROLES` et sous son rôle le plus haut.
+- **Bits** gardés et rendus tels quels, comme par la route : aucun n'est refusé, la liste de Discord s'allonge. Ils comptent
+  aussitôt dans les permissions calculées (`member.permissions`, `app_permissions`, `GET /users/@me/guilds`, refus du timeout
+  d'un `ADMINISTRATOR`) ; un membre déjà en timeout qui devient administrateur le reste
+  ([`state.md`](../technical/state.md), « Rôles, pseudo et timeout d'un membre »).
+- **Règles communes**, celles de 04F : refus en `InvalidOperationException` (rôle inconnu ou d'une autre guilde), rien d'écrit ;
+  ni entrée de `Recorded.Requests`, ni ID alloué par le geste ; guilde sans le bot acceptée. **Ni permission ni hiérarchie** :
+  le seed donne `ADMINISTRATOR`, coiffe les rôles du bot et modifie `@everyone` sans contrôle, avant comme après M4-REST-05,
+  dont ces bits sont l'entrée ; les permissions par salon lui restent.
+- **Hors du seed et rejeté** : couleurs en dégradé, icône, emoji, position explicite, rôle `managed` et ses `tags` ; renommer,
+  recolorer, déplacer ou supprimer un rôle (le bot a les routes) ; A (une signature à changer à chaque réglage), C, G1, G2, G4.
+
+### API publique proposée
+
+```csharp
+/// <summary>Optional settings of a seeded guild role; <see langword="null"/> means a role that grants nothing by itself.</summary>
+public sealed class SeededRoleOptions
+{
+    public Permissions Permissions { get; init; }   // what the role grants on top of @everyone; none by default
+    public Color Color { get; init; }               // the color of the role; the default value means no color
+    public bool Hoist { get; init; }                // whether its members are shown apart in the member list
+    public bool Mentionable { get; init; }          // whether anyone may mention the role
+}
+// SeededGuild — replaces Role(string name, ulong? id = null); existing calls compile
+public ulong Role(string name, ulong? id = null, SeededRoleOptions? options = null);
+/// <summary>Replaces the permissions of a role of this guild, as an administrator would; <see cref="Id"/> names <c>@everyone</c>.</summary>
+/// <exception cref="InvalidOperationException">The guild no longer exists, or the role is not a role of this guild. Nothing is written.</exception>
+public void SetRolePermissions(ulong roleId, Permissions permissions);
+```
+
+```csharp
+async Task SeedRole_WithPermissions_MakesAModeratorWhoIsNotTheOwner()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    var mods = guild.Role("mods", options: new() { Permissions = Permissions.KickUsers | Permissions.ManageMessages });
+    var bob = guild.Member("bob", options: new() { RoleIds = [mods] });
+    var seen = new List<Interaction>();
+    Task Read(Interaction interaction) { seen.Add(interaction); return Task.CompletedTask; }
+    await discord.Interactions.SlashCommand("kick", bob, general.Id).ExecuteAsync(Read);
+    guild.SetRolePermissions(guild.Id, Permissions.ViewChannel);   // @everyone keeps one permission: so does the bot, which has no role
+    await discord.Interactions.SlashCommand("kick", bob, general.Id).ExecuteAsync(Read);
+    Assert.True(((GuildInteractionUser)seen[0].User).Permissions.HasFlag(Permissions.KickUsers));   // bob moderates, and is not the owner
+    Assert.Equal(Permissions.ViewChannel, seen[1].AppPermissions); // the bot could send messages; it no longer can
+}
+```
+
+### Conséquences
+
+- Un type public et une méthode ; `Role` gagne un paramètre facultatif : les appels existants compilent, sans compatibilité
+  binaire, comme pour `Member` (04K). Aucun fait nouveau, l'état ne change pas (les deux opérations existent). Parité : aucune
+  ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « Permissions d'un rôle par le seed — à implémenter
+  (M1-06H) ». Tâche : M1-06H (rest-implementer). Point utilisateur à attribuer (forme de l'API).
+
+---
+
+## Amendement 04Q — Stickers d'un message seedé
+
+- **Statut** : Proposé
+- **Date** : 2026-12-28
+- **Tâche** : M1-ADR-04Q, agent `architect` (implémentation : M1-06G)
+
+### Contexte
+
+M1-REST-03E a mis les stickers dans les messages : `sticker_ids` du `POST` du bot, lus dans l'état, copiés et rendus partout en
+`sticker_items` ; `guild.Sticker` en crée. Le message à sticker d'un **tiers**, celui qu'un bot reçoit et modère, n'a aucune voie
+publique. La route ne prend que les stickers « in the server » (`resources/message.mdx`, Create Message, `discord-api-docs` @
+`f97af663`). Un utilisateur, lui, en envoie aussi d'un autre serveur, et en DM : les docs de l'API n'en disent rien.
+
+### Options
+
+**A — Rien.** **B — Une propriété `StickerIds` de `SeededMessageOptions`.** **C — Un geste `channel.Sticker(stickerId, authorId)`**,
+une seconde voie de création (rejetée par 04M). Stickers admis : **S1** la règle de la route pour tous, donc aucun sticker en
+salon privé, là où un bot en reçoit ; **S2** selon l'auteur : la règle de la route pour le bot, tout sticker du fake pour un
+tiers ; **S3** tout sticker pour tous : le seed garderait un message que le bot n'a pas pu envoyer (principe de 04I).
+
+### Décision
+
+**B et S2.** Un sticker est un état du message à sa création (05C), pas un geste.
+
+- **`StickerIds`** : des IDs de stickers du fake, lus une fois et copiés à l'appel, gardés dans l'ordre donné ; `null` ou vide,
+  aucun. Trois au plus (borne de la route), sinon `ArgumentException`.
+- **Auteur tiers** : tout sticker du fake qui est `available`, quelle que soit sa guilde, en salon de guilde comme en salon privé.
+  « In the server » borne la route du bot ; ce qu'un utilisateur peut envoyer tient à son abonnement, que le fake ne modélise pas
+  (hypothèse, point utilisateur à attribuer).
+- **Auteur bot** : la règle de la route, un sticker `available` de la guilde du salon, aucun en salon privé. Un message seedé du
+  bot reste un message qu'il a pu envoyer (04I).
+- **Refus** (`InvalidOperationException`, rien d'écrit, aucun ID alloué) : sticker inconnu, supprimé, non `available`, ou que
+  l'auteur ne peut pas envoyer là. L'opération de la route le juge, après la cible d'une réponse.
+- **Doublons** : la règle de l'opération, sans contrôle propre au seed ; aujourd'hui un ID répété reste répété (hypothèse, UR-179).
+- **Contenu vide** : un message peut n'avoir que des stickers (`Message("", author, options)`), comme chez Discord.
+- **`ComponentsV2`** avec des stickers : `ArgumentException`, les arguments seuls le décident (`message.mdx` : « Providing
+  `content`, `embeds`, `sticker_ids` … will fail »). `Components` classiques, `Pinned` et `ReplyTo` se combinent sans règle de plus.
+- **Copie figée** : le message garde `id`, `name` et `format_type` du sticker ; le renommer ou le supprimer ensuite n'y change
+  rien (règle de M1-REST-03E, UR-180). Les stickers se lisent sans `MESSAGE_CONTENT`.
+- **Effets** : un `MessageCreated`, rendu en `MESSAGE_CREATE` avec `sticker_items` ; rien dans `Recorded.Requests` ; guilde et
+  salon privé sans le bot acceptés.
+- **Hors du seed et rejeté** : les stickers standard (packs, absents du fake), un sticker ajouté ou retiré par `EditMessage`,
+  l'abonnement d'un utilisateur ; A, C, S1, S3.
+
+### API publique proposée
+
+```csharp
+// SeededMessageOptions
+/// <summary>Gets the IDs of the stickers of the message, three at most; <see langword="null"/> or empty for none.</summary>
+/// <remarks>Available stickers of this fake. A message of the bot takes only those of the guild of its channel, as through REST;
+/// another author sends any of them, in a private channel too. The message keeps their name and format as they are when it is seeded.</remarks>
+public IEnumerable<ulong>? StickerIds { get; init; }
+
+// Message(content, authorId, id, options): unchanged signature, on the three handles
+/// <exception cref="ArgumentException">…, there are more than three stickers, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with stickers.</exception>
+/// <exception cref="InvalidOperationException">…, or a sticker does not exist, is not available, or is not one the author can send in this channel.</exception>
+```
+
+```csharp
+async Task SeedMessage_WithAStickerOfAnotherUser_ReachesTheBotAsStickerItems()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var (general, alice, wave) = (guild.TextChannel("general"), guild.Member("alice"), guild.Sticker("wave"));
+    var dm = discord.Seed.DMChannel(alice);
+    using var client = await ConnectAsync(discord);                // test helper: GuildMessages | DirectMessages, StartAsync, WaitForReadyAsync
+    var seen = new List<Message>();
+    client.MessageCreate += message => { seen.Add(message); return default; };
+    general.Message("", alice, options: new() { StickerIds = [wave] });    // a sticker alone, with no content
+    dm.Message("hi", alice, options: new() { StickerIds = [wave] });       // a user also sends it in a DM
+    await discord.Gateway.FlushAsync();
+    Assert.Equal(2, seen.Count);
+    Assert.All(seen, message => Assert.Equal(wave, Assert.Single(message.Stickers).Id));
+    Assert.Throws<InvalidOperationException>(                      // the bot sends only the stickers of the guild of the channel
+        () => dm.Message("hi", discord.ApplicationId, options: new() { StickerIds = [wave] }));
+}
+```
+
+### Conséquences
+
+- Une propriété publique, aucun type, aucun fait. État : la règle des stickers d'un message dépend de son auteur, sans effet par
+  REST, où l'auteur est le bot. Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md),
+  « Stickers d'un message seedé — à implémenter (M1-06G) ». Tâche : M1-06G (rest-implementer). Points utilisateur à attribuer
+  (forme de l'API, sticker d'un tiers hors de la guilde du salon) ; UR-179 et UR-180 valent aussi pour le seed.
