@@ -59,7 +59,7 @@ lieu d'interrompre l'utilisateur. Ce qui mérite son regard est **consigné dans
 
 ## Stack
 
-- .NET **10** (`net10.0`), C# `latest`, `Nullable` + `ImplicitUsings` activés,
+- Cible .NET **10** (`net10.0`), compilée par le SDK **11** (`global.json`), C# `latest`, `Nullable` + `ImplicitUsings` activés,
   `TreatWarningsAsErrors` sur les projets `src/`.
 - Dépendances runtime autorisées : `NetCord`, `NetCord.Services`, `NetCord.Hosting*`,
   `Microsoft.Extensions.*`. Rien d'autre sans ADR, `tools/` compris (l'outil de sonde :
