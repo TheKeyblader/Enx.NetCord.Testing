@@ -2771,8 +2771,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   3. Sans `SEND_MESSAGES`, modifier le texte d'un message du bot ; puis, sans `EMBED_LINKS`, y ajouter un embed.
   4. `PATCH` du message d'un autre avec `{}`, sans `MANAGE_MESSAGES`.
   5. Sans `READ_MESSAGE_HISTORY`, répondre à un message, puis en transférer un depuis ce salon.
-  6. Guilde neuve : relever si `@everyone` a `SEND_POLLS` et `SEND_VOICE_MESSAGES` par défaut.
-- **Résultat attendu (fake)** : 1 ⇒ 403 `50013` à chaque fois ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ 403 `50013`, puis 200 ; 6 ⇒ absents dans le fake, à comparer.
+  6. Guilde neuve : relever les permissions d'`@everyone`, dont `SEND_POLLS` et `SEND_VOICE_MESSAGES`.
+  7. Sans `SEND_MESSAGES` mais avec `MENTION_EVERYONE`, modifier un message du bot pour y ajouter `@everyone`.
+- **Résultat attendu (fake)** : 1 ⇒ 403 `50013` (message vocal : le code `50173` est un candidat documenté) ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ `160002` (documenté ; statut 403 supposé), puis 200 (`160009` laisse un doute) ; 6 ⇒ absents dans le fake, à comparer ; 7 ⇒ 200, `mention_everyone` vrai.
 - **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
 - **Réponse** : _(à remplir)_
 
