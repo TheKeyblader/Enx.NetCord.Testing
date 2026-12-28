@@ -119,6 +119,11 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   Le payload et `app_permissions` à la racine se tirent des clés **écrites**. La clé `"0"` n'implique pas que le bot
   soit membre : lire son adhésion par `TryGetValue`, jamais `_members[(guilde, bot)]`. Détail : `interactions.md`,
   « Installation par l'utilisateur » et « Application installée sans utilisateur bot ».
+- **Éphémère forcé** (M2-13E) : dans une guilde où l'application n'est pas installée, sans `USE_EXTERNAL_APPS` ou
+  `SEND_MESSAGES` de l'invocateur, tout message créé est éphémère (`InteractionSnapshot.ForcesEphemeral`, posé par le
+  commit). Un chemin qui **crée** un message d'interaction lit ses `flags` par `ResponseFlags(interaction, flags)`, jamais
+  directement. Piège de test : un `@everyone` réduit par `SetRolePermissions` doit garder ces deux bits pour qu'une réponse
+  reste publique dans cette guilde.
 - **Salons partiels** (`resolved.channels` et `channel` racine) : `app_permissions` = permissions de l'**utilisateur
   bot**, omis s'il n'est pas membre de la guilde, quelles que soient les clés ; ce n'est pas la valeur racine. Toute
   nouvelle création remplit `ChannelAppPermissions` (`required`) avec le troisième élément

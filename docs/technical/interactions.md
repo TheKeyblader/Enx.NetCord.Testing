@@ -959,7 +959,6 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **M2-13E** : éphémère forcé sans `USE_EXTERNAL_APPS` (fin de « Hypothèses de l'installation par l'utilisateur »).
 - **M5-02** : voie HTTP signée ; elle atteint l'état par `Materialize`, l'entrée inline et la
   photographie ; le rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
 
@@ -1089,6 +1088,28 @@ payload, sur tous les chemins qui montrent le message (callback, routes à jeton
   ([`services.md`](services.md)) ; dans une guilde sans le bot, application installée ou non, `Context.Guild` vaut
   `null`.
 
+### Éphémère forcé
+
+M2-13E. Dans une guilde où l'application **n'est pas installée**, une réponse publique demande à l'invocateur
+`USE_EXTERNAL_APPS` (`permissions.mdx` : « When disabled […] the responses will be ephemeral. This only applies to apps not
+also installed to the server ») et `SEND_MESSAGES` (`application.mdx`, « User Context »). S'il manque l'un des deux,
+**tout message créé** en réponse est éphémère, quels que soient ses `flags`.
+
+- `ForcesEphemeralUnderLock(channel, guild, member)` (`State/FakeDiscordState.Interactions.cs`) juge une fois, dans le
+  commit de toute interaction, sur `EffectivePermissionsUnderLock`, et fige le résultat dans
+  `InteractionSnapshot.ForcesEphemeral`. « Installée » est `GuildInstallationUnderLock`, pas les clés écrites : une commande
+  `integration_types: [1]` dans une guilde de l'application n'est pas concernée. Un salon privé non plus.
+- `ResponseFlags(interaction, flags)` est la **seule** lecture des `flags` d'un message créé : callbacks 4 et 5
+  (`CreateResponseUnderLock`), followup (`CreateInteractionFollowup`). Le message a donc le drapeau 64, est rangé hors du
+  salon et dispatché comme tout éphémère ; `Callback.IsEphemeral` vaut `true`. Un callback 7 ou une édition ne crée rien
+  et ne change pas l'état éphémère du message.
+- `@everyone` a les deux bits par défaut (`DefaultEveryonePermissions`) : un test les retire par
+  `guild.SetRolePermissions(guild.Id, …)`. Le propriétaire et les administrateurs ne sont jamais concernés.
+- Non modélisé : `USE_APPLICATION_COMMANDS`, dont l'absence force aussi l'éphémère d'une application externe d'après le
+  centre d'aide de Discord (« Moderating Apps on Discord »).
+
+Tests : `Interactions/ForcedEphemeralTests` (voies directe, inline, Gateway et harnais Services).
+
 ### Hypothèses de l'installation par l'utilisateur
 
 À confirmer (UR-125) pour le payload, les clés et les permissions ; UR-126 pour `40094` ; UR-127 pour ce que le
@@ -1110,9 +1131,9 @@ bot voit hors de ses guildes.
 | `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (UR-127) |
 | message public d'une guilde sans le bot : aucun dispatch (amendement 04B, § 3) | hypothèse |
 | éphémère : `MESSAGE_CREATE` au bot sans guilde, dans tous les lieux | documenté là où le bot est présent (DM, group DM, guilde du bot : amendement 07B, § 2) ; dans une guilde sans le bot : hypothèse tirée de `gateway-events.mdx`, « Messages » (« sent directly to the user and the bot who sent the message rather than through the guild channel ») |
-
-Non modélisé (amendement 07D, « Conséquences ») : éphémère forcé sans `USE_EXTERNAL_APPS` (M2-13E ;
-`DefaultEveryonePermissions` n'a pas ce bit aujourd'hui).
+| réponse publique refusée faute de `SEND_MESSAGES` : rendue éphémère, pas refusée par une erreur | la réponse ne peut pas être publique : documenté (`application.mdx`, « User Context ») ; éphémère plutôt qu'erreur : hypothèse |
+| éphémère forcé jugé sur celui qui déclenche **cette** interaction (clic, modal soumis), une fois, à sa création | hypothèse (comme `app_permissions`) |
+| éphémère forcé pour un membre en timeout | hypothèse (il ne garde que `VIEW_CHANNEL` et `READ_MESSAGE_HISTORY`, `permissions.mdx`) |
 
 ### Tests
 
@@ -1121,7 +1142,8 @@ Non modélisé (amendement 07D, « Conséquences ») : éphémère forcé sans `
   entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées avec
   le message et relues par le client NetCord (routes à jeton, `GET` du salon, `MESSAGE_CREATE`) ; salons partiels
   sans le bot (option, menu et champ de salons) et avec lui à clé `"1"` seule. Dans ses
-  guildes, `@everyone` n'a que trois bits (`guild.SetRolePermissions(guild.Id, …)`) et bob est propriétaire : par
+  guildes, `@everyone` n'a que quatre bits (`guild.SetRolePermissions(guild.Id, …)`, dont `USE_EXTERNAL_APPS`, sans lequel
+  les réponses d'alice seraient éphémères) et bob est propriétaire : par
   défaut `@everyone` a déjà les quatre bits de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de
   celui qui clique.
 - `Interactions/CommandRegistryValidationTests` : `integration_types` par lieu, clés réduites, contexte 2,

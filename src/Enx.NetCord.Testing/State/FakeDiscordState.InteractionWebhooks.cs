@@ -150,8 +150,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Sends a followup message (<c>Create Followup Message</c>, <c>receiving-and-responding.mdx:470-481</c>): a message of the bot in the
-    /// interaction's channel, with the type of the original response, ephemeral when the flag 64 is set (kept apart from the channel, like an
-    /// ephemeral response). The first followup after a callback 5, while the response is still loading, edits it instead and creates nothing;
+    /// interaction's channel, with the type of the original response, ephemeral when the flag 64 is set or forced
+    /// (<see cref="InteractionSnapshot.ForcesEphemeral"/>; kept apart from the channel, like an ephemeral response). The first followup after a callback 5, while the response is still loading, edits it instead and creates nothing;
     /// its ephemeral flag is then ignored. The channel is checked first: gone with its messages, the followup is refused with
     /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis). An interaction only a user installation authorizes
     /// takes <see cref="MaxUserInstallFollowups"/> created followups, deleted ones included, then <see cref="InteractionWebhookRefusal.FollowupLimitReached"/>.
@@ -196,7 +196,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
-            var flags = (input.Flags ?? 0) & CallbackMessageFlags;
+            var flags = ResponseFlags(interaction.Snapshot, input.Flags);
             var ephemeral = (flags & EphemeralFlag) != 0;
 
             var id = ResolveNewId(null, now);
