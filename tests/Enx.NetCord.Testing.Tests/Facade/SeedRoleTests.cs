@@ -19,11 +19,13 @@ public sealed class SeedRoleTests
 
     private static Permissions All => (Permissions)FakeDiscordState.AllPermissions;
 
+    // A modal submission carries the same permissions as a command, but needs none of the user (M2-11C): these tests take them all away.
     private static async Task<Interaction> InteractionOf(FakeDiscord discord, ulong userId, ulong channelId)
     {
         Interaction? received = null;
         await discord
-            .Interactions.SlashCommand("ping", userId, channelId)
+            .Interactions.ModalSubmit("form", userId, channelId)
+            .WithText("name", "value")
             .ExecuteAsync(
                 interaction =>
                 {

@@ -1436,7 +1436,7 @@ internal sealed partial class StepBuilder
     }
 
     /// <summary>
-    /// Sends the request only when each of these captured references has a value: the request would mean something else
+    /// Sends the request (or waits) only when each of these captured references has a value: the request would mean something else
     /// after a gesture that was skipped or timed out. A step with a window of dispatches puts the reference in its scope
     /// instead. Unlike <see cref="Precondition"/>, only this step is held back, so that the gestures that restore a state
     /// are still asked for.
@@ -1598,9 +1598,9 @@ internal sealed partial class StepBuilder
             CheckExemption();
         }
 
-        if (_needs.Count > 0 && (_trigger is not (StepTrigger.Rest or StepTrigger.Raw) || _times > 0))
+        if (_needs.Count > 0 && (_trigger is not (StepTrigger.Rest or StepTrigger.Raw or StepTrigger.Wait) || _times > 0))
         {
-            throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request.");
+            throw new ScenarioException($"Step {Number}: Needs holds back a single Rest request, raw exchange or wait.");
         }
 
         ProbeRequestSpec? request = null;

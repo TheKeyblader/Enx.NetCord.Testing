@@ -56,10 +56,16 @@ public sealed class FakeDiscordInteractions
     /// users (<see cref="DiscordSeed.DMChannelBetween"/>) require it.
     /// </para>
     /// <para>
-    /// Until application commands are registered in the fake, every command is accepted as is, and its <c>data.id</c> is allocated at first use
-    /// and then stays the same for the same name. Where some are registered, the request must match one the user sees: in a guild, one that neither
+    /// Where no application command is registered, any name and options are accepted (from a user who has the permissions below), and
+    /// <c>data.id</c> is allocated at first use and then stays the same for the same name. Where some are registered, the request must match one the user sees: in a guild, one that neither
     /// its <c>default_member_permissions</c> nor the permissions set by <see cref="SeededGuild.SetCommandPermissions"/> hide from them (the owner
     /// and the administrators see every command) and, for an age-restricted command, in an age-restricted channel.
+    /// </para>
+    /// <para>
+    /// Registered or not, a command in a guild where the application is installed needs the user to have <c>USE_APPLICATION_COMMANDS</c> and
+    /// <c>SEND_MESSAGES</c> in the channel (<c>@everyone</c> has both by default; a member in timeout has neither): otherwise the execution throws an
+    /// <see cref="InvalidOperationException"/> that names what is missing and the fix. Discord documents <c>SEND_MESSAGES</c> for user commands only;
+    /// for slash and message commands it is an assumption, drawn from the answer of a Discord maintainer and not checked against Discord.
     /// </para>
     /// </remarks>
     /// <param name="name">The command name, or <c>"command subcommand"</c>, or <c>"command group subcommand"</c>.</param>
@@ -81,7 +87,9 @@ public sealed class FakeDiscordInteractions
     /// <c>data.target_id</c> names it, <c>data.resolved.users</c> holds it and, when it is a member of the channel's guild,
     /// <c>data.resolved.members</c> holds its membership; NetCord reads it in <c>UserCommandInteraction.Data.TargetUser</c>. A command
     /// registered with this name and the type <c>USER</c> gives its ID to <c>data.id</c>; otherwise the ID is allocated at first use and stays
-    /// the same for the same name.
+    /// the same for the same name. A user who cannot send messages in the channel cannot invoke a user command there (Discord answers "Permission
+    /// Denied"). The fake applies this to an application only the user installed too, an assumption: other pages of Discord suggest that the
+    /// command is then accepted, with an ephemeral response.
     /// </remarks>
     /// <param name="name">The command name: 1 to 32 characters, mixed case and spaces allowed.</param>
     /// <param name="user">The ID of the invoking user.</param>
@@ -124,7 +132,8 @@ public sealed class FakeDiscordInteractions
     /// <para>
     /// The message must be one the application sent: an interaction response or a followup, a message the bot sent through the channel routes,
     /// or a message seeded with the bot as its author; an ephemeral one only for the user it was shown to. Its channel gives the context, and
-    /// the user is checked there as for <see cref="SlashCommand"/>. The payload carries the message in <c>message</c>; NetCord reads it in
+    /// the user must be a member of the guild (or a recipient of the private channel); unlike a command, a click needs neither
+    /// <c>USE_APPLICATION_COMMANDS</c> nor <c>SEND_MESSAGES</c>. The payload carries the message in <c>message</c>; NetCord reads it in
     /// <c>ButtonInteraction.Message</c>, and the bot may update it (<c>InteractionCallback.ModifyMessage</c>,
     /// <c>InteractionCallback.DeferredModifyMessage</c>).
     /// </para>
@@ -249,7 +258,8 @@ public sealed class FakeDiscordInteractions
     /// <summary>Describes the submission of a modal not tied to a displayed one, to test a modal handler alone.</summary>
     /// <remarks>
     /// The modal is the request's: its fields are those its <c>With…</c> methods fill, in order, each wrapped in a <c>Label</c>. The channel gives
-    /// the context, checked as for <see cref="SlashCommand"/>. No message is sent: the bot cannot update one (callbacks 6 and 7 are refused with
+    /// the context, checked as for <see cref="SlashCommand"/>, except that a submission needs neither <c>USE_APPLICATION_COMMANDS</c> nor
+    /// <c>SEND_MESSAGES</c>. No message is sent: the bot cannot update one (callbacks 6 and 7 are refused with
     /// <c>10008</c>).
     /// </remarks>
     /// <param name="customId">The custom ID of the modal, 1 to 100 characters.</param>

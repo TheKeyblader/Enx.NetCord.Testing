@@ -47,15 +47,18 @@ public sealed class ComputedPermissionsTests
     [Parity("field:resolved")]
     public async Task ExecuteAsync_MemberInTimeout_RendersWhatTheTimeoutLeaves()
     {
+        // Not installed in the guild: where it is, a member in timeout can invoke no command (M2-11C).
         await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", withBot: false);
         var general = guild.TextChannel("general");
         guild.SetRolePermissions(guild.Id, Everyone);
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         guild.SetMemberTimeout(alice, TimeSpan.FromHours(1));
 
-        var slash = await RunAsync(discord.Interactions.SlashCommand("ping", alice, general.Id).WithUser("target", bob));
+        var request = discord.Interactions.SlashCommand("ping", alice, general.Id).WithUser("target", bob);
+        request.WithUserInstall();
+        var slash = await RunAsync(request);
 
         var kept = Permissions.ViewChannel | Permissions.ReadMessageHistory;
         Assert.Equal(kept, ((GuildInteractionUser)slash.User).Permissions);

@@ -18,10 +18,11 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Message components are judged by
 /// <see cref="ComponentValidation"/> (the structure rules of every route that sends a message) and kept as normalized JSON
-/// (<see cref="MessageComponents"/>); those of a modal are only judged on their types (<see cref="ModalComponentTypes"/>), and kept as sent;
-/// polls are accepted but not modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds
-/// through <see cref="EmbedValidation"/>), with the same rules as the followups and <c>@original</c> since M2-03: <c>allowed_mentions</c>
-/// <c>parse</c> exclusive with its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042).
+/// (<see cref="MessageComponents"/>); those of a modal are judged by its modal entry point
+/// (<see cref="ComponentValidation.ReadModalComponents"/>) and kept as sent; polls are accepted but not modeled. The message readers are the
+/// ones of the message routes (<see cref="MessageFormReaders"/>, embeds through <see cref="EmbedValidation"/>), with the same rules as the
+/// followups and <c>@original</c> since M2-03: <c>allowed_mentions</c> <c>parse</c> exclusive with its lists, and the <c>title</c> of an
+/// attachment bounded (hypothesis UR-042).
 /// </remarks>
 internal static class InteractionCallbackValidators
 {
@@ -29,7 +30,6 @@ internal static class InteractionCallbackValidators
     internal const int MaxChoices = 25;
 
     private const int MaxContentLength = 2000;
-    private const int MaxModalComponents = 40;
     private const int MaxChoiceValueLength = 6000;
 
     private static readonly int[] CallbackTypes = [1, 4, 5, 6, 7, 8, 9, 12, 13];
@@ -326,33 +326,11 @@ internal static class InteractionCallbackValidators
 
         var customId = ReadRequiredString(root, "custom_id", 1, 100, scope);
         var title = ReadRequiredString(root, "title", 1, 45, scope);
-        JsonElement components = default;
-        if (!FormValidation.TryReadArray(root, "components", scope, out components))
-        {
-            if (!root.TryGetProperty("components", out var present) || present.ValueKind == JsonValueKind.Null)
-            {
-                FormValidation.AddRequired(scope, "components");
-            }
-        }
-        else
-        {
-            var count = components.GetArrayLength();
-            if (count is < 1 or > MaxModalComponents)
-            {
-                scope.Add(
-                    "components",
-                    "BASE_TYPE_BAD_LENGTH",
-                    $"Must be between 1 and {MaxModalComponents.ToString(CultureInfo.InvariantCulture)} in length."
-                );
-            }
-            else
-            {
-                ModalComponentTypes.Check(components, "components", scope);
-            }
-        }
+        var components = ComponentValidation.ReadModalComponents(root, "components", scope);
 
-        return scope.IsEmpty && customId is not null && title is not null
-            ? new InteractionModalValue(customId, title, components.Clone())
+        // A returned array may hold refused components: only an empty scope makes a modal. The state keeps it as sent.
+        return scope.IsEmpty && customId is not null && title is not null && components is { } valid
+            ? new InteractionModalValue(customId, title, valid.Clone())
             : null;
     }
 

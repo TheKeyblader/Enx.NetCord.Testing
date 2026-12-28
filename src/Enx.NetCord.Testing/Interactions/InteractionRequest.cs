@@ -51,7 +51,8 @@ public abstract class InteractionRequest
     /// A registered global command must allow the user installation in its <c>integration_types</c>. With the user installation alone, the
     /// application's permissions derive from the invoking user's and at most five followup messages can be created. In a guild where the
     /// application is not installed, the responses and followups are ephemeral, whatever their flags, when the invoking user lacks
-    /// <c>USE_EXTERNAL_APPS</c> (granted to <c>@everyone</c> by default) or <c>SEND_MESSAGES</c>.
+    /// <c>USE_EXTERNAL_APPS</c>, <c>USE_APPLICATION_COMMANDS</c> or <c>SEND_MESSAGES</c> (all granted to <c>@everyone</c> by default). A user command
+    /// is refused there without <c>SEND_MESSAGES</c>, an assumption (see <see cref="FakeDiscordInteractions.UserCommand"/>).
     /// </remarks>
     /// <returns>This request.</returns>
     /// <exception cref="InvalidOperationException">

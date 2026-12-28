@@ -34,8 +34,10 @@ internal sealed partial class FakeDiscordState
     // IS_VOICE_MESSAGE, IS_COMPONENTS_V2. The others are dropped, as for a channel message.
     private const int CallbackMessageFlags = (1 << 2) | (1 << 6) | (1 << 12) | (1 << 13) | (1 << 15);
 
-    /// <summary>What the invoking user needs for a public response of an application that is not installed in the guild (M2-13E).</summary>
-    private const ulong PublicExternalResponsePermissions = (ulong)(Permissions.UseExternalApplications | Permissions.SendMessages);
+    /// <summary>What the invoking user needs for a public response of an application that is not installed in the guild (M2-13E, M2-11C).</summary>
+    private const ulong PublicExternalResponsePermissions = (ulong)(
+        Permissions.UseExternalApplications | Permissions.SendMessages | Permissions.UseApplicationCommands
+    );
 
     private readonly Dictionary<ulong, InteractionEntity> _interactions = [];
 
@@ -426,8 +428,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether the responses to an interaction are ephemeral for want of a permission of the invoking user (M2-13E): in a guild where the
-    /// application is not installed, they need <c>USE_EXTERNAL_APPS</c> (<c>permissions.mdx</c>) and <c>SEND_MESSAGES</c>
-    /// (<c>application.mdx</c>, « User Context ») for a public one. The installation is the guild's, not the keys the command wrote: an
+    /// application is not installed, they need <c>USE_EXTERNAL_APPS</c> (<c>permissions.mdx</c>), <c>SEND_MESSAGES</c>
+    /// (<c>application.mdx</c>, « User Context ») and <c>USE_APPLICATION_COMMANDS</c> (M2-11C; Discord's help center alone says so: hypothesis,
+    /// to confirm) for a public one. The installation is the guild's, not the keys the command wrote: an
     /// installed application is never concerned. Call only under the lock.
     /// </summary>
     private bool ForcesEphemeralUnderLock(ChannelEntity channel, GuildEntity? guild, MemberEntity? member) =>

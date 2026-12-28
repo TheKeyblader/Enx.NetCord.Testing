@@ -54,9 +54,13 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   résolution des entités, et passe le résultat au brouillon (`Command = registered`) ; le commit n'en
   cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle s'ajoute, jamais
   dans une création, à `IsGlobalCommandUsable` si elle dépend du **lieu**, à `HiddenCommandMessageUnderLock`
-  (`State/FakeDiscordState.CommandVisibility.cs`, M2-11B) si elle dépend de l'**invocateur** ; une commande cachée
-  reste enregistrée (pas d'*ad hoc*). Règles et messages : `interactions.md`, « Validation contre le registre »
-  et « Visibilité pour l'invocateur ».
+  (`State/FakeDiscordState.CommandVisibility.cs`, M2-11B) si elle dépend de l'**invocateur** et de la définition, à
+  `UninvocableCommandMessageUnderLock` (même fichier, M2-11C) si elle vaut pour **toute** commande, *ad hoc* comprise ; une
+  commande cachée reste enregistrée (pas d'*ad hoc*). Règles et messages : `interactions.md`, « Validation contre le registre »,
+  « Visibilité pour l'invocateur » et « Permissions qu'exige toute commande ».
+- **Piège de test (M2-11C)** : un `@everyone` réduit par `SetRolePermissions` doit garder `VIEW_CHANNEL`, `SEND_MESSAGES` et
+  `USE_APPLICATION_COMMANDS` pour qu'un membre ordinaire invoque une commande, et un membre en timeout n'en invoque aucune, là où
+  l'application est installée. Pour lire les permissions d'un tel membre dans un payload, passer par `ModalSubmit`, qui n'exige rien.
 - **Piège de test (M2-11B)** : une commande à `default_member_permissions` est refusée au membre seedé sans rôle ;
   lui donner un rôle (`SeededRoleOptions.Permissions`) ou `guild.SetCommandPermissions`. Le propriétaire et un
   administrateur passent toujours : ne pas prouver un refus avec eux.
@@ -89,11 +93,16 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   `id`, d'où `ComponentInteractionData.ComponentId` en `int` (ne jamais réintroduire un `id` facultatif ni
   un message « non contrôlé »). Détail : `interactions.md`, « Composants d'un message ».
 - **Composant que la spec a et que NetCord n'a pas** (24, 25, 26, 28) : ne pas l'ajouter aux listes de
-  positions (`ComponentValidation` pour un message, `ModalComponentTypes` pour un modal) ; il est alors
+  positions (`ComponentValidation` pour un message, `ComponentValidation.Modals` pour un modal) ; il est alors
   refusé `50035` à son `type`. Ligne ➖ propre dans `interactions.md`, sans rétrograder le composant qui le
   contiendrait ; test par corps brut (`ComponentsUnknownToNetCordTests`). Quand NetCord l'expose, le test
   sur `ComponentType` échoue : l'ajouter à la liste, à la normalisation et, pour un modal, à
-  `ModalSubmissions`. Un modal écrit à la main dans un test doit donner un `type` à chaque composant.
+  `ModalSubmissions`. Un composant de modal que NetCord gagne fait aussi échouer
+  `ModalComponentValidationTests.EveryComponent_Covers…` : l'ajouter à `EveryComponent`.
+- **Piège de test (PAR-INT-05B)** : le callback 9 juge toute la structure d'un modal (`rest-validation.md`, « Composants
+  d'un modal ») ; un modal écrit dans un test doit être complet : `type`, `label` d'un `Label`, `custom_id` uniques,
+  `style`, 2 options pour un `RadioGroup`, `required: false` avec `min_values: 0`. Corriger les données, pas la règle. Un refus
+  nouveau s'ajoute à `ModalComponentValidationTests.Refusals`, joué en voie directe et par dispatch.
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
@@ -120,10 +129,10 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   Le payload et `app_permissions` à la racine se tirent des clés **écrites**. La clé `"0"` n'implique pas que le bot
   soit membre : lire son adhésion par `TryGetValue`, jamais `_members[(guilde, bot)]`. Détail : `interactions.md`,
   « Installation par l'utilisateur » et « Application installée sans utilisateur bot ».
-- **Éphémère forcé** (M2-13E) : dans une guilde où l'application n'est pas installée, sans `USE_EXTERNAL_APPS` ou
-  `SEND_MESSAGES` de l'invocateur, tout message créé est éphémère (`InteractionSnapshot.ForcesEphemeral`, posé par le
+- **Éphémère forcé** (M2-13E, M2-11C) : dans une guilde où l'application n'est pas installée, sans `USE_EXTERNAL_APPS`,
+  `USE_APPLICATION_COMMANDS` ou `SEND_MESSAGES` de l'invocateur, tout message créé est éphémère (`InteractionSnapshot.ForcesEphemeral`, posé par le
   commit). Un chemin qui **crée** un message d'interaction lit ses `flags` par `ResponseFlags(interaction, flags)`, jamais
-  directement. Piège de test : un `@everyone` réduit par `SetRolePermissions` doit garder ces deux bits pour qu'une réponse
+  directement. Piège de test : un `@everyone` réduit par `SetRolePermissions` doit garder ces trois bits pour qu'une réponse
   reste publique dans cette guilde.
 - **Salons partiels** (`resolved.channels` et `channel` racine) : `app_permissions` = permissions de l'**utilisateur
   bot**, omis s'il n'est pas membre de la guilde, quelles que soient les clés ; ce n'est pas la valeur racine. Toute

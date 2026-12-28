@@ -422,7 +422,9 @@ internal sealed class ScenarioRunner(
                 reason = blocked;
                 ran = false;
                 break;
-            case StepTrigger.Rest or StepTrigger.Raw when step.Needs?.FirstOrDefault(n => state.TryResolve(n) is null) is { } missing:
+            case StepTrigger.Rest
+            or StepTrigger.Raw
+            or StepTrigger.Wait when step.Needs?.FirstOrDefault(n => state.TryResolve(n) is null) is { } missing:
                 reason = $"not sent: {missing.Label} has no value: the step that captures it failed or was not selected";
                 WriteInconclusive(step, reason);
                 verdict = Verdict.Inconclusive;

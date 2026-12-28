@@ -14,8 +14,9 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// </summary>
 public sealed class InstalledApplicationInteractionTests
 {
-    // VIEW_CHANNEL, SEND_MESSAGES and EMBED_LINKS, the only bit of @everyone a response uses.
-    private const ulong EveryonePermissions = (1UL << 10) | (1UL << 11) | (1UL << 14);
+    // VIEW_CHANNEL, SEND_MESSAGES, USE_APPLICATION_COMMANDS (what a command needs of alice, M2-11C) and EMBED_LINKS, the only bit of @everyone a
+    // response uses.
+    private const ulong EveryonePermissions = (1UL << 10) | (1UL << 11) | (1UL << 14) | (1UL << 31);
     private const ulong EveryoneResponseBits = 1UL << 14;
     private const ulong ResponseBits = 442368;
     private const ulong BotRolePermissions = 1UL << 13;
