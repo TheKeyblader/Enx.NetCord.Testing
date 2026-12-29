@@ -15,6 +15,18 @@ public sealed class GatewayGuideTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Introduction: a delay guard on a test that waits for the fake.
+    [Fact(Timeout = 30_000)]
+    public async Task WaitForReadyAsync_StartedClient_Completes()
+    {
+        var ct = TestContext.Current.CancellationToken; // not Ct: xUnit1069
+
+        await using var discord = FakeDiscord.Create();
+        using var client = discord.CreateGatewayClient();
+        await client.StartAsync(cancellationToken: ct);
+        await discord.Gateway.WaitForReadyAsync(client, ct);
+    }
+
     // "Connecter un client et attendre qu'il soit prêt", then "Provoquer un event, puis FlushAsync".
     [Fact]
     public async Task FlushAsync_MessageSeededThenSentByRest_TheHandlerReceivedBoth()
