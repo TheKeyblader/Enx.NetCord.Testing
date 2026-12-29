@@ -97,6 +97,22 @@ internal sealed class ThreadMetadataResponse
     public bool? Invitable { get; init; }
 }
 
+/// <summary>The Discord <c>ThreadsResponse</c>: a list of threads and the bot's memberships of them.</summary>
+internal sealed class ThreadsResponse
+{
+    /// <summary>Gets the threads.</summary>
+    [JsonPropertyName("threads")]
+    public required List<ThreadResponse> Threads { get; init; }
+
+    /// <summary>Gets the bot's membership of each listed thread it is in.</summary>
+    [JsonPropertyName("members")]
+    public required List<ThreadMemberResponse> Members { get; init; }
+
+    /// <summary>Gets whether older archived threads are left; <see langword="false"/> for the list of the active ones.</summary>
+    [JsonPropertyName("has_more")]
+    public required bool HasMore { get; init; }
+}
+
 /// <summary>The Discord <c>ThreadMemberResponse</c>.</summary>
 internal sealed class ThreadMemberResponse
 {

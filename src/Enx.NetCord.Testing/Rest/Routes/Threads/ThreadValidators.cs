@@ -14,6 +14,11 @@ internal sealed record ThreadMemberQuery(bool WithMember);
 /// <param name="Limit">The page size: 100 when not sent (the documented default), or a whole thread when the list is not paginated.</param>
 internal sealed record ThreadMembersQuery(bool WithMember, ulong? After, int Limit);
 
+/// <summary>The query of the lists of archived threads.</summary>
+/// <param name="Before">The exclusive upper bound on <c>archive_timestamp</c>, or <see langword="null"/>.</param>
+/// <param name="Limit">The page size, 2 to 100 (default 50).</param>
+internal sealed record ArchivedThreadsQuery(DateTimeOffset? Before, int Limit);
+
 /// <summary>
 /// Query readers and structural validators of the thread routes (ADR 0005, steps 2 bis a and 3): no state is read. <c>null</c> is the same as
 /// absent for every optional field of a body, the spec making them all nullable.
@@ -23,6 +28,9 @@ internal static class ThreadValidators
     private const int NameMaxLength = 100;
     private const int MaxMembersLimit = 100;
     private const int MaxAppliedTags = 5;
+    private const int MinArchivedLimit = 2;
+    private const int MaxArchivedLimit = 100;
+    private const int DefaultArchivedLimit = 50;
 
     /// <summary>Reads the query of <c>GET /channels/{channel_id}/thread-members/{user_id}</c>: <c>with_member</c>.</summary>
     /// <param name="request">The request.</param>
@@ -47,6 +55,25 @@ internal static class ThreadValidators
         return withMember
             ? new ThreadMembersQuery(true, after, limit ?? MaxMembersLimit)
             : new ThreadMembersQuery(false, null, FakeDiscordState.MaxThreadMembers);
+    }
+
+    /// <summary>
+    /// Reads the query of <c>GET /channels/{channel_id}/threads/archived/public</c> and <c>/private</c>: <c>before</c> (an ISO 8601 date-time,
+    /// read as UTC without an offset, as NetCord writes it) and <c>limit</c> (2-100, default 50).
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>An <see cref="ArchivedThreadsQuery"/>.</returns>
+    public static object ReadArchivedQuery(FakeRestRequest request, FormErrors errors)
+    {
+        DateTimeOffset? before = null;
+        if (request.GetQuery("before") is { } raw && FormValidation.TryReadDateTime(raw, "before", errors, out var value))
+        {
+            before = value;
+        }
+
+        var limit = FormValidation.ReadQueryInteger(request, "limit", MinArchivedLimit, MaxArchivedLimit, errors);
+        return new ArchivedThreadsQuery(before, limit ?? DefaultArchivedLimit);
     }
 
     /// <summary>

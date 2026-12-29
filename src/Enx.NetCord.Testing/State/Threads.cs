@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -116,6 +117,11 @@ internal sealed class ChannelMessageIds : IEnumerable<ulong>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
+
+/// <summary>A page of the archived threads of a channel.</summary>
+/// <param name="Threads">The threads, the most recently archived first.</param>
+/// <param name="HasMore">Whether older ones are left.</param>
+internal sealed record ThreadPage(ImmutableArray<ChannelSnapshot> Threads, bool HasMore);
 
 /// <summary>
 /// The update of a thread (<c>FakeDiscordState.UpdateThread</c>): a <see langword="null"/> field was not sent and leaves the value as it is.
