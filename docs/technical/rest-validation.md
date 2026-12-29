@@ -1747,10 +1747,10 @@ Statut « hypothèse » : HO1 à HO5 relèvent d'**UR-209**, HO6 à HO10 d'**UR-
 | HO9 | application installée sans utilisateur bot : `app_permissions` = `@everyone` puis son overwrite dans le salon, réduit aux permissions d'une réponse |
 | HO10 | `mute`, `deaf` et déconnexion d'un membre : jugés dans son salon vocal actuel ; un déplacement, dans le salon d'arrivée seul. La valeur est l'effective, comme partout (documenté, `permissions.mdx`, « Implicit Permissions » ; ADR 0019, § 1) : sans `VIEW_CHANNEL` ou sans `CONNECT` dans ce salon, le bot n'y a aucune de ces permissions |
 
-### Mentions, voix et events réservés : à implémenter
+### Mentions, voix et events réservés
 
-Décisions de l'[ADR 0019](../adr/0019-permissions.md), § 2 et § 7 ; consignes dans [`state.md`](state.md) :
-« Gateway (05E) » et, sous « Messages, pins et réactions », « Permissions de mention ». Le lot
+Décisions de l'[ADR 0019](../adr/0019-permissions.md), § 2 et § 7 ; conception dans [`state.md`](state.md) :
+« Ce que la Gateway dit au bot » et, sous « Messages, pins et réactions », « Permissions de mention ». Le lot
 de chaque ligne récrit ici ce qu'il livre ; les mentions sont livrées par les trois voies d'écriture (M1-REST-03C,
 PAR-PERM-02, PAR-PERM-04).
 
@@ -1759,8 +1759,8 @@ PAR-PERM-02, PAR-PERM-04).
 | livré (M1-REST-03C) | `POST`, `PATCH …/messages` par le bot, en guilde, message d'interaction compris | sans `MENTION_EVERYONE` : ni `mention_everyone`, ni rôle non `mentionable` dans `mention_roles` | 200, message écrit ; jamais d'erreur (HM1) |
 | livré (PAR-PERM-02) | `POST /webhooks/{webhook_id}/{webhook_token}`, `PATCH …/messages/{message_id}` par le jeton d'un webhook entrant | la même, sur les permissions du **bot créateur** du webhook dans le salon du message ; à l'exécution, `tts: false` sans son `SEND_TTS_MESSAGES` (HM3) | 200 ou 204 ; jamais d'erreur |
 | livré (PAR-PERM-04) | callbacks 4 et 7, followup, éditions par le jeton d'une interaction, quel que soit le message écrit | la même, sur l'`app_permissions` gardée de l'interaction qui écrit ; `tts` à part (ci-dessous) | jamais d'erreur |
-| 05E | op 4 du bot qui entre dans un salon sans `CONNECT`, ou plein sans `MOVE_MEMBERS` | demande ignorée | aucun dispatch (HG1, HG2) |
-| 05E | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` ; `INVITE_CREATE`, `INVITE_DELETE` | envoyés au seul bot qui a `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; `MANAGE_CHANNELS` dans le salon | aucun dispatch sinon (HG3) |
+| livré (M4-REST-05E) | op 4 du bot qui entre dans un salon sans `CONNECT`, ou plein sans `MOVE_MEMBERS` | demande ignorée | aucun dispatch (HG1, HG2) |
+| livré (M4-REST-05E) | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` ; `INVITE_CREATE`, `INVITE_DELETE` | envoyés au seul bot qui a `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; `MANAGE_CHANNELS` dans le salon | aucun dispatch sinon (HG3) |
 | — | `channel_id` de `PATCH …/members/{user_id}` vers un salon plein | accepté : `MOVE_MEMBERS`, exigé par 05B, lève la limite | — (HG4) |
 
 **`tts` d'une interaction** (callback 4, followup ; une édition ne le change pas). Il suit `SEND_TTS_MESSAGES` de celui
@@ -1776,7 +1776,7 @@ Statut « hypothèse » sauf mention ; points UR attribués par l'orchestrateur 
 | --- | --- |
 | HM1 | règle documentée (`message.mdx` @ `391bea7` : « role mentions require the role's `mentionable` field to be `true` or the bot to have the `MENTION_EVERYONE` permission ») ; hypothèse : le message est accepté et la mention seulement ignorée, `mention_everyone` faux, rôle absent de `mention_roles` |
 | HM2 | la même règle à l'édition, sur les permissions du moment (les docs ne parlent que de la création : « In those creation requests ») ; le porteur est celui de la voie qui édite, non celui qui a créé le message (un message d'interaction édité par une route de salon : le bot) |
-| HM3 | webhook entrant créé par un bot : permissions de ce bot dans le salon, overwrites compris (documenté : `message.mdx` ; `change-log.mdx`, 2022-06-29, « including any overwrites ») ; hypothèses : aucune permission s'il a quitté la guilde, valeur calculée sans règle implicite (le webhook écrit même si son créateur n'a plus `SEND_MESSAGES`) ; `SEND_TTS_MESSAGES` suit la même valeur (documenté : `change-log.mdx`, 2022-06-29 ; hypothèse : `tts: false` sans erreur) |
+| HM3 | webhook entrant créé par un bot : permissions de ce bot dans le salon, overwrites compris (documenté : `message.mdx` ; `change-log.mdx`, 2022-06-29, « including any overwrites ») ; hypothèses : aucune permission s'il a quitté la guilde, valeur calculée, timeout compris, sans règle implicite (le webhook écrit même si son créateur n'a plus `SEND_MESSAGES`) ; `SEND_TTS_MESSAGES` suit la même valeur (documenté : `change-log.mdx`, 2022-06-29 ; hypothèse : `tts: false` sans erreur) |
 | HM4 | écriture par une interaction (callbacks 4 et 7, followup, édition par son jeton) : `MENTION_EVERYONE` de l'`app_permissions` (`change-log.mdx`, 2022-06-29 : « When responding to an interaction » ; `receiving-and-responding.mdx` le compte parmi les bits d'une réponse) ; `message.mdx` @ `391bea7` ne cite pas les interactions dans sa liste. Hypothèses : la valeur est celle **envoyée** avec l'interaction, non recalculée pendant la vie du jeton ; elle vaut aussi quand l'interaction écrit un message qu'elle n'a pas créé (callback 7 sur un message ordinaire du bot) |
 | HG1 | op 4 vers un salon plein : ignorée sans `MOVE_MEMBERS` (documenté, `voice-connections.mdx`) ; hypothèses : les bots comptent dans la limite, un bot déjà en vocal ailleurs reste où il était, un stage suit la même règle |
 | HG2 | op 4 sans `CONNECT` : ignorée de la même façon, sans dispatch ni fermeture (non documenté) |

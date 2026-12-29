@@ -12,7 +12,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Webhooks;
 /// <see cref="WebhookClient"/>: without <c>MENTION_EVERYONE</c> for that bot in the channel, <c>@everyone</c>, <c>@here</c> and the roles
 /// that are not mentionable mention nobody; without <c>SEND_TTS_MESSAGES</c>, <c>tts</c> is false. The message is written all the same
 /// (<c>message.mdx</c>, "Allowed Mentions Object"; <c>change-log.mdx</c>, 2022-06-29). Hypotheses, to confirm (UR-210, step 2): that
-/// nothing is refused, that a bot gone from the guild has no permission, and that the implicit permissions play no part.
+/// nothing is refused, that a bot gone from the guild has no permission, that the implicit permissions play no part, that an edit is filtered
+/// too, by the permissions of the moment (HM2), and that a timeout of the bot takes both permissions away.
 /// </summary>
 public sealed class WebhookWritePermissionTests
 {
