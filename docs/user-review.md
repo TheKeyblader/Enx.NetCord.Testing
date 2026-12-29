@@ -2757,12 +2757,12 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      b. bouton (callback 7) sur un panneau posté quand le bot avait la permission ;
      c. permission accordée entre l'interaction et un followup ;
      d. DM du bot, puis group DM ;
-     e. application installée par l'utilisateur seulement, invocateur avec puis sans `MENTION_EVERYONE` ;
+     e. application installée par l'utilisateur seulement, invocateur avec puis sans `MENTION_EVERYONE`, et avec puis sans `SEND_TTS_MESSAGES` ;
      f. application installée sans utilisateur bot, `@everyone` ayant les deux permissions.
   4. Op 4 vers un salon vocal plein, sans puis avec `MOVE_MEMBERS` ; op 4 sans `CONNECT`.
   5. Bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` pendant qu'un tiers bannit ; sans `MANAGE_CHANNELS` pendant qu'un tiers crée une invitation.
   6. `PATCH` d'un membre vers un salon vocal plein, bot avec `MOVE_MEMBERS` et `CONNECT`.
-- **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ filtré, puis tout retenu ; 3 ⇒ `mention_everyone` faux ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
+- **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ filtré, puis tout retenu ; 3 ⇒ aucune erreur ; a, b et c : ni `mention_everyone`, ni le rôle (b : retirés au clic ; c : la permission accordée après coup ne compte pas), `tts` faux pour a et c ; d : `mention_everyone` et `tts` vrais ; e : selon l'invocateur ; f : tout est gardé, `tts` compris ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
 - **Si différent** : « Permissions de mention » et « Gateway (05E) » de [`state.md`](technical/state.md).
 - **Réponse** : _(à remplir)_
 
