@@ -637,7 +637,8 @@ internal sealed partial class FakeDiscordState
     /// Takes a detached picture of what an interaction produced, in one step: its accepted response, the original response in its current
     /// state (ephemeral included, as the invoking user sees it; <see langword="null"/> once it left with its channel), the modal, the choices
     /// and every refused initial response. For the interaction controls and tests, never for a handler of <c>Rest/</c>.
-    /// Not a pure read: in a guild, the due threads are archived first, and may publish <see cref="ThreadUpdated"/> facts.
+    /// Not a pure read: the due polls end first, publishing their facts, and in a guild the due threads are archived, which may publish
+    /// <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>

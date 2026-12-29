@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.Tests.Architecture;
 /// <summary>
 /// ADR 0021, § 6: nothing runs on a timer, so every operation of the state resolves its guild or its channel through the two resolvers that
 /// first apply what is due, and the archival of threads has one caller. A new operation that calls <c>GuildAccess</c> directly would show a
-/// poll open after its expiry. Cross-cutting test: it covers no row of <c>docs/parity</c>.
+/// poll open after its expiry. Cross-cutting test: it covers no row of <c>docs/parity</c>. Limit: it only sees calls to these members; an
+/// operation that reads <c>_guilds</c>, <c>_channels</c> or <c>_messages</c> directly, resolving nothing, passes it.
 /// </summary>
 public sealed partial class OperationResolverTests
 {

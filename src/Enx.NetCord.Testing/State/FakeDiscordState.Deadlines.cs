@@ -40,6 +40,17 @@ internal sealed partial class FakeDiscordState
     private StateResult<GuildEntity> ResolveOperationGuildUnderLock(StateCaller caller, ulong guildId, GuildAccessProfile profile)
     {
         DateTimeOffset? now = null;
+        return ResolveOperationGuildUnderLock(caller, guildId, profile, ref now);
+    }
+
+    /// <summary>The same for an operation that already read the clock: the pass runs with its instant, and sets it otherwise.</summary>
+    private StateResult<GuildEntity> ResolveOperationGuildUnderLock(
+        StateCaller caller,
+        ulong guildId,
+        GuildAccessProfile profile,
+        ref DateTimeOffset? now
+    )
+    {
         RunDeadlinesUnderLock(guild: null, ref now);
         return _access.ResolveGuild(caller, guildId, profile);
     }

@@ -134,6 +134,97 @@ public sealed class PollStateTests
         Assert.Equal(reads, clock.Reads);
     }
 
+    // The clock passes the expiry between two readings: an operation keeps the instant of its first one, so no result message takes an ID
+    // that the new message could not follow.
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public void CreateMessage_ForwardWithAClockPassingAnExpiry_CreatesTheMessageWithItsFirstInstant()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var state = NewState(clock);
+        var (_, channel, user) = Seed(state);
+        var source = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "look")).ValueOrThrow().Id;
+        var poll = CreatePoll(state, channel.Id, user.Id);
+        clock.Advance(TimeSpan.FromMinutes(59.5));
+        clock.AutoAdvanceAmount = TimeSpan.FromMinutes(1);
+
+        var forward = state
+            .CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    channel.Id,
+                    user.Id,
+                    string.Empty,
+                    Reference: new MessageReferenceInput(source, channel.Id, FailIfNotExists: true, Type: 1)
+                )
+            )
+            .ValueOrThrow();
+
+        Assert.True(forward.Id > poll);
+        Assert.Equal([poll], state.FindOpenPolls());
+    }
+
+    [Fact]
+    public void ListActiveThreads_WithAClockPassingAnExpiry_ReadsTheClockOnce()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var state = NewState(clock);
+        var (guild, channel, user) = Seed(state);
+        var poll = CreatePoll(state, channel.Id, user.Id);
+        clock.Advance(TimeSpan.FromMinutes(59.5));
+        clock.AutoAdvanceAmount = TimeSpan.FromMinutes(1);
+
+        state.ListActiveThreads(StateCaller.Fixture, guild.Id).ValueOrThrow();
+
+        Assert.Equal([poll], state.FindOpenPolls());
+    }
+
+    // The ID of the result message is allocated before anything is written, by the expire operation and by the deadline pass.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EndOfAPoll_GeneratorThatThrows_WritesNothing(bool early)
+    {
+        var clock = new FakeTimeProvider(Start);
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(
+            clock,
+            new ScriptedGenerator(at => failing ? throw new InvalidOperationException("no more IDs") : ids.Next(at))
+        );
+        var (guild, channel, user) = Seed(state);
+        var poll = CreatePoll(state, channel.Id, user.Id);
+        using var subscription = state.SubscribeGateway();
+        clock.Advance(early ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(2));
+        failing = true;
+
+        void End()
+        {
+            if (early)
+            {
+                state.EndPoll(StateCaller.Fixture, channel.Id, poll);
+            }
+            else
+            {
+                state.GetGuild(StateCaller.Fixture, guild.Id);
+            }
+        }
+
+        Assert.Throws<InvalidOperationException>(End);
+
+        var stored = state.FindMessage(channel.Id, poll)!;
+        Assert.False(stored.Poll!.Ended);
+        Assert.Equal(Start.AddHours(1), stored.Poll.Expiry);
+        Assert.Equal(poll, state.FindChannel(channel.Id)!.LastMessageId);
+        Assert.Equal([poll], state.FindOpenPolls());
+        Assert.Empty(Drain(subscription));
+
+        failing = false;
+        End();
+
+        Assert.Empty(state.FindOpenPolls());
+    }
+
     // The index names open polls of present messages only, whatever removed the message. The sixth removal, that of an interaction message,
     // can only hold a poll once M4-REST-06C lets an interaction create one.
     [Theory]

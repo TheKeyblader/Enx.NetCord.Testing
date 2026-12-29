@@ -8,7 +8,7 @@ using static Enx.NetCord.Testing.Tests.Rest.Polls.PollTestContext;
 namespace Enx.NetCord.Testing.Tests.Rest.Polls;
 
 /// <summary>
-/// <c>GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}</c> (M4-REST-06A, ADR 0021, § 3) through the real NetCord client.
+/// <c>GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}</c> (M4-REST-06A, ADR 0021, § 7) through the real NetCord client.
 /// The order of the voters, the unknown answer and the message without a poll are hypotheses, to confirm with UR-233.
 /// </summary>
 public sealed class PollVotersRouteTests
@@ -103,6 +103,23 @@ public sealed class PollVotersRouteTests
 
         AssertError(refused, HttpStatusCode.BadRequest, 50035);
         Assert.Single(FieldErrors(refused, field));
+    }
+
+    [Fact]
+    [Parity(VotersKey)]
+    [Parity("50035")]
+    public async Task SendRequest_AnswerIdThatIsNotANumber_Is50035Coercion()
+    {
+        await using var f = PollTestContext.Create();
+        var sent = await f.SendPollAsync();
+
+        var refused = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            using var _ = await GetRawAsync(f.Rest, $"/channels/{f.General.Id}/polls/{sent.Id}/answers/{"abc"}");
+        });
+
+        AssertError(refused, HttpStatusCode.BadRequest, 50035);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(refused, "answer_id")).Code);
     }
 
     [Fact]

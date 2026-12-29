@@ -73,8 +73,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Subscribes the Gateway: installs an unbounded FIFO channel under the lock and returns it with the
-    /// projection taken under the same lock. Only one subscriber may exist at a time. The projection writes: the threads of the bot's guilds
-    /// that are due are archived first.
+    /// projection taken under the same lock. Only one subscriber may exist at a time. The projection writes: the due polls end and the due
+    /// threads of the bot's guilds are archived first.
     /// </summary>
     internal ChangeSubscription SubscribeGateway()
     {
@@ -106,8 +106,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Takes a detached projection of the state and its last change number (for a new session). Not a pure read: the threads of the bot's
-    /// guilds that are due are archived first.
+    /// Takes a detached projection of the state and its last change number (for a new session). Not a pure read: the due polls end and the
+    /// due threads of the bot's guilds are archived first.
     /// </summary>
     internal StateProjection TakeProjection()
     {
@@ -682,7 +682,7 @@ internal sealed partial class FakeDiscordState
                 return (existing.ToSnapshot(), false);
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
 

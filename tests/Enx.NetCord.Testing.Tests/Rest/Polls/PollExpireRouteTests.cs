@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using NetCord;
 using NetCord.Rest;
@@ -61,6 +62,35 @@ public sealed class PollExpireRouteTests
                 ("victor_answer_text", "A"),
             ],
             embed.Fields.Select(field => (field.Name, field.Value))
+        );
+    }
+
+    [Fact]
+    [Parity(ExpireKey)]
+    public async Task EndMessagePollAsync_VictorWithACustomEmoji_NamesItsEmojiInTheResult()
+    {
+        await using var f = PollTestContext.Create();
+        // NetCord only sends the ID of a custom emoji: its name and animation are written raw.
+        using var sent = await SendRawAsync(
+            f.Rest,
+            HttpMethod.Post,
+            $"/channels/{f.General.Id}/messages",
+            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{"id":"123456789","name":"party","animated":true}}}]}}"""
+        );
+        var poll = ulong.Parse(sent.RootElement.GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
+        f.General.Vote(poll, 1, f.Alice);
+
+        await f.Rest.EndMessagePollAsync(f.General.Id, poll, cancellationToken: Ct);
+
+        var fields = Assert.Single((await f.MessagesAsync())[0].Embeds).Fields.Select(field => (field.Name, field.Value));
+        Assert.Equal(
+            [
+                ("victor_answer_id", "1"),
+                ("victor_answer_emoji_id", "123456789"),
+                ("victor_answer_emoji_name", "party"),
+                ("victor_answer_emoji_animated", "true"),
+            ],
+            fields.Skip(3)
         );
     }
 

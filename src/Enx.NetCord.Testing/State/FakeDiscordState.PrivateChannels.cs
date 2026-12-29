@@ -71,7 +71,7 @@ internal sealed partial class FakeDiscordState
                 return (existing.ToSnapshot(), false);
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
 

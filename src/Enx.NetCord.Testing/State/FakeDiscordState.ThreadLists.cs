@@ -19,7 +19,7 @@ internal sealed partial class FakeDiscordState
         {
             DateTimeOffset? now = null;
             RunDeadlinesUnderLock(_guilds.GetValueOrDefault(guildId), ref now);
-            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied, ref now);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;

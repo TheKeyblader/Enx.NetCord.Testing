@@ -264,7 +264,10 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   opération d'état résout une guilde par `ResolveOperationGuildUnderLock` et un salon par
   `ResolveOperationChannelUnderLock`, jamais par `_access.ResolveGuild`/`ResolveChannel`
   (`Architecture/OperationResolverTests` l'impose) ; un chemin qui ne résout rien mais montre ou crée un message appelle
-  `RunDeadlinesUnderLock`, avec l'instant déjà lu s'il en a un. Une nouvelle échéance s'ajoute à cette fonction, pas aux
+  `RunDeadlinesUnderLock`, avec l'instant déjà lu s'il en a un. **Un seul instant par opération** : après la première
+  lecture de l'horloge, toute résolution suivante reçoit cet instant (`ref now`), sinon la passe peut allouer un ID plus
+  récent et le générateur refuse le suivant ; test : `FakeTimeProvider.AutoAdvanceAmount` au niveau de l'état. Une
+  nouvelle échéance s'ajoute à cette fonction, pas aux
   opérations ; son test : horloge avancée, **cette seule opération**, puis l'assertion (`Rest/Polls/PollExpiryTests`).
 - **Retrait d'un message** : toujours par `ForgetMessageUnderLock`, seul retrait de `_messages` (il tient les index
   dérivés, dont `_openPolls`). Un message qui peut porter un sondage est écrit par `StoreMessageUnderLock`.

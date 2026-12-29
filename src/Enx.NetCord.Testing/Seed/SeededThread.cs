@@ -34,7 +34,10 @@ public sealed class SeededThread
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
-    /// <exception cref="ArgumentException">The components or stickers of <paramref name="options"/> are refused, as for a text channel.</exception>
+    /// <exception cref="ArgumentException">
+    /// The components, stickers or poll of <paramref name="options"/> are refused, as for a text channel: a <see cref="SeededMessageOptions.Poll"/>
+    /// that Discord does not accept, or set with <see cref="SeededMessageOptions.ComponentsV2"/>, included.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The state refused the message, as for a text channel. Nothing is written.</exception>
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>

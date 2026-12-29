@@ -164,7 +164,7 @@ internal sealed partial class FakeDiscordState
             ForwardedMessageValue? forwarded = null;
             if (input.Reference is { Type: ForwardReferenceType } forward)
             {
-                var forwardResult = ResolveForward(caller, forward);
+                var forwardResult = ResolveForward(caller, forward, now);
                 if (!forwardResult.TryGetValue(out var copy))
                 {
                     return forwardResult.Failure;
@@ -367,10 +367,13 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(
         StateCaller caller,
-        MessageReferenceInput request
+        MessageReferenceInput request,
+        DateTimeOffset now
     )
     {
-        var access = ResolveOperationChannelUnderLock(caller, request.ChannelId ?? 0);
+        // The instant of the creation: a later reading could end a poll and allocate an ID the new message could not follow.
+        DateTimeOffset? instant = now;
+        var access = ResolveOperationChannelUnderLock(caller, request.ChannelId ?? 0, ref instant);
         if (!access.TryGetValue(out var source))
         {
             return access.Failure;
@@ -454,12 +457,17 @@ internal sealed partial class FakeDiscordState
             poll.LayoutType
         );
 
-    /// <summary>Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
+    /// <summary>
+    /// Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>. A pure read: it
+    /// runs no deadline pass.
+    /// </summary>
     internal MessageSnapshot? FindMessage(ulong channelId, ulong messageId)
     {
         lock (_gate)
         {
-            return TryGetMessage(channelId, messageId, out var channel, out var message) ? Snapshot(message, channel.GuildId) : null;
+            return _messages.TryGetValue(messageId, out var message) && message.ChannelId == channelId
+                ? Snapshot(message, _channels[channelId].GuildId)
+                : null;
         }
     }
 
@@ -1177,10 +1185,6 @@ internal sealed partial class FakeDiscordState
         var replied = allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId;
         ApplyMentions(message, guildId, allowed, replied, mayMentionEveryone);
     }
-
-    /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>
-    private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>
-        TryGetMessage(StateCaller.Fixture, channelId, messageId, out channel, out message, out _);
 
     /// <summary>
     /// Channel access first, then the permission of the route when it has one (ADR 0019, § 2), then the existence of the message

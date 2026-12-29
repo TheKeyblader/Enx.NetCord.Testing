@@ -2675,7 +2675,14 @@ guilde.
 `Architecture/OperationResolverTests` garde la règle : dans `State/FakeDiscordState*.cs`, `_access.ResolveGuild(` et
 `_access.ResolveChannel(` n'apparaissent que dans les deux résolveurs d'opération et `ListCurrentUserGuilds` (la portée
 d'une route, `State/RouteScopes.cs`, n'est pas dans ces fichiers), `ArchiveDueThreadsUnderLock(` que dans
-`RunDeadlinesUnderLock`.
+`RunDeadlinesUnderLock`. **Limite** : le test ne voit que les appels de ces membres ; une opération qui lit `_guilds`,
+`_channels` ou `_messages` directement, sans rien résoudre, le passe. La relecture reste le seul garde de ce cas.
+
+**Un seul instant par opération.** La passe alloue l'ID d'un message de résultat : une opération qui a déjà lu l'horloge
+ne doit pas laisser une passe la relire plus tard, sinon l'ID qu'elle alloue ensuite ne suit plus le précédent et le
+générateur refuse, sondage terminé et opération perdue. Elle passe son instant (`ref now`) à toute résolution suivante :
+`ResolveForward` sous `CreateMessage`, `ListActiveThreads` entre sa passe et `ResolveOperationGuildUnderLock` (qui a une
+surcharge `ref`).
 
 ### Votants
 

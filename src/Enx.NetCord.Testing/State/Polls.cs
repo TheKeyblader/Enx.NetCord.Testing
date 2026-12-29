@@ -1,6 +1,6 @@
 namespace Enx.NetCord.Testing.State;
 
-// The facts of the polls (ADR 0021, § 4). Neither is a change of the message: no MessageEdited goes with a vote.
+// The facts of the polls (ADR 0021, § 8). Neither is a change of the message: no MessageEdited goes with a vote.
 
 /// <summary>A user voted for an answer of a poll: <c>MESSAGE_POLL_VOTE_ADD</c>.</summary>
 /// <param name="Number">The change number.</param>

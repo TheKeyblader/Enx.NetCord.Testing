@@ -125,7 +125,8 @@ public sealed class SeededTextChannel
     /// <exception cref="ArgumentException">
     /// The components of <paramref name="options"/> are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord,
     /// they are set by an author who is not the bot, <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content, without
-    /// components or with stickers, or there are more than three stickers.
+    /// components, with stickers or with a <see cref="SeededMessageOptions.Poll"/>, there are more than three stickers, or the poll is not
+    /// one Discord accepts.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
