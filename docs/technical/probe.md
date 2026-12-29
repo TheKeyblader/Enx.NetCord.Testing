@@ -335,6 +335,9 @@ internal sealed class Ur900Example : IProbeScenario
   porte la chaîne décimale, `plan` montre la forme `0x…`. Un masque qui atteint 10^14 (sondages,
   messages vocaux) s'écrirait sinon comme un ID et serait refusé dans la partie littérale.
   `Json.RoleWithout` décrit de même un grand masque en hexadécimal (`Model/Expectations.cs`).
+  Le refus des ID littéraux ne lit pas ce trou : `PermissionMask` n'accepte donc que les bits de
+  l'énumération `NetCord.Permissions` et lève `ScenarioException`, sans montrer la valeur, sur tout
+  autre bit (un snowflake en porte).
 - `SecretRef` : `CaptureSecret(path, kind, out …)` ; `Altered()` rend un autre `SecretRef`, dont
   la valeur (`RunState.Alter` : quatre derniers caractères changés) est inscrite au registre
   sous l'alias de l'original suffixé `~altered`.
@@ -535,6 +538,11 @@ par 2.b (`Needs`).
 déconnecter) arrive avec l'ID du bot et sans auteur. `AboutTheBot()`
 (`EventCompletion.OnTheBot`) fait compter le dispatch dont le compte est le bot
 (`HumanStepRunner.IsActor`) ; les conditions du dispatch attendu restent exigées.
+
+**Gestes faits sur un autre compte (UR-210 5.a).** Un ban arrive avec l'ID du banni, jamais celui
+de son auteur : sans précision, le dispatch serait écarté comme venant d'un tiers.
+`AboutAccount(compte)` (`EventCompletion.Subject`) ne fait compter que le dispatch de ce compte,
+et seulement s'il est dans `Users:*`.
 
 **Activités (UR-150).** Les activités de `$Second` restent au JSONL (compte `Users:*`) ; aucune
 étape ne les relève, ni par `Observe` ni par `Observing` sur `activities` ou `presences`, pour
@@ -1229,8 +1237,10 @@ les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
 `PlanReplica` est le **double d'un Discord qui répond par l'attendu principal** : il répond à chaque étape
 `Rest` d'un plan par son attendu principal (statut, `code`, arbre `errors`, valeurs du corps, formes et
 bits, captures numérotées), aux créations de ressources par un 201 et à tout nettoyage par un 200 ;
-`Overrides` remplace la réponse d'une étape pour essayer une alternative nommée. Un test qui joue des
-gestes lui donne l'ID du message qu'il invente (`Know`), relit ceux qu'il a choisis (`IdOf`) et peut fixer
+`Overrides` remplace la réponse d'une étape pour essayer une alternative nommée. Il écrit aussi les
+éléments attendus d'une liste (`Json.Item`), un rôle sans permission pour `Json.RoleWithout` et un jeton
+factice pour `CaptureSecret` ; un ID déjà écrit par l'attendu est celui que la capture reprend. Un test qui joue des
+gestes lui donne l'ID du message qu'il invente (`Know`), relit ceux qu'il a choisis (`IdOf`, `Resolve`) et peut fixer
 le texte d'une valeur attendue non vide (`NotEmptyText`). Un run complet contre ce double
 doit tout apparier (les étapes `NotAutomated`, `Connect` et `Disconnect` restent `inconclusive`, faute
 de transport Gateway), sans reste à nettoyer : c'est la vérification hors ligne qu'un scénario est
@@ -1252,7 +1262,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, salons créés tous nettoyés, Ogg engendré) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212, UR-213 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
@@ -1781,7 +1791,13 @@ précondition). Rien n'est retiré de ce rôle par le bot :
   salon reste supprimable. `CONNECT` passe par un rôle temporaire que le bot se donne, et dont le
   retrait s'exécute avant les suppressions.
 - **Ce qu'un bot ne peut pas écrire** (accorder ce qu'il n'a pas, ou `MANAGE_ROLES`) : un geste de
-  l'utilisateur sur un salon ou une catégorie temporaire, relu par une garde.
+  l'utilisateur sur un salon ou une catégorie temporaire. Ajouter le rôle aux permissions d'un salon
+  est déjà un `CHANNEL_UPDATE` : le geste attend l'overwrite qui porte le `allow` voulu, et une garde
+  `GET` le relit (UR-209 A.2 et B.2, UR-212 8.a1).
+- **Gestes qu'un dispatch ne prouve pas** : n'importe quel `GUILD_ROLE_UPDATE` du rôle termine
+  UR-212 7.on ; 7.back renomme un rôle de la run, et son 200 seul prouve le retour de
+  `MANAGE_ROLES` (7.b et 7.c en dépendent, il retire l'entrée « à défaire »). UR-210 5.b finit sur
+  Entrée : sa fenêtre porte sur la guilde lue du ban (5.a), et l'entrée « à défaire » reste listée.
 - **Mentions** : aucune mention réelle n'est envoyée et aucune exception n'est ajoutée ; une forme
   inerte ne prouverait rien sur le filtrage. Ces cas sont `NotAutomated`. De l'étape 2 d'UR-210,
   seul `tts` est mesuré : webhook du bot (2.a, 2.b) contre webhook de l'utilisateur (2.a1, lu par
@@ -1815,9 +1831,12 @@ salons : nommer les groupes. UR-209 : `0,2` ; `0,A,4,1` ; `0,B,3` ; `0,5`. UR-21
   processus tué entre 5.c et le nettoyage, le salon `probe-ur210-quiet-*` refuse `MANAGE_CHANNELS`
   au bot : le supprimer à la main. Entre 4.d et 4.f, lancer `sweep` **deux fois**. Les invitations
   de 5.d et 5.e partent avec leurs salons, ou expirent en 5 minutes.
-- UR-212 : rendre `MANAGE_ROLES` au rôle du bot (7.off) ; retirer le refus d'« Embed Links » posé
-  dans `$G2` (4.b). `$Second` peut rester muet après un processus tué : le rétablir à la main. Après
-  5.role, `sweep` **deux fois**.
+- UR-212 : rendre `MANAGE_ROLES` au rôle du bot (7.off), puis lancer `sweep` **deux fois** ; retirer
+  le refus d'« Embed Links » posé dans `$G2` (4.b). `$Second` peut rester muet après un processus tué :
+  le rétablir à la main. Après 5.role, `sweep` **deux fois** ; 5.off reprend le rôle avant que l'étape 7
+  retire `MANAGE_ROLES`. Après un processus tué passé 4.a, la commande `probe-ur212-here-*` reste dans
+  `$G2`, que `sweep` ne lit pas sans le bot : y autoriser le bot, lancer `sweep`, puis le retirer et
+  autoriser de nouveau l'application avec `applications.commands` seul.
 - UR-213 : rien.
 
 ### `MESSAGE_CONTENT` (MP-UR128)

@@ -456,7 +456,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `channel_id` (une référence ou `null`). Jamais d'ID écrit en texte. Un attendu de dispatch se met
   dans l'échange (`Expect(Frame.Dispatch(…))`), pas en `ExpectDispatches` sur une étape brute.
   `.Needs(…)` retient aussi un échange. Un geste fait **sur** le bot (déplacé, déconnecté) se clôt
-  par `HumanCompletion.Event(…).AboutTheBot()`.
+  par `HumanCompletion.Event(…).AboutTheBot()` ; sur un autre compte de `Users:*` (banni, exclu), par
+  `.AboutAccount(ref)` : sans lui, le dispatch qui porte l'ID de ce compte est écarté comme venant d'un tiers.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».
@@ -762,7 +763,8 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   en tests, construire un `JsonObject`.
 - **ID littéral interdit dans un corps** : une chaîne ou un nombre de 15 chiffres ou plus dans les parties
   littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un masque de permissions s'écrit par le
-  trou `{{new PermissionMask(bits)}}` (chaîne décimale sur le fil, `0x…` dans `plan`), jamais en littéral.
+  trou `{{new PermissionMask(bits)}}` (chaîne décimale sur le fil, `0x…` dans `plan`), jamais en littéral ; un bit
+  hors de `NetCord.Permissions` y est refusé.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
   littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
   écrit `1` se passe donc par `Unknown`).
