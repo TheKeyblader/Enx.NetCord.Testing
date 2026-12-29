@@ -112,6 +112,9 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   l'horloge, les forums, les dispatchs `THREAD_*`, les webhooks et les interactions dans un fil ; détail et consignes
   dans [`state.md`](technical/state.md), [`rest-validation.md`](technical/rest-validation.md) et
   [`gateway.md`](technical/gateway.md), « Fils »).
+- Sondages : [ADR 0021](adr/0021-polls.md) (proposée ; à implémenter, M4-REST-06A à 06C) : votes posés par le seed, fin
+  par la route `expire`, par `EndPoll` ou à l'échéance, jugée paresseusement sur l'horloge comme l'archivage d'un fil,
+  message de résultat (type 46), `MESSAGE_POLL_VOTE_*` ; un message à sondage ne se modifie plus (`520003`).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
