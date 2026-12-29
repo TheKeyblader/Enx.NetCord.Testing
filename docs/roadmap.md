@@ -11,7 +11,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M1 — Noyau : état, REST, façade
 
-- [~] (architect, lot ADR-SEED) M1-SEED-DM-01 — Geste du seed pour un destinataire qui refuse les DM, afin de produire `50007` (amendement court de l'ADR 0004, puis implémentation) — architect, puis rest-implementer — M1-REST-03C
+- [~] (architect, lot ADR-SEED ; en relecture) M1-SEED-DM-01 — Geste du seed pour un destinataire qui refuse les DM, afin de produire `50007` (amendement court de l'ADR 0004, puis implémentation) — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-07 — Permissions par défaut d'`@everyone` au seed : comparer à une guilde neuve (UR-213, étape 6), indice `components/reference.mdx:710` (bits 42 à 49 en plus, dont `SEND_VOICE_MESSAGES` et `SEND_POLLS`) — rest-implementer — M1-REST-03C, réponse à UR-213 de préférence
 - [ ] M1-ADR-04P-ACC — Passer 04P et 04Q de l'ADR 0004 à « Accepté » (statut seulement) et `docs/architecture.md` (04P et 04Q y sont encore dits « à implémenter » : livrés par M1-06H et M1-06G) — architect — UR-182, UR-183
 - [ ] PAR-REST-08B — Après UR-121 : refuser l'édition d'un message système (`50021`) pour tout appelant si Discord la refuse ; test citant UR-121, `rest.md`, `errors.md` `50021` — rest-implementer — UR-121
@@ -50,10 +50,10 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
 - [ ] M4-ADR-04R — (facultatif) Seed public d'un webhook, créé par un tiers par exemple : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-02
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
-- [~] (architect, lot ADR-SEED) M4-ADR-04H — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
+- [~] (architect, lot ADR-SEED ; en relecture) M4-ADR-04H — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
 - [~] (discord-prober, lot MP-PERM-02) MP-VANITY-01 — Sonde : masquer `vanity_url_code` par chemin, en REST et à la Gateway — discord-prober — MP-UR088
 - [~] (discord-prober, lot MP-PERM-02 ; APPROVE, corrections en cours) MP-UR088 — Scénarios de sonde d'UR-088 et UR-216 (invitations et leurs permissions) — discord-prober — M4-REST-03C
-- [~] (architect, lot ADR-SEED) PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
+- [~] (architect, lot ADR-SEED ; en relecture) PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [~] (discord-prober, lot MP-PERM-02 ; APPROVE, corrections en cours) MP-PERM-02 — Scénario de sonde d'UR-214 (salons non vus) — discord-prober — M4-REST-05E, MP-PERM-01
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
