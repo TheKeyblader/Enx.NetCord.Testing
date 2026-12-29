@@ -62,6 +62,7 @@ internal sealed class ScenarioCatalog
             new Ur193ManagedRoleOverwrites(),
             new Ur194RenderedPermissions(),
             new Ur204ThreadCreation(),
+            new Ur205ThreadMembers(),
             new Ur209OverwriteGrants(),
             new Ur210MentionsVoiceAndEvents(),
             new Ur212OverwriteEdgeCases(),

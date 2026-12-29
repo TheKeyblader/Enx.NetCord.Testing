@@ -78,46 +78,38 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
                     .Or("another ID than the message's", Expect.Status(201).WithBody("type", Json.Is(11)))
             )
             .Observe("thread", "$")
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(
+                        ThreadCreated(channel, 11).Where("id", Json.Is(first)),
+                        MembersAdded(scenario.Bot).Where("id", Json.Is(first)),
+                        OriginUpdated(first),
+                        Message18(channel)
+                    )
+                    .Never(Dispatch.Named("MESSAGE_CREATE").Where("id", Json.Is(first)))
+                    .Or("the four events in another order", other =>
+                        other.AnyOrder(
                             ThreadCreated(channel, 11).Where("id", Json.Is(first)),
                             MembersAdded(scenario.Bot).Where("id", Json.Is(first)),
                             OriginUpdated(first),
                             Message18(channel)
                         )
-                        .Never(Dispatch.Named("MESSAGE_CREATE").Where("id", Json.Is(first)))
-                        .Or(
-                            "the four events in another order",
-                            other =>
-                                other.AnyOrder(
-                                    ThreadCreated(channel, 11).Where("id", Json.Is(first)),
-                                    MembersAdded(scenario.Bot).Where("id", Json.Is(first)),
-                                    OriginUpdated(first),
-                                    Message18(channel)
-                                )
-                        )
-                        .Or(
-                            "no THREAD_MEMBERS_UPDATE",
-                            other =>
-                                other
-                                    .InOrder(ThreadCreated(channel, 11).Where("id", Json.Is(first)), OriginUpdated(first), Message18(channel))
-                                    .Never("THREAD_MEMBERS_UPDATE")
-                        )
-                        .Or(
-                            "no message 18 although the message is not the last",
-                            other =>
-                                other
-                                    .InOrder(
-                                        ThreadCreated(channel, 11).Where("id", Json.Is(first)),
-                                        MembersAdded(scenario.Bot).Where("id", Json.Is(first)),
-                                        OriginUpdated(first)
-                                    )
-                                    .Never(Message18(channel))
-                        )
+                    )
+                    .Or("no THREAD_MEMBERS_UPDATE", other =>
+                        other
+                            .InOrder(ThreadCreated(channel, 11).Where("id", Json.Is(first)), OriginUpdated(first), Message18(channel))
+                            .Never("THREAD_MEMBERS_UPDATE")
+                    )
+                    .Or("no message 18 although the message is not the last", other =>
+                        other
+                            .InOrder(
+                                ThreadCreated(channel, 11).Where("id", Json.Is(first)),
+                                MembersAdded(scenario.Bot).Where("id", Json.Is(first)),
+                                OriginUpdated(first)
+                            )
+                            .Never(Message18(channel))
+                    )
             );
 
         scenario
@@ -143,21 +135,18 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
         var message = last;
         FromMessage(scenario, "2", "create a thread from the last message of the channel", channel, message, "ur204-last")
             .Expect(Expect.Status(201).WithBody("id", Json.Is(message)).WithBody("type", Json.Is(11)))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(
-                            ThreadCreated(channel, 11).Where("id", Json.Is(message)),
-                            MembersAdded(scenario.Bot).Where("id", Json.Is(message)),
-                            OriginUpdated(message)
-                        )
-                        .Never(Message18(channel))
-                        .Or(
-                            "a message 18 is written for the last message too",
-                            other => other.InOrder(ThreadCreated(channel, 11).Where("id", Json.Is(message)), Message18(channel))
-                        )
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(
+                        ThreadCreated(channel, 11).Where("id", Json.Is(message)),
+                        MembersAdded(scenario.Bot).Where("id", Json.Is(message)),
+                        OriginUpdated(message)
+                    )
+                    .Never(Message18(channel))
+                    .Or("a message 18 is written for the last message too", other =>
+                        other.InOrder(ThreadCreated(channel, 11).Where("id", Json.Is(message)), Message18(channel))
+                    )
             );
 
         scenario
@@ -207,15 +196,13 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
                     .Or("a type is required", Expect.Status(400).Code(50035))
             )
             .Observe("thread", "$")
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(ThreadCreated(channel, 12), MembersAdded(scenario.Bot))
-                        .Never(Message18(channel))
-                        .Or("a message 18 for a private thread", other => other.InOrder(ThreadCreated(channel, 12), Message18(channel)))
-                        .Or("a public thread", other => other.InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot)))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(ThreadCreated(channel, 12), MembersAdded(scenario.Bot))
+                    .Never(Message18(channel))
+                    .Or("a message 18 for a private thread", other => other.InOrder(ThreadCreated(channel, 12), Message18(channel)))
+                    .Or("a public thread", other => other.InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot)))
             );
 
         scenario
@@ -224,16 +211,13 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
             .Json($$"""{"name": "probe-ur204-public-<run>", "type": 11}""")
             .CaptureIfMatched("id", out var open)
             .Expect(Expect.Status(201).WithBody("type", Json.Is(11)).WithBody("parent_id", Json.Is(channel)))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot), Message18(channel))
-                        .Or(
-                            "no message 18",
-                            other => other.InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot)).Never(Message18(channel))
-                        )
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot), Message18(channel))
+                    .Or("no message 18", other =>
+                        other.InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot)).Never(Message18(channel))
+                    )
             );
         scenario
             .Step("4.r", "read the message 18 of 4.b: it has the ID of the thread")
@@ -409,7 +393,8 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
             .Where("type", Json.Is(type))
             .Where("newly_created", Json.Is(true));
 
-    private static DispatchMatcher MembersAdded(Ref bot) => Dispatch.Named("THREAD_MEMBERS_UPDATE").Where("added_members[0].user_id", Json.Is(bot));
+    private static DispatchMatcher MembersAdded(Ref bot) =>
+        Dispatch.Named("THREAD_MEMBERS_UPDATE").Where("added_members[0].user_id", Json.Is(bot));
 
     private static DispatchMatcher OriginUpdated(Ref message) =>
         Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(message)).Where("flags", Json.AnyBit(32)).Where("thread.id", Json.Is(message));

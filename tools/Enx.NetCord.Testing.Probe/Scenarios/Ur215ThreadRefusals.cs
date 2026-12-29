@@ -233,10 +233,7 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
                         "the snapshot keeps HAS_THREAD",
                         Expect.Status(200).WithBody("message_snapshots[0].message.flags", Json.AnyBit(HasThread))
                     )
-                    .Or(
-                        "the snapshot has no flags at all",
-                        Expect.Status(200).WithBody("message_snapshots[0].message", Json.Present)
-                    )
+                    .Or("the snapshot has no flags at all", Expect.Status(200).WithBody("message_snapshots[0].message", Json.Present))
             )
             .Observe("snapshot", "message_snapshots[0].message");
     }
