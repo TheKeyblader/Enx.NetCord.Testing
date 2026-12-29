@@ -2465,7 +2465,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `rest.md` `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, routes de rôles ; `gateway.md` `CHANNEL_UPDATE`, `GUILD_ROLE_*` ; `errors.md` `10009`, `30060`
 - **Hypothèse** : résultats ci-dessous.
 - **Procédure** (G1, bot avec `MANAGE_ROLES` et `MANAGE_CHANNELS`) :
-  1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ;
+  1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ; relever l'objet `tags` complet (le fake n'y met que `bot_id` ; y a-t-il un `integration_id` ?) ;
   2. supprimer, donner puis retirer le rôle géré par REST ; le donner aussi au bot, qui l'a déjà (le fake refuse même quand rien ne changerait) ;
   3. `PUT /channels/$CH1/permissions/<id>` : rôle inexistant, utilisateur inexistant, puis non-membre ;
   4. `DELETE` d'un overwrite absent ;
