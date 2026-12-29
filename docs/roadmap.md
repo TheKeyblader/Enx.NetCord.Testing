@@ -62,8 +62,13 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
 - [ ] MP-RUN-18 — Lancer hors d'OpenCode, dans l'ordre : `run UR-213` (1 geste), `run UR-209` (2 gestes ; retirer *Manage Messages* au bot et à `@everyone`), `run UR-212` (6 gestes, `$Second` sans rôle), `run UR-210` (6 gestes ; retirer *Ban Members* et *View Audit Log* au bot, donner *Manage Webhooks* et *Create Invite*, intent Server Members ; `$OtherBot` banni puis débanni) ; bot avec son seul rôle géré, sans *Administrator* ; prérequis dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-PERM-01
 - [ ] M4-ADR-19-ACC — Passer l'ADR 0019 à « Acceptée » et marquer 04B, 04D et 04K de l'ADR 0004 « remplacé en partie par l'ADR 0019 » (statuts seulement) — architect — UR-188 à UR-191
-- [~] (architect ; APPROVE, corrections en cours) M4-ADR-21 — ADR des sondages : état, votes, fin, seed d'un vote, events — architect — M1-REST-03
-- [ ] M4-REST-06 — Polls (create via message, voters, expire) + events vote — rest-implementer — M1-REST-03
+- [ ] M4-REST-06A — ADR 0021 : votes, fin, message de résultat, passe des échéances, faits, routes `Polls/`, `520003` (salon, webhook entrant), seed ; clôt PAR-REST-12 — rest-implementer — M4-ADR-21, M4-REST-01F, M4-REST-01G
+- [ ] M4-REST-06B — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
+- [ ] M4-REST-06C — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
+- [ ] MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
+- [ ] PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
+- [ ] M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
+- [ ] DOC-POLL-01 — Recette « sondages » des guides — docs-writer — M4-REST-06B
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
 - [ ] M4-REST-09 — Entitlements/SKUs de test, soundboard, voice regions (`/gateway`, `/gateway/bot` livrées par M3-06) — rest-implementer — M1-03
