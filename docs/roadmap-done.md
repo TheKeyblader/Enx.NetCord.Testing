@@ -320,6 +320,7 @@ Implémentation :
 - [x] DOC-HOST-02 — Fait (merge PAR-INT-HTTP-03, commit `3258aaf3` ; APPROVE) — `hosting.md` : renommer « Lot préparatoire (M5-00) » ; à joindre au prochain lot qui touche ce fichier — interactions-implementer — M5-DOC-01
 - [x] MP-THREAD-02 — Fait (merge MP-THREAD-02, commits `dfde7d64`, `8d0cc4af`, `1d519ed9`, `db7eab03` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; lancement en MP-RUN-21) — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 - [x] M4-REST-06A — Fait (merge M4-REST-06A, commits `0aa8e8a1`, `120dafd6`, `b0b81589`, `b8976cf8`, `2932f1c1`, `b8759a87` ; APPROVE, MINOR traités ; UR-104, UR-232, UR-233) — ADR 0021 : votes, fin, message de résultat, passe des échéances, faits, routes `Polls/`, `520003` (salon, webhook entrant), seed ; clôt PAR-REST-12 — rest-implementer — M4-ADR-21, M4-REST-01F, M4-REST-01G
+- [x] M4-REST-06B — Fait (merge M4-REST-06B, commits `79a13e71`, `cca84c3f`, `4426d80e` ; APPROVE, MINOR traités ; UR-233) — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
 
 ## M5 — Hosting
 
