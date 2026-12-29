@@ -264,7 +264,8 @@ internal sealed partial class FakeDiscordState
     /// Checks the leaf options of a request against their definitions, in this order: each option is defined, with the same type (the
     /// <c>With…</c> method matching it); required options are all given (not for an autocompletion); the focused option enables autocomplete;
     /// every other value is one of the choices and within the bounds (<c>min_value</c>/<c>max_value</c>, <c>min_length</c>/<c>max_length</c>);
-    /// a channel is of one of the <c>channel_types</c>. The focused option's partial input is checked by nothing but its type.
+    /// a channel is of one of the <c>channel_types</c>; the name of an attachment matches the <c>file_types</c> (<see cref="FileTypeFilter"/>).
+    /// The focused option's partial input is checked by nothing but its type.
     /// </summary>
     private void CheckOptionsAgainstDefinition(
         EquatableArray<CommandOptionValue> definitions,
