@@ -306,6 +306,7 @@ Implémentation :
 - [x] PAR-SEAM-05 — Fait (merge PAR-SEAM-05, commits `40a437b4`, `2f4872bb` ; APPROVE, MINOR traités) — Seams Hosting surveillés dans `sources.md` (`ITokenFactory`, marqueur `IOptions<IDiscordOptions>`, propriétés des trois options) — parity-auditor — M5-01
 - [x] M5-02 — Fait (merge M5-02, commits `cdc03bba`, `c8e2e572`, `59e83375`, `97059d2f`, `d2175bd7` ; APPROVE, MINOR/NIT traités ; hypothèses UR-220 ; UR-219) — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
 - [x] M5-01B — Fait (merge M4-REST-01D, commit `467b3d40` ; APPROVE ; reste en M5-01C) — `RestClientFactory.Create` (`Rest/`) : code mort dans `src/`, à retirer ; `RestTestHarness` construit le client depuis `CreateConfiguration` ; y déplacer `GatewayClientFactory.CreateRestConfiguration` ; `rest-pipeline.md` ; à joindre à M4-REST-01D — rest-implementer — M5-01A
+- [x] PAR-INT-HTTP — Fait (merge PAR-INT-HTTP, commits `baeabe2c`, `60bebf57` ; APPROVE, MINOR traités) — Revoir les lignes d'`interactions.md` dont la voie HTTP était le seul manque, et le renvoi « comme `interaction:3/button` » des menus — parity-auditor — M5-02
 
 ## M6 — Qualité, docs, release
 
