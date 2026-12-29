@@ -325,7 +325,8 @@ internal static partial class PlanRenderer
         var note = step.Trigger == StepTrigger.NotAutomated ? " (intended: not evaluated until the step is automated)" : string.Empty;
         var scope =
             spec.Expectation.Scope.Count == 0 ? string.Empty : $" scope {string.Join(", ", spec.Expectation.Scope.Select(r => r.Label))}";
-        lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}, window {WindowText(spec.Expectation)}{note}");
+        var since = spec.Since is { } origin ? $" since step {origin}" : string.Empty;
+        lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}{since}, window {WindowText(spec.Expectation)}{note}");
         RenderWindow(lines, spec.Expectation, "  ");
         foreach (var alternative in spec.Expectation.Alternatives)
         {

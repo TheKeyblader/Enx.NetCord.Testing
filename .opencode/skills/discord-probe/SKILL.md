@@ -470,6 +470,14 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   dispatch précis (`MESSAGE_CREATE` où `type = 6`), pas tout l'event. La fenêtre d'une étape ne peut pas citer
   l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`). Cela vaut aussi
   pour une préparation (`0.x`, `1.0x`).
+- **Un silence pendant un geste que rien ne prouve sur le moment** (le tiers écrit dans un salon que le
+  bot ne voit pas) : finir le geste sur `Enter`, prouver l'action par une lecture ultérieure dont la
+  valeur est capturée (`CaptureIfMatched`), et juger le silence sur une étape `.Needs(…)` de cette
+  preuve, par `ExpectDispatchesSince("<étape du geste>", bot, w => …)`. Jamais un `Never` sur l'étape
+  `Enter` elle-même : un geste non fait donnerait `match`.
+- **Le bot se retire un accès** : ne refuser `VIEW_CHANNEL` qu'à un rôle temporaire sous le sien qu'il
+  se donne, avec le retrait en `Cleanup` du don, enregistré après les créations de salons. Jamais au
+  bot, à son rôle ni à `@everyone` : sans la vue, il ne peut plus modifier ni supprimer le salon.
 - **Une lecture qui suit une écriture sans corps (204) ou un refus ne prouve rien sans elle** : écriture ratée,
   la lecture est quand même `match`. La retenir par `Needs` sur une relecture dont la valeur n'est capturée que si elle
   montre l'état voulu (`CaptureIfMatched`), ou par une `Precondition` placée en fin de scénario (elle bloque **toute**

@@ -39,7 +39,7 @@ UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079,
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
 UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
-UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-215.
+UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215.
 
 ## Commandes
 
@@ -393,6 +393,12 @@ internal sealed class Ur900Example : IProbeScenario
 `ExpectDispatches(handle, window => …)` s'ajoute à toute étape sauf `Raw` et sauf le
 `Disconnect` du handle lu. Seule une étape `Rest` prend corps, fichiers et attendu ; les captures et
 les relevés vont aux étapes `Rest` et `Human`.
+
+`ExpectDispatchesSince("<étape>", handle, window => …)` ouvre la fenêtre avant le déclencheur d'une
+étape **antérieure** et la juge sur celle qui la porte : ce qu'un geste (ou une autre étape) a fait
+arriver, ou non, jugé quand une lecture a prouvé l'action. L'étape d'origine doit être déclarée avant,
+faire quelque chose (ni `NotAutomated`, ni `Connect`, ni `Disconnect`) et le handle y être connecté
+(`GatewayScope.Validate`). `--steps` n'ajoute pas l'étape d'origine.
 
 **Gestes humains** (`Model/HumanModel.cs`). La consigne est un `ProbeText` : texte anglais et trous
 `Ref` (aucun `SecretRef`, aucune chaîne, aucun ID littéral) ; `plan` affiche les alias, la run les
@@ -894,6 +900,10 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
   écrivent un groupe `(A and B, in any order)` (`GroupTexts()`).
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
+- Fenêtre ouverte à une étape antérieure (`DispatchSpec.Since`) : `ScenarioRunner` garde la marque
+  de cette étape (`_origins`), vide si elle n'a pas été jouée (geste passé, étape retenue ou non
+  sélectionnée) ⇒ `inconclusive`. Une connexion terminée depuis ⇒ `inconclusive` aussi pour une
+  alternative et pour un `match` qui porte un `Never`.
 - `match` d'un attendu principal qui porte un `Never`, avec une frame illisible (ni `op` ni `t`)
   dans la fenêtre ⇒ `inconclusive`, la frame parmi les preuves (`EvaluateDispatchesAsync`). Une
   alternative ou un `mismatch` ne sont pas rétrogradés ; le résumé compte les frames illisibles par
@@ -1267,7 +1277,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212, UR-213 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212 à UR-214 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
@@ -1382,6 +1392,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
 | UR-213 | 7 (`NotAutomated`) ; 4.b hors geste passé (1 geste) | aucun connu, jamais observé : les attendus sont HM5 à HM9. 6 ne vaut que si `@everyone` de `$G1` n'a jamais été modifié |
+| UR-214 | aucun `NotAutomated` ; hors geste passé (5 gestes) ; 2.v et 2.t si les gestes de 2.act ne sont pas relus (2.p) ou si le masquage ne l'est pas (1.c1, 2.o) ; 2.t sans le témoin 0.m ; 5.v2 si 5.v ne lit pas l'état vocal ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`FakeDiscordState.BotView.cs`, `state.md`, « Ce que la Gateway dit au bot ») |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1851,6 +1862,35 @@ salons : nommer les groupes. UR-209 : `0,2` ; `0,A,4,1` ; `0,B,3` ; `0,5`. UR-21
   `$G2`, que `sweep` ne lit pas sans le bot : y autoriser le bot, lancer `sweep`, puis le retirer et
   autoriser de nouveau l'application avec `applications.commands` seul.
 - UR-213 : rien.
+
+### Salons masqués au bot (MP-PERM-02)
+
+`Ur214HiddenChannels`. Un bot qui ne voit pas un salon ne peut ni modifier ses overwrites ni le
+supprimer. La règle : `VIEW_CHANNEL` n'est refusé qu'à des **rôles temporaires de la run**, sous
+celui du bot (0.c, précondition), qu'il se donne ; jamais à lui-même, à son rôle ni à `@everyone`.
+La vue se rend en retirant le rôle (`MANAGE_ROLES` de guilde suffit), jamais en supprimant
+l'overwrite. Les retraits sont le nettoyage des `PUT …/members/{bot}/roles/{role}`, enregistrés après
+les créations de salons : ils s'exécutent avant les suppressions.
+
+- **Ce qui est joué.** Masquage d'un salon par un overwrite posé sur un rôle porté (1.b), d'un salon
+  texte et d'un vocal par le don d'un rôle qu'ils refusent (1.c), d'une catégorie et de ses salons
+  synchronisés (1.e) ; gestes du tiers dans un salon masqué (2.act) ; second client pour le
+  `GUILD_CREATE` (4) ; état vocal et webhook (5) ; interaction, réponse publique et éphémère (6) ;
+  vue rendue (3.a à 3.c), catégorie créée avant ses salons pour que « la catégorie en dernier » et
+  « par ID » diffèrent.
+- **Ordre.** 0, 1, 2 (le geste), 4, 5, 6, 3 puis les preuves de 2 : le silence de 2 se juge depuis
+  2.act (`ExpectDispatchesSince`) sur 2.v et 2.t, après qu'une lecture a montré l'épingle éditée et
+  réagie (2.p), la suppression (2.v) et l'overwrite (2.o). Les témoins 0.m et 0.n montrent que le bot
+  recevait `TYPING_START` et `MESSAGE_CREATE` de ce salon. 5.v2 ne part que si 5.v lit l'état vocal.
+- **Processus tué après 1.a.** Lancer `sweep` **deux fois** : `GET /guilds/{guild}/channels` omet les
+  salons masqués ; la première passe supprime les rôles, la seconde les salons. Un `PUT` de rôle dont
+  la réponse est perdue n'a pas de nettoyage : les rôles partent quand même en fin de run, les salons
+  restants se balaient avec `sweep`.
+- **Coûts.** 3 rôles, 6 salons, 1 commande, 1 webhook, 5 gestes, 2 `IDENTIFY`.
+- **Préparation.** Bot à un seul rôle, sans `ADMINISTRATOR`, avec `VIEW_CHANNEL`, `MANAGE_CHANNELS`,
+  `MANAGE_ROLES`, `MANAGE_WEBHOOKS`, `SEND_MESSAGES`, `READ_MESSAGE_HISTORY`, `PIN_MESSAGES` et
+  `CONNECT` ; `$Operator` propriétaire ou administrateur de `$G1`, hors de tout vocal.
+- **À défaire à la main** : rien. `$Operator` reste dans le vocal jusqu'à sa suppression.
 
 ### `MESSAGE_CONTENT` (MP-UR128)
 

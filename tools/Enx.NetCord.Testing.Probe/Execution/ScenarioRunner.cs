@@ -65,6 +65,9 @@ internal sealed class ScenarioRunner(
     Action<string>? notice = null
 )
 {
+    // Where the windows opened at an earlier step begin, by that step and handle; null until it has run.
+    private readonly Dictionary<(string Step, GatewayHandle Handle), CaptureMark?> _origins = [];
+
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
     {
@@ -86,6 +89,14 @@ internal sealed class ScenarioRunner(
         policy.BeginScenario();
         // What was done before the run is listed before anything that can fail.
         ledger.Start();
+        _origins.Clear();
+        foreach (var window in plan.Steps.Select(step => step.Dispatches))
+        {
+            if (window is { Since: { } origin })
+            {
+                _origins[(origin, window.Handle)] = null;
+            }
+        }
 
         try
         {
@@ -410,7 +421,13 @@ internal sealed class ScenarioRunner(
         }
 
         // The window of dispatches opens before the trigger: what the request provokes can arrive before its response.
-        var mark = step.Dispatches is { } spec ? gateway?.MarkOf(spec.Handle) : null;
+        var mark = step.Dispatches is { Since: null } spec ? gateway?.MarkOf(spec.Handle) : null;
+        // Where a later step opens its window.
+        foreach (var origin in _origins.Keys.Where(origin => origin.Step == step.Number).ToList())
+        {
+            _origins[origin] = blocked is null ? gateway?.MarkOf(origin.Handle) : null;
+        }
+
         var gestureMark = step.Human?.Completion.Handle is { } watched ? gateway?.MarkOf(watched) : null;
 
         switch (step.Trigger)
@@ -487,6 +504,20 @@ internal sealed class ScenarioRunner(
             default:
                 (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
                 break;
+        }
+
+        // A step that did not run opens no window: a skipped gesture proves nothing about what it would have brought.
+        if (!ran)
+        {
+            foreach (var origin in _origins.Keys.Where(origin => origin.Step == step.Number).ToList())
+            {
+                _origins[origin] = null;
+            }
+        }
+
+        if (step.Dispatches is { Since: { } openedAt } late)
+        {
+            mark = _origins.GetValueOrDefault((openedAt, late.Handle));
         }
 
         if (step.Dispatches is not null && step.Trigger != StepTrigger.NotAutomated && gateway is not null && blocked is null)

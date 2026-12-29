@@ -7,7 +7,7 @@ using Enx.NetCord.Testing.Probe.Scenarios;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// Whole runs of UR-209, UR-210, UR-212 and UR-213 against a Discord that answers each step with its main expectation, with a user
+/// Whole runs of UR-209, UR-210 and UR-212 to UR-214 against a Discord that answers each step with its main expectation, with a user
 /// who makes every gesture, or skips one.
 /// </summary>
 public sealed class PermissionContentRunTests
@@ -17,6 +17,7 @@ public sealed class PermissionContentRunTests
     [InlineData("UR-210")]
     [InlineData("UR-212")]
     [InlineData("UR-213")]
+    [InlineData("UR-214")]
     public async Task Run_EveryGesturePlayed_EveryRequestMatches(string id)
     {
         var run = await PlayAsync(id);
@@ -105,6 +106,49 @@ public sealed class PermissionContentRunTests
         Assert.True(takenBack >= 0 && takenBack < deleted, $"taken back at {takenBack}, its channel deleted at {deleted}");
     }
 
+    // UR-214. The silence of step 2 rests on the gestures, on the role and the overwrite that hid the channel, and on what was done.
+    [Theory]
+    [InlineData("1.c1", """{"user":{"id":"1"},"roles":[]}""", "2.v,2.t")]
+    [InlineData("2.o", """{"id":"1","permission_overwrites":[]}""", "2.v,2.t")]
+    [InlineData("2.p", """{"items":[]}""", "2.v,2.t")]
+    [InlineData("5.v", """{"channel_id":null}""", "5.v2")]
+    public async Task Run_Ur214_AProofMissing_WhatRestsOnItIsNotSent(string guard, string read, string dependents)
+    {
+        var run = await PlayAsync("UR-214", arrange: replica => replica.Overrides[guard] = Replies.Json(200, read));
+
+        Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
+        Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+    }
+
+    // Enter proves nothing: a window opened at a gesture that was skipped judges nothing.
+    [Theory]
+    [InlineData("2.act", "2.v,2.t")]
+    [InlineData("5.join", "5.v2")]
+    public async Task Run_Ur214_AGestureSkipped_ItsSilenceIsNotJudged(string gesture, string judged)
+    {
+        var run = await PlayAsync("UR-214", gesture);
+
+        Assert.All(judged.Split(','), step =>
+            Assert.Equal(
+                "inconclusive",
+                run.Fixture.Expectations(step).Single(e => e["subject"]!.GetValue<string>() == "gateway")["verdict"]!.GetValue<string>()
+            )
+        );
+    }
+
+    // The bot takes its roles back before it deletes what they hide: a channel it does not see cannot be deleted.
+    [Fact]
+    public async Task Run_Ur214_TheRoles_AreTakenBackBeforeAnyChannelIsDeleted()
+    {
+        var run = await PlayAsync("UR-214");
+
+        var cleanups = run.Requests.Where(request => request.IsCleanup && request.Method == HttpMethod.Delete).ToList();
+        var takenBack = cleanups.FindLastIndex(request => request.Path.Contains("/members/"));
+        var deleted = cleanups.FindIndex(request => request.Path.StartsWith("/channels/", StringComparison.Ordinal));
+        Assert.Equal(3, cleanups.Count(request => request.Path.Contains("/members/")));
+        Assert.True(takenBack >= 0 && takenBack < deleted, $"last role taken back at {takenBack}, first channel deleted at {deleted}");
+    }
+
     private static ProbeRestResponse Refused() => Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
 
     private static async Task<Run> PlayAsync(string id, string? skipped = null, Action<PlanReplica>? arrange = null)
@@ -145,6 +189,10 @@ public sealed class PermissionContentRunTests
             {
                 connections[0].Push(Wire.Dispatch(wanted.Matcher.Name, sequence++, Gesture(wanted, replica).ToJsonString()));
             }
+            else if (completion is InteractionCompletion used)
+            {
+                connections[0].Push(Wire.Dispatch("INTERACTION_CREATE", sequence++, Interaction(used, replica).ToJsonString()));
+            }
             else
             {
                 lines.Writer.TryWrite(string.Empty);
@@ -167,6 +215,20 @@ public sealed class PermissionContentRunTests
 
         return new Run(plan, replica, fixture, transport.Requests, asked);
     }
+
+    // The use of a slash command of the run by the operator.
+    private static JsonObject Interaction(InteractionCompletion wanted, PlanReplica replica) =>
+        new()
+        {
+            ["id"] = "800000000000000001",
+            ["token"] = "replica-interaction-token",
+            ["type"] = (int)wanted.Kind,
+            ["application_id"] = Ids.App,
+            ["guild_id"] = Ids.G1,
+            ["channel_id"] = replica.Resolve(wanted.Channel!),
+            ["data"] = new JsonObject { ["id"] = replica.Resolve(wanted.CommandRef!) },
+            ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+        };
 
     // The dispatch a gesture waits for, built from its own conditions.
     private static JsonObject Gesture(EventCompletion completion, PlanReplica replica)

@@ -70,6 +70,7 @@ internal sealed class ScenarioCatalog
             new Ur210MentionsVoiceAndEvents(),
             new Ur212OverwriteEdgeCases(),
             new Ur213MessagePermissions(),
+            new Ur214HiddenChannels(),
             new Ur215ThreadRefusals(),
         ]);
 

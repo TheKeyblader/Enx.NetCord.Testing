@@ -1073,6 +1073,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Like <see cref="ExpectDispatches"/>, on a window opened before the trigger of the earlier step <paramref name="step"/> and judged
+    /// here: for what a gesture must not (or must) bring, when only a later read proves the gesture was made. The step is
+    /// <c>inconclusive</c> when the earlier one did not run.
+    /// </summary>
+    public StepBuilder ExpectDispatchesSince(string step, GatewayHandle gateway, Action<DispatchWindowBuilder> window)
+    {
+        ExpectDispatches(gateway, window);
+        _dispatches = _dispatches! with { Since = step };
+        return this;
+    }
+
     private void CheckDeclared(GatewayHandle gateway)
     {
         if (!_scenario.Declares(gateway))
