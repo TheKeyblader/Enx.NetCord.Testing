@@ -53,10 +53,23 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   jamais depuis `RemoveChannelUnderLock`, qui ne publie rien. Exceptions fixées : pas de fait par message, départ d'un salon
   vocal après `ChannelDeleted`. Une **expiration** ne publie rien : un fait publié par une purge paresseuse partirait à un
   instant arbitraire.
-- **Nouveau fait lié à un salon** : ajoute-le à `IsBotAbsentChannelFactUnderLock`
-  (`State/FakeDiscordState.GatewayContext.cs`), sinon un salon privé sans le bot (`ChannelEntity.BotAbsent`) le dispatche
-  au bot : sans guilde, il échappe au filtre d'adhésion. Exceptions : l'interaction et un message éphémère
-  (`state.md`, « Salon privé sans le bot », dont le tableau des faits est à compléter aussi).
+- **Nouveau fait lié à un salon** (`State/FakeDiscordState.GatewayContext.cs`) : s'il dit ce qui se passe **dans** le salon
+  (message, réaction, pin, saisie, vote…), ajoute-le à `ContentChannelOf` ; s'il porte le salon lui-même, à
+  `IsBotAbsentChannelFactUnderLock`. Sinon il est dispatché au bot pour un salon privé sans lui (`ChannelEntity.BotAbsent` :
+  sans guilde, il échappe au filtre d'adhésion) ou pour un salon de guilde qu'il ne voit pas. Exceptions : l'interaction et
+  un message éphémère (`state.md`, « Salon privé sans le bot », dont le tableau des faits est à compléter aussi).
+- **Opération qui publie un fait de salon de guilde, ou qui change ce que le bot voit** (rôle, rôles d'un membre, overwrite,
+  parent, état vocal) : `using var view = TrackBotViewUnderLock(guildId);` (ou `TrackBotViewOfChannelUnderLock(channelId)`)
+  **juste après** `lock (_gate)`. Sans lui, le fait part en clair même pour un salon non vu, et la perte ou le retour de la
+  vue n'est pas annoncé (`state.md`, « Ce que la Gateway dit au bot »).
+- **Event que les docs réservent à une permission** (`GUILD_AUDIT_LOG_ENTRY_CREATE`, `AUTO_MODERATION_*`…) : une ligne dans
+  `IsWithheldFromBotUnderLock` (`State/FakeDiscordState.BotView.cs`), jamais un test dans la traduction, qui ne connaît pas les
+  permissions. Un fait de ressource qui disparaît avec son salon se publie **avant** le retrait du salon, pour être jugé.
+- **Event nouveau que l'état tait ou réserve** (`ContentChannelOf` ou `IsWithheldFromBotUnderLock`, ci-dessus) : ajoute aussi
+  son nom à `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`), sinon l'échec d'un `ShouldHaveDispatched…` ne dit
+  pas que le bot peut ne pas voir le salon ou manquer de la permission (`docs/technical/assertions.md`).
+- **Tester ce que le bot ne voit pas** : `Seed.Guild("Test", botPermissions: 0)` ; sans cette option, le bot est
+  administrateur et voit tout. Modèle : `ChannelVisibilityTests` (`DispatchesOfAsync` : les dispatchs d'un geste, dans l'ordre).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
   (`RequiredFor(nom, inGuild, concernsCurrentUser)` : intent de guilde ou de DM selon `GuildId`), jamais un

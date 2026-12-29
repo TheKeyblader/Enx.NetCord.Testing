@@ -36,7 +36,7 @@ internal sealed record RouteScope
         string parameter,
         GuildAccessProfile profile,
         RouteScopeOrder order,
-        RequiredPermissions? permissions
+        RequiredPermissions permissions
     )
     {
         Kind = kind;
@@ -60,19 +60,18 @@ internal sealed record RouteScope
 
     /// <summary>
     /// Gets what the route requires of the bot, judged with the scope, just after the access (ADR 0019, § 2): a constant of
-    /// <see cref="RoutePermissions"/>. <see cref="RoutePermissions.None"/> says the route requires nothing there;
-    /// <see langword="null"/> that its permissions are not delivered yet, which the architecture guard lists with the task expected.
+    /// <see cref="RoutePermissions"/>. <see cref="RoutePermissions.None"/> says the route requires nothing there.
     /// </summary>
-    public RequiredPermissions? Permissions { get; }
+    public RequiredPermissions Permissions { get; }
 
     /// <summary>
     /// A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot, or that the bot cannot access, is <c>50001</c>. It is
     /// always resolved before the validation, which needs the request schema of the channel (ADR 0005, amendment 05I, § 6).
     /// </summary>
-    /// <param name="parameter">The name of the path parameter.</param>
     /// <param name="permissions">What the route requires in the channel (<see cref="Permissions"/>).</param>
+    /// <param name="parameter">The name of the path parameter.</param>
     /// <returns>The scope.</returns>
-    public static RouteScope Channel(string parameter = "channel_id", RequiredPermissions? permissions = null)
+    public static RouteScope Channel(RequiredPermissions permissions, string parameter = "channel_id")
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
         return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation, permissions);
@@ -81,17 +80,17 @@ internal sealed record RouteScope
     /// <summary>A guild scope with the profile of the operation (ADR 0004, amendment 04B, § 2).</summary>
     /// <param name="profile">What to answer when the guild exists but the bot is not a member.</param>
     /// <param name="order">
-    /// Whether the access or the body is judged first: the guild itself keeps the default, its sub-resources take
-    /// <see cref="RouteScopeOrder.AfterValidation"/> (ADR 0005, amendment 05I, § 4).
+    /// Whether the access or the body is judged first: the guild itself takes <see cref="RouteScopeOrder.BeforeValidation"/>, its
+    /// sub-resources <see cref="RouteScopeOrder.AfterValidation"/> (ADR 0005, amendment 05I, § 4).
     /// </param>
-    /// <param name="parameter">The name of the path parameter.</param>
     /// <param name="permissions">What the route requires in the guild (<see cref="Permissions"/>).</param>
+    /// <param name="parameter">The name of the path parameter.</param>
     /// <returns>The scope.</returns>
     public static RouteScope Guild(
         GuildAccessProfile profile,
-        RouteScopeOrder order = RouteScopeOrder.BeforeValidation,
-        string parameter = "guild_id",
-        RequiredPermissions? permissions = null
+        RouteScopeOrder order,
+        RequiredPermissions permissions,
+        string parameter = "guild_id"
     )
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);

@@ -2430,7 +2430,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-19, ADR 0019 § 3 et § 7
 - **Concerne** : `DefaultEveryonePermissions` ; `gateway.md` `CHANNEL_*`, `GUILD_CREATE`
-- **Hypothèse / décision** : (1) `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` : `1071698660929` devient `1126971605503553`, même avec `botPermissions: 0`. (2) Jusqu'à M4-REST-05E, la Gateway montre en clair des salons que le REST refuse au bot.
+- **Hypothèse / décision** : (1) `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` : `1071698660929` devient `1126971605503553`, même avec `botPermissions: 0`. (2) L'obfuscation Gateway est venue dans un lot à part, M4-REST-05E (livré, UR-214) ; plus rien à décider sur ce point.
 - **Alternatives** : (1) attendre le relevé d'une guilde neuve (UR-194, 4), ce qui bloque M2-13E ; (2) livrer l'obfuscation avec les lots REST.
 - **Réponse** : _(à remplir)_
 
@@ -2465,7 +2465,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `rest.md` `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, routes de rôles ; `gateway.md` `CHANNEL_UPDATE`, `GUILD_ROLE_*` ; `errors.md` `10009`, `30060`
 - **Hypothèse** : résultats ci-dessous.
 - **Procédure** (G1, bot avec `MANAGE_ROLES` et `MANAGE_CHANNELS`) :
-  1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ;
+  1. inviter un bot avec `permissions=8`, un autre avec `permissions=0` ; `GET /guilds/$G1/roles` ; relever l'objet `tags` complet (le fake n'y met que `bot_id` ; y a-t-il un `integration_id` ?) ;
   2. supprimer, donner puis retirer le rôle géré par REST ; le donner aussi au bot, qui l'a déjà (le fake refuse même quand rien ne changerait) ;
   3. `PUT /channels/$CH1/permissions/<id>` : rôle inexistant, utilisateur inexistant, puis non-membre ;
   4. `DELETE` d'un overwrite absent ;
@@ -2629,6 +2629,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Une mention n'ajoute personne au fil ; pas de plafond de fils actifs ; la liste des membres n'est pas restreinte par l'intent privilégié ; `position` d'un message n'est pas modélisé.
 - **Réponse** : _(à remplir)_
 
+### UR-215 — Fils : refus et message de départ (`test-manuel`, complète UR-204)
+
+- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Origine** : M4-REST-01A (`db1cdb9`)
+- **Concerne** : overwrites, invitations, webhooks et création de fil sur un fil ; réponse et transfert du message de départ ; lot de positions ; `50024`, `50035`, `50021`
+- **Hypothèse / décision** : un fil est refusé partout où un salon de guilde est exigé ; le message de départ se comporte comme un message système.
+- **Procédure** :
+  1. Sur un fil : `PUT …/permissions/{id}`, `POST …/invites`, `POST …/webhooks`, `POST …/threads`.
+  2. Répondre au message de départ, puis le transférer.
+  3. `PATCH /guilds/{guild_id}/channels` avec l'ID du fil et une `position`.
+- **Résultat attendu (fake)** : 1 ⇒ 400 `50024` aux quatre ; 2 ⇒ 400 `50035`, puis 400 `50021` ; 3 ⇒ 204, l'ID est ignoré.
+- **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
+- **Réponse** : _(à remplir)_
+
 ### UR-204 — Fils : création (`test-manuel`)
 
 - **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
@@ -2751,19 +2765,24 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : sans `MENTION_EVERYONE`, le message part sans erreur, mais ne mentionne ni `@everyone` ni un rôle non mentionnable. La permission est celle du bot, du bot créateur pour un webhook entrant, et l'`app_permissions` pour une interaction (ce dernier cas ne vient que du changelog de 2022).
 - **Procédure** :
   1. Bot sans `MENTION_EVERYONE` : envoyer `@everyone` et un rôle non mentionnable ; puis éditer un message pour les y ajouter.
-  2. Même contenu par un webhook créé par le bot, puis par un webhook créé par un utilisateur.
+  2. Même contenu, avec `tts: true`, par un webhook créé par un utilisateur, puis par un webhook créé par le bot :
+     a. sans `MENTION_EVERYONE` ni `SEND_TTS_MESSAGES` ;
+     b. avec les deux, mais sans `SEND_MESSAGES` ;
+     c. envoi avec la permission, puis sans elle édition qui remet `@everyone` ;
+     d. bot expulsé, si le webhook existe encore ;
+     e. bot en timeout.
   3. Même bot, réponses d'interaction : `@everyone` et un rôle non mentionnable, `tts: true`, `allowed_mentions.parse: ["everyone","roles"]` ; relever aussi `app_permissions` et `tts` :
      a. sans `MENTION_EVERYONE` ni `SEND_TTS_MESSAGES` : réponse, followup, édition d'`@original` ;
      b. bouton (callback 7) sur un panneau posté quand le bot avait la permission ;
      c. permission accordée entre l'interaction et un followup ;
      d. DM du bot, puis group DM ;
-     e. application installée par l'utilisateur seulement, invocateur avec puis sans `MENTION_EVERYONE` ;
+     e. application installée par l'utilisateur seulement, invocateur avec puis sans `MENTION_EVERYONE`, et avec puis sans `SEND_TTS_MESSAGES` ;
      f. application installée sans utilisateur bot, `@everyone` ayant les deux permissions.
   4. Op 4 vers un salon vocal plein, sans puis avec `MOVE_MEMBERS` ; op 4 sans `CONNECT`.
-  5. Bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` pendant qu'un tiers bannit ; sans `MANAGE_CHANNELS` pendant qu'un tiers crée une invitation.
+  5. Bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` pendant qu'un tiers bannit ; sans `MANAGE_CHANNELS` pendant qu'un tiers crée une invitation ; bot en timeout pendant qu'un tiers bannit.
   6. `PATCH` d'un membre vers un salon vocal plein, bot avec `MOVE_MEMBERS` et `CONNECT`.
-- **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ filtré, puis tout retenu ; 3 ⇒ `mention_everyone` faux ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
-- **Si différent** : « Permissions de mention » et « Gateway (05E) » de [`state.md`](technical/state.md).
+- **Résultat attendu** : 1 ⇒ 200, `mention_everyone` faux, rôle absent de `mention_roles` ; 2 ⇒ webhook d'un utilisateur : tout est gardé ; du bot : a, d et e, rien ne mentionne et `tts` est faux, sans erreur ; b, tout est gardé ; c, `mention_everyone` faux ; 3 ⇒ aucune erreur ; a, b et c : ni `mention_everyone`, ni le rôle (b : retirés au clic ; c : la permission accordée après coup ne compte pas), `tts` faux pour a et c ; d : `mention_everyone` et `tts` vrais ; e : selon l'invocateur ; f : tout est gardé, `tts` compris ; 4 ⇒ aucun `VOICE_STATE_UPDATE` sans la permission, ni fermeture ; 5 ⇒ aucun `GUILD_BAN_ADD`, aucun `INVITE_CREATE` ; 6 ⇒ 200, membre déplacé.
+- **Si différent** : « Permissions de mention » et « Ce que la Gateway dit au bot » de [`state.md`](technical/state.md).
 - **Réponse** : _(à remplir)_
 
 ### UR-213 — Permissions des messages : refus selon le contenu (`test-manuel`, complète UR-210)
@@ -2781,6 +2800,38 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Sans `SEND_MESSAGES` mais avec `MENTION_EVERYONE`, modifier un message du bot pour y ajouter `@everyone`.
 - **Résultat attendu (fake)** : 1 ⇒ 403 `50013`, et `50173` pour le message vocal (code documenté, emploi et statut supposés), `50013` s'il manque aussi `ATTACH_FILES` ; 2 ⇒ 200, `tts: false` ; 3 ⇒ 200, puis 403 `50013` ; 4 ⇒ 403 `50013` ; 5 ⇒ `160002` (documenté ; statut 403 supposé), puis 200 (`160009` laisse un doute) ; 6 ⇒ absents dans le fake, à comparer ; 7 ⇒ 200, `mention_everyone` vrai.
 - **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
+- **Réponse** : _(à remplir)_
+
+### UR-216 — Permissions des invitations (`test-manuel`, complète UR-088)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-UR088)
+- **Origine** : M4-REST-03C (`9675c0f`) ; hypothèses HI1 à HI4 de [`rest-validation.md`](technical/rest-validation.md), « Permissions »
+- **Concerne** : `POST` et `GET /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `DELETE /invites/{code}` ; `50013` ; `InvitePermissionTests`
+- **Hypothèse / décision** : refus `50013`, avant le corps et le type de salon. HI1 : `MANAGE_ROLES` pour `role_ids` se juge dans la guilde, pas par un overwrite ; une liste vide n'exige rien. HI2 : « higher permissions » désigne la hiérarchie des rôles, pas leurs bits ; `@everyone` et les ID inconnus sont ignorés. HI3 : `DELETE` avec le seul `MANAGE_CHANNELS` d'un salon non vu répond `50013`, non `50001`. HI4 : la liste de la guilde inclut les salons non vus.
+- **Procédure**, avec un bot sans `ADMINISTRATOR` :
+  1. Sans `CREATE_INSTANT_INVITE` : `POST` avec `max_uses: 1000`, puis sur une catégorie.
+  2. Avec `CREATE_INSTANT_INVITE`, `POST` avec `role_ids` : sans `MANAGE_ROLES`, puis donné par overwrite seulement, puis par rôle ; dans ce dernier cas, essayer un rôle au-dessus du bot, le propre rôle du bot, un rôle plus bas qui porte des permissions que le bot n'a pas, `@everyone`, un ID inconnu.
+  3. Avec `VIEW_AUDIT_LOG` seul : `GET` de la liste de la guilde ; relever les champs et la présence des salons cachés au bot.
+  4. Refuser `VIEW_CHANNEL` sur un salon qui porte une invitation : `DELETE` avec `MANAGE_CHANNELS`, puis avec `MANAGE_GUILD`.
+- **Résultat attendu (fake)** : 1 ⇒ `50013` les deux fois ; 2 ⇒ `50013` sans `MANAGE_ROLES`, avec l'overwrite seul, pour le rôle au-dessus et pour celui du bot ; 200 pour les autres ; 3 ⇒ pas de métadonnées, salons cachés listés ; 4 ⇒ `50013`, puis 200.
+- **Si différent** : `State/FakeDiscordState.Invites.cs`, ses tests et les notes de parité.
+- **Réponse** : _(à remplir)_
+
+### UR-214 — Salons que le bot ne voit pas : ce que la Gateway envoie (`test-manuel`)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-02)
+- **Origine** : M4-REST-05E (`e51e080`) ; ADR 0019 § 7
+- **Concerne** : `channel-visibility`, `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` ; `ChannelVisibilityTests`
+- **Hypothèse / décision** : un salon non vu arrive masqué (documenté) ; ses messages, réactions, pins et saisies ne sont pas envoyés ; `VOICE_STATE_UPDATE`, `WEBHOOKS_UPDATE` et `INTERACTION_CREATE` le sont toujours.
+- **Procédure**, avec un bot non administrateur, connecté avec les intents de messages, réactions, saisie et vocal :
+  1. Lui retirer `VIEW_CHANNEL` sur un salon par overwrite, puis par rôle, puis sur la catégorie ; relever les events et leur ordre.
+  2. Dans ce salon, un tiers écrit, édite, réagit, épingle, saisit et supprime.
+  3. Rendre la vue ; relever les events, ceux de la catégorie compris.
+  4. Relever tous les champs d'un salon masqué dans `GUILD_CREATE`.
+  5. Un tiers entre dans un salon vocal non vu ; modifier un webhook d'un salon non vu.
+  6. Y lancer une commande du bot, avec une réponse publique puis éphémère.
+- **Résultat attendu (fake)** : 1 ⇒ un `CHANNEL_UPDATE` masqué par salon, après l'event de la cause ; 2 ⇒ aucun event ; 3 ⇒ `CHANNEL_UPDATE` complets, par ID croissant, catégories en dernier si elles n'ont pas été modifiées elles-mêmes ; 4 ⇒ autres champs vides ou à zéro ; 5 ⇒ `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` reçus ; 6 ⇒ `INTERACTION_CREATE` en clair, `MESSAGE_CREATE` pour la seule réponse éphémère.
+- **Si différent** : `State/FakeDiscordState.BotView.cs` et ses tests.
 - **Réponse** : _(à remplir)_
 
 ### UR-211 — Permissions qu'exige toute commande : `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` (`test-manuel`)

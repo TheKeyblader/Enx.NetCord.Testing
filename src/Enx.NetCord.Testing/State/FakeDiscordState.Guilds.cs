@@ -43,7 +43,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Projects a complete guild of which the bot is a member (ADR 0009, § 5): the single shape of <c>GUILD_CREATE</c>. Channels by
-    /// ascending ID, like <see cref="ListGuildChannels"/>; members in membership order. Call only under the lock.
+    /// ascending ID, like <see cref="ListGuildChannels"/>, those the bot does not see obfuscated instead of absent; members in membership
+    /// order. Call only under the lock.
     /// </summary>
     /// <param name="guild">The guild.</param>
     /// <param name="botId">The bot user ID; the bot must be a member.</param>
@@ -57,7 +58,7 @@ internal sealed partial class FakeDiscordState
             .ToImmutableArray();
         return new GuildProjection(
             DetailsOf(guild),
-            [.. guild.ChannelIds.Order().Select(id => _channels[id].ToSnapshot())],
+            ChannelsSeenByBotUnderLock(guild),
             members,
             members.First(member => member.Member.UserId == botId),
             VoiceStatesOfUnderLock(guild.Id),
@@ -304,6 +305,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(guildId);
             var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {

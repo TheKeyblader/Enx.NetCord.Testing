@@ -2,13 +2,15 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using NetCord;
 
 namespace Enx.NetCord.Testing.State;
 
 // The incoming webhooks of M4-REST-02. A webhook belongs to one channel of a guild and lives and dies with it. The routes that carry the bot
 // token take a StateCaller; the ones that carry the webhook token take none, like the token routes of an interaction: the token gives the scope,
-// so neither GuildAccess nor the bot's membership is checked, nor any permission. The routes of the bot take MANAGE_WEBHOOKS (ADR 0019),
-// except the read of one webhook, which its owner is excused from (webhook.mdx, "Get Webhook").
+// so neither GuildAccess nor the bot's membership is checked, and no permission refuses them; those of the bot that created the webhook only
+// filter what they write. The routes of the bot take MANAGE_WEBHOOKS (ADR 0019), except the read of one webhook, which its owner is excused
+// from (webhook.mdx, "Get Webhook").
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The most webhooks a channel holds (<c>opcodes-and-status-codes.mdx</c>, <c>30007</c>).</summary>
@@ -236,9 +238,11 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Sends a message as a webhook (<c>Execute Webhook</c>). Its author is synthetic (the webhook's ID, the name and avatar given or the
     /// webhook's ones), it has no member and every mention it writes counts unless <c>allowed_mentions</c> says otherwise
-    /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). Refusals, in order: the webhook and token, both <c>thread_id</c> and
-    /// <c>thread_name</c>, a <c>thread_id</c> (no thread exists yet, M4-REST-01: <see cref="StateFailureKind.UnknownChannel"/>), then the
-    /// forum or media channel without a thread (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
+    /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). The bot that created the webhook limits what it writes, without
+    /// refusing (<see cref="WebhookPermissionsUnderLock"/>): its mentions and its <c>tts</c>. Refusals, in order: the webhook and token,
+    /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> (no thread exists yet, M4-REST-01:
+    /// <see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
+    /// (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
     /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>). Publishes <see cref="MessageCreated"/>.
     /// </summary>
     /// <exception cref="NotSupportedException">A <c>thread_name</c> in a forum or media channel: the fake creates no thread yet.</exception>
@@ -291,10 +295,11 @@ internal sealed partial class FakeDiscordState
                 Snowflake.CreatedAt(webhook.Id),
                 Ordinal: 0
             );
+            var permissions = WebhookPermissionsUnderLock(webhook, channel);
             var message = new MessageEntity(id, channel.Id, webhook.Id, NextOrdinal())
             {
                 Content = sent.Content ?? string.Empty,
-                Tts = sent.Tts,
+                Tts = sent.Tts && (permissions & (ulong)Permissions.SendTtsMessages) != 0,
                 Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
                 Components = CompleteComponents(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
@@ -306,8 +311,8 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            // The token of a webhook asks no permission: its mentions follow the permissions of the bot that created it (PAR-PERM-02).
-            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone: true);
+            var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
+            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
 
             _messages.Add(id, message);
             channel.MessageIds.Add(id);
@@ -339,8 +344,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. Refusals as <see cref="GetWebhookMessage"/>, then an
-    /// unknown retained attachment, the components the flags do not allow and a message left empty. Publishes <see cref="MessageEdited"/>.
+    /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. The mentions it rewrites are limited by the bot
+    /// that created the webhook, as it is now, in the channel of the message (<see cref="WebhookPermissionsUnderLock"/>). Refusals as
+    /// <see cref="GetWebhookMessage"/>, then an unknown retained attachment, the components the flags do not allow and a message left empty.
+    /// Publishes <see cref="MessageEdited"/>.
     /// </summary>
     internal StateResult<MessageSnapshot> EditWebhookMessage(
         ulong webhookId,
@@ -386,7 +393,9 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
             }
 
-            return ApplyInteractionEditUnderLock(message, input, ReadClock(), mayMentionEveryone: true);
+            var permissions = WebhookPermissionsUnderLock(_webhooks[webhookId], _channels[message.ChannelId]);
+            var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
+            return ApplyInteractionEditUnderLock(message, input, ReadClock(), mayMentionEveryone);
         }
     }
 
@@ -461,6 +470,23 @@ internal sealed partial class FakeDiscordState
         return CheckChannelPermissionsUnderLock(caller, _channels[webhook.ChannelId], RoutePermissions.ManageWebhooks) is { } missing
             ? missing
             : webhook;
+    }
+
+    // What limits the writes made with the token of an incoming webhook (ADR 0019, § 2): when a bot created it, that bot's permissions in
+    // the channel of the message, overwrites included (message.mdx, "Allowed Mentions Object"; change-log.mdx, 2022-06-29), computed and
+    // read at each call, and none once it has left the guild (hypothesis, UR-210). A webhook a user created is not limited. It filters what
+    // is written and never refuses.
+    private ulong WebhookPermissionsUnderLock(WebhookEntity webhook, ChannelEntity channel)
+    {
+        if (!_users[webhook.CreatorId].IsBot)
+        {
+            return AllPermissions;
+        }
+
+        var guild = _guilds[webhook.GuildId];
+        return _members.TryGetValue((guild.Id, webhook.CreatorId), out var creator)
+            ? ChannelPermissionsUnderLock(guild, channel, creator)
+            : 0;
     }
 
     private StateResult<WebhookEntity> ResolveWebhookTokenUnderLock(ulong webhookId, string token)

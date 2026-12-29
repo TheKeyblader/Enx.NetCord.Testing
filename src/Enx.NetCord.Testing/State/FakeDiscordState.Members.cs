@@ -205,6 +205,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(input.GuildId);
             var profile = input.CurrentMember ? GuildAccessProfile.Denied : GuildAccessProfile.Hidden;
             var resolved = ResolveMember(caller, input.GuildId, input.UserId, profile);
             if (!resolved.TryGetValue(out var member))
@@ -521,6 +522,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(guildId);
             var profile = give ? GuildAccessProfile.Hidden : GuildAccessProfile.Denied;
             var found = ResolveRole(caller, guildId, roleId, profile, RoutePermissions.ManageRoles);
             if (!found.TryGetValue(out var role))

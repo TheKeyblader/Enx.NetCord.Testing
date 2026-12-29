@@ -12,7 +12,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// The channel dispatches (<c>gateway-events.mdx</c>, « Channels », and <c>TYPING_START</c>). <c>CHANNEL_CREATE</c>, <c>CHANNEL_UPDATE</c> and
 /// <c>CHANNEL_DELETE</c> carry the channel object of the REST routes: the DTO of the guild channel's family, or the group DM object (without
 /// <c>guild_id</c>, shard 0, intent <c>GUILDS</c>; ADR 0014, § 5, UR-022). A 1:1 DM produces nothing: Discord sends <c>CHANNEL_CREATE</c> for
-/// a guild channel only, and closing a DM publishes no fact.
+/// a guild channel only, and closing a DM publishes no fact. A channel the bot does not see comes obfuscated from the state, in the fact itself
+/// (ADR 0019, § 7): it is written like any other.
 /// </summary>
 internal static class ChannelDispatches
 {

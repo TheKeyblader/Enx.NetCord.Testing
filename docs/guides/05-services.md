@@ -105,6 +105,10 @@ Exemple complet dans le sample : le module
 services, et `!say`, avec une précondition de permission) et ses tests,
 [`TextCommandTests`](../../samples/SampleBot.Tests/TextCommandTests.cs).
 
+Le bot ne reçoit pas les messages d'un salon qu'il ne voit pas : `WaitForCommandAsync` lève alors
+`InvalidOperationException`. Un bot seedé est administrateur par défaut ; le cas ne se présente qu'après
+l'avoir restreint ([ce que le bot voit](03-gateway.md#ce-que-le-bot-voit)).
+
 ### Intents
 
 Il faut `GuildMessages` (guilde) ou `DirectMessages` (DM, avec `discord.Seed.DMChannel`), et

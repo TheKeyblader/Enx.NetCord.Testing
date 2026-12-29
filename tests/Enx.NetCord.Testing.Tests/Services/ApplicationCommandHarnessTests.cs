@@ -81,6 +81,38 @@ public sealed class ApplicationCommandHarnessTests
         Assert.Equal("hello", result.Interaction.Response!.Content);
     }
 
+    // PAR-PERM-04 (UR-210, step 3): the module's response follows the app_permissions of its interaction.
+    [Theory]
+    [Parity("services:application-commands")]
+    [Parity("field:app_permissions")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_ModuleMentionsEveryone_FollowsThePermissionsOfTheBot(bool allowed)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild(
+            "Test",
+            botPermissions: allowed ? Permissions.MentionEveryone | Permissions.SendTtsMessages : Permissions.ManageMessages
+        );
+        guild.SetRolePermissions(guild.Id, Permissions.ViewChannel | Permissions.SendMessages | Permissions.UseApplicationCommands);
+        var general = guild.TextChannel("general").Id;
+        var alice = guild.Member("alice");
+        var locked = guild.Role("Locked");
+        await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
+
+        var result = await bot.ExecuteAsync(
+            discord.Interactions.SlashCommand("announce", alice, general).WithString("text", $"@everyone <@&{locked}>"),
+            Ct
+        );
+
+        ulong[] mentioned = allowed ? [locked] : [];
+        var response = result.ShouldHaveSucceeded().Response!;
+        Assert.Equal($"@everyone <@&{locked}>", response.Content);
+        Assert.Equal(allowed, response.MentionEveryone);
+        Assert.Equal(mentioned, response.MentionedRoleIds);
+        Assert.Equal(allowed, response.IsTts);
+    }
+
     // Hypothesis of services.md: a gateway client that was never started is enough for a Gateway context (empty cache, REST wired to the fake).
     [Fact]
     [Parity("services:application-commands")]

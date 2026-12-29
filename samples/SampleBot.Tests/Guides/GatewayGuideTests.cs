@@ -427,6 +427,42 @@ public sealed class GatewayGuideTests
         Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
     }
 
+    // "Ce que le bot voit".
+    [Fact]
+    public async Task SetPermissionOverwrite_ChannelHiddenFromTheBot_ItIsObfuscatedAndSilentUntilTheOverwriteIsRemoved()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var staff = guild.TextChannel("staff");
+        staff.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
+        var received = new List<string>();
+        client.MessageCreate += message =>
+        {
+            received.Add(message.Content);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        staff.Message("secret", alice);
+        general.Message("hello", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(["hello"], received);
+        Assert.IsType<ObfuscatedGuildChannel>(client.Cache.Guilds[guild.Id].Channels[staff.Id]);
+
+        staff.RemovePermissionOverwrite(guild.Id); // CHANNEL_UPDATE: the bot sees the channel again
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.IsType<TextGuildChannel>(client.Cache.Guilds[guild.Id].Channels[staff.Id]);
+    }
+
     // "Limites connues": the voice state of the bot.
     [Fact]
     public async Task UpdateVoiceStateAsync_VoiceChannel_TheCacheHoldsTheStateOfTheBot()
