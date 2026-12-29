@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.Gateway;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.WebSockets;
@@ -119,6 +120,24 @@ public sealed class ClientBuiltByTheCallerTests
         await discord.Gateway.FlushAsync(ct);
 
         Assert.Equal(WebSocketStatus.Disconnected, client.Status);
+    }
+
+    [Fact]
+    public async Task CreateConfigurations_WiredTwice_MakeANewLatencyTimer()
+    {
+        await using var discord = FakeDiscord.Create();
+        var single = discord.CreateGatewayClientConfiguration();
+        var timer = new TimeProviderLatencyTimer(TimeProvider.System);
+        var sharded = new ShardedGatewayClientConfiguration { LatencyTimerFactory = _ => timer };
+
+        var singleAgain = discord.CreateGatewayClientConfiguration(single);
+        var shardedAgain = discord.CreateShardedGatewayClientConfiguration(sharded);
+
+        Assert.NotSame(single.LatencyTimer, singleAgain.LatencyTimer);
+        Assert.IsType<TimeProviderLatencyTimer>(singleAgain.LatencyTimer);
+        var ofTheShard = shardedAgain.LatencyTimerFactory!(new Shard(0, 1));
+        Assert.NotSame(timer, ofTheShard); // a factory of the fake makes one per call: a fixed instance shows it is not kept
+        Assert.IsType<TimeProviderLatencyTimer>(ofTheShard);
     }
 
     // ----- Configurations no client uses ----------------------------------------------------

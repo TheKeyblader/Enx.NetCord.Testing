@@ -66,6 +66,10 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <see cref="FakeDiscordGateway.WaitForReadyAsync(GatewayClient, CancellationToken)"/> and the commands that target a client refuse it with
     /// an <see cref="ArgumentException"/>. Remains readable after the fake has been disposed.
     /// </para>
+    /// <para>
+    /// Use it with the configurations of the same fake: the fake cannot detect a mix. Two default fakes have tokens of the same text, so a client
+    /// built with the token of one and the configuration of the other connects to the other, and the first may take it for its own.
+    /// </para>
     /// </remarks>
     public IEntityToken Token { get; }
 
