@@ -1225,7 +1225,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-088 — Invitations : bornes, réutilisation, codes et events (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Ouvert (sonde prête : `run UR-088`, MP-RUN-20)
 - **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`), M3-03F (`feat/M3-03F`, `dabef4d`)
 - **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE`/`CHANNEL_DELETE` (`gateway.md`) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `Gateway/InviteDispatchTests`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
 - **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ un `INVITE_DELETE` par invitation vivante, en ordre de création, avant `CHANNEL_DELETE` ; invitation réutilisée ⇒ aucun `INVITE_CREATE` (M3-03F) ; `approximate_presence_count` = présences posées par le seed, sans le bot (M3-07C, UR-151).
@@ -2937,7 +2937,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-216 — Permissions des invitations (`test-manuel`, complète UR-088)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-UR088)
+- **Statut** : Ouvert (sonde prête : `run UR-216`, MP-RUN-20)
 - **Origine** : M4-REST-03C (`9675c0f`) ; hypothèses HI1 à HI4 de [`rest-validation.md`](technical/rest-validation.md), « Permissions »
 - **Concerne** : `POST` et `GET /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `DELETE /invites/{code}` ; `50013` ; `InvitePermissionTests`
 - **Hypothèse / décision** : refus `50013`, avant le corps et le type de salon. HI1 : `MANAGE_ROLES` pour `role_ids` se juge dans la guilde, pas par un overwrite ; une liste vide n'exige rien. HI2 : « higher permissions » désigne la hiérarchie des rôles, pas leurs bits ; `@everyone` et les ID inconnus sont ignorés. HI3 : `DELETE` avec le seul `MANAGE_CHANNELS` d'un salon non vu répond `50013`, non `50001`. HI4 : la liste de la guilde inclut les salons non vus.
@@ -2952,7 +2952,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-214 — Salons que le bot ne voit pas : ce que la Gateway envoie (`test-manuel`)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-02)
+- **Statut** : Ouvert (sonde prête : `run UR-214`, MP-RUN-20)
 - **Origine** : M4-REST-05E (`e51e080`) ; ADR 0019 § 7
 - **Concerne** : `channel-visibility`, `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` ; `ChannelVisibilityTests`
 - **Hypothèse / décision** : un salon non vu arrive masqué (documenté) ; ses messages, réactions, pins et saisies ne sont pas envoyés ; `VOICE_STATE_UPDATE`, `WEBHOOKS_UPDATE` et `INTERACTION_CREATE` le sont toujours.
