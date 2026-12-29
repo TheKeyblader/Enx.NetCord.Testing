@@ -40,7 +40,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (discord-prober) MP-THREAD-02 — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 - [~] (rest-implementer, lot M5-01C) M5-01C — Déplacer `GatewayClientFactory.CreateRestConfiguration` vers `Rest/` (reste de M5-01B) — rest-implementer — M5-01B
 - [ ] M4-REST-01I — Édition d'un message : allouer les ID de médias avant toute écriture (un générateur qui échoue laisse le message à moitié modifié ; défaut antérieur à 01F) — interactions-implementer — M4-REST-01F
-- [~] (architect, lot M5-DOC-01) DOC-ARCH-01 — `architecture.md` : fils livrés (01B à 01G, `THREAD_LIST_SYNC`, webhooks et interactions dans un fil) ; ligne `hosting.md` de `docs/technical/README.md` — architect — M4-REST-01F
+- [~] (architect, lot M5-DOC-01 ; en relecture) DOC-ARCH-01 — `architecture.md` : fils livrés (01B à 01G, `THREAD_LIST_SYNC`, webhooks et interactions dans un fil) ; ligne `hosting.md` de `docs/technical/README.md` — architect — M4-REST-01F
 - [~] (rest-implementer, lot M5-01C) M4-REST-01G-A — `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`) : `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` : « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; `assertions.md` — rest-implementer — M4-REST-01G
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
 - [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
@@ -61,11 +61,12 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-RUN-18 — Lancer hors d'OpenCode, dans l'ordre : `run UR-213` (1 geste), `run UR-209` (2 gestes ; retirer *Manage Messages* au bot et à `@everyone`), `run UR-212` (6 gestes, `$Second` sans rôle), `run UR-210` (6 gestes ; retirer *Ban Members* et *View Audit Log* au bot, donner *Manage Webhooks* et *Create Invite*, intent Server Members ; `$OtherBot` banni puis débanni) ; bot avec son seul rôle géré, sans *Administrator* ; prérequis dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-PERM-01
 - [ ] M4-ADR-19-ACC — Passer l'ADR 0019 à « Acceptée » et marquer 04B, 04D et 04K de l'ADR 0004 « remplacé en partie par l'ADR 0019 » (statuts seulement) — architect — UR-188 à UR-191
 - [~] (rest-implementer) M4-REST-06A — ADR 0021 : votes, fin, message de résultat, passe des échéances, faits, routes `Polls/`, `520003` (salon, webhook entrant), seed ; clôt PAR-REST-12 — rest-implementer — M4-ADR-21, M4-REST-01F, M4-REST-01G
-- [ ] M4-REST-06B — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
+- [ ] M4-REST-06B — (joindre DOC-GW-02 : `gateway.md`, « À implémenter », retirer le « Découpage de M3 », tout livré) ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
 - [ ] M4-REST-06C — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
 - [ ] MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [ ] PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 - [ ] M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
+- [ ] DOC-HOST-02 — `hosting.md` : renommer « Lot préparatoire (M5-00) » ; à joindre au prochain lot qui touche ce fichier — interactions-implementer — M5-DOC-01
 - [ ] DOC-POLL-01 — Recette « sondages » des guides — docs-writer — M4-REST-06B
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
 - [ ] M4-REST-08 — Audit log (entrées générées par les mutations, `X-Audit-Log-Reason`) — rest-implementer — M1-REST-06
@@ -81,13 +82,13 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M5 — Hosting
 
-- [~] (architect, lot M5-DOC-01) M5-DOC-01 — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
+- [~] (architect, lot M5-DOC-01 ; en relecture) M5-DOC-01 — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
 - [ ] PAR-INT-HTTP-03 — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
 - [ ] M5-ERGO-01 — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05
 - [~] (docs-writer, lot DOC-HOST-01 ; écrit, copies exécutées par test-engineer) DOC-HOST-01 — (joindre, relecture M5-03 : `AddComponentInteractionModule<T>()` ambigu avec deux services ; variables `Discord__*` de la machine, dont `AutoStartStop` ; `[Fact(Timeout)]` ; premier followup après `defer` lu dans `Response` ; guide 03, `[Fact(Timeout)]` avec la propriété `Ct` : xUnit1069 sous `TreatWarningsAsErrors`, citer `TestContext.Current.CancellationToken` dans le test) Guide `06-hosting.md` : host Gateway, bot HTTP, libsodium dans le projet de test — docs-writer — M5-03
-- [ ] M5-ADR-10-ACC — ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
+- [ ] M5-ADR-10-ACC — (joindre, avant l'acceptation : renvoi « Lots » de `hosting.md`, qui n'existe plus ; en-tête « à créer : M5-00, PAR-SEAM-05 », livrés ; remarque XML de `PostAsync`, plus stricte que le code) ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
 
 ## M6 — Qualité, docs, release
 
