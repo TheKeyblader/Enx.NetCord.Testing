@@ -37,8 +37,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M4 — Couverture REST étendue
 
 - [ ] M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
-- [~] (rest-implementer ; en seconde relecture) M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
-- [ ] M2-11E — Commandes invoquées dans un fil : `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES` (à joindre à M4-REST-01F) — interactions-implementer — M2-11C, M4-REST-01A
 - [ ] M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
 - [ ] M4-REST-01D — ADR 0020 : tags et drapeaux de forum, post multipart, `applied_tags`, `PINNED`, seed `Tag` et `Post` — rest-implementer — M4-REST-01C
@@ -57,7 +55,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-03C-A — `docs/architecture.md`, partie REST : ajouter M4-REST-03C aux lots de permissions livrés ; à joindre au prochain lot d'architecte — architect — M4-REST-03C
 - [ ] PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
-- [~] (discord-prober ; en seconde relecture) MP-PERM-01 — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
+- [~] (discord-prober ; APPROVE, corrections en cours) MP-PERM-01 — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
 - [ ] MP-PERM-02 — Scénario de sonde d'UR-214 (salons non vus) — discord-prober — M4-REST-05E, MP-PERM-01
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
 - [ ] M4-ADR-19-ACC — Passer l'ADR 0019 à « Acceptée » et marquer 04B, 04D et 04K de l'ADR 0004 « remplacé en partie par l'ADR 0019 » (statuts seulement) — architect — UR-188 à UR-191
