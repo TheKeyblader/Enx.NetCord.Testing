@@ -2658,7 +2658,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Sans `MANAGE_THREADS` : `DELETE …/thread-members/<ID du bot>` sur un fil public, puis `PUT` avec ce même ID et lecture des messages.
   5. Sans `SEND_MESSAGES_IN_THREADS` : `PUT` d'un utilisateur inconnu.
   6. Sur un fil privé non `invitable` d'autrui : `PUT` d'une personne déjà membre.
-- **Résultat attendu (fake)** : 1 ⇒ 404 `10007` ; 2 ⇒ 400 `50024` ; 3 ⇒ 204 ; 4 ⇒ 403 `50013`, puis 204 sans message système ; 5 et 6 ⇒ 403 `50013`.
+  7. Fil de quelques membres : `GET …/thread-members?limit=1`, puis avec `with_member=true` en plus.
+  8. Un tiers non membre du fil y épingle un message ; relire les membres.
+- **Résultat attendu (fake)** : 1 ⇒ 404 `10007` ; 2 ⇒ 400 `50024` ; 3 ⇒ 204 ; 4 ⇒ 403 `50013`, puis 204 sans message système ; 5 et 6 ⇒ 403 `50013` ; 7 ⇒ tous les membres, puis un seul (documenté : seule `with_member=true` pagine avant l'API v11) ; 8 ⇒ il est devenu membre.
 - **Si différent** : `State/FakeDiscordState.ThreadMembers.cs` ; pour 1, T9 de l'ADR 0020 (`JoinAsAuthorUnderLock` dans les réponses d'interaction).
 - **Réponse** : _(à remplir)_
 

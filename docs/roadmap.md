@@ -37,7 +37,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M4 — Couverture REST étendue
 
 - [ ] M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
-- [~] (rest-implementer ; en relecture) M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
+- [~] (rest-implementer ; APPROVE, corrections en cours) M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
 - [ ] M4-REST-01D — ADR 0020 : tags et drapeaux de forum, post multipart, `applied_tags`, `PINNED`, seed `Tag` et `Post` — rest-implementer — M4-REST-01C
 - [ ] M4-REST-01E — (`docs/technical/gateway.md`, « Fils » : renvoi à « Fils (M4-REST-01) », T1 à T39, contenu d'un fil non vu déjà tu ; visibilité d'un fil supprimé à lire avant son retrait) ADR 0020 : traduction des quatre faits en `THREAD_*`, `GUILD_CREATE.threads`, forme de `THREAD_MEMBERS_UPDATE` ; rien dans `State/` (peut courir avec 01D) — gateway-implementer — M4-REST-01C
