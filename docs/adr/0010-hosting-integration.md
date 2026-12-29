@@ -160,6 +160,8 @@ défaut ont le même) ; laisser le test attendre `READY` lui-même (une ligne qu
   livraison ne finit que par le jeton du test, le `HttpClient.Timeout` du test (100 s par défaut) ou la fermeture
   du fake. L'appel retenu reçoit alors le `10015` de l'ADR 0007, et `PostAsync` lève en nommant la faute et toute
   requête retenue pendant la livraison, même annulée depuis. Jamais de blocage muet ; toujours passer le jeton du test.
+  Le second cas ne vaut que si le corps écrit n'est pas **entier** : un corps entier est lu et appliqué sans attendre
+  la fin de la réponse HTTP, et la route à jeton aboutit.
 - **Barrière de la voie** (ADR 0007, § 4) : `PostAsync` rend la photographie quand la réponse est réglée. Un appel
   retenu, libéré à cet instant, peut ne pas y figurer : ce que le bot fait **après** avoir répondu s'attend par
   `Interactions.WaitForAsync`.
@@ -300,10 +302,10 @@ async Task Ping_OverSignedHttp_RepliesInline()                      // an ASP.NE
   libsodium). Si la BCL offre un jour Ed25519, le signataire se remplace sans changer l'API.
 - **Limites assumées.** Pas de relance de l'exception d'un handler du host ; la barrière HTTP s'arrête à la réponse ;
   un handler qui attend une route à jeton avant d'avoir répondu, ou terminé sa réponse, n'a son `10015` qu'à la fin
-  de la livraison ; un bot
-  qui répond deux fois, inline **et** par la route de callback, voit l'une refusée selon l'ordre d'arrivée, comme
-  chez Discord ; deux fakes de même ID d'application signent de la même clé ; libsodium reste nécessaire aux tests
-  HTTP, par NetCord.
+  de la livraison ; ce second cas ne vaut que pour un corps qui n'est pas entier, si bien que le fake ne voit pas une
+  réponse laissée ouverte après un corps entier ; un bot qui répond deux fois, inline **et** par la route de callback,
+  voit l'une refusée selon l'ordre d'arrivée, comme chez Discord ; deux fakes de même ID d'application signent de la
+  même clé ; libsodium reste nécessaire aux tests HTTP, par NetCord.
 - **Passages rendus caducs.** Cette ADR fait foi sur le rejet d'une configuration branchée publique (ADR 0008,
   § 2 : le besoin est nouveau, NetCord.Hosting construit lui-même le client), sur « pas de requête publique pour
   `PING` » (ADR 0007, § 3), sur l'invariant REST de l'ADR 0009, § 7 (une exception de plus), sur « un client du host
