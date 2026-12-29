@@ -358,6 +358,11 @@ internal static partial class PlanRenderer
         {
             lines.Add($"{Indent}{pad}never {string.Join(", ", expectation.Forbidden.Select(m => m.Describe()))}");
         }
+
+        if (expectation.Single.Count > 0)
+        {
+            lines.Add($"{Indent}{pad}at most once {string.Join(", ", expectation.Single.Select(m => m.Describe()))}");
+        }
     }
 
     private static string WindowText(DispatchExpectation expectation) =>

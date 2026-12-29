@@ -28,7 +28,7 @@ public sealed class GatewayThirdPartyTests
             "GUILD_MEMBER_REMOVE",
         ];
 
-    public static TheoryData<string> ListDispatches => ["GUILD_CREATE", "GUILD_MEMBERS_CHUNK", "THREAD_MEMBERS_UPDATE"];
+    public static TheoryData<string> ListDispatches => ["GUILD_CREATE", "GUILD_MEMBERS_CHUNK", "THREAD_MEMBERS_UPDATE", "THREAD_LIST_SYNC"];
 
     [Theory]
     [MemberData(nameof(SingleDispatches))]
@@ -72,6 +72,7 @@ public sealed class GatewayThirdPartyTests
         {
             "GUILD_CREATE" => new[] { ("members", 2, 1), ("presences", 1, 1), ("voice_states", 1, 1) },
             "GUILD_MEMBERS_CHUNK" => [("members", 1, 1), ("presences", 0, 1)],
+            "THREAD_LIST_SYNC" => [("members", 1, 1)],
             _ => [("added_members", 1, 1), ("removed_member_ids", 2, 1)],
         };
         Assert.All(expected, list =>
@@ -417,6 +418,12 @@ public sealed class GatewayThirdPartyTests
                 ["chunk_count"] = 1,
                 ["members"] = new JsonArray(Member(Stranger, Secret), Member(Ids.Second, "second")),
                 ["presences"] = new JsonArray(Presence(Stranger, Secret)),
+            },
+            "THREAD_LIST_SYNC" => new JsonObject
+            {
+                ["guild_id"] = Ids.G1,
+                ["threads"] = new JsonArray(),
+                ["members"] = new JsonArray(ThreadMember(Stranger, Secret), ThreadMember(Ids.Bot, "bot")),
             },
             _ => new JsonObject
             {

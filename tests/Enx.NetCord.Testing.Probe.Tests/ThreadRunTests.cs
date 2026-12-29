@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
@@ -12,6 +13,8 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed class ThreadRunTests
 {
+    private const string RemoveTheTimeout = "remove the timeout of the bot in $G1; if the run stopped during the timeout, then run sweep";
+
     [Theory]
     [InlineData("UR-204")]
     [InlineData("UR-205")]
@@ -19,16 +22,26 @@ public sealed class ThreadRunTests
     [InlineData("UR-207")]
     [InlineData("UR-208")]
     [InlineData("UR-215")]
-    public async Task Run_EveryAnswerAsExpected_EveryRequestAndWindowMatches(string id)
+    [InlineData("UR-223")]
+    // $G5 is not configured in the run of the tests: the steps that read its emojis are not sent.
+    [InlineData("UR-225", "2.f,2.c,2.d")]
+    [InlineData("UR-226")]
+    [InlineData("UR-228")]
+    [InlineData("UR-231")]
+    public async Task Run_EveryAnswerAsExpected_EveryRequestAndWindowMatches(string id, string unconfigured = "")
     {
         var run = await ThreadRun.PlayAsync(id);
 
-        var requests = run.Plan.Steps.Where(step => step.Trigger == StepTrigger.Rest).ToList();
+        // A step sent on request is not part of a run without --steps.
+        var requests = run.Plan.Steps.Where(step => step.Trigger == StepTrigger.Rest && !step.OnRequest).ToList();
         Assert.NotEmpty(requests);
-        Assert.Equal([], requests.Select(step => step.Number).Where(number => run.RestVerdict(number) != "match"));
+        Assert.Equal(
+            unconfigured.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            requests.Select(step => step.Number).Where(number => run.RestVerdict(number) != "match")
+        );
         Assert.Equal(
             [],
-            run.Plan.Steps.Where(step => step.Dispatches is not null)
+            run.Plan.Steps.Where(step => step.Dispatches is not null && !step.OnRequest)
                 .Select(step => step.Number)
                 .Where(n => run.WindowVerdict(n) != "match")
         );
@@ -210,6 +223,11 @@ public sealed class ThreadRunTests
     [InlineData("UR-207", 3)]
     [InlineData("UR-208", 2)]
     [InlineData("UR-215", 1)]
+    [InlineData("UR-223", 3)]
+    [InlineData("UR-225", 5)]
+    [InlineData("UR-226", 1)]
+    [InlineData("UR-228", 5)]
+    [InlineData("UR-231", 3)]
     public async Task Run_TheCleanup_DeletesTheChannelsOfTheRun_NotTheirThreads(string id, int channels)
     {
         var run = await ThreadRun.PlayAsync(id);
@@ -219,6 +237,171 @@ public sealed class ThreadRunTests
             .Select(request => request.Path)
             .Where(path => path.StartsWith("/channels/", StringComparison.Ordinal) && !path.Contains("/permissions/"));
         Assert.Equal(channels, deleted.Count());
+    }
+
+    // The hours of UR-225 1 and the 51 threads of UR-223 4 are only spent when --steps names them.
+    [Theory]
+    [InlineData("UR-223", "4", "4.0,4.a,4.b,4")]
+    [InlineData("UR-225", "1", "1.a,1.b,1.p,1.c,1.w,1,1.e,1.f,1.g")]
+    public void Plan_AHeavyStep_IsSentOnRequestOnly(string id, string named, string steps)
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+
+        Assert.Equal(steps.Split(','), plan.Steps.Where(step => step.OnRequest).Select(step => step.Number));
+        Assert.DoesNotContain(plan.Select(null), step => step.OnRequest);
+        var selection = plan.Selection([named]);
+        Assert.Equal(steps.Split(','), selection.Steps.Select(step => step.Number));
+        Assert.Empty(selection.LeftOut);
+    }
+
+    // The waits of UR-225 1 are the two hours the point asks for.
+    [Fact]
+    public void Plan_Ur225_Step1_WaitsMoreThanTwiceTheArchivingDelay()
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-225")!);
+
+        var waits = plan.Select(["1"]).Where(step => step.Trigger == StepTrigger.Wait).Select(step => step.WaitDuration).ToList();
+
+        Assert.Equal(2, waits.Count);
+        Assert.All(waits, wait => Assert.True(wait > TimeSpan.FromMinutes(60)));
+    }
+
+    // A forbidden second THREAD_LIST_SYNC: the point says one.
+    [Fact]
+    public async Task Run_Ur228_TwoThreadListSyncs_IsNoMatch()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", late: plan =>
+        {
+            var sync = plan.Steps.Single(step => step.Number == "1").Dispatches!.Expectation.Ordered[1];
+            return [("1", sync), ("1", sync)];
+        });
+
+        Assert.Equal("mismatch", run.WindowVerdict("1"));
+    }
+
+    // A skipped gesture holds back exactly what rests on it: every other request is sent, every other gesture asked, and the
+    // windows that open at it judge nothing. A gesture ended by Enter holds nothing back by itself: the read that proves it does
+    // (below), and this replica answers as if it was made.
+    [Theory]
+    [InlineData("UR-228", "4.act", "", "4.s")]
+    [InlineData("UR-228", "5.1", "", "5.1r")]
+    [InlineData("UR-228", "5.5", "", "5.6,5.8r")]
+    [InlineData("UR-231", "1.h", "1.b,1.f,1.l,2,2.b,2.r,1,1.r", "1")]
+    [InlineData("UR-231", "5.h", "5", "5")]
+    public async Task Run_AGestureSkipped_ExactlyWhatRestsOnItIsNotSent(string id, string skipped, string held, string unjudged)
+    {
+        var whole = await ThreadRun.PlayAsync(id);
+
+        var run = await ThreadRun.PlayAsync(id, skipped);
+
+        Assert.Equal(held.Split(',', StringSplitOptions.RemoveEmptyEntries), whole.Done.Except(run.Done));
+        Assert.DoesNotContain(unjudged.Split(','), step => run.WindowVerdict(step) is not ("inconclusive" or "not sent"));
+    }
+
+    // Without the timeout that was asked, neither its removal nor what rests on it is asked.
+    [Theory]
+    // After the first round, 5.8 still proves that the bot writes: nothing is left to undo. After the second, nothing does.
+    [InlineData("5.1r", "5.2,5.3,5.4", false)]
+    [InlineData("5.6", "5.8,5.8r,5.9,5.10,5", true)]
+    public async Task Run_Ur228_TheBotIsNotTimedOut_ExactlyWhatRestsOnItIsNotSent(string proof, string held, bool listed)
+    {
+        var whole = await ThreadRun.PlayAsync("UR-228");
+
+        var run = await ThreadRun.PlayAsync("UR-228", arrange: replica => replica.Overrides[proof] = Replies.Json(200, "{}"));
+
+        Assert.Equal(held.Split(','), whole.Done.Except(run.Done));
+        Assert.Equal(listed ? [RemoveTheTimeout] : [], run.Pending);
+    }
+
+    // A timeout longer than the one asked: the write is refused, nothing is said of an expiry and the gesture stays listed.
+    [Fact]
+    public async Task Run_Ur228_TheBotStillCannotWrite_TheTimeoutStaysToBeRemoved()
+    {
+        var whole = await ThreadRun.PlayAsync("UR-228");
+        Assert.Empty(whole.Pending);
+
+        var run = await ThreadRun.PlayAsync("UR-228", arrange: replica =>
+            replica.Overrides["5.8"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+        );
+
+        Assert.Equal("mismatch", run.RestVerdict("5.8"));
+        Assert.Equal(["5.8r", "5.9", "5.10", "5"], whole.Done.Except(run.Done));
+        Assert.Equal([RemoveTheTimeout], run.Pending);
+    }
+
+    // The write alone says the timeout is over: what the Gateway sent meanwhile is judged apart, and keeps nothing listed.
+    [Fact]
+    public async Task Run_Ur228_AThreadListSyncAtTheExpiry_IsSaidAndNothingIsLeftToUndo()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", late: _ =>
+            [("5.8r", Dispatch.Named("THREAD_LIST_SYNC").Where("guild_id", Json.Is(Ids.G1)))]
+        );
+
+        Assert.Equal("match", run.RestVerdict("5.8"));
+        Assert.Equal("mismatch", run.WindowVerdict("5.8r"));
+        Assert.Empty(run.Pending);
+    }
+
+    // Without the gesture 5.5 the window judges nothing, and the message of the bot still proves that it may write.
+    [Fact]
+    public async Task Run_Ur228_TheSecondGestureSkipped_AnAcceptedMessageLeavesNothingToUndo()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", "5.5");
+
+        Assert.Equal("inconclusive", run.WindowVerdict("5.8r"));
+        Assert.Empty(run.Pending);
+    }
+
+    // The bot is not in the thread of the gesture: a membership of $Operator there is one the Gateway should not send.
+    [Fact]
+    public async Task Run_Ur228_MembersNamesTheOperator_IsSaid()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", late: plan =>
+        {
+            var step = plan.Steps.Single(s => s.Number == "5.4");
+            var thread = plan.Steps.Single(s => s.Number == "5.3").Captures[0].Reference!;
+            var window = step.Dispatches!.Expectation.Ordered;
+            var named = window[1].Where("members", Json.Item(thread, "user_id", Json.Is(Ids.Operator)));
+            return [("5.4", window[0]), ("5.4", named)];
+        });
+
+        Assert.Equal("mismatch", run.WindowVerdict("5.4"));
+    }
+
+    // UR-228 takes accesses from the bot by temporary roles only: no overwrite is written or removed by a step, and each role is taken back.
+    [Fact]
+    public async Task Run_Ur228_TheBotOnlyEverTakesItsAccessThroughRolesOfTheRun()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228");
+
+        Assert.DoesNotContain(run.Requests, request => request.Path.Contains("/permissions/"));
+        var given = run.Requests.Where(r => r.Method == HttpMethod.Put && r.Path.Contains($"/members/{Ids.Bot}/roles/")).ToList();
+        Assert.Equal(4, given.Count);
+        Assert.All(given, put => Assert.Contains(run.Requests, r => r.Method == HttpMethod.Delete && r.Path == put.Path));
+    }
+
+    // The 50083 of the two points and the lock: the bot lets MANAGE_THREADS go before the followup that must not owe it anything.
+    [Fact]
+    public async Task Run_Ur231_TheFollowupIsSentWithoutManageThreads()
+    {
+        var run = await ThreadRun.PlayAsync("UR-231");
+
+        var sent = run.Sent.ToList();
+        Assert.True(sent.IndexOf("1.d") < sent.IndexOf("1"));
+        Assert.True(sent.IndexOf("2") < sent.IndexOf("1.d"));
+    }
+
+    // The writes that name a user are by hand: not one request of the run names one.
+    [Theory]
+    [InlineData("UR-223")]
+    [InlineData("UR-231")]
+    public async Task Run_ThreadPoints_NoMemberOfAThreadIsNamedByAWrite(string id)
+    {
+        var run = await ThreadRun.PlayAsync(id);
+
+        Assert.All(run.Requests.Where(request => request.Method != HttpMethod.Get && request.Path.Contains("/thread-members/")), request =>
+            Assert.EndsWith("/thread-members/@me", request.Path)
+        );
     }
 
     // The writes that name a user are by hand: not one request of the run names one.
@@ -242,6 +425,18 @@ internal sealed record ThreadRun(
 )
 {
     public IEnumerable<string> Sent => Requests.Where(request => !request.IsCleanup).Select(request => request.Step);
+
+    /// <summary>The requests sent and the gestures asked, in the order of the plan.</summary>
+    public IEnumerable<string> Done =>
+        Plan.Steps.Select(step => step.Number).Where(number => Sent.Contains(number) || Asked.Contains(number));
+
+    /// <summary>What the run leaves to be undone by hand, from its journal as <c>report</c> reads it.</summary>
+    public IEnumerable<string> Pending =>
+        Fixture
+            .Journal.Of("by_hand")
+            .GroupBy(entry => entry["gesture"]!.GetValue<string>())
+            .Where(entries => entries.Last()["state"]!.GetValue<string>() == "pending")
+            .Select(entries => entries.Key);
 
     public string RestVerdict(string step) => Verdict(step, "rest");
 
@@ -360,26 +555,82 @@ internal sealed record ThreadRun(
         JsonNode? data = new JsonObject { ["guild_id"] = Ids.G1, ["id"] = "800000000000000003" };
         foreach (var condition in wanted.Conditions)
         {
-            if (condition.Value == Json.Absent)
-            {
-                continue;
-            }
-
-            JsonNode? value = condition.Value switch
-            {
-                JsonExpectation.IsReference reference => replica.Resolve(reference.Reference),
-                JsonExpectation.Text text => text.Value,
-                JsonExpectation.Number number => number.Value,
-                JsonExpectation.Flag flag => flag.Value,
-                JsonExpectation.Bits { Set: true } bits => bits.Mask,
-                JsonExpectation.PresentValue => new JsonObject(),
-                _ => throw new NotSupportedException($"No dispatch holds {condition.Value}."),
-            };
-            PlanReplica.Set(ref data, condition.Path, value);
+            Fill(ref data, condition.Path, condition.Value, replica);
         }
 
         return data!;
     }
+
+    // Writes what a condition asks at a path of a payload; several conditions may complete one list.
+    private static void Fill(ref JsonNode? data, string path, JsonExpectation expected, PlanReplica replica)
+    {
+        if (expected == Json.Absent || expected == Json.AbsentOrNull)
+        {
+            return;
+        }
+
+        var held = Held(data, path);
+        switch (expected)
+        {
+            case JsonExpectation.Holds holds:
+                var ids = held as JsonArray ?? [];
+                ids.Add(JsonValue.Create(replica.Resolve(holds.Reference)));
+                Write(ref data, path, ids);
+                return;
+            case JsonExpectation.Item item:
+                var list = held as JsonArray ?? [];
+                var id = replica.Resolve(item.Id);
+                JsonNode? element = list.OfType<JsonObject>().FirstOrDefault(e => e["id"]?.ToString() == id);
+                if (element is null)
+                {
+                    element = new JsonObject { ["id"] = id };
+                    list.Add(element);
+                }
+
+                Fill(ref element, item.Path, item.Value, replica);
+                Write(ref data, path, list);
+                return;
+            case JsonExpectation.Entry entry:
+                var keyed = held as JsonObject ?? new JsonObject();
+                var key = replica.Resolve(entry.Key);
+                JsonNode? value = keyed[key]?.DeepClone() ?? new JsonObject();
+                Fill(ref value, entry.Path, entry.Value, replica);
+                keyed[key] = value;
+                Write(ref data, path, keyed);
+                return;
+            case JsonExpectation.IsReference reference:
+                Write(ref data, path, replica.Resolve(reference.Reference));
+                return;
+            case JsonExpectation.Text text:
+                Write(ref data, path, text.Value);
+                return;
+            case JsonExpectation.Number number:
+                Write(ref data, path, number.Value);
+                return;
+            case JsonExpectation.Flag flag:
+                Write(ref data, path, flag.Value);
+                return;
+            case JsonExpectation.Bits bits:
+                Write(ref data, path, bits.Set ? bits.Mask : 0);
+                return;
+            case JsonExpectation.PresentValue:
+                Write(ref data, path, held ?? new JsonObject());
+                return;
+            default:
+                throw new NotSupportedException($"No dispatch holds {expected}.");
+        }
+
+        // A node already in the payload stays where it is: it was completed in place.
+        static void Write(ref JsonNode? root, string at, JsonNode? value)
+        {
+            if (value is null || value.Parent is null)
+            {
+                PlanReplica.Set(ref root, at, value);
+            }
+        }
+    }
+
+    private static JsonNode? Held(JsonNode? data, string path) => JsonPath.TryGet(data, path, out var held) ? held : null;
 
     private static JsonObject Interaction(InteractionCompletion wanted, PlanReplica replica) =>
         new()

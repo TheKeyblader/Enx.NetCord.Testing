@@ -1,6 +1,6 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
-using static Enx.NetCord.Testing.Probe.Scenarios.UrPermissions;
+using static Enx.NetCord.Testing.Probe.Scenarios.UrBotView;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -13,7 +13,6 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur214HiddenChannels : IProbeScenario
 {
-    private const long Obfuscated = 1L << 17;
     private const long Ephemeral = 1L << 6;
     private const string Hidden = "___hidden___";
     private const string ChannelUpdate = "CHANNEL_UPDATE";
@@ -97,33 +96,7 @@ internal sealed class Ur214HiddenChannels : IProbeScenario
         scenario.Deviation("6: the command is used in the channel b, so that nothing of 6 reaches the silence judged on the channel a");
     }
 
-    private static void Guards(Run run)
-    {
-        var (scenario, _, guild, _, roleA, roleB, roleC, _) = run;
-        var botRole = OwnRole(scenario, "0.a", guild);
-        scenario
-            .Step("0.b", "guard: the bot is no administrator")
-            .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
-            .Needs(botRole)
-            .Expect(
-                NotGranted(botRole, guild, Administrator)
-                    .Or("the bot or @everyone has Administrator: nothing would be hidden", Expect.Status(200))
-            )
-            .Precondition();
-        // Without this the bot could give itself a role it cannot take back.
-        scenario
-            .Step("0.c", "guard: the role of the bot is above the three roles of the run")
-            .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
-            .Needs(botRole)
-            .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("$", Json.RoleAbove(botRole, roleA))
-                    .WithBody("$", Json.RoleAbove(botRole, roleB))
-                    .WithBody("$", Json.RoleAbove(botRole, roleC))
-            )
-            .Precondition();
-    }
+    private static void Guards(Run run) => HidingGuards(run.Scenario, run.Guild, run.RoleA, run.RoleB, run.RoleC);
 
     private static Hideable Channels(Run run)
     {
@@ -523,29 +496,6 @@ internal sealed class Ur214HiddenChannels : IProbeScenario
                     .Or("no update of the channels", other => other.InOrder(MemberUpdate(scenario)).Never(ChannelUpdate))
             );
     }
-
-    // The removal is registered with the grant, after the channels and the webhook: the cleanup takes the role back before it deletes.
-    private static StepBuilder GiveRole(ScenarioBuilder scenario, string number, string title, Ref guild, Ref role) =>
-        scenario
-            .Step(number, title)
-            .Rest(HttpMethod.Put, $"/guilds/{guild}/members/{scenario.Bot}/roles/{role}")
-            .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/members/{scenario.Bot}/roles/{role}")
-            .Expect(Expect.Status(204));
-
-    private static StepBuilder TakeRole(ScenarioBuilder scenario, string number, string title, Ref guild, Ref role) =>
-        scenario
-            .Step(number, title)
-            .Rest(HttpMethod.Delete, $"/guilds/{guild}/members/{scenario.Bot}/roles/{role}")
-            .Expect(Expect.Status(204));
-
-    private static DispatchMatcher Masked(Ref channel) =>
-        Dispatch.Named(ChannelUpdate).Where("id", Json.Is(channel)).Where("flags", Json.AnyBit(Obfuscated));
-
-    private static DispatchMatcher Clear(Ref channel) =>
-        Dispatch.Named(ChannelUpdate).Where("id", Json.Is(channel)).Where("flags", Json.NoBit(Obfuscated));
-
-    private static DispatchMatcher MemberUpdate(ScenarioBuilder scenario) =>
-        Dispatch.Named("GUILD_MEMBER_UPDATE").Where("user.id", Json.Is(scenario.Bot));
 
     private static Ref Channel(
         ScenarioBuilder scenario,
