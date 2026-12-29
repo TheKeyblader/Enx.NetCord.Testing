@@ -262,6 +262,8 @@ internal static class GatewayFrameAssertionMessage
             or "MESSAGE_REACTION_REMOVE"
             or "MESSAGE_REACTION_REMOVE_ALL"
             or "MESSAGE_REACTION_REMOVE_EMOJI"
+            or "MESSAGE_POLL_VOTE_ADD"
+            or "MESSAGE_POLL_VOTE_REMOVE"
             or "CHANNEL_PINS_UPDATE"
             or "TYPING_START" => "The bot may not see the channel: the content of a guild channel it cannot view is not sent to it.",
             "THREAD_CREATE" or "THREAD_UPDATE" or "THREAD_DELETE" => UnseenThreadNote,
