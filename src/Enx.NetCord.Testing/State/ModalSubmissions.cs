@@ -29,8 +29,8 @@ internal static class ModalSubmissions
 {
     private const int MaxTextLength = 4000;
 
-    // The preset groups of file_types, as the pinned documentation lists them (reference.mdx, "File Type Filtering"): "subject to change", to
-    // compare at each synchronization.
+    // The preset groups of file_types, as the pinned documentation lists them (reference.mdx, "File Type Filtering"). It asks bots not to hardcode
+    // them, as they are "subject to change"; the fake has no other source, so it may lag behind Discord: to compare at each synchronization.
     private static readonly Dictionary<string, string[]> FileTypeGroups = new(StringComparer.Ordinal)
     {
         ["image"] = [".png", ".gif", ".jpg", ".jpeg", ".jfif", ".webp", ".avif"],
@@ -312,6 +312,11 @@ internal static class ModalSubmissions
 
         List<string> declared = [.. types.EnumerateArray().Select(type => type.GetString()!)];
         List<string> extensions = [.. declared.SelectMany(type => FileTypeGroups.TryGetValue(type, out var group) ? group : [type])];
+        var groups = declared.Where(FileTypeGroups.ContainsKey).Select(type => $"'{type}'").ToList();
+        var origin =
+            groups.Count == 0
+                ? string.Empty
+                : $" The extensions of {string.Join(", ", groups)} come from the Discord documentation the fake follows and may lag behind Discord.";
         foreach (var upload in uploads)
         {
             if (!extensions.Exists(extension => upload.FileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
@@ -320,7 +325,7 @@ internal static class ModalSubmissions
                     $"The file upload '{customId}' does not take the file '{upload.FileName}': its file_types "
                         + $"({string.Join(", ", declared.Select(type => $"'{type}'"))}) accept only names ending with "
                         + $"{string.Join(", ", extensions)}, whatever the case. Give WithFile such a file name, or add the extension to the "
-                        + "file_types of the component."
+                        + $"file_types of the component.{origin}"
                 );
             }
         }

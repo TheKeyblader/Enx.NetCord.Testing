@@ -369,14 +369,15 @@ public sealed class ModalSubmitTests
     [InlineData(".pdf", "notes", "'.pdf'", ".pdf")]
     [InlineData(".pdf", "pdf", "'.pdf'", ".pdf")]
     [InlineData(".pdf", "report.pdf.exe", "'.pdf'", ".pdf")]
-    [InlineData("image", "clip.mp4", "'image'", ".png, .gif, .jpg, .jpeg, .jfif, .webp, .avif")]
-    [InlineData("video", "photo.png", "'video'", ".mp4, .mov, .qt, .webm")]
-    [InlineData("audio .PDF", "photo.png", "'audio', '.PDF'", ".mp3, .m4a, .wav, .ogg, .opus, .flac, .PDF")]
+    [InlineData("image", "clip.mp4", "'image'", ".png, .gif, .jpg, .jpeg, .jfif, .webp, .avif", "image")]
+    [InlineData("video", "photo.png", "'video'", ".mp4, .mov, .qt, .webm", "video")]
+    [InlineData("audio .PDF", "photo.png", "'audio', '.PDF'", ".mp3, .m4a, .wav, .ogg, .opus, .flac, .PDF", "audio")]
     public async Task ModalSubmit_FileOfAnotherType_ThrowsNamingTheExtensionsAndCreatesNothing(
         string fileTypes,
         string fileName,
         string declared,
-        string extensions
+        string extensions,
+        string? group = null
     )
     {
         await using var discord = FakeDiscord.Create();
@@ -396,7 +397,12 @@ public sealed class ModalSubmitTests
 
         Assert.Equal(
             $"The file upload 'files' does not take the file '{fileName}': its file_types ({declared}) accept only names ending with "
-                + $"{extensions}, whatever the case. Give WithFile such a file name, or add the extension to the file_types of the component.",
+                + $"{extensions}, whatever the case. Give WithFile such a file name, or add the extension to the file_types of the component."
+                + (
+                    group is null
+                        ? string.Empty
+                        : $" The extensions of '{group}' come from the Discord documentation the fake follows and may lag behind Discord."
+                ),
             refused.Message
         );
         Assert.Empty(Drain(subscription));
@@ -425,6 +431,45 @@ public sealed class ModalSubmitTests
         // The modal stays displayed: a corrected submission goes through.
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened).WithFile("files", "a.png", new byte[] { 1 }));
         Assert.Single(Field<FileUpload>(received, 0).Attachments);
+    }
+
+    // The request schema allows a null file_types; NetCord does not write it: the callback is raw.
+    [Fact]
+    [Parity("interaction:5")]
+    [Parity("component:19")]
+    public async Task ModalSubmit_NullFileTypes_TakesEveryFile()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var opened = await discord
+            .Interactions.SlashCommand("form", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var content = new StringContent(
+                        """
+                        {"type":9,"data":{"custom_id":"form","title":"Form","components":[
+                          {"type":18,"label":"Files","component":{"type":19,"custom_id":"files","file_types":null}}]}}
+                        """,
+                        System.Text.Encoding.UTF8,
+                        "application/json"
+                    );
+                    await rest.SendRequestAsync(
+                        HttpMethod.Post,
+                        content,
+                        $"/interactions/{i.Id}/{i.Token}/callback",
+                        cancellationToken: Ct
+                    );
+                },
+                cancellationToken: Ct
+            );
+
+        var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened).WithFile("files", "anything.exe", new byte[] { 1 }));
+
+        Assert.Equal("anything.exe", Assert.Single(Field<FileUpload>(received, 0).Attachments).FileName);
     }
 
     // At most two files; the file types are separated by spaces, none is an empty list.

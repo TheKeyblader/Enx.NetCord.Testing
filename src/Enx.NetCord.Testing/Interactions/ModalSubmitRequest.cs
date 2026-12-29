@@ -167,7 +167,9 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// </para>
     /// <para>
     /// When the displayed modal restricts the <c>file_types</c> of the file upload, only the extension of <paramref name="fileName"/> is checked,
-    /// whatever its case, as Discord does: neither <paramref name="contentType"/> nor <paramref name="content"/> is.
+    /// whatever its case, as Discord does: neither <paramref name="contentType"/> nor <paramref name="content"/> is. The extensions of the groups
+    /// <c>image</c>, <c>video</c> and <c>audio</c> are those of the Discord documentation this version follows: Discord may change them, and the
+    /// fake may lag behind.
     /// </para>
     /// </remarks>
     /// <param name="customId">The custom ID of the file upload.</param>

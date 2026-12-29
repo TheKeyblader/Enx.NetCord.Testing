@@ -156,11 +156,14 @@ option `default`) ; `Checkbox` (défaut : `default`) ; fichiers d'un `FileUpload
 
 `CheckFileTypes` suit `reference.mdx`, « File Type Filtering » : seule compte la **fin du nom** de fichier, sans tenir compte
 de la casse, comparée aux extensions de la liste et à celles des groupes qu'elle nomme (`FileTypeGroups` : `image`, `video`,
-`audio`, liste des docs épinglées, « subject to change », à comparer à chaque synchro). Ni le contenu ni le type MIME donné à
+`audio`, liste des docs épinglées). Les docs demandent de ne pas coder ces listes en dur (« subject to change ») ; le fake n'a
+pas d'autre source et peut donc retarder sur Discord : à comparer à chaque synchro, et le message le dit quand un groupe est en
+cause. Ni le contenu ni le type MIME donné à
 `WithFile` ne sont lus. `file_types` absent, `null` ou vide accepte tout fichier. Le contrôle suit celui du nombre de fichiers ;
 le premier fichier refusé lève « The file upload 'F' does not take the file 'N': its file_types ('image', '.pdf') accept only
 names ending with .png, …, .pdf, whatever the case. Give WithFile such a file name, or add the extension to the file_types of
-the component. » Un modal que seule la requête nomme (`FromFields`) n'a pas de `file_types` : rien n'est contrôlé.
+the component. », suivi, avec un groupe, de « The extensions of 'image' come from the Discord documentation the fake follows and
+may lag behind Discord. » Un modal que seule la requête nomme (`FromFields`) n'a pas de `file_types` : rien n'est contrôlé.
 
 Puis, pour toutes : permissions de l'invocateur et de l'application par
 `InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions ») ;
@@ -1090,7 +1093,7 @@ Aucun ne change une décision.
 | booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | champ facultatif d'un composant ou d'une option envoyé `null` (`label`, `emoji`, `placeholder`, `disabled`…) rendu absent | acceptation : schémas de requête ; absence de `null` : schémas `*ComponentResponse` ; omission plutôt qu'une valeur par défaut : hypothèse | à confirmer (UR-098) |
 | fichier d'un `FileUpload` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
-| `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (point utilisateur PAR-INT-HTTP-03) |
+| `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (UR-234) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
