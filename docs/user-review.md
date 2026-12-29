@@ -1305,7 +1305,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** :
   - **Globale inutilisable** : une commande globale enregistrée mais inutilisable dans le salon (ses `contexts` n'admettent pas `GUILD` (0) en guilde ou `BOT_DM` (1) en DM, ou `dm_permission: false` en DM) est **refusée** avec un message explicite (`InvalidOperationException`), au lieu d'être traitée comme absente.
   - **`contexts` absent** vaut `[0, 1, 2]`. Les deux champs sont appliqués ensemble ; c'est une hypothèse, car les docs donnent `contexts` comme remplaçant de `dm_permission` sans dire comment ils se combinent.
-  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` de l'invocateur (M2-11C, UR-211). Pas appliqué : `file_types` (filtre côté client).
+  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` de l'invocateur (M2-11C, UR-211). `file_types` à la soumission (PAR-INT-HTTP-03 et PAR-INT-11, UR-234).
 - **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
 - **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
 - **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-19, telle que livrée (globale inutilisable refusée, `contexts` absent = `[0, 1, 2]`, les deux champs appliqués ensemble, le reste reporté à M2-11B et M2-13). Reste l'observation ; le point se ferme avec elle.
@@ -2645,15 +2645,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ERGO-01, M3-ADR-12D ; amendement 12E de l'ADR 0012 (« Proposé », `d8c64111`, `3599e8dd`)
+- **Concerne** : `discord.Messages`, `ChannelMessages`, `ChannelMessagesAssertions` ; `docs/technical/assertions.md`, « Messages d'un salon »
+- **Hypothèse / décision** :
+  1. La lecture vient de l'état : un message envoyé puis supprimé n'est plus dans `Sent` (alternative : un journal des envois).
+  2. `Sent` suit l'auteur et le type : un message du bot posé par le seed en fait partie, un avis d'épinglage non, une réponse différée encore en attente non plus (elle reste dans `All`).
+  3. Les assertions s'appellent `ShouldHaveSent…`, comme celles des frames Gateway (alternative : `ShouldHaveSentMessage…`).
+  4. Elles portent sur la photographie `discord.Messages.In(id)` (alternative : `discord.Messages.ShouldHaveSentOnce(id, …)`).
+  5. `WaitForAsync` prend une condition sur la photographie entière, comme celle des interactions (alternative : `WaitForSentAsync(predicate)`).
+  6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
+  7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
+  8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
+- **Si différent** : réviser l'amendement 12E avant M5-ERGO-01A.
+- **Réponse** : _(à remplir)_
+
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
 
 - **Statut** : Ouvert
-- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`)
-- **Concerne** : `interaction:5`, `component:19` ; tests `ModalSubmitTests`
-- **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
+- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`)
+- **Concerne** : `interaction:5`, `component:19`, `option:11` ; tests `ModalSubmitTests`, `CommandRegistryValidationTests`
+- **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Les groupes `image`, `video` et `audio` sont recopiés des docs, qui préviennent qu'ils changeront (« Do not hardcode ») : à comparer à chaque synchro. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
 - **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`.
 - **Résultat attendu** : `a.PDF`, le fichier renommé, `a.tar.gz` et tout fichier avec `[]` acceptés ; `a.txt` et `a.heic` refusés avant l'envoi de l'interaction.
-- **Si différent** : `ModalSubmissions.CheckFileTypes`.
+- **Si différent** : `FileTypeFilter.Check`.
 - **Réponse** : _(à remplir)_
 
 ### UR-232 — Sondages : édition refusée, fin automatique, votes par le seed (`décision`)
@@ -2680,7 +2697,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Votants : `answers/5` d'un sondage à deux réponses, `answers/11`, message sans sondage, bot sans `READ_MESSAGE_HISTORY` ; ordre avec deux votants humains (P19).
   8. Un compte humain vote puis retire sa voix : events reçus sans `MESSAGE_CONTENT`, absence de `MESSAGE_UPDATE`, silence dans un salon non vu, `answer_counts` avant et après (P17, P20, P21).
   9. Un compte humain vote dans un fil archivé : vote accepté ou non, fil désarchivé ou non, events (P23).
-- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; pour le reste, relever et comparer aux hypothèses.
+  10. Créer un fil depuis un message à sondage, puis `expire` et votants sur le message de départ du fil (type 21).
+- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; 10 ⇒ `520006`, puis `10008` ; pour le reste, relever et comparer aux hypothèses.
 - **Si différent** : ADR 0021 § 3 pour 1, sinon les lignes P1 à P23.
 - **Réponse** : _(à remplir)_
 
