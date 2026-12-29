@@ -13,7 +13,7 @@
 | Type | Fichier (`Rest/`) | Rôle |
 | --- | --- | --- |
 | `FakeRestRequestHandler` | `FakeRestRequestHandler.cs` | l'`IRestRequestHandler` d'**un** client NetCord : garde ses en-têtes par défaut, délègue au pipeline |
-| `RestClientFactory` | `RestClientFactory.cs` | construit `RestClient` et `RestClientConfiguration` (hôte sentinelle, handler neuf, `NoWaitRateLimitManager` neuf) |
+| `RestClientFactory` | `RestClientFactory.cs` | `CreateConfiguration` : la `RestClientConfiguration` de tout client du fake (hôte sentinelle, handler neuf, `NoWaitRateLimitManager` neuf) ; le client est construit par son appelant |
 | `RestPipelineContext` | `RestPipelineContext.cs` | ce que partagent tous les clients d'un fake : table de routes, état, identités, mode des routes non implémentées, journal, hôte, registre d'interception |
 | `RestPipeline` | `RestPipeline.cs` | une tentative de transport, de l'URI à l'entrée de journal |
 | `RestRequestParser`, `ParsedRequestTarget` | `RestRequestParser.cs` | découpe l'URI absolue de NetCord |
@@ -180,9 +180,8 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
   une guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
   (`Guild`, `Dm`, `GroupDm`, `Thread`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
   sur un fil, `ValidateChannelPatch` délègue à `ThreadValidators.ValidatePatch` et le handler appelle `UpdateThread`.
-  `IsForumLike` (forum ou media, qui ne se convertissent pas) choisit la borne de `topic` ; à la création d'un post,
-  `ValidateCreate` ne lit pas le corps et le handler lève `NotSupportedException` (jusqu'à M4-REST-01D). Les deux
-  levées viennent du handler, donc après `Intercept` : un effet injecté répond d'abord.
+  `IsForumLike` (forum ou media, qui ne se convertissent pas) choisit la borne de `topic` et, à la création d'un fil,
+  le corps d'un post (`ThreadValidators.ValidateCreate`, `ThreadRoutes.CreatePost`).
 - **Pour le validateur et le handler.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?,
   IsForumLike)`). Le validateur d'une portée `BeforeValidation` lit `request.Scope` et ne relit pas le paramètre
   de chemin. Celui d'une portée `AfterValidation` s'exécute avant la résolution : il lit
@@ -704,7 +703,7 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 | `video_quality_mode` | absent | présent si défini | absent | absent |
 | `default_auto_archive_duration` | présent si défini | absent | absent | présent si défini |
 | `default_thread_rate_limit_per_user` | écrit s'il est défini | absent | absent | présent (`0` s'il n'est pas défini) |
-| `available_tags` (`[]`), `default_reaction_emoji` (`null`), `default_sort_order` (nullable) | absents | absents | absents | présents |
+| `available_tags` (liste, `[]` sans tag), `default_reaction_emoji` (nullable), `default_sort_order` (nullable) | absents | absents | absents | présents |
 | `default_forum_layout` | absent | absent | absent | présent pour le type 15 |
 
 L'absence de `nsfw` sur une catégorie est observée dans la seule réponse d'un `PATCH` (UR-010, 6) ; pour

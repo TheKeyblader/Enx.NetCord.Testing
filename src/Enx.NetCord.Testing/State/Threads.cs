@@ -29,6 +29,10 @@ internal sealed class ThreadSettings(ulong ownerId, DateTimeOffset createTimesta
     // Whether the thread was started from a message of its parent: it then shows a projected starter message (type 21).
     internal bool StartedFromMessage { get; init; }
 
+    // The tags of a post, in the order they were applied. Set exactly for a post (a thread of a forum or media channel), whose first message
+    // has the ID of the thread and is counted neither by message_count nor by total_message_sent.
+    internal ImmutableArray<ulong>? AppliedTagIds { get; set; }
+
     // By ascending user ID, the order Discord lists the members in.
     internal SortedDictionary<ulong, ThreadMembership> Members { get; } = [];
 }
@@ -77,6 +81,9 @@ internal sealed record ThreadSnapshot(
 
     /// <summary>Gets the bot's membership of the thread when the snapshot was taken, or <see langword="null"/>.</summary>
     internal ThreadMemberSnapshot? BotMember { get; init; }
+
+    /// <summary>Gets the tags of a post; <see langword="null"/> for a thread that is no post of a forum or media channel.</summary>
+    internal EquatableArray<ulong>? AppliedTagIds { get; init; }
 }
 
 /// <summary>
@@ -146,6 +153,22 @@ internal sealed record UpdateThreadInput(
     int? Flags = null,
     EquatableArray<ulong>? AppliedTagIds = null
 );
+
+/// <summary>
+/// The post to create in a forum or media channel (<c>FakeDiscordState.CreatePost</c>): a thread and its first message, which share one ID.
+/// </summary>
+/// <param name="Thread">
+/// The thread, whose <see cref="CreateThreadInput.ParentId"/> is the forum or media channel; <see cref="CreateThreadInput.MessageId"/>,
+/// <see cref="CreateThreadInput.Type"/>, <see cref="CreateThreadInput.Public"/> and <see cref="CreateThreadInput.Invitable"/> mean nothing.
+/// </param>
+/// <param name="Message">The first message; its channel, author and ID are set by the operation.</param>
+/// <param name="AppliedTagIds">The tags of the post.</param>
+internal sealed record CreatePostInput(CreateThreadInput Thread, CreateMessageInput Message, EquatableArray<ulong> AppliedTagIds = default);
+
+/// <summary>A new post: its thread and its first message.</summary>
+/// <param name="Thread">The thread.</param>
+/// <param name="Message">The first message, in the thread.</param>
+internal sealed record PostSnapshot(ChannelSnapshot Thread, MessageSnapshot Message);
 
 /// <summary>The thread to create (<c>FakeDiscordState.CreateThread</c>).</summary>
 /// <param name="ParentId">The text or announcement channel the thread is created in.</param>

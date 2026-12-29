@@ -48,8 +48,15 @@ internal static class ThreadWire
             MemberCount = Math.Min(block.MemberCount, MemberCountCap),
             TotalMessageSent = block.TotalMessageSent,
             Member = block.BotMember is { } member ? ToMember(member) : null,
+            AppliedTags = block.AppliedTagIds is { } tags ? [.. tags.Select(Id)] : null,
         };
     }
+
+    /// <summary>Projects a new post as the route answers it: its thread with its first message.</summary>
+    /// <param name="thread">The thread of the post.</param>
+    /// <param name="message">The first message.</param>
+    /// <returns>The DTO.</returns>
+    public static ThreadResponse ToPost(ChannelSnapshot thread, MessageResponse message) => ToThread(thread) with { Message = message };
 
     /// <summary>Projects a list of threads, with the bot's membership of those it is in.</summary>
     /// <param name="threads">The threads, in the order of the list.</param>

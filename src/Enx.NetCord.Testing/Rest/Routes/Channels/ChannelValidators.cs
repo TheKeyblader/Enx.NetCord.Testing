@@ -31,6 +31,10 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// <param name="ChangeIcon">Whether <c>icon</c> was sent (<see langword="null"/> removes it); only a group DM reads it.</param>
 /// <param name="IconHash">The hash of the new icon image when <paramref name="ChangeIcon"/> is set, or <see langword="null"/> to remove it.</param>
 /// <param name="Overwrites">The list that replaces the permission overwrites, or <see langword="null"/> when not sent.</param>
+/// <param name="AvailableTags">The list that replaces the tags of a forum, or <see langword="null"/> when not sent.</param>
+/// <param name="ChangeDefaultReactionEmoji">Whether <c>default_reaction_emoji</c> was sent (<see langword="null"/> removes it).</param>
+/// <param name="DefaultReactionEmoji">The new default reaction emoji.</param>
+/// <param name="Flags">The new channel flags, or <see langword="null"/> when not sent.</param>
 internal sealed record ChannelPatch(
     ulong ChannelId,
     string? Name = null,
@@ -54,7 +58,11 @@ internal sealed record ChannelPatch(
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
     string? IconHash = null,
-    EquatableArray<PermissionOverwriteInput>? Overwrites = null
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null,
+    EquatableArray<ForumTagInput>? AvailableTags = null,
+    bool ChangeDefaultReactionEmoji = false,
+    ForumEmoji? DefaultReactionEmoji = null,
+    int? Flags = null
 );
 
 /// <summary>
@@ -72,8 +80,6 @@ internal static class ChannelValidators
     internal const int TopicMaxLength = 1024;
     internal const int MaxRateLimitPerUser = 21600;
     internal const int MinBitrate = 8000;
-    internal const int MaxAvailableTags = 20;
-    internal const int TagNameMaxLength = 50;
     internal const int EmojiNameMaxLength = 100;
 
     /// <summary>The most overwrites a request body carries (the spec's <c>maxItems</c>); a channel holds up to 1000.</summary>
@@ -161,9 +167,9 @@ internal static class ChannelValidators
     /// <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>); <c>topic</c> is at most 1024, 4096 for a forum or media channel
     /// (UR-010). The other bounds that depend on the type of the channel (a bitrate or user limit above the type's maximum, a topic on
     /// a voice channel) are checked by the state. Fields that do not apply
-    /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
-    /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> replaces the list of the channel
-    /// (<see cref="ReadPermissionOverwrites"/>).</description></item>
+    /// to the channel's type are validated like any other and ignored by the state (<c>available_tags</c>, <c>default_reaction_emoji</c> and
+    /// <c>flags</c> belong to forum and media channels); <c>default_tag_setting</c> is validated and ignored for every type;
+    /// <c>permission_overwrites</c> replaces the list of the channel (<see cref="ReadPermissionOverwrites"/>).</description></item>
     /// <item><description><c>Dm</c> (<c>UpdateDMRequestPartial</c>): only <c>name</c> (a nullable string of 0-100) is read, and the state ignores it; every other key is ignored without being validated (UR-064).</description></item>
     /// <item><description><c>GroupDm</c> (<c>UpdateGroupDMRequestPartial</c>): <c>name</c> (a nullable string of 0-100; <c>""</c> clears it) and <c>icon</c> (<c>null</c> or an image data URI; a string that is no image is <c>IMAGE_INVALID</c>, a value that is not a string <c>BASE_TYPE_BAD_TYPE</c>); every other key is ignored without being validated.</description></item>
     /// </list>
@@ -252,11 +258,11 @@ internal static class ChannelValidators
             var forumLayout = FormValidation.ReadEnumeration(root, "default_forum_layout", ForumLayouts, errors);
             var overwrites = ReadPermissionOverwrites(root, errors);
 
-            // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
-            _ = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
+            // Read by a forum or media channel only; `default_tag_setting`, which NetCord does not read, is validated and ignored.
+            var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
             ValidateTagSetting(root, errors);
-            ValidateDefaultReactionEmoji(root, errors);
-            ValidateAvailableTags(root, errors);
+            var reaction = ReadDefaultReactionEmoji(root, errors, out var changeReaction);
+            var tags = ReadAvailableTags(root, errors);
 
             return errors.IsEmpty
                 ? RestValidation.Valid(
@@ -281,7 +287,11 @@ internal static class ChannelValidators
                         changeSortOrder,
                         sortOrder,
                         forumLayout,
-                        Overwrites: overwrites
+                        Overwrites: overwrites,
+                        AvailableTags: tags,
+                        ChangeDefaultReactionEmoji: changeReaction,
+                        DefaultReactionEmoji: reaction,
+                        Flags: flags
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);
@@ -404,28 +414,54 @@ internal static class ChannelValidators
         }
     }
 
-    internal static void ValidateDefaultReactionEmoji(JsonElement root, FormErrors errors)
+    /// <summary>
+    /// Reads <c>default_reaction_emoji</c>: an object with exactly one of <c>emoji_id</c> and <c>emoji_name</c> (<c>channel.mdx</c>, "Default
+    /// Reaction Object"), or <c>null</c>, which removes it.
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="errors">The collector.</param>
+    /// <param name="sent">Whether the property was sent, as an object or as <c>null</c>.</param>
+    /// <returns>The emoji, or <see langword="null"/>.</returns>
+    internal static ForumEmoji? ReadDefaultReactionEmoji(JsonElement root, FormErrors errors, out bool sent)
     {
-        if (FormValidation.TryReadObject(root, "default_reaction_emoji", errors, out var emoji))
+        sent = root.TryGetProperty("default_reaction_emoji", out var element) && element.ValueKind == JsonValueKind.Null;
+        if (!FormValidation.TryReadObject(root, "default_reaction_emoji", errors, out var emoji))
         {
-            ValidateEmoji(emoji, errors.Scope("default_reaction_emoji"));
+            return null;
         }
+
+        sent = true;
+        var scope = errors.Scope("default_reaction_emoji");
+        var (id, name) = ReadEmoji(emoji, scope);
+        if (IsSent(emoji, "emoji_id") == IsSent(emoji, "emoji_name"))
+        {
+            AddEmojiExclusive(scope, "Exactly one of emoji_id and emoji_name must be set.");
+        }
+
+        return new ForumEmoji(id, name);
     }
 
-    internal static void ValidateAvailableTags(JsonElement root, FormErrors errors)
+    /// <summary>
+    /// Reads <c>available_tags</c> (20 at most): each with a <c>name</c> of 0 to 20 code points (<c>channel.mdx</c>, "Forum Tag Object"),
+    /// <c>moderated</c>, at most one of <c>emoji_id</c> and <c>emoji_name</c>, and, for the update of a channel, the <c>id</c> of a tag it
+    /// keeps. Errors are keyed by array index (<c>available_tags.0.name</c>).
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The tags, or <see langword="null"/> when the property is absent, <c>null</c> or not an array within bounds.</returns>
+    internal static EquatableArray<ForumTagInput>? ReadAvailableTags(JsonElement root, FormErrors errors)
     {
-        if (!FormValidation.TryReadArray(root, "available_tags", errors, out var tags))
+        if (
+            !FormValidation.TryReadArray(root, "available_tags", errors, out var array)
+            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "available_tags", FakeDiscordState.MaxForumTags, errors)
+        )
         {
-            return;
+            return null;
         }
 
-        if (!FormValidation.CheckMaxCount(tags.GetArrayLength(), "available_tags", MaxAvailableTags, errors))
-        {
-            return;
-        }
-
+        var tags = new List<ForumTagInput>();
         var index = 0;
-        foreach (var tag in tags.EnumerateArray())
+        foreach (var tag in array.EnumerateArray())
         {
             var scope = errors.Scope($"available_tags.{index.ToString(CultureInfo.InvariantCulture)}");
             index++;
@@ -445,31 +481,46 @@ internal static class ChannelValidators
             }
             else
             {
-                FormValidation.CheckLength(tagName, "name", 0, TagNameMaxLength, scope);
+                FormValidation.CheckLength(tagName, "name", 0, FakeDiscordState.MaxForumTagNameLength, scope);
             }
 
-            _ = FormValidation.ReadOptionalBoolean(tag, "moderated", scope);
-            ValidateOptionalSnowflake(tag, "id", scope);
-            ValidateEmoji(tag, scope);
+            var moderated = FormValidation.ReadOptionalBoolean(tag, "moderated", scope) ?? false;
+            var id = ReadOptionalSnowflake(tag, "id", scope);
+            var (emojiId, emojiName) = ReadEmoji(tag, scope);
+            if (IsSent(tag, "emoji_id") && IsSent(tag, "emoji_name"))
+            {
+                AddEmojiExclusive(scope, "At most one of emoji_id and emoji_name may be set.");
+            }
+
+            tags.Add(new ForumTagInput(tagName ?? string.Empty, moderated, id, emojiId, emojiName));
         }
+
+        return EquatableArray<ForumTagInput>.From(tags);
     }
 
     // `emoji_id` (snowflake or null) and `emoji_name` (string of at most 100 or null), shared by tags and the default reaction.
-    private static void ValidateEmoji(JsonElement emoji, FormErrors errors)
+    private static (ulong? Id, string? Name) ReadEmoji(JsonElement emoji, FormErrors errors)
     {
-        ValidateOptionalSnowflake(emoji, "emoji_id", errors);
-        var emojiName = FormValidation.ReadNullableString(emoji, "emoji_name", errors, out _);
-        if (emojiName is not null)
+        var id = ReadOptionalSnowflake(emoji, "emoji_id", errors);
+        var name = FormValidation.ReadNullableString(emoji, "emoji_name", errors, out _);
+        if (name is not null)
         {
-            FormValidation.CheckMaxLength(emojiName, "emoji_name", EmojiNameMaxLength, errors);
+            FormValidation.CheckMaxLength(name, "emoji_name", EmojiNameMaxLength, errors);
         }
+
+        return (id, name);
     }
 
-    private static void ValidateOptionalSnowflake(JsonElement root, string name, FormErrors errors)
-    {
-        if (root.TryGetProperty(name, out var element) && element.ValueKind != JsonValueKind.Null)
-        {
-            FormValidation.TryReadSnowflake(element, name, errors, out _);
-        }
-    }
+    private static bool IsSent(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var element) && element.ValueKind != JsonValueKind.Null;
+
+    // Discord documents the rule, not its refusal: the code is a hypothesis of the fake.
+    private static void AddEmojiExclusive(FormErrors errors, string message) => errors.Add(string.Empty, "FORUM_EMOJI_EXCLUSIVE", message);
+
+    private static ulong? ReadOptionalSnowflake(JsonElement root, string name, FormErrors errors) =>
+        root.TryGetProperty(name, out var element)
+        && element.ValueKind != JsonValueKind.Null
+        && FormValidation.TryReadSnowflake(element, name, errors, out var value)
+            ? value
+            : null;
 }

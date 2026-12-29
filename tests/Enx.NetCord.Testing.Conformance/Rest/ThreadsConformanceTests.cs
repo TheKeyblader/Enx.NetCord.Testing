@@ -49,6 +49,30 @@ public sealed class ThreadsConformanceTests
     }
 
     [Fact]
+    [Parity(ModifyKey)]
+    public async Task ModifyGuildChannelAsync_ForumAndPost_ConformsToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var forum = guild.ForumChannel("support");
+        var tag = forum.Tag("bug", moderated: true);
+        var post = forum.Post("t", "body", alice, options: new() { AppliedTagIds = [tag] });
+        using var rest = discord.CreateRestClient();
+
+        await rest.ModifyGuildChannelAsync(
+            forum.Id,
+            options => options.DefaultReactionEmoji = EmojiProperties.Standard("👍"),
+            cancellationToken: Ct
+        );
+        ContractAssert.Conforms(discord, ModifyKey);
+        await rest.ModifyGuildChannelAsync(post.Id, options => options.Flags = ChannelFlags.Pinned, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, ModifyKey);
+        await rest.GetChannelAsync(forum.Id, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}");
+    }
+
+    [Fact]
     [Parity(CreateFromMessageKey)]
     public async Task CreateGuildThreadAsync_FromAMessage_ConformsWithTheMessagesThatShowIt()
     {

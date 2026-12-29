@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
+using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Threads;
@@ -27,7 +28,6 @@ internal static class ThreadValidators
 {
     private const int NameMaxLength = 100;
     private const int MaxMembersLimit = 100;
-    private const int MaxAppliedTags = 5;
     private const int MinArchivedLimit = 2;
     private const int MaxArchivedLimit = 100;
     private const int DefaultArchivedLimit = 50;
@@ -90,22 +90,18 @@ internal static class ThreadValidators
     }
 
     /// <summary>
-    /// Validates <c>POST /channels/{channel_id}/threads</c> in a text or announcement channel (<c>CreateTextThreadWithoutMessageRequest</c>):
+    /// Validates <c>POST /channels/{channel_id}/threads</c>: in a text or announcement channel (<c>CreateTextThreadWithoutMessageRequest</c>),
     /// the fields of a thread started from a message, plus <c>type</c> (a channel type; the types the parent takes are judged by the state) and
-    /// <c>invitable</c>.
+    /// <c>invitable</c>; in a forum or media channel (<c>CreateForumThreadRequest</c>), a post: see <see cref="ValidatePost"/>.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>
-    /// A <see cref="CreateThreadInput"/> without its owner, which the handler gives; nothing for a forum or media channel, which the handler
-    /// says is not supported.
-    /// </returns>
+    /// <returns>A <see cref="CreateThreadInput"/> or a <see cref="CreatePostInput"/>, without its owner, which the handler gives.</returns>
     public static RestValidation ValidateCreate(FakeRestRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Scope.IsForumLike)
         {
-            // The body is not read: a post is sent as multipart/form-data when it has files.
-            return RestValidation.Valid();
+            return ValidatePost(request);
         }
 
         return Validate(request, messageId: null, static (root, input, errors) =>
@@ -164,7 +160,8 @@ internal static class ThreadValidators
                     errors
                 ),
                 Flags = FormValidation.ReadOptionalInteger(root, "flags", 0, int.MaxValue, errors),
-                AppliedTagIds = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, MaxAppliedTags, false, errors) is { } tags
+                AppliedTagIds = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, FakeDiscordState.MaxAppliedTags, false, errors)
+                    is { } tags
                     ? EquatableArray<ulong>.From(tags)
                     : null,
             };
@@ -188,36 +185,88 @@ internal static class ThreadValidators
         {
             var root = document.RootElement;
             var errors = new FormErrors();
-
-            var name = FormValidation.ReadOptionalString(root, "name", errors);
-            if (name is not null)
-            {
-                FormValidation.CheckLength(name, "name", 1, NameMaxLength, errors);
-            }
-            else if (!root.TryGetProperty("name", out _))
-            {
-                FormValidation.AddRequired(errors, "name");
-            }
-
-            var input = new CreateThreadInput(request.Scope.Id, name ?? string.Empty, OwnerId: 0, MessageId: messageId)
-            {
-                AutoArchiveDuration = FormValidation.ReadEnumeration(
-                    root,
-                    "auto_archive_duration",
-                    ChannelValidators.AutoArchiveDurations,
-                    errors
-                ),
-                RateLimitPerUser = FormValidation.ReadOptionalInteger(
-                    root,
-                    "rate_limit_per_user",
-                    0,
-                    ChannelValidators.MaxRateLimitPerUser,
-                    errors
-                ),
-            };
-            input = readMore(root, input, errors);
+            var input = readMore(root, ReadCreation(root, request.Scope.Id, messageId, errors), errors);
 
             return errors.IsEmpty ? RestValidation.Valid(input) : DiscordError.InvalidFormBody(errors);
         }
+    }
+
+    /// <summary>
+    /// Validates a post of a forum or media channel (<c>CreateForumThreadRequest</c>), sent as JSON or as <c>multipart/form-data</c> with its
+    /// files: <c>name</c>, <c>auto_archive_duration</c> and <c>rate_limit_per_user</c> as for any thread, <c>applied_tags</c> (5 IDs at most)
+    /// and <c>message</c>, required, read as a message sent to a channel is. A message with nothing to show is <c>50006</c> once the form is
+    /// valid.
+    /// </summary>
+    private static RestValidation ValidatePost(FakeRestRequest request)
+    {
+        if (!MessageFormReaders.TryReadBody(request.Body, out var document, out var files, out var error))
+        {
+            return error;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            var errors = new FormErrors();
+
+            var thread = ReadCreation(root, request.Scope.Id, messageId: null, errors);
+            var tags = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, FakeDiscordState.MaxAppliedTags, false, errors);
+            CreateMessageInput? message = null;
+            var isEmpty = false;
+            if (FormValidation.TryReadObject(root, "message", errors, out var element))
+            {
+                (message, isEmpty) = MessageValidators.ReadNewMessage(
+                    element,
+                    request.Scope.Id,
+                    files,
+                    errors.Scope("message"),
+                    ofPost: true
+                );
+            }
+            else if (!root.TryGetProperty("message", out var sent) || sent.ValueKind == JsonValueKind.Null)
+            {
+                FormValidation.AddRequired(errors, "message");
+            }
+
+            if (!errors.IsEmpty)
+            {
+                return DiscordError.InvalidFormBody(errors);
+            }
+
+            return isEmpty
+                ? DiscordError.EmptyMessage()
+                : RestValidation.Valid(new CreatePostInput(thread, message!, EquatableArray<ulong>.From(tags ?? [])));
+        }
+    }
+
+    // The fields every creation of a thread has.
+    private static CreateThreadInput ReadCreation(JsonElement root, ulong channelId, ulong? messageId, FormErrors errors)
+    {
+        var name = FormValidation.ReadOptionalString(root, "name", errors);
+        if (name is not null)
+        {
+            FormValidation.CheckLength(name, "name", 1, NameMaxLength, errors);
+        }
+        else if (!root.TryGetProperty("name", out _))
+        {
+            FormValidation.AddRequired(errors, "name");
+        }
+
+        return new CreateThreadInput(channelId, name ?? string.Empty, OwnerId: 0, MessageId: messageId)
+        {
+            AutoArchiveDuration = FormValidation.ReadEnumeration(
+                root,
+                "auto_archive_duration",
+                ChannelValidators.AutoArchiveDurations,
+                errors
+            ),
+            RateLimitPerUser = FormValidation.ReadOptionalInteger(
+                root,
+                "rate_limit_per_user",
+                0,
+                ChannelValidators.MaxRateLimitPerUser,
+                errors
+            ),
+        };
     }
 }
