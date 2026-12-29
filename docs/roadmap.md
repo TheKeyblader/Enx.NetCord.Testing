@@ -37,13 +37,13 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M4 — Couverture REST étendue
 
 - [ ] M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
-- [ ] M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
+- [~] (rest-implementer) M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
 - [ ] M4-REST-01D — ADR 0020 : tags et drapeaux de forum, post multipart, `applied_tags`, `PINNED`, seed `Tag` et `Post` — rest-implementer — M4-REST-01C
 - [ ] M4-REST-01E — (`docs/technical/gateway.md`, « Fils » : renvoi à « Fils (M4-REST-01) », T1 à T39, contenu d'un fil non vu déjà tu ; visibilité d'un fil supprimé à lire avant son retrait) ADR 0020 : traduction des quatre faits en `THREAD_*`, `GUILD_CREATE.threads`, forme de `THREAD_MEMBERS_UPDATE` ; rien dans `State/` (peut courir avec 01D) — gateway-implementer — M4-REST-01C
 - [ ] M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
 - [ ] M4-REST-01G — ADR 0020 : fils non vus (sauf le retrait du bot), `THREAD_LIST_SYNC` — gateway-implementer — M4-REST-01E, M4-REST-05E
-- [ ] MP-THREAD-01 — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
+- [~] (discord-prober) MP-THREAD-01 — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
 - [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 - [ ] M4-T-02 — Conformité de l'objet fil et de ses events — test-engineer — M4-REST-01E
 - [ ] PAR-REST-13 — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20
@@ -74,7 +74,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M5 — Hosting
 
-- [ ] M5-00 — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
+- [~] (general) M5-00 — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
 - [ ] M5-02A — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
 - [ ] M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [ ] M5-01 — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
