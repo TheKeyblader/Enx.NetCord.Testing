@@ -2802,6 +2802,46 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
 - **Réponse** : _(à remplir)_
 
+### UR-217 — Hosting : signature Ed25519 écrite en C# plutôt que libsodium (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ADR-10 (`0118c45`), ADR 0010
+- **Concerne** : `hosting:http-interactions`
+- **Hypothèse / décision** : pour signer les fausses interactions HTTP, le cœur portera environ 150 lignes de code managé (RFC 8032), vérifiées par les vecteurs de la RFC et par libsodium dans les tests. .NET 10 n'offre pas d'Ed25519. La clé est jetable et ne protège rien. Elle est dérivée de l'ID d'application : deux fakes de même ID signent de la même clé.
+- **Alternatives** : P/Invoke vers libsodium (environ 40 lignes), au prix d'un appel natif dans le cœur. Le bot testé garde de toute façon besoin de libsodium, que NetCord exige pour vérifier la signature.
+- **Réponse** : _(à remplir)_
+
+### UR-218 — Hosting : API publique et contenu des packages (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ADR-10 (`0118c45`), ADR 0010 ; revient sur un rejet de l'ADR 0008, § 2
+- **Concerne** : `Enx.NetCord.Testing`, `Enx.NetCord.Testing.Hosting`
+- **Hypothèse / décision** : (1) le cœur expose `Token`, `PublicKey` et trois `Create…Configuration`. (2) La voie HTTP (`request.PostAsync`, `Interactions.PingAsync`) est dans le cœur et prend le `HttpClient` du test ; pas d'aide `WebApplicationFactory`. (3) Le package Hosting ne dépend que du cœur et de `NetCord.Hosting` : ni ASP.NET, ni harnais Services. (4) Les webhook events HTTP restent hors de ce jalon.
+- **Alternatives** : `InternalsVisibleTo` vers le package Hosting ; voie HTTP dans le package Hosting, avec ASP.NET.
+- **Réponse** : _(à remplir)_
+
+### UR-219 — Hosting : démarrage, erreurs et attente (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ADR-10 (`0118c45`), ADR 0010
+- **Concerne** : `AddFakeDiscord`, `host.StartAsync()`, `DispatchAsync`, `PostAsync`
+- **Hypothèse / décision** : (1) `AddFakeDiscord` s'appelle en dernier ; un oubli ou un mauvais ordre lève une exception au lieu de laisser le bot joindre le vrai Discord. (2) `host.StartAsync()` rend la main quand le bot est prêt ; un intent privilégié non activé fait échouer le démarrage. (3) Avec le vrai host, l'exception d'un handler va dans ses journaux et n'est pas relancée par `DispatchAsync` (limite des options de NetCord). (4) En HTTP, l'attente s'arrête à la réponse ; la suite s'attend par `WaitForAsync`. Une signature valide suivie d'un statut d'erreur lève une exception.
+- **Alternatives** : (2) laisser le test appeler `WaitForReadyAsync` ; (4) un middleware de suivi, absent en production.
+- **Réponse** : _(à remplir)_
+
+### UR-220 — Forme des interactions HTTP envoyées par Discord (`test-manuel`)
+
+- **Statut** : Ouvert (hors de portée de la sonde : il faut un endpoint public)
+- **Origine** : M5-ADR-10 (`0118c45`) ; hypothèses H4 à H7 de `docs/technical/hosting.md`
+- **Concerne** : `interaction:1`, `callback:1`, `hosting:http-interactions`
+- **Hypothèse** : horodatage en secondes Unix décimales ; `User-Agent` `Discord-Interactions/1.0 (+https://discord.com)` ; `PING` avec `user` et `entitlements`, que NetCord lit alors que les docs ne montrent que `type`.
+- **Procédure** : avec une application de test, pointer « Interactions Endpoint URL » vers un endpoint public qui journalise.
+  1. Enregistrer l'URL ; relever les en-têtes et le corps du `PING`.
+  2. Lancer une commande et répondre 202 sans corps ; relever ce que voit l'utilisateur, puis répondre par REST.
+- **Résultat attendu** : 1 ⇒ comme l'hypothèse ; 2 ⇒ Discord accepte le 2xx vide et la réponse REST s'affiche.
+- **Si différent** : en-têtes et payload de `PostAsync` et `PingAsync` (M5-02).
+- **Réponse** : _(à remplir)_
+
 ### UR-216 — Permissions des invitations (`test-manuel`, complète UR-088)
 
 - **Statut** : Ouvert (scénario de sonde prévu : MP-UR088)
