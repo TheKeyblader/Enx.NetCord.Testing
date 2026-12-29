@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Threads;
 
 /// <summary>
 /// What a real <see cref="GatewayClient"/> is told of a thread depends on what the bot sees of it (ADR 0019, § 7; ADR 0020, § 4): the parent,
-/// and for a private thread being in it or <c>MANAGE_THREADS</c>. The silence itself is a hypothesis (UR-214). The facts of the threads are
-/// not translated yet (M4-REST-01E).
+/// and for a private thread being in it or <c>MANAGE_THREADS</c>. The silence itself is a hypothesis (UR-214). The <c>THREAD_*</c>
+/// dispatches do not judge the view of the parent yet (M4-REST-01G).
 /// </summary>
 public sealed class ThreadBotViewTests
 {
@@ -139,14 +139,20 @@ public sealed class ThreadBotViewTests
         using var client = await StartAsync(discord);
 
         Assert.Empty(await DispatchesOfAsync(discord, () => thread.Message("before", alice)));
-        thread.AddMember(discord.ApplicationId);
+        Assert.Equal(
+            ["THREAD_CREATE", "THREAD_MEMBERS_UPDATE"],
+            await DispatchesOfAsync(discord, () => thread.AddMember(discord.ApplicationId))
+        );
         Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("inside", alice)));
 
         await rest.LeaveGuildThreadAsync(thread.Id, cancellationToken: Ct);
         Assert.Empty(await DispatchesOfAsync(discord, () => thread.Message("after", alice)));
 
         // A seeded message of the bot brings it back in, and is told to it.
-        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("back", discord.ApplicationId)));
+        Assert.Equal(
+            ["THREAD_CREATE", "THREAD_MEMBERS_UPDATE", "MESSAGE_CREATE"],
+            await DispatchesOfAsync(discord, () => thread.Message("back", discord.ApplicationId))
+        );
         Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("still", alice)));
     }
 
@@ -154,7 +160,7 @@ public sealed class ThreadBotViewTests
     [Fact]
     [Parity("channel-visibility")]
     [Parity("CHANNEL_DELETE")]
-    public async Task ThreadFacts_AreNotTranslatedAndLeaveTheViewAlone()
+    public async Task ThreadFacts_AreTranslatedAndLeaveTheViewOfChannelsAlone()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageChannels | Permissions.ManageThreads);
@@ -166,9 +172,11 @@ public sealed class ThreadBotViewTests
         using var client = await StartAsync(discord);
         SeededThread thread = null!;
 
-        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread = general.Thread("topic", alice)));
-        Assert.Empty(await DispatchesOfAsync(discord, () => hidden.Thread("unseen", alice)));
-        Assert.Empty(await DispatchesOfAsync(discord, () => rest.DeleteChannelAsync(thread.Id, cancellationToken: Ct)));
+        Assert.Equal(["THREAD_CREATE", "MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread = general.Thread("topic", alice)));
+        // Known gap, to be inverted by M4-REST-01G: Discord would tell nothing of a thread whose parent the bot does not see. The system
+        // message of the parent is already withheld.
+        Assert.Equal(["THREAD_CREATE"], await DispatchesOfAsync(discord, () => hidden.Thread("unseen", alice)));
+        Assert.Equal(["THREAD_DELETE"], await DispatchesOfAsync(discord, () => rest.DeleteChannelAsync(thread.Id, cancellationToken: Ct)));
         general.Thread("other", alice);
 
         Assert.Equal(

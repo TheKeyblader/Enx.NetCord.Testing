@@ -18,8 +18,8 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     public Func<GatewaySessionShape, ReadOnlyMemory<byte>>? Shape { get; init; }
 
     /// <summary>
-    /// Gets whether the dispatch is about the bot's own user, which some events do not filter by intent (<c>GUILD_MEMBER_UPDATE</c>,
-    /// <c>gateway.mdx</c>, « Caveats »). Set by the translation, read only by <see cref="EventIntents"/>.
+    /// Gets whether the dispatch is about the bot's own user, which some events filter by other intents, or none (<c>GUILD_MEMBER_UPDATE</c>,
+    /// <c>THREAD_MEMBERS_UPDATE</c>; <c>gateway.mdx</c>, « Caveats »). Set by the translation, read only by <see cref="EventIntents"/>.
     /// </summary>
     public bool ConcernsCurrentUser { get; init; }
 
@@ -60,9 +60,10 @@ internal readonly record struct GatewaySessionShape(GatewayIntents Intents, int 
 {
     /// <summary>
     /// The intents that change a payload: <c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c> and so its <c>presences</c>,
-    /// <c>MESSAGE_CONTENT</c> the content of the messages (<see cref="State.MessageContentAccess"/>).
+    /// <c>MESSAGE_CONTENT</c> the content of the messages (<see cref="State.MessageContentAccess"/>), <c>GUILD_MEMBERS</c> the members
+    /// <c>THREAD_MEMBERS_UPDATE</c> names (<see cref="ThreadDispatches"/>).
     /// </summary>
-    public const GatewayIntents ShapingIntents = GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
+    public const GatewayIntents ShapingIntents = GatewayIntents.GuildPresences | GatewayIntents.MessageContent | GatewayIntents.GuildUsers;
 
     /// <summary>Creates the shape of a session, keeping only the intents that change a payload.</summary>
     /// <param name="intents">The intents of IDENTIFY.</param>

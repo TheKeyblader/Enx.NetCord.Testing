@@ -912,10 +912,8 @@ et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils �
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
 **Ordre des lots.** 01D suit 01C. 01E (`Gateway/**`) peut courir avec 01D ; 01F (`FakeDiscordState.Webhooks.cs`,
-`Rest/Routes/Webhooks/`, `Interactions/`) avec 01E ou 01G. 01E n'écrit pas dans `State/` : les faits et
-`GuildProjection.Threads` sont livrés. Tant qu'il n'est pas livré, les faits d'un fil sont mis en file et ne produisent
-aucun dispatch (`GatewayDispatches.Translate` rend une liste vide pour un fait qu'il ne connaît pas) ; les messages d'un
-fil, eux, sont dispatchés comme ceux d'un salon.
+`Rest/Routes/Webhooks/`, `Interactions/`) avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et
+`GuildProjection.Threads` remplit `GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
 
@@ -1156,7 +1154,7 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   déjà archivés. `SubscribeGateway` et `TakeProjection` **écrivent** donc dans l'état, et `ProjectInteractionGuild`
   n'est pas une lecture seule (elle peut publier des `ThreadUpdated`).
 - **`GuildProjection.Threads`** : les fils actifs de la guilde **que le bot voit**, par ID croissant, chacun avec
-  `BotMember`. Le `GUILD_CREATE` écrit ne la lit pas encore : `threads` reste vide jusqu'à 01E.
+  `BotMember`. `GUILD_CREATE.threads` l'écrit telle quelle : le filtre est ici, et nulle part dans `Gateway/`.
 - **`NextArchiveTime(parent, instant)`**, pour tout archivage (passe, `PATCH`, seed) : l'instant tronqué à la seconde, et
   au moins une seconde après le dernier archivage d'un fil de ce parent (`ChannelEntity.LastThreadArchiveTimestamp`) :
   strictement croissant par parent, comme `pinned_at` (`NextPinTime`, UR-018). Raison : NetCord pagine les listes
@@ -3739,7 +3737,8 @@ bot ne l'a pas au moment du fait :
 **Fils.** Le contenu d'un fil suit sa vue sans règle propre : `IsUnseenByBotUnderLock` renvoie, par `IsViewedUnderLock`,
 à `IsThreadViewedUnderLock` (parent vu et, pour un fil privé, bot membre ou `MANAGE_THREADS` dans le parent), et
 `ContentChannelOf` rend l'ID du fil (`ThreadBotViewTests`). `ThreadCreated`, `ThreadMembersUpdated` et `ThreadDeleted`
-ne sont pas tus : mis en file quelle que soit la vue, et pas encore traduits (01E). Reste à faire (01E, 01G) :
+ne sont pas tus, ni `ThreadUpdated` : ils sont mis en file quelle que soit la vue. La traduction tait elle-même un fil privé
+dont le bot n'est pas membre, seul signe que le fait en donne ([`gateway.md`](gateway.md), « Fils »). Reste à faire (01G) :
 `BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas, et 01G l'étend pour `THREAD_LIST_SYNC`
 ([`gateway.md`](gateway.md), « Fils non vus ») ; la vue d'un fil supprimé ne se juge plus à la publication de
 `ThreadDeleted`, le fil n'étant plus dans l'état : la lire avant son retrait.
@@ -3853,7 +3852,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
+| M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01G (01E livré) : [`gateway.md`](gateway.md) |
 
 ## Tests
 
