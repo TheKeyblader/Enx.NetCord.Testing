@@ -113,7 +113,7 @@ internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletio
     public Ref? Subject { get; init; }
 
     /// <inheritdoc />
-    public override string Describe() => Matcher.Describe();
+    public override string Describe() => Subject is null ? Matcher.Describe() : $"{Matcher.Describe()} about {Subject.Label}";
 
     /// <inheritdoc />
     public override IEnumerable<Ref> References()

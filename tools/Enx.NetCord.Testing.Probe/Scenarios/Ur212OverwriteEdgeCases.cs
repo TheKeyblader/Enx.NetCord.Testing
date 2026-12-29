@@ -405,7 +405,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("8.a", "you allow the role of the bot Manage Permissions on that channel")
             .Human(
-                $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes",
+                $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
                 // Adding the role to the permissions of a channel is an update of its own: only the wanted allow ends the gesture.
                 HumanCompletion
                     .Event(

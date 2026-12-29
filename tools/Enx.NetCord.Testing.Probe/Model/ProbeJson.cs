@@ -42,7 +42,7 @@ internal sealed record PermissionMask
         if ((bits & ~Known) != 0)
         {
             // The value is not shown: it may be an ID.
-            throw new ScenarioException("A permission mask holds a bit that is no known permission: an ID is written through a Ref.");
+            throw new ScenarioException("A permission mask holds a bit NetCord.Permissions does not define (an ID goes through a Ref).");
         }
 
         Bits = bits;

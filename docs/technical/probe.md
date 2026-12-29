@@ -542,7 +542,10 @@ déconnecter) arrive avec l'ID du bot et sans auteur. `AboutTheBot()`
 **Gestes faits sur un autre compte (UR-210 5.a).** Un ban arrive avec l'ID du banni, jamais celui
 de son auteur : sans précision, le dispatch serait écarté comme venant d'un tiers.
 `AboutAccount(compte)` (`EventCompletion.Subject`) ne fait compter que le dispatch de ce compte,
-et seulement s'il est dans `Users:*`.
+et seulement s'il est dans `Users:*` ; `plan` l'écrit « about {banned} »
+(`EventCompletion.Describe`). `GUILD_MEMBER_REMOVE` ne distingue pas un ban d'une expulsion ou d'un
+départ : la consigne dit « Ban, not Kick », et 5.a ne vaut que si `$OtherBot` figure dans
+*Server Settings > Bans* à 5.b (`Deviation` du scénario).
 
 **Activités (UR-150).** Les activités de `$Second` restent au JSONL (compte `Users:*`) ; aucune
 étape ne les relève, ni par `Observe` ni par `Observing` sur `activities` ou `presences`, pour
@@ -1793,7 +1796,8 @@ précondition). Rien n'est retiré de ce rôle par le bot :
 - **Ce qu'un bot ne peut pas écrire** (accorder ce qu'il n'a pas, ou `MANAGE_ROLES`) : un geste de
   l'utilisateur sur un salon ou une catégorie temporaire. Ajouter le rôle aux permissions d'un salon
   est déjà un `CHANNEL_UPDATE` : le geste attend l'overwrite qui porte le `allow` voulu, et une garde
-  `GET` le relit (UR-209 A.2 et B.2, UR-212 8.a1).
+  `GET` le relit (UR-209 A.2 et B.2, UR-212 8.a1). La valeur attendue est exacte : la consigne demande
+  de laisser toutes les autres permissions sur la barre neutre.
 - **Gestes qu'un dispatch ne prouve pas** : n'importe quel `GUILD_ROLE_UPDATE` du rôle termine
   UR-212 7.on ; 7.back renomme un rôle de la run, et son 200 seul prouve le retour de
   `MANAGE_ROLES` (7.b et 7.c en dépendent, il retire l'entrée « à défaire »). UR-210 5.b finit sur

@@ -113,6 +113,9 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario.Deviation(
             "4 and 6: you fill the channel of one place with your own account, and $Second is the member moved into it (the tool never moves $Operator)"
         );
+        scenario.Deviation(
+            "5.a: the dispatch does not tell a ban from a kick: 5.a holds only if $OtherBot is listed in Server Settings > Bans at 5.b"
+        );
     }
 
     // Steps 1 to 3.
@@ -394,7 +397,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario
             .Step("5.a", "you ban $OtherBot")
             .Human(
-                $"in $G1, right-click the member $OtherBot > Ban, and confirm",
+                $"in $G1, right-click the member $OtherBot > Ban, and confirm (Ban, not Kick)",
                 HumanCompletion.Event(Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(banned))).AboutAccount(banned).On(bot)
             )
             .Capture("guild_id", out var removed)
