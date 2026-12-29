@@ -468,7 +468,12 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   fenêtre dont un `Never` ou un ordre peut le voir porte sa **propre fenêtre** (un pin avant un « jamais de
   `CHANNEL_PINS_UPDATE` », un envoi avant un « jamais de `MESSAGE_CREATE` »). Un `Never` vise aussi le
   dispatch précis (`MESSAGE_CREATE` où `type = 6`), pas tout l'event. La fenêtre d'une étape ne peut pas citer
-  l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`).
+  l'ID que cette étape capture : filtrer sur un autre champ (`content`, `author.id`). Cela vaut aussi
+  pour une préparation (`0.x`, `1.0x`).
+- **Une lecture qui suit une écriture sans corps (204) ou un refus ne prouve rien sans elle** : écriture ratée,
+  la lecture est quand même `match`. La retenir par `Needs` sur une relecture dont la valeur n'est capturée que si elle
+  montre l'état voulu (`CaptureIfMatched`), ou par une `Precondition` placée en fin de scénario (elle bloque **toute**
+  la suite). De même un attendu de refus ne vaut que si la permission retirée est relue.
 - **Geste dont le point juge la valeur attendue** (`data.id` de la commande choisie) : ne pas finir le
   geste sur cette valeur (`HumanCompletion.Command`), sinon une mauvaise valeur devient une expiration.
   Finir sur le fait le plus large (`HumanCompletion.Event(Dispatch.Named("INTERACTION_CREATE")…).In(salon)`)
