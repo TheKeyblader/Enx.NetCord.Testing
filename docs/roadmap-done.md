@@ -321,6 +321,8 @@ Implémentation :
 - [x] MP-THREAD-02 — Fait (merge MP-THREAD-02, commits `dfde7d64`, `8d0cc4af`, `1d519ed9`, `db7eab03` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; lancement en MP-RUN-21) — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 - [x] M4-REST-06A — Fait (merge M4-REST-06A, commits `0aa8e8a1`, `120dafd6`, `b0b81589`, `b8976cf8`, `2932f1c1`, `b8759a87` ; APPROVE, MINOR traités ; UR-104, UR-232, UR-233) — ADR 0021 : votes, fin, message de résultat, passe des échéances, faits, routes `Polls/`, `520003` (salon, webhook entrant), seed ; clôt PAR-REST-12 — rest-implementer — M4-ADR-21, M4-REST-01F, M4-REST-01G
 - [x] M4-REST-06B — Fait (merge M4-REST-06B, commits `79a13e71`, `cca84c3f`, `4426d80e` ; APPROVE, MINOR traités ; UR-233) — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
+- [x] M1-STATE-CLOCK-01 — Fait (merge M5-ERGO-01A, commit `fcf3b158` ; APPROVE) — Message explicite quand le `TimeProvider` lit une date d'avant 2015 (`new FakeTimeProvider()` démarre en 2000) : nommer `TimeProvider`, la date lue et la borne ; aujourd'hui « outside the 42-bit snowflake timestamp range » — rest-implementer — M4-REST-06A
+- [x] M4-REST-06D — Fait (merge M5-ERGO-01A, commit `d636fd1b` ; APPROVE) — `PermissionNote` et `assertions.md` : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (salon non vu) — rest-implementer — M4-REST-06B, M5-ERGO-01B
 
 ## M5 — Hosting
 
@@ -341,6 +343,8 @@ Implémentation :
 - [x] M5-ERGO-01 — Fait, conception (merge M5-ERGO-01, commits `d8c64111`, `3599e8dd` ; CHANGES_REQUESTED, deux MAJOR, puis APPROVE ; amendement 12E ; code en M5-ERGO-01P à 01D ; UR-235) — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03
 - [x] PAR-INT-HTTP-03 — Fait (merge PAR-INT-HTTP-03, commits `3258aaf3`, `dbab4bd7` ; APPROVE, MINOR traités ; UR-234) — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
 - [x] M5-ERGO-01P — Fait (merge M5-ERGO-01P, commits `87fbd0c0`, `5e353349` ; APPROVE) — Amendement 12E, préparation : projection vers `RestMessage` et relais d'attente de `FakeDiscordInteractions` vers deux types internes de `Recording/`, sans changement de comportement — interactions-implementer — M5-ERGO-01
+- [x] M5-ERGO-01A — Fait (merge M5-ERGO-01A, commits `4758cb07`, `21921a0f` ; APPROVE, MINOR traité ; UR-235) — Amendement 12E : lecture d'état et signal, `discord.Messages`, `ChannelMessages`, `WaitForAsync`, parité `harness:channel-messages` ; joindre : `assertions.md`, la lecture peut aussi publier la fin d'un sondage échu (`MESSAGE_UPDATE`, puis type 46) ; tableau « Lots » (01P livré, `RestMessageProjection` et `SignalWait`, « Seule la préparation (01P) est livrée », paragraphe « 01P peut être fondue » à supprimer) ; `rest-pipeline.md`, trois mentions de `FakeDiscordInteractions.ToRestMessage` ; passer à `SignalWait` le jeton de fermeture et celui du test **séparément** (`assertions.md` dit un jeton lié : à corriger), et tester sa branche sans second signal — rest-implementer — M5-ERGO-01P, M4-REST-06A
+- [x] M5-ERGO-01B — Fait (merge M5-ERGO-01A, commits `4758cb07`, `21921a0f` ; APPROVE, MINOR traité ; UR-235) — Amendement 12E : `ChannelMessagesAssertions`, message d'échec ; même branche que 01A — rest-implementer — M5-ERGO-01A
 
 ## M6 — Qualité, docs, release
 
