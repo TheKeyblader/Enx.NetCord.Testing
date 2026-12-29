@@ -65,8 +65,7 @@ Charge la skill `netcord-seams`.
   `docs/technical/` (et la parité, `user-review.md` par l'orchestrateur), jamais dans l'ADR. C'est
   l'implementer du domaine qui l'y reporte, dans sa tâche de code : tu ne tiens pas
   `docs/technical/` à jour après du code ou une sonde. Tu n'y écris que pour les consignes
-  « à implémenter » d'une ADR nouvelle (ou d'un amendement) et pour créer `hosting.md` avec
-  l'ADR de M5-ADR-10.
+  « à implémenter » d'une ADR nouvelle (ou d'un amendement).
 
 ## Règles
 

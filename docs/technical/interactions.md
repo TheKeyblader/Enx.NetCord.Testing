@@ -503,7 +503,7 @@ messages d'`InteractionResult` : un même message a le même JSON partout.
 | Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, guild, responder, client)` (`guild` : celle du cache, voir « `Interaction.Guild` »), handler attendu, `TakeResult` |
 | Directe, transport `Http` | livrée | même chemin, `guild` `null`, répondeur inline |
 | Gateway | livrée | `DispatchAsync` : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` ([`gateway.md`](gateway.md)), reçu par les clients connectés du test ; barrière : `FlushAsync` (voir « Voie Gateway ») |
-| HTTP signée | à implémenter (M5-02) | POST des mêmes octets, signés ; un corps de réponse vide se lit comme l'absence de réponse inline, quel que soit le statut |
+| HTTP signée | à implémenter (M5-02) | `PostAsync` : POST des mêmes octets, signés ([ADR 0010](../adr/0010-hosting-integration.md), § 3). Un 2xx avec corps est l'entrée inline, un 2xx sans corps l'absence de réponse inline ; hors 2xx, le corps n'est jamais lu, et une signature valide lève. Tant que la livraison est en cours, les routes à jeton de l'interaction sans réponse sont retenues. Consignes : [`hosting.md`](hosting.md), « Voie HTTP » |
 
 `InteractionDelivery` (`Direct`, `Gateway`, `Http`) est porté par le fait `InteractionCreated` :
 la Gateway ne traduit que ceux de sa voie. `Http` n'a pas encore d'appelant public (M5-02).
@@ -1089,8 +1089,11 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **M5-02** : voie HTTP signée ; elle atteint l'état par `Materialize`, l'entrée inline et la
-  photographie ; le rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+- **M5-02** : voie HTTP signée, dans le cœur ([ADR 0010](../adr/0010-hosting-integration.md), § 3) ; elle atteint
+  l'état par `Materialize`, l'entrée inline et la photographie, et retient les routes à jeton d'une interaction en
+  livraison (« Routes à jeton » : une requête que l'ordre 3, `NotAcknowledged`, refuserait attend l'issue de la
+  livraison avant d'être jugée). Le package Hosting n'y prend aucune part. Consignes : [`hosting.md`](hosting.md),
+  « Voie HTTP » et « Livraison en cours ».
 
 ## Installation par l'utilisateur
 

@@ -40,11 +40,9 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    matrices de parité. Le rapport de la tâche cite le fichier ; le `reviewer` vérifie qu'il est à
    jour. Un implementer dont le domaine a un fichier **créé** (colonne « État » ci-dessous) le
    met à jour, y compris pour une famille ou un sujet que le fichier ne couvre pas encore.
-   **Transition**, pour le seul fichier **à créer**, `hosting.md` (rien de livré, API à décider
-   par M5-ADR-10) : l'implementer ne le crée pas ; l'`architect` en écrit les consignes « à
-   implémenter » avec l'ADR de M5-ADR-10, puis l'implementer le tient. D'ici là, son rapport porte
-   « fichier technique pas encore créé (`hosting.md`) » et met ce qu'il faudrait y reporter dans
-   « Tâches à créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
+   `hosting.md`, dernier fichier créé (par l'`architect`, avec l'[ADR 0010](../adr/0010-hosting-integration.md)),
+   ne porte encore que des consignes « à implémenter » : l'implementer de chaque lot y récrit sa
+   section telle que le code est livré.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -63,7 +61,7 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 ## Fichiers et responsables
 
 Les fichiers ont été créés par les migrations DOC-02 à DOC-04 (terminées ; roadmap, section
-« DOC »), sauf `hosting.md`, et sont tenus par les agents ci-dessous. Un fichier partagé
+« DOC »), sauf `hosting.md` (créé avec l'ADR 0010), et sont tenus par les agents ci-dessous. Un fichier partagé
 (`state.md`) suit la règle de coordination n° 2 d'`AGENTS.md`, comme `State/` : deux tâches
 parallèles qui le touchent sont sérialisées.
 Un fichier créé ne couvre pas forcément tout son domaine : la colonne « Contenu » dit ce qu'il
@@ -79,7 +77,7 @@ couvre et ce qui est marqué « à implémenter ».
 | [`assertions.md`](assertions.md) | créé | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec ; assertions sur `InteractionResult` et sur les frames Gateway ; celles sur `ServiceExecutionResult` sont dans `services.md` | `rest-implementer` |
 | [`services.md`](services.md) | créé | harnais `Enx.NetCord.Testing.Services` : seams de NetCord, cycle de vie, enregistrement des commandes, routage, composants et modals, client connecté, commandes texte, interaction par dispatch, assertions sur `ServiceExecutionResult`, limites | `interactions-implementer` |
 | [`probe.md`](probe.md) | créé | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
-| `hosting.md` | **à créer** (rien de livré ; décision d'API en attente : M5-ADR-10) | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |
+| [`hosting.md`](hosting.md) | créé (rien de livré : consignes de l'[ADR 0010](../adr/0010-hosting-integration.md)) | lots, seams de NetCord.Hosting vérifiés, hypothèses, API de branchement du cœur, signature Ed25519, package `Enx.NetCord.Testing.Hosting` (`AddFakeDiscord`, recopie dans les options, cycle de vie), voie HTTP des interactions et retenue des routes à jeton, samples, à implémenter (M5-00, M5-02A, M5-01A, M5-01, M5-02, M5-03) | `interactions-implementer` (M5-01A, du `gateway-implementer`, se décrit dans `gateway.md`) |
 
 `DiscordError` est partagé entre deux fichiers : sa structure (fabriques, `FromStateFailure`,
 `FormErrors`) est dans [`rest-pipeline.md`](rest-pipeline.md#discorderror), ses messages exacts dans
@@ -87,15 +85,15 @@ couvre et ce qui est marqué « à implémenter ».
 
 L'`architect` n'est **jamais** appelé pour tenir ce dossier à jour après du code ou une sonde :
 c'est l'implementer du domaine, dans sa tâche de code. Il n'y écrit que pour les consignes
-« à implémenter » qu'une **ADR nouvelle** (ou un amendement) rend nécessaires, et pour créer
-`hosting.md` avec l'ADR de M5-ADR-10.
+« à implémenter » qu'une **ADR nouvelle** (ou un amendement) rend nécessaires ; c'est ainsi qu'il
+a créé `hosting.md`, avec l'ADR 0010.
 
 ## Qui écrit quoi, en résumé
 
 | Document | Nature | Change quand | Écrit par |
 | --- | --- | --- | --- |
 | ADR (`docs/adr/`) | décision, figée une fois acceptée | jamais, sauf « Statut » et « Remplacée par » ; nouvelle décision = nouvelle ADR ou amendement | `architect` |
-| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine, dont l'alignement sur une observation du vrai Discord | implementer du domaine (l'`architect` seulement avec une ADR nouvelle, dont la création de `hosting.md` avec M5-ADR-10) |
+| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine, dont l'alignement sur une observation du vrai Discord | implementer du domaine (l'`architect` seulement avec une ADR nouvelle) |
 | Skills (`.opencode/skills/`) | recette pour ajouter quelque chose | quand une convention nouvelle apparaît | implementer de la famille |
 | `docs/architecture.md` | vue d'ensemble, renvois | quand une couche apparaît ou change de rôle | `architect` |
 | `docs/parity/` | statuts de parité | à chaque comportement ajouté ou modifié | implementers, `parity-auditor` |

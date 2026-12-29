@@ -1348,9 +1348,10 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **M4-REST-01E, 01G** : fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01E traduit les quatre
   faits de fils et remplit `GUILD_CREATE.threads` ; 01G tait les fils non vus et produit
   `THREAD_LIST_SYNC`.
-- **M5-01** : `UseFakeDiscord` applique les règles du
-  tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
-  host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
+- **M5-01A, M5-01** ([ADR 0010](../adr/0010-hosting-integration.md)) : M5-01A ouvre les fabriques (`Token`,
+  `Create…Configuration`) ; `AddFakeDiscord` (M5-01) en recopie le résultat dans les options NetCord, seams de temps
+  compris, et rattache le client du host à `WaitForReadyAsync` et aux commandes de test par l'instance de jeton.
+  Consignes : [`hosting.md`](hosting.md).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
