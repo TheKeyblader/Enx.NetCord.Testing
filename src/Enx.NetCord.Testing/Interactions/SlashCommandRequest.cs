@@ -175,7 +175,15 @@ public sealed class SlashCommandRequest : InteractionRequest
 
     /// <summary>Adds an attachment option and resolves an attachment holding the content.</summary>
     /// <remarks>
+    /// <para>
     /// Each execution allocates a new attachment ID. The attachment's URLs are deterministic and fictitious: the fake serves no file.
+    /// </para>
+    /// <para>
+    /// When the registered command restricts the <c>file_types</c> of the option, only the extension of <paramref name="fileName"/> is checked,
+    /// whatever its case, as Discord does: neither <paramref name="contentType"/> nor <paramref name="content"/> is. The extensions of the groups
+    /// <c>image</c>, <c>video</c> and <c>audio</c> are those of the Discord documentation this version follows: Discord may change them, and the
+    /// fake may lag behind.
+    /// </para>
     /// </remarks>
     /// <param name="name">The option name.</param>
     /// <param name="fileName">The file name.</param>

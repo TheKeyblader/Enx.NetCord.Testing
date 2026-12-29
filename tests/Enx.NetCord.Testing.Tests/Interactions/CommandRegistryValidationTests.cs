@@ -943,6 +943,123 @@ public sealed class CommandRegistryValidationTests
         Assert.Contains("not one of its channel_types [0]", exception.Message, StringComparison.Ordinal);
     }
 
+    // PAR-INT-11: the rule of a file upload in a modal (FileTypeFilter; ModalSubmitTests covers every group).
+    [Theory]
+    [Parity("option:11")]
+    [InlineData("image .pdf", "REPORT.PDF")]
+    [InlineData("image .pdf", "photo.png")]
+    [InlineData("", "anything.exe")]
+    [InlineData(null, "anything.exe")]
+    public async Task ExecuteAsync_AttachmentOfAnAcceptedFileType_ReachesTheHandler(string? fileTypes, string fileName)
+    {
+        await using var f = Seed();
+        await RegisterUploadCommandAsync(f, fileTypes);
+
+        var received = (SlashCommandInteraction)
+            await ReceiveAsync(
+                f.Discord.Interactions.SlashCommand("upload", f.Alice, f.General).WithAttachment("file", fileName, new byte[] { 1 })
+            );
+
+        Assert.Equal(fileName, Assert.Single(received.Data.ResolvedData!.Attachments!).Value.FileName);
+    }
+
+    [Theory]
+    [Parity("option:11")]
+    [InlineData(
+        ".pdf",
+        "'.pdf'",
+        ".pdf, whatever the case. Give WithAttachment such a file name, or add the extension to the file_types of the option."
+    )]
+    [InlineData(
+        "video .pdf",
+        "'video', '.pdf'",
+        ".mp4, .mov, .qt, .webm, .pdf, whatever the case. Give WithAttachment such a file name, or add the extension to the file_types of the "
+            + "option. The extensions of 'video' come from the Discord documentation the fake follows and may lag behind Discord."
+    )]
+    public async Task ExecuteAsync_AttachmentOfAnotherFileType_ThrowsNamingTheExtensions(string fileTypes, string declared, string end)
+    {
+        await using var f = Seed();
+        await RegisterUploadCommandAsync(f, fileTypes);
+
+        // The media type does not make up for the name.
+        var exception = await RefusedAsync(
+            f.Discord.Interactions.SlashCommand("upload", f.Alice, f.General)
+                .WithAttachment("file", "notes.txt", new byte[] { 1 }, "application/pdf")
+        );
+
+        Assert.Equal(
+            $"The option 'file' of the slash command '/upload' does not take the file 'notes.txt': its file_types ({declared}) accept only "
+                + $"names ending with {end}",
+            exception.Message
+        );
+    }
+
+    [Fact]
+    [Parity("option:1")]
+    [Parity("option:11")]
+    public async Task ExecuteAsync_SubcommandAttachments_AreCheckedAgainstTheirOwnFileTypes()
+    {
+        await using var f = Seed();
+        await f.Rest.CreateGuildApplicationCommandAsync(
+            f.Discord.ApplicationId,
+            f.Guild.Id,
+            new SlashCommandProperties("files", "Files")
+            {
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.SubCommand, "send", "Send")
+                    {
+                        Options =
+                        [
+                            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "report", "Report")
+                            {
+                                Required = true,
+                                FileTypes = [".pdf"],
+                            },
+                            new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "cover", "Cover")
+                            {
+                                FileTypes = [".png"],
+                            },
+                        ],
+                    },
+                ],
+            },
+            cancellationToken: Ct
+        );
+        SlashCommandRequest Send(string report) =>
+            f.Discord.Interactions.SlashCommand("files send", f.Alice, f.General).WithAttachment("report", report, new byte[] { 1 });
+
+        var withoutCover = (SlashCommandInteraction)await ReceiveAsync(Send("a.pdf"));
+        var withCover = (SlashCommandInteraction)await ReceiveAsync(Send("a.pdf").WithAttachment("cover", "b.png", new byte[] { 1 }));
+        var wrongReport = await RefusedAsync(Send("a.png"));
+        var wrongCover = await RefusedAsync(Send("a.pdf").WithAttachment("cover", "b.pdf", new byte[] { 1 }));
+
+        Assert.Equal("a.pdf", Assert.Single(withoutCover.Data.ResolvedData!.Attachments!).Value.FileName);
+        Assert.Equal(["a.pdf", "b.png"], withCover.Data.ResolvedData!.Attachments!.Values.Select(a => a.FileName).Order());
+        Assert.StartsWith("The option 'report' of the ", wrongReport.Message, StringComparison.Ordinal);
+        Assert.Contains("does not take the file 'a.png': its file_types ('.pdf') accept", wrongReport.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The option 'cover' of the ", wrongCover.Message, StringComparison.Ordinal);
+        Assert.Contains("does not take the file 'b.pdf': its file_types ('.png') accept", wrongCover.Message, StringComparison.Ordinal);
+    }
+
+    // The file types are separated by spaces; null leaves them out.
+    private static async Task RegisterUploadCommandAsync(Fixture f, string? fileTypes) =>
+        await f.Rest.CreateGuildApplicationCommandAsync(
+            f.Discord.ApplicationId,
+            f.Guild.Id,
+            new SlashCommandProperties("upload", "Upload")
+            {
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Attachment, "file", "File")
+                    {
+                        FileTypes = fileTypes?.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+                    },
+                ],
+            },
+            cancellationToken: Ct
+        );
+
     // ----- autocompletion ---------------------------------------------------------------------------------------------------
 
     [Fact]

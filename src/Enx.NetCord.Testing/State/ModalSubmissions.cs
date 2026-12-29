@@ -32,7 +32,7 @@ internal static class ModalSubmissions
     /// <summary>
     /// Fills the modal a bot showed (its <c>components</c> as sent with the callback 9). Every field of the request must be a field of the modal
     /// of the same kind; a field the request leaves out keeps what the modal shows (pre-filled text, default options or values, unchecked) and
-    /// must then not be required. Text lengths, numbers of values and options are checked as the client enforces them; ids are generated as
+    /// must then not be required. Text lengths, numbers of values, options and file types are checked as the client enforces them; ids are generated as
     /// Discord does for a message (<see cref="MessageComponents.Normalize"/>). Labels, legacy action rows and text displays are answered:
     /// the callback 9 refuses a modal with any other component at its top level.
     /// </summary>
@@ -231,6 +231,7 @@ internal static class ModalSubmissions
             case MessageComponents.FileUpload:
                 var uploads = field?.Files ?? [];
                 CheckCount(component, customId, uploads.Length, required, MessageComponents.ReadInt(component, "max_values", 1));
+                CheckFileTypes(component, customId, uploads);
                 files.AddRange(uploads.Select(upload => new ModalFile(customId, upload)));
                 return submitted;
 
@@ -288,6 +289,21 @@ internal static class ModalSubmissions
                     ? $"The field '{customId}' of the modal is required: fill it."
                     : $"The field '{customId}' of the modal takes {min} to {max} values; the request has {count}."
             );
+        }
+    }
+
+    // No file_types takes every file, as an empty list does.
+    private static void CheckFileTypes(JsonElement component, string customId, ImmutableArray<InteractionUpload> uploads)
+    {
+        if (!component.TryGetProperty("file_types", out var types) || types.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        List<string> declared = [.. types.EnumerateArray().Select(type => type.GetString()!)];
+        foreach (var upload in uploads)
+        {
+            FileTypeFilter.Check(declared, upload.FileName, $"The file upload '{customId}'", "component", "WithFile");
         }
     }
 
