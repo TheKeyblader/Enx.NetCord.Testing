@@ -318,6 +318,7 @@ Implémentation :
 - [x] M4-REST-01G-A — Fait (merge M5-01C, commits `f28570e4`, `e1d69347` ; APPROVE) — `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`) : `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` : « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; `assertions.md` — rest-implementer — M4-REST-01G
 - [x] DOC-THREAD-01 — Fait (merge DOC-THREAD-01, commits `5bd2b60f`, `7894c59e`, `0c4f6c85`, `b0b25e01` ; APPROVE, MINOR traités ; copies exécutées dans `ThreadRecipesGuideTests`) — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 - [x] DOC-HOST-02 — Fait (merge PAR-INT-HTTP-03, commit `3258aaf3` ; APPROVE) — `hosting.md` : renommer « Lot préparatoire (M5-00) » ; à joindre au prochain lot qui touche ce fichier — interactions-implementer — M5-DOC-01
+- [x] MP-THREAD-02 — Fait (merge MP-THREAD-02, commits `dfde7d64`, `8d0cc4af`, `1d519ed9`, `db7eab03` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; lancement en MP-RUN-21) — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 
 ## M5 — Hosting
 

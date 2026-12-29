@@ -2704,7 +2704,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-231 — Fils : interactions et éditions dans un fil archivé, `applied_tags` d'un post (`test-manuel`, complète UR-208)
 
-- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Statut** : Ouvert (sonde prête : `run UR-231`, MP-RUN-21)
 - **Origine** : M4-REST-01F (`da5cd53e`, `1d6e4757`) ; ADR 0020
 - **Concerne** : `50083` ; `callback:4`, `callback:7`, `rule:followups`, `field:channel` ; messages de webhook
 - **Hypothèse / décision** : une route à jeton ne juge pas le verrou d'un fil ; un envoi désarchive le fil, une édition dans un fil archivé est refusée, une suppression passe ; aucune interaction ne peut naître dans un fil archivé.
@@ -2742,7 +2742,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-228 — Fils : retour de l'accès et `THREAD_LIST_SYNC` (`test-manuel`, complète UR-205 et UR-214)
 
-- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Statut** : Ouvert (sonde prête : `run UR-228`, MP-RUN-21)
 - **Origine** : M4-REST-01G (`b2acf56f`) ; ADR 0020
 - **Concerne** : `THREAD_LIST_SYNC`, `channel-visibility`, `THREAD_MEMBERS_UPDATE`
 - **Hypothèse / décision** : l'event part à chaque gain d'accès, même sans fil actif ; gagner `MANAGE_THREADS` dans un salon déjà vu compte comme un gain d'accès ; le bot ajouté à un fil dont il ne voit pas le parent n'en est pas prévenu.
@@ -2767,7 +2767,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-226 — Composant fichier dont la pièce n'existe pas (`test-manuel`)
 
-- **Statut** : Ouvert (automatisable par la sonde, sans geste)
+- **Statut** : Ouvert (sonde prête : `run UR-226`, MP-RUN-21)
 - **Origine** : PAR-INT-HTTP (relecture), suite d'UR-107 ; M2-06
 - **Concerne** : `component:13`
 - **Hypothèse** : un composant fichier (type 13) dont `attachment://nom` ne désigne aucune pièce du message est accepté ; `name` et `size` sont rendus `null`.
@@ -2778,7 +2778,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-225 — Forums : cas limites (`test-manuel`, complète UR-207)
 
-- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Statut** : Ouvert (sonde prête : `run UR-225`, MP-RUN-21)
 - **Origine** : M4-REST-01D (`bc420ef8`) ; ADR 0020
 - **Concerne** : `PATCH /channels/{channel_id}` (forum, post), `POST /guilds/{guild_id}/channels` ; `10014`, `50013`, `50035`
 - **Hypothèse / décision** : désépingler un post compte comme une activité ; retirer un tag `moderated` demande `MANAGE_THREADS` (documenté ; seul le code `50013` est supposé) ; `flags` n'est pas lu à la création d'un salon.
@@ -2795,7 +2795,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-223 — Fils : archivage, cas limites (`test-manuel`, complète UR-206)
 
-- **Statut** : Ouvert (scénario de sonde : à joindre à UR-206 dans un lot suivant)
+- **Statut** : Ouvert (sonde prête : `run UR-223`, MP-RUN-21)
 - **Origine** : M4-REST-01C (`29dc4190`, `031ad6e8`) ; ADR 0020 § 5
 - **Concerne** : `PATCH` d'un fil, pins, saisie, `…/thread-members`, listes de fils archivés ; `50083`, `160005`, `50035`
 - **Hypothèse / décision** : retirer un pin est refusé comme épingler ; le verrou refuse l'ajout d'un membre, pas l'arrivée, le départ ni le retrait ; l'auteur du message de renommage n'entre pas dans le fil.
