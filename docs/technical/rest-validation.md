@@ -212,8 +212,9 @@ connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLe
 **a après** l'édition (contenu, nombre d'embeds) est lu dans l'état, jamais dans la requête seule.
 
 Les routes concernées : `PATCH …/messages/{message_id}` (`EditMessage`, `StateFailureKind.InvalidMessageComponents`,
-`DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`) et
-`PATCH …/messages/@original` ou `{message_id}` d'un jeton (`InteractionWebhookRefusal.InvalidComponents`). Les erreurs sont
+`DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`),
+`PATCH …/messages/@original` ou `{message_id}` d'un jeton et le premier followup qui complète un callback 5
+(`InteractionWebhookRefusal.InvalidComponents`). Les erreurs sont
 **les mêmes** que celles de la phase 1 pour le mode que le message a en fait, par une seule fonction
 (`ComponentValidation.AddTopLevelRefusal`, `DiscordError.InvalidMessageComponents`) : `components` `BASE_TYPE_MAX_LENGTH`
 « Must be 5 or fewer in length. » (ou 40), `components.N.type` `UNION_TYPE_CHOICES` « Value of field "type" must be one of
@@ -300,7 +301,7 @@ IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ 
 | Route | Où | Champs jugés |
 | --- | --- | --- |
 | `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet, `shared_client_theme` objet (route de salon seulement) |
-| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` ajouté à une réponse différée |
+| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton, premier followup qui complète un callback 5 | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` ajouté à une réponse différée |
 | `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (une édition n'en ajoute aucun) quand le corps pose le drapeau |
 | `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 1 | `poll` objet, quand le corps pose le drapeau |
 

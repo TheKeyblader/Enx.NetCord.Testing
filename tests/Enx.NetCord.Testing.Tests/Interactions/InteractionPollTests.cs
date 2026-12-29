@@ -237,6 +237,38 @@ public sealed class InteractionPollTests
         Assert.True(pending.Flags.HasFlag(MessageFlags.Loading));
     }
 
+    // The followup edits the pending message, so its content is judged against the flag that only the state knows.
+    [Fact]
+    [Parity("callback:5")]
+    [Parity("component:validation")]
+    [Parity(FollowupRoute)]
+    public async Task CompleteADeferredResponse_MadeComponentsV2ThroughTheChannel_RefusesTheContentOfAFollowup()
+    {
+        await using var f = PollTestContext.Create();
+        var (interaction, deferred) = await RespondAsync(f, InteractionCallback.DeferredMessage());
+        var before = await f.Rest.ModifyMessageAsync(
+            f.General.Id,
+            deferred.Response!.Id,
+            m =>
+            {
+                m.Flags = MessageFlags.IsComponentsV2;
+                m.Components = [new TextDisplayProperties("v2")];
+            },
+            cancellationToken: Ct
+        );
+
+        var error = await SendRawFailingAsync(f.Rest, HttpMethod.Post, $"/webhooks/{f.BotId}/{interaction.Token}", """{"content":"x"}""");
+
+        AssertError(error, HttpStatusCode.BadRequest, 50035);
+        Assert.Equal("MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", Assert.Single(FieldErrors(error, "content")).Code);
+        var pending = Assert.Single(await f.MessagesAsync());
+        Assert.Empty(pending.Content);
+        Assert.Single(pending.Components);
+        Assert.Equal(before.EditedAt, pending.EditedAt);
+        Assert.True(pending.Flags.HasFlag(MessageFlags.Loading));
+        Assert.Empty(f.Discord.Interactions.GetResult(interaction.Id).Followups);
+    }
+
     // Hypothesis P4 (UR-233): "Polls can only be added when editing a deferred interaction response"; the refusal of the others is not described.
     [Theory]
     [Parity(EditOriginalRoute)]
