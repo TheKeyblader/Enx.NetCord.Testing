@@ -1839,18 +1839,24 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (ces champs sont fixés à la création), `Uses` (toujours 0 : rien n'accepte encore une invitation), `TargetType`,
   `TargetUserId`, `TargetApplicationId`. `ExpiresAt` = `CreatedAt + MaxAge` s, `null` quand `MaxAge` est 0 ;
   `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`. `InviteDetails` joint ce que les routes rendent (guilde, salon,
-  inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou.
+  inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou ; `MetadataHidden` dit que le lecteur
+  n'a pas droit aux métadonnées.
 - **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
   (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait**. Les docs n'annoncent
   qu'une invitation supprimée, et le fake, passif (ADR 0009), n'a pas de minuteur : un `INVITE_DELETE` publié ici
   partirait à la prochaine opération d'invitation, à un instant sans rapport avec l'échéance (hypothèse, UR-088).
 - **`ListChannelInvites` / `ListGuildInvites`** : ordre de création. Le salon se résout par
-  `ResolveInvitableChannel` : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
-  `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType` (50024) ; texte, annonces,
-  voix, stage, forum et media sont invitables. La guilde se résout avec le profil `Denied`.
+  `ResolveInvitableChannel` : accès (`UnknownChannel`, `MissingAccess`), permission de la route
+  (`MissingPermissions` : `MANAGE_CHANNELS` pour la liste, `CREATE_INSTANT_INVITE` pour la création), puis
+  `ChannelFamily.Private` ⇒ `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType`
+  (50024) ; texte, annonces, voix, stage, forum et media sont invitables. La guilde se résout avec le profil
+  `Denied`, puis exige `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` ; sans `MANAGE_GUILD`, chaque invitation est marquée
+  `MetadataHidden`.
 - **`CreateChannelInvite(caller, CreateInviteInput)`** : refus dans l'ordre, salon invitable, cible
   (`TargetType` sur un salon qui n'est pas de la famille voix ⇒ `CannotExecuteOnChannelType` ; `TargetUserId`
-  inconnu ⇒ `UnknownUser`), puis, **sans** `Unique`, la réutilisation : la plus ancienne invitation **vivante** de
+  inconnu ⇒ `UnknownUser`), rôles (`CheckInviteRolesUnderLock` : avec des `RoleIds`, `MANAGE_ROLES` dans la guilde
+  puis `CheckRoleBelowBotUnderLock` sur chacun ; ils ne sont pas stockés), puis, **sans** `Unique`, la
+  réutilisation : la plus ancienne invitation **vivante** de
   même salon, inviteur, `MaxAge`, `MaxUses`, `Temporary` et cible, dont `Uses < MaxUses` (ou `MaxUses` 0), est
   rendue telle quelle, **sans fait**. Sinon `NextInviteCode` alloue un ID du générateur de Snowflakes
   (`ResolveNewId`, ajouté à `_assigned`) et en dérive le code : un mélange SplitMix64 de l'ID, puis huit
@@ -1861,8 +1867,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   reste dans la règle d'isolation de `RestIsolationTests` (toute opération appelée depuis `Rest/` prend un
   `StateCaller`).
 - **`DeleteInvite(caller, code)`** : `UnknownInvite`, puis l'accès à la guilde de l'invitation (profil `Denied` :
-  `MissingAccess` si le bot n'en est plus membre), puis suppression et `InviteDeleted(Invite)`. Rend l'invitation
-  telle qu'elle était.
+  `MissingAccess` si le bot n'en est plus membre), puis `MANAGE_CHANNELS` dans le salon de l'invitation ou
+  `MANAGE_GUILD` dans la guilde (`MissingPermissions`), puis suppression et `InviteDeleted(Invite)`. Rend
+  l'invitation telle qu'elle était.
 - **Suppression d'un salon** : `DeleteChannel` appelle `DeleteInvitesOfChannelUnderLock` avant `RemoveChannelUnderLock` :
   purge des expirées, sans fait, puis un `InviteDeleted` par invitation vivante du salon, en ordre de création, puis
   `ChannelDeleted`, dans le même commit (hypothèse, UR-088). L'horloge n'est lue que si le salon a une invitation.
@@ -1875,7 +1882,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`). Pas de seed d'invitation
   (API publique à décider par l'`architect`).
 - Faits : `InviteCreated` ⇒ `INVITE_CREATE`, `InviteDeleted` ⇒ `INVITE_DELETE` ([`gateway.md`](gateway.md),
-  « Invitations »). Permissions (`CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`) : M4-REST-03C.
+  « Invitations »). Permissions : ordre et hypothèses dans [`rest-validation.md`](rest-validation.md),
+  « Permissions ».
 
 ### Webhooks entrants
 
@@ -3415,8 +3423,6 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   dans les liaisons) et `ListGuildChannels(Bot)` omet un salon non vu. Les deux suivent le calcul : un overwrite qui
   retire `VIEW_CHANNEL` sort le salon de la liste et ferme ses routes, un overwrite qui ne retire que `CONNECT` le
   laisse listé.
-- **Transition** : une opération d'état ne juge sa permission qu'à partir du lot de sa famille ; d'ici là sa liaison
-  est dans la liste transitoire de la garde ([`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route »).
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des pins rend une page vide (`message.mdx`) ; c'est
   une règle de l'opération, pas une permission de route. `ListMessages` rend de même une liste vide.
 - **Mentions** : `MayMentionEveryoneUnderLock(caller, channel)` (`FakeDiscordState.Permissions.cs`) dit si ce que
@@ -3667,6 +3673,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `400 50007` pour le DM avec un autre bot, `400 50033` pour un destinataire inconnu ou des jetons invalides | observé le 2026-12-10 | UR-003 |
 | `400 50007` pour le DM avec soi-même, par analogie avec un autre bot | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
+| permissions des invitations (HI1 à HI4) : `role_ids` jugés dans la guilde et par la hiérarchie, `50013` à la suppression avec le seul droit d'un salon non vu, liste d'une guilde avec les salons non vus | hypothèse | UR-216 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre entre `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au dépin | non stable chez Discord ; le fake garde un ordre fixe | UR-017 |
 | types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |
