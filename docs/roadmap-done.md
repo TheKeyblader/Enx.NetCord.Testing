@@ -288,6 +288,7 @@ Implémentation :
 - [x] M2-11E — Fait (`9741a87`, merge M4-REST-01A) — Commandes invoquées dans un fil : `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES` (à joindre à M4-REST-01F) — interactions-implementer — M2-11C, M4-REST-01A
 - [x] MP-PERM-01 — Fait (merge MP-PERM-01, commits `14923ae`, `eddcd60`, `aa3bd98`, `0c3381b`, `53fc25f`, `7b3d244`, `0fa3799` ; CHANGES_REQUESTED (4 MAJOR) puis APPROVE ; à lancer par l’utilisateur) — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
 - [x] M4-REST-03C-A — Fait (`8f9ca0f8`, merge M5-00) — `docs/architecture.md`, partie REST : ajouter M4-REST-03C aux lots de permissions livrés ; fils : 01A livré ; Hosting : M5-00 livré ; à joindre au prochain lot d'architecte — architect — M4-REST-03C
+- [x] M4-REST-01B — Fait (merge M4-REST-01B, commits `a90d9991`, `96fdda6f`, `16904ec8`, `79854eba` ; APPROVE, MINOR/NIT traités ; hypothèses UR-205, UR-221) — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 
 ## M5 — Hosting
 
