@@ -287,9 +287,10 @@ marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraît
 
 Non modélisés : l'âge de l'utilisateur et son réglage pour les DM
 (supposé majeur et activé), la fonctionnalité de guilde `APPLICATION_COMMAND_PERMISSIONS_V2` (ancienne logique
-exclusive), les fils (le fake n'en a pas ; ils prendront l'overwrite et le `nsfw` du salon parent, et
-`SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES`), l'invocateur qui ne voit pas le salon dans une guilde où
-l'application n'est pas installée (sa commande passe).
+exclusive), l'invocateur qui ne voit pas le salon dans une guilde où l'application n'est pas installée (sa commande passe), l'appartenance à un fil privé (un non-membre peut y invoquer une commande).
+
+**Dans un fil** (ADR 0020, § 4), `nsfw`, les overwrites et les permissions de commande sont ceux du salon **parent** (`threads.mdx`, « Age-Restricted Threads » ; `application-commands.mdx`, « Permissions »), lus par `OverwrittenChannelUnderLock`, et `SEND_MESSAGES_IN_THREADS` tient lieu de `SEND_MESSAGES` : ce qui manque est nommé sous ce nom (`LackedInChannel`). Les messages nomment le parent : « the parent channel P of the thread T is not » pour `nsfw`, « the permissions of the command deny the parent channel of the thread » pour un overwrite de commande, « in the parent channel P » et « on the parent channel P » dans les causes et les remèdes. Une permission de commande de type salon qui nomme un fil est refusée par le seed (`CannotExecuteOnChannelType`) au lieu d'être gardée sans effet : **hypothèse** (UR-215), les docs ne parlent que de salons. Tests : `Interactions/ThreadCommandVisibilityTests`.
+
 Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme), `Interactions/ChannelOverwriteInvocationTests`
 (overwrites du salon : refus, admission, messages, et le remède suivi pour chaque combinaison d'overwrites),
 `Services/ApplicationCommandHarnessTests.ExecuteAsync_CommandHiddenFromTheUser_IsRefusedBeforeTheService`.
@@ -392,6 +393,12 @@ commande `integration_types: [1]` dans une guilde du bot ; `change-log.mdx`, 16 
 `app_permissions` in Interactions » : « only present when the application's bot user is in the guild ». `channel.mdx`
 réserve `permissions` et `app_permissions` à `resolved` ; le fake les écrit aussi dans le `channel` racine, avec la
 même règle (hypothèse, UR-135). Un salon privé, racine ou résolu, n'a aucun des deux.
+
+Un **fil**, racine ou résolu, ajoute `thread_metadata` (`receiving-and-responding.mdx`, « Resolved Data Structure »),
+pris de `ThreadWire.ToThread` ; sans lui, NetCord lève `NullReferenceException` à la lecture de
+`GuildThread.Metadata`. `parent_id` est le salon parent ; `position`, `nsfw` et `topic`, qu'un fil n'a pas, sont omis, et
+les autres champs d'un fil (`owner_id`, `message_count`, `member_count`, `member`…) ne sont pas dans la liste des docs.
+Tests : `Interactions/ThreadChannelPayloadTests`.
 
 La valeur passe par `ResolvedChannel.AppPermissions` (`ulong?`) pour un salon résolu et par
 `InteractionCreation.ChannelAppPermissions` pour le `channel` racine, que `CommandInteractionDraft` porte jusqu'au
