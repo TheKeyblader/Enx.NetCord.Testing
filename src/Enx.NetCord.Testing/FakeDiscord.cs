@@ -213,7 +213,7 @@ public sealed class FakeDiscord : IAsyncDisposable
     public RestClientConfiguration CreateRestClientConfiguration(RestClientConfiguration? configuration = null)
     {
         ThrowIfDisposed();
-        return GatewayClientFactory.CreateRestConfiguration(_context, configuration);
+        return RestClientFactory.CreateConfiguration(_context, configuration);
     }
 
     /// <summary>Creates a client without token, for the routes that accept anonymous callers (tests only).</summary>

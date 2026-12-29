@@ -5,14 +5,14 @@ using NetCord.Gateway.Compression;
 using NetCord.Gateway.LatencyTimers;
 using NetCord.Gateway.ReconnectStrategies;
 using NetCord.Logging;
-using NetCord.Rest;
 
 namespace Enx.NetCord.Testing.Gateway;
 
 /// <summary>
-/// Builds the configurations that wire real NetCord clients to the fake (ADR 0009, § 9; ADR 0010, § 1): the caller's configuration is kept,
-/// except the transport, which is always the fake's, and the time seams, replaced when the caller did not set them. The only source of these
-/// rules: the clients of <see cref="FakeDiscord"/> and the configurations it publishes both come from here.
+/// Builds the configurations that wire real NetCord gateway clients, sharded or not, to the fake (ADR 0009, § 9; ADR 0010, § 1): the caller's
+/// configuration is kept, except the transport, which is always the fake's, and the time seams, replaced when the caller did not set them.
+/// The only source of these rules: the gateway clients of <see cref="FakeDiscord"/> and the configurations it publishes for them both come
+/// from here. Their REST part comes from <see cref="RestClientFactory"/>, as for a REST client.
 /// </summary>
 /// <remarks>
 /// The caller's configuration may itself come from here. Its time seams made by a fake are then made anew, never taken for the caller's: the
@@ -49,7 +49,7 @@ internal static class GatewayClientFactory
             Hostname = context.Hostname,
 
             // The fallback NetCord makes on the logger of the client, which the wrapped one below would hide from it.
-            RestClientConfiguration = CreateRestConfiguration(
+            RestClientConfiguration = RestClientFactory.CreateConfiguration(
                 context,
                 configuration?.RestClientConfiguration,
                 configuration?.Logger as IRestLogger
@@ -107,7 +107,7 @@ internal static class GatewayClientFactory
             WebSocketConnectionProviderFactory = shard => providers[shard.Id] = server.CreateProvider(),
             CompressionFactory = _ => new UncompressedGatewayCompression(),
             Hostname = context.Hostname,
-            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
+            RestClientConfiguration = RestClientFactory.CreateConfiguration(context, configuration?.RestClientConfiguration),
 
             ReconnectStrategyFactory = shard =>
                 OfTheCaller(reconnect?.Invoke(shard)) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
@@ -131,33 +131,6 @@ internal static class GatewayClientFactory
                 shard is { } s
                     ? new FakeGatewayLogger(logger?.Invoke(shard), context, providers.GetValueOrDefault(s.Id))
                     : logger?.Invoke(null),
-        };
-    }
-
-    /// <summary>
-    /// Builds the REST configuration of one client, REST or gateway: <see cref="RestClientFactory.CreateConfiguration"/> (hostname,
-    /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger, or
-    /// <paramref name="fallbackLogger"/> when that one is not set. The caller's configuration is not modified.
-    /// </summary>
-    /// <param name="context">The shared pipeline configuration.</param>
-    /// <param name="caller">The bot's configuration, or <see langword="null"/>.</param>
-    /// <param name="fallbackLogger">The logger to use when the caller's configuration has none.</param>
-    /// <returns>A new configuration.</returns>
-    public static RestClientConfiguration CreateRestConfiguration(
-        RestPipelineContext context,
-        RestClientConfiguration? caller,
-        IRestLogger? fallbackLogger = null
-    )
-    {
-        var fake = RestClientFactory.CreateConfiguration(context);
-        return new()
-        {
-            Hostname = fake.Hostname,
-            RequestHandler = fake.RequestHandler,
-            RateLimitManager = fake.RateLimitManager,
-            Version = caller?.Version,
-            DefaultRequestProperties = caller?.DefaultRequestProperties,
-            Logger = caller?.Logger ?? fallbackLogger,
         };
     }
 

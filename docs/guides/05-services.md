@@ -155,7 +155,8 @@ assertez-la avec votre framework de test.
 ## Limites
 
 - Les gestionnaires de `NetCord.Hosting.Services` (`ResultHandler`, `PreExecutionHandler`) ne sont pas
-  exécutés : aucun message d'échec n'est envoyé à l'utilisateur.
+  exécutés : aucun message d'échec n'est envoyé à l'utilisateur. Pour les tester, démarrez le host du bot
+  ([guide Hosting](06-hosting.md)).
 - Pas de `ShardedGatewayClient` dans le harnais.
 - N'appelez pas `WaitForCommandAsync`, ni `ExecuteAsync` sur un harnais connecté, depuis un handler
   Gateway.

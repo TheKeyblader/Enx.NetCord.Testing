@@ -12,8 +12,9 @@ Les extraits de test sont repris et exécutés dans ces tests, notamment
 [`Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps que le guide).
 
 > **Ce guide est le premier d'une série.** Sont aussi rédigés : [Gateway](03-gateway.md),
-> [harnais Services](05-services.md) et [recettes](07-recipes.md). Les autres sujets (REST, interactions,
-> Hosting, parité et limites) viendront plus tard ; leurs liens pointent vers la documentation existante.
+> [harnais Services](05-services.md), [Hosting](06-hosting.md) et [recettes](07-recipes.md). Les autres
+> sujets (REST, interactions, parité et limites) viendront plus tard ; leurs liens pointent vers la
+> documentation existante.
 
 ## Installation
 
@@ -25,6 +26,7 @@ sample le font ainsi
 <ItemGroup>
   <ProjectReference Include="../SampleBot/SampleBot.csproj" />
   <ProjectReference Include="../../src/Enx.NetCord.Testing/Enx.NetCord.Testing.csproj" />
+  <ProjectReference Include="../../src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj" />
   <ProjectReference Include="../../src/Enx.NetCord.Testing.Services/Enx.NetCord.Testing.Services.csproj" />
 </ItemGroup>
 ```
@@ -33,11 +35,29 @@ sample le font ainsi
 | --- | --- |
 | `Enx.NetCord.Testing` | le faux Discord (`FakeDiscord`), le seed, les requêtes d'interaction, le journal, les assertions |
 | `Enx.NetCord.Testing.Services` | le harnais pour `NetCord.Services` (commandes d'application et texte, composants, modals) |
-| `Enx.NetCord.Testing.Hosting` | **non livré** : l'intégration Generic Host / ASP.NET Core arrive avec le jalon M5 |
+| `Enx.NetCord.Testing.Hosting` | `AddFakeDiscord` : brancher le host du bot, Gateway ou HTTP ([guide Hosting](06-hosting.md)) |
 
-La bibliothèque est agnostique du framework de test : les assertions lèvent une
+La bibliothèque ne dépend d'aucun framework de test : les assertions lèvent une
 `FakeDiscordAssertionException` (xUnit v3 la reconnaît comme un échec d'assertion). Le sample utilise
-xUnit v3, .NET 10.
+xUnit v3, .NET 10. Si vous partez de zéro, le projet de test a besoin, en plus des références ci-dessus,
+de ceci (d'après [`tests/TestProject.props`](../../tests/TestProject.props)) :
+
+```xml
+<PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework>
+  <Nullable>enable</Nullable>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <OutputType>Exe</OutputType>
+  <IsTestProject>true</IsTestProject>
+  <!-- Keep the VSTest runner. -->
+  <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+  <PackageReference Include="xunit.v3" Version="4.0.3" />
+  <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
+</ItemGroup>
+```
 
 ## Le bot testé
 
@@ -369,16 +389,17 @@ Détail : [`interactions.md`](../technical/interactions.md) (« Éphémère forc
 ## Limites actuelles
 
 - **Pas de paquet NuGet** : références de projets uniquement.
-- **Hosting non livré** (jalon M5) : le sample enregistre ses modules **deux fois** : dans
-  [`Program.cs`](../../samples/SampleBot/Program.cs) (`NetCord.Hosting`, pour le vrai bot) et dans
-  `SampleBotHarness` (pour les tests). Quand `Enx.NetCord.Testing.Hosting` existera (M5-03), les tests
-  pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
+- **Le harnais `discord.Services()` ne lit pas votre host** : `SampleBotHarness` enregistre les modules une
+  seconde fois. Pour tester le bot tel que `Program.cs` l'assemble
+  ([`SampleBotHost`](../../samples/SampleBot/SampleBotHost.cs)), utilisez le
+  [guide Hosting](06-hosting.md).
+- **Pas de webhook events HTTP** (`APPLICATION_AUTHORIZED`, `ENTITLEMENT_CREATE`…).
 - **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même, donc
   `JoinVoiceChannelAsync` de NetCord lève `TimeoutException`, sauf si le test envoie cet event par
   `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
   utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
-- **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, intégrations,
-  événements planifiés, auto-modération…) : voir la [matrice de parité](../parity/gateway.md).
+- **Gateway partielle** : des events ne sont pas encore envoyés (intégrations, événements planifiés,
+  auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
   [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
@@ -396,5 +417,5 @@ La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadma
 | Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
 | Guilde Community, permissions (`50013`), emojis personnalisés | [recettes](07-recipes.md) |
-| Hosting | pas encore livré (M5) |
+| Hosting (host Gateway, bot HTTP) | [guide Hosting](06-hosting.md), [`docs/technical/hosting.md`](../technical/hosting.md), [ADR 0010](../adr/0010-hosting-integration.md) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |
