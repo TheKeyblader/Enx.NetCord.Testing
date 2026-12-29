@@ -44,7 +44,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
 - [ ] M4-REST-01G — ADR 0020 : fils non vus (sauf le retrait du bot), `THREAD_LIST_SYNC` — gateway-implementer — M4-REST-01E, M4-REST-05E
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
-- [~] (discord-prober ; en relecture) MP-THREAD-01 — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
+- [~] (discord-prober ; CHANGES_REQUESTED, 3 MAJOR, corrections en cours) MP-THREAD-01 — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
 - [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 - [ ] M4-T-02 — Conformité de l'objet fil et de ses events — test-engineer — M4-REST-01E
 - [ ] PAR-REST-13 — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20
