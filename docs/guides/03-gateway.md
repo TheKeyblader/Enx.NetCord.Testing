@@ -21,7 +21,22 @@ using Xunit;
 
 `Ct` est `TestContext.Current.CancellationToken`. Passez-le partout : le fake n'a aucun délai
 d'expiration propre. Ce jeton n'est pas annulé par un simple blocage : donnez un délai de garde aux
-tests asynchrones (`[Fact(Timeout = …)]`, en millisecondes).
+tests asynchrones (`[Fact(Timeout = …)]`, en millisecondes). xUnit exige alors que la méthode cite
+`TestContext.Current.CancellationToken` elle-même : passer par `Ct` déclenche xUnit1069, une erreur si les
+avertissements sont traités comme des erreurs.
+
+```csharp
+[Fact(Timeout = 30_000)]
+public async Task WaitForReadyAsync_StartedClient_Completes()
+{
+    var ct = TestContext.Current.CancellationToken; // not Ct: xUnit1069
+
+    await using var discord = FakeDiscord.Create();
+    using var client = discord.CreateGatewayClient();
+    await client.StartAsync(cancellationToken: ct);
+    await discord.Gateway.WaitForReadyAsync(client, ct);
+}
+```
 
 Quand un extrait ne les crée pas lui-même, `discord`, `guild`, `alice` et `general` viennent de la
 première section.
