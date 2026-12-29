@@ -247,6 +247,16 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   overwrites par le parent (`OverwrittenChannelUnderLock`), et parcourt `guild.ThreadIds` en plus de
   `ChannelIds` si elle doit atteindre les fils. Un instantané qui doit montrer `member` vient de
   `SnapshotOfChannelUnderLock`, pas de `ToSnapshot()`.
+- **Archivage paresseux** ([`state.md`](../../../docs/technical/state.md), « Archivage et verrou ») : une opération
+  résout son salon par `ResolveOperationChannelUnderLock`, jamais par `_access.ResolveChannel` (réservé à
+  `ResolveChannelScope`, qui ne doit rien écrire) ; elle écrit avec l'instant qu'il rend. Une écriture dans un salon
+  décide ce qu'elle fait d'un fil archivé ou verrouillé (`CheckThreadMessagesWritableUnderLock`,
+  `…RemovableUnderLock`, `CheckThreadNotArchived`), avant toute écriture. Une lecture qui énumère des fils ou une
+  projection lance `ArchiveDueThreadsUnderLock` avant de lire. Tests : horloge `FakeTimeProvider` avancée au-delà de
+  l'échéance.
+- **Pagination par date que NetCord écrit à la seconde** (listes de fils archivés) : `archive_timestamp` passe par
+  `NextArchiveTime` (à la seconde, strictement croissant par parent) ; tester une itération NetCord avec un petit
+  `BatchSize` et une page pleine de la taille par défaut.
 - **Membres d'un fil** ([`state.md`](../../../docs/technical/state.md), « Membres ») : une opération nouvelle qui fait
   écrire un utilisateur dans un salon appelle `JoinAsAuthorUnderLock` avant de publier le message (sauf webhook et
   interaction, qui n'ajoutent personne) ; tout retrait d'un membre de guilde appelle `RemoveFromThreadsUnderLock`.

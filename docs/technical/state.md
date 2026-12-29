@@ -849,7 +849,7 @@ reste unique ; les champs facultatifs ne servent qu'au message de la réponse :
 
 Les salons hors fils n'ont pas d'autre fait propre que `ChannelCreated`, `ChannelUpdated` et
 `ChannelDeleted`, qui portent le `ChannelSnapshot`. Les fils ont les leurs : `ThreadCreated`,
-`ThreadMembersUpdated` et `ThreadDeleted` (01C ajoute `ThreadUpdated`).
+`ThreadUpdated`, `ThreadMembersUpdated` et `ThreadDeleted` (ceux de `ThreadUpdated` : « Fils », « Archivage et verrou »).
 
 | Mutation | Faits, dans l'ordre |
 | --- | --- |
@@ -901,22 +901,24 @@ Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables
 
 ## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A, 01B)** : le modèle, la création dans un salon texte ou
-d'annonces, la lecture et la suppression, les messages d'un fil, ses membres, les permissions et le seed. Les sous-sections
-marquées 01C, 01D et 01F restent **à implémenter** : chaque lot récrit ici ce qu'il livre, au présent. Refus REST, messages
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A, 01B, 01C)** : le modèle, la création dans un salon
+texte ou d'annonces, la lecture, la modification et la suppression, les messages d'un fil, ses membres, l'archivage, le
+verrou, les listes, les permissions et le seed. Les sous-sections marquées 01D et 01F restent **à implémenter** : chaque
+lot récrit ici ce qu'il livre, au présent. Refus REST, messages
 et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
-**Ordre des lots.** 01B, 01C et 01D se suivent dans cet ordre. 01E (`Gateway/**`) peut courir avec 01D ; 01F
-(`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`) avec 01E ou 01G. Aucun lot Gateway n'écrit
-dans `State/` : `GuildProjection.Threads` est livré par 01C. Tant que 01E n'est pas livré, les faits d'un fil sont mis en
-file et ne produisent aucun dispatch (`GatewayDispatches.Translate` rend une liste vide pour un fait qu'il ne connaît
-pas) ; les messages d'un fil, eux, sont dispatchés comme ceux d'un salon.
+**Ordre des lots.** 01D suit 01C. 01E (`Gateway/**`) peut courir avec 01D ; 01F (`FakeDiscordState.Webhooks.cs`,
+`Rest/Routes/Webhooks/`, `Interactions/`) avec 01E ou 01G. 01E n'écrit pas dans `State/` : les faits et
+`GuildProjection.Threads` sont livrés. Tant qu'il n'est pas livré, les faits d'un fil sont mis en file et ne produisent
+aucun dispatch (`GatewayDispatches.Translate` rend une liste vide pour un fait qu'il ne connaît pas) ; les messages d'un
+fil, eux, sont dispatchés comme ceux d'un salon.
 
 ### Modèle
 
-Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Threads.cs` (création) et
-`State/FakeDiscordState.ThreadMembers.cs` (membres).
+Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Threads.cs` (création),
+`FakeDiscordState.ThreadMembers.cs` (membres), `FakeDiscordState.ThreadUpdates.cs` (modification),
+`FakeDiscordState.ThreadArchival.cs` (archivage et verrou) et `FakeDiscordState.ThreadLists.cs` (listes).
 
 - **`ChannelKind`** : `AnnouncementThread = 10`, `PublicThread = 11`, `PrivateThread = 12`. **`ChannelFamily.Thread`**.
 
@@ -929,16 +931,18 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
   blocs) : `OwnerId`, `Archived`, `ArchiveTimestamp`, `AutoArchiveDuration` (minutes), `Locked`, `Invitable` (faux
   seulement pour un fil privé qui le demande), `CreateTimestamp`, `LastActivityAt` (la création, puis chaque message),
   `StartedFromMessage` (le fil a un message de départ projeté), `Members` (`SortedDictionary` `UserId` →
-  `ThreadMembership(JoinedAt, Flags)`). `ParentId` est le salon parent. 01C fera porter `PINNED` (`1 << 1`) à `Flags`,
-  01D ajoute `AppliedTagIds` (posts).
+  `ThreadMembership(JoinedAt, Flags)`). `ParentId` est le salon parent. `LastActivityAt` est aussi remis à l'instant par
+  un désarchivage et un changement de durée. Le `PINNED` (`1 << 1`) des `Flags` du salon exempte de l'archivage et est
+  retiré par un archivage ; rien ne le pose avant 01D. Le parent porte `LastThreadArchiveTimestamp`
+  (`NextArchiveTime`). 01D ajoute `AppliedTagIds` (posts).
 - **Compteurs** : aucun n'est stocké. `ChannelEntity.MessageIds` est un `ChannelMessageIds` (les IDs des messages du
   salon, hors éphémères) qui compte aussi tout ID qui y est entré : `MessageCount` est son `Count`,
   `TotalMessageSent` son `EverAdded`. Aucune opération d'envoi ou de suppression n'a donc à les tenir, et le message de
   départ, qui n'y entre pas, n'est jamais compté. 01D doit retirer des deux le premier message d'un post (T10).
 - **Rangement.** Le fil est dans `_channels`, comme tout salon. `GuildEntity.ThreadIds` (`SortedSet`) et
   `ChannelEntity.ThreadIds` du parent le référencent ; `GuildEntity.ChannelIds` **ne contient jamais un fil**
-  (`ThreadStateTests`). `StateProjection.Channels` les contient, `GuildProjection` pas encore (01C). Les énumérations de
-  `guild.ChannelIds`, une à une :
+  (`ThreadStateTests`). `StateProjection.Channels` les contient ; `GuildProjection.Threads` en porte une partie (voir
+  « Archivage et verrou »). Les énumérations de `guild.ChannelIds`, une à une :
 
   | Énumération | Fils |
   | --- | --- |
@@ -959,10 +963,10 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
   `MessageSnapshot.Thread`), pas par `ChannelEntity.ToSnapshot()`.
 - **Portée** : `ChannelSchema.Thread`. La portée ne rend toujours rien de mutable ; le type d'un fil et son parent ne
   changent pas.
-- **`StateFailureKind`** du lot : `ThreadAlreadyCreated` (160004), `InvalidThreadType` (`Choices` : les types permis
-  dans ce parent) et `InvalidMessageType` (50068). Les lots suivants ajoutent les leurs : `ThreadArchived` (50083),
-  `ThreadLocked` (160005), `MaxThreadMembers` (30033), `UnknownTag` (10087), `TagRequired` (40067),
-  `DuplicateTagName` (40061), `MaxPinnedThreads` (30047). `UnknownMember` sert au membre de fil absent.
+- **`StateFailureKind`** des fils : `ThreadAlreadyCreated` (160004), `InvalidThreadType` (`Choices` : les types permis
+  dans ce parent), `InvalidMessageType` (50068), `MaxThreadMembers` (30033), `ThreadArchived` (50083) et `ThreadLocked`
+  (160005). 01D ajoute les siens : `UnknownTag` (10087), `TagRequired` (40067), `DuplicateTagName` (40061),
+  `MaxPinnedThreads` (30047). `UnknownMember` sert au membre de fil absent.
 
 ### Fil vu et permissions
 
@@ -1035,21 +1039,21 @@ comme pour tout message système : 403 à la suppression (observé, UR-023), 400
 UR-017), à la modification et à la réaction (T2) ; une réponse rend `CannotReplyToSystemMessage`, un transfert
 `CannotExecuteOnSystemMessage` ; un lot de suppression l'ignore (observé).
 
-### Messages d'un fil (complété par 01B et 01C)
+### Messages d'un fil
 
 Les opérations de messages, de pins, de réactions et de saisie résolvent un fil comme un salon. S'y ajoutent, dans
-l'opération, après l'accès (les lignes 01C sont à implémenter) :
+l'opération, après l'accès, la permission et l'existence du message, avant toute écriture (contrôles de
+`FakeDiscordState.ThreadArchival.cs`) :
 
-| Opération | Règle | Lot |
+| Opération | Règle | Contrôle |
 | --- | --- | --- |
-| toute opération sur un fil | passe d'archivage d'abord (voir « Archivage ») | 01C |
-| envoi | fil archivé : `Locked` et bot sans `MANAGE_THREADS`, `ThreadLocked` ; sinon le fil est désarchivé dans le commit (T16). Fil actif verrouillé, bot sans `MANAGE_THREADS` : `ThreadLocked` (T17) | 01C |
-| envoi accepté (`CreateMessage`, message système d'un pin) | `LastMessageId`, `LastActivityAt` ; les compteurs suivent `MessageIds`. L'auteur devient membre par `JoinAsAuthorUnderLock` s'il est membre de la guilde, pas encore du fil, et que le fil a moins de 1 000 membres ; au-delà le message passe et personne n'entre (T9). Un envoi dédoublonné par son `nonce` n'ajoute personne | livré |
-| réponse et followup d'interaction, message de webhook | envoi **sans** membre ajouté (T9, ADR 0020, § 3) : ces opérations n'appellent pas `JoinAsAuthorUnderLock` | livré |
-| modification, pin, ajout de réaction | fil archivé : `ThreadArchived`, pour tout appelant (T15) ; verrouillé sans `MANAGE_THREADS` : `ThreadLocked` pour la modification | 01C |
-| suppression, lot de suppression | `MessageCount` baisse, `TotalMessageSent` non ; le premier message d'un post n'est pas compté (T10, 01D) ; permis dans un fil archivé, sauf la dernière ligne | livré |
-| retrait de réaction, saisie | permis dans un fil archivé, sans le désarchiver (T15) | 01C |
-| suppression, lot de suppression, retrait de réaction dans un fil **archivé et verrouillé** | bot sans `MANAGE_THREADS` : `ThreadLocked`, rien d'écrit, le lot refusé en entier (`threads.mdx`, « Locked Threads » ; code : T30). Dans un fil verrouillé **actif**, ces trois gestes restent permis | 01C |
+| envoi | fil verrouillé, archivé ou non, bot sans `MANAGE_THREADS` : `ThreadLocked` (T16, T17), jugé juste après `SEND_MESSAGES` ; un fil archivé est désarchivé dans le commit, une fois que plus rien ne peut refuser le message, et garde son verrou | `CheckThreadNotLockedUnderLock`, `UnarchiveForNewMessageUnderLock` |
+| envoi accepté (`CreateMessage`, message système d'un pin) | `LastMessageId`, `LastActivityAt` ; les compteurs suivent `MessageIds`. L'auteur devient membre par `JoinAsAuthorUnderLock` s'il est membre de la guilde, pas encore du fil, et que le fil a moins de 1 000 membres ; au-delà le message passe et personne n'entre (T9). Un envoi dédoublonné par son `nonce` n'ajoute personne | — |
+| réponse et followup d'interaction, message de webhook | envoi **sans** membre ajouté (T9, ADR 0020, § 3) : ces opérations n'appellent pas `JoinAsAuthorUnderLock` ; elles ne désarchivent pas encore (01F) | — |
+| modification, pin, retrait de pin | fil archivé : `ThreadArchived`, pour tout appelant (T15 ; le retrait de pin est une extrapolation) ; verrouillé sans `MANAGE_THREADS` : `ThreadLocked` | `CheckThreadMessagesWritableUnderLock` |
+| ajout de réaction | fil archivé : `ThreadArchived` ; le verrou ne le refuse pas | `CheckThreadNotArchived` |
+| suppression, lot de suppression, retraits de réactions | refusés au seul fil **archivé et verrouillé**, bot sans `MANAGE_THREADS` : `ThreadLocked`, le lot en entier (`threads.mdx`, « Locked Threads » ; code : T30). `MessageCount` baisse, `TotalMessageSent` non ; le premier message d'un post n'est pas compté (T10, 01D) | `CheckThreadMessagesRemovableUnderLock` |
+| saisie | permise dans un fil archivé, qui le reste (T15) | — |
 
 Faits d'un envoi, dans l'ordre : `ThreadUpdated` (désarchivage), `ThreadMembersUpdated` (auteur arrivé), `MessageCreated`
 (T16). Le slowmode n'est pas appliqué, comme ailleurs ; `position` d'un message n'est pas modélisé.
@@ -1073,9 +1077,10 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   déclare) ; utilisateur ; fil privé non `invitable` : le bot doit en être le créateur ou avoir `MANAGE_THREADS`
   (`MissingPermissions`) ; déjà membre : succès sans fait ; 1 000 membres (`MaxThreadMembers`,
   `FakeDiscordState.MaxThreadMembers`). Par REST, la portée juge `SEND_MESSAGES` **avant** l'opération, donc avant le
-  genre du salon : hors d'un fil, un bot sans cette permission reçoit 403 `50013` et non `50024`. 01C insère le refus d'un
-  fil verrouillé après l'utilisateur (un commentaire marque la place). `JoinThread` suit le même ordre sans les deux
-  permissions.
+  genre du salon : hors d'un fil, un bot sans cette permission reçoit 403 `50013` et non `50024`. Le refus d'un fil
+  verrouillé (`ThreadLocked`, bot sans `MANAGE_THREADS`) suit l'utilisateur et précède le fil non `invitable`.
+  `JoinThread` suit le même ordre sans les deux permissions ni ce refus : ni entrer, ni sortir, ni retirer quelqu'un n'est
+  refusé par le verrou.
 - **Retrait** : fil ; `MANAGE_THREADS`, ou le bot créateur d'un fil **privé**, y compris quand l'ID visé est le sien ;
   un utilisateur absent du fil, inconnu compris : succès sans fait (T12). `LeaveThread` ne demande rien.
 - **Messages système 1 et 2** (`RECIPIENT_ADD`, `RECIPIENT_REMOVE` ; `threads.mdx`, « New Message Types » : « when a
@@ -1100,23 +1105,26 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   Dans un fil privé que le bot ne voit pas, un `Pin` seedé à son nom l'y fait entrer : la modification et la date du pin,
   publiées avant l'entrée, lui sont tues, le message système non.
 
-### Archivage et verrou (01C)
+### Archivage et verrou
 
-- `UpdateThread(caller, UpdateThreadInput)` : ordre des refus et permissions par champ dans `rest-validation.md`. À
-  l'écriture : `LastActivityAt` prend l'instant lu quand `Archived` ou `AutoArchiveDuration` change ; `ArchiveTimestamp`
-  aussi, par `NextArchiveTime` pour un archivage ; archiver retire `PINNED` ; un nom qui change crée un message de type 4
-  dans le fil (auteur : l'appelant ; contenu : le nouveau nom ; T19). Toujours un `ThreadUpdated`, suivi du
-  `MessageCreated` du type 4.
+- `UpdateThread(caller, UpdateThreadInput)` : ordre des refus et permissions par champ dans `rest-validation.md`.
+  `SetThreadMetadataUnderLock` écrit les métadonnées : `LastActivityAt` prend l'instant lu quand `Archived` ou
+  `AutoArchiveDuration` change ; `ArchiveTimestamp` aussi, par `NextArchiveTime` pour un archivage ; archiver retire
+  `PINNED`. Un nom qui change crée un message de type 4 dans le fil (`CreateThreadSystemMessageUnderLock` ; auteur : le
+  bot, qui n'en devient pas membre ; contenu : le nouveau nom ; T19), son ID alloué avant la première écriture. Toujours
+  un `ThreadUpdated`, même sans changement, suivi du `MessageCreated` du type 4.
+- `SetThreadArchival(threadId, archived, locked)` sert le seed : il fixe les deux métadonnées, avec les mêmes écritures
+  et le même fait, et rend `false`, sans rien publier, quand le fil est déjà ainsi.
 - **Passe d'archivage** `ArchiveDueThreadsUnderLock(guild, now)` : pour chaque fil actif de la guilde sans `PINNED` dont
   l'échéance `LastActivityAt + AutoArchiveDuration` est `≤ now`, par échéance puis par ID croissants : `Archived = true`,
   `ArchiveTimestamp = NextArchiveTime(parent, échéance)`, un `ThreadUpdated`. Aucune horloge n'est lue si la guilde n'a
   pas de fil actif. Appelée, avant tout autre contrôle, par : toute opération qui résout un salon de famille `Thread`,
   les trois listes de fils, la création d'une interaction dans un fil, et les projections ci-dessous.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
-  passe n'y entre pas. Un helper nouveau de `FakeDiscordState`, `ResolveOperationChannelUnderLock(caller, channelId, ref
-  DateTimeOffset? now)`, la lance pour la guilde d'un fil puis appelle `_access.ResolveChannel` ; les **seules
-  opérations** l'appellent, à la place de `_access.ResolveChannel`. Il lit l'horloge au plus une fois et rend l'instant
-  lu : l'opération s'en sert pour ses propres écritures, un seul instant par opération. `ResolveChannelScope` garde
+  passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
+  guilde d'un fil puis appelle `_access.ResolveChannel` ; toute **opération** résout son salon par lui, webhooks,
+  overwrites, invitations, états vocaux et group DM compris. Il lit l'horloge au plus une fois et rend l'instant lu :
+  l'opération s'en sert pour ses propres écritures, un seul instant par opération. `ResolveChannelScope` garde
   `_access.ResolveChannel` et juge donc l'accès et la permission d'un fil échu sans l'archiver, ce qui ne change aucun
   refus de portée : ni l'un ni l'autre ne dépend de l'archivage.
 - **Un commit à part.** La passe écrit et publie **avant** l'opération qui l'appelle, et n'en dépend pas : une opération
@@ -1127,12 +1135,10 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   après ses refus et **avant de publier le `MemberAdded` du bot** : ce fait ajoute déjà la guilde à `_botGuilds`, et un
   `ThreadUpdated` publié entre lui et `BotJoinedGuild` donnerait un `THREAD_UPDATE` avant `GUILD_CREATE`. Publiés avant,
   ils concernent une guilde qui n'est pas encore celle du bot : aucun dispatch, et `BotJoinedGuild` projette des fils
-  déjà archivés. Conséquences à écrire dans leurs XML docs : `SubscribeGateway` et `TakeProjection`
-  **écrivent** dans l'état, et `ProjectInteractionGuild` n'est plus une lecture seule (elle peut publier des
-  `ThreadUpdated`).
-- **`GuildProjection.Threads`** (livré par 01C, pour que 01E n'écrive pas dans `State/`) : les fils actifs de la
-  guilde, par ID croissant, chacun avec `BotMember`. 01C ne change pas le `GUILD_CREATE` écrit : `threads` reste vide
-  jusqu'à 01E.
+  déjà archivés. `SubscribeGateway` et `TakeProjection` **écrivent** donc dans l'état, et `ProjectInteractionGuild`
+  n'est pas une lecture seule (elle peut publier des `ThreadUpdated`).
+- **`GuildProjection.Threads`** : les fils actifs de la guilde **que le bot voit**, par ID croissant, chacun avec
+  `BotMember`. Le `GUILD_CREATE` écrit ne la lit pas encore : `threads` reste vide jusqu'à 01E.
 - **`NextArchiveTime(parent, instant)`**, pour tout archivage (passe, `PATCH`, seed) : l'instant tronqué à la seconde, et
   au moins une seconde après le dernier archivage d'un fil de ce parent (`ChannelEntity.LastThreadArchiveTimestamp`) :
   strictement croissant par parent, comme `pinned_at` (`NextPinTime`, UR-018). Raison : NetCord pagine les listes
@@ -1140,10 +1146,11 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   se perdraient entre deux pages, ce qu'une horloge figée rend courant (T35). Les autres changements
   d'`ArchiveTimestamp` (création, désarchivage, durée) prennent l'instant lu, tel quel.
 - `ThreadUpdated(Number, Thread, Unarchived)` : `Thread.BotMember` sert au `THREAD_MEMBER_UPDATE` d'un désarchivage.
-- Listes : `ListActiveThreads(caller, guildId)` (profil d'accès de `ListGuildChannels` ; fils actifs **vus**, par ID
-  décroissant) ; `ListArchivedThreads(caller, channelId, isPrivate, before, limit)` (parent de famille `Text` ou `Forum`,
-  sinon `CannotExecuteOnChannelType` ; fils archivés du parent, 10 et 11 ou 12 selon la route ; `ArchiveTimestamp`
-  décroissant, unique par parent ; `before` strict ; rend `HasMore`). Les deux rendent l'adhésion du bot aux fils
+- Listes (`FakeDiscordState.ThreadLists.cs`) : `ListActiveThreads(caller, guildId)` (profil d'accès de
+  `ListGuildChannels` ; fils actifs **vus**, par ID décroissant) ; `ListArchivedThreads(caller, channelId, isPrivate,
+  before, limit)` (salon, permission, puis parent de famille `Text` ou `Forum`, sinon `CannotExecuteOnChannelType` ; fils
+  archivés du parent, 10 et 11 ou 12 selon la route ; `ArchiveTimestamp` décroissant, unique par parent ; `before`
+  strict ; rend un `ThreadPage` avec `HasMore`). Les deux rendent l'adhésion du bot aux fils
   rendus (T23).
 
 ### Suppression
@@ -1190,12 +1197,12 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   membre ajouté ; si le fil a été archivé entre-temps, il est désarchivé (T28). Détail du payload :
   [`interactions.md`](interactions.md), par ce lot.
 
-### Seed (01C et 01D à implémenter)
+### Seed (forums : 01D à implémenter)
 
 Livré : `SeededTextChannel.Thread`, `PrivateThread` et `ThreadFromMessage` rendent un `SeededThread`, qui porte les
 gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `Reaction`, `RemoveReaction`, `Pin`,
-`Typing`) et ceux des membres (`AddMember`, `RemoveMember`). `Seed/SeedThreads.cs` les sert, et servira
-`SeededForumChannel` (01D) :
+`Typing`), ceux des membres (`AddMember`, `RemoveMember`) et l'archivage (`Archive`, `Unarchive`).
+`Seed/SeedThreads.cs` les sert, et servira `SeededForumChannel` (01D) :
 
 1. `name` nul : `ArgumentNullException` ; hors de 1 à 100 points de code : `ArgumentOutOfRangeException` ; ID explicite
    nul : `ArgumentOutOfRangeException` ;
@@ -1207,18 +1214,20 @@ gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `
 
 - L'auteur d'un `Message` seedé, et celui du message système d'un `Pin`, deviennent membres comme par REST ; `Reaction`,
   `Typing` et `EditMessage` n'ajoutent personne.
-- `Archived` ou `Locked` à la création (01C) : le fil est créé puis archivé ou verrouillé dans le même commit, avec ses
-  deux faits (`ThreadCreated`, `ThreadUpdated`). `AppliedTagIds` hors d'un post (01D) : `ArgumentException`.
+- `Archived` ou `Locked` à la création (`CreateThreadInput`) : le fil est créé puis archivé ou verrouillé dans le même
+  commit ; son `ThreadUpdated` suit tous les faits de la création. `AppliedTagIds` hors d'un post (01D) :
+  `ArgumentException`.
 - `Archive(locked)` et `Unarchive(locked)` **fixent les deux métadonnées** : `Archived` par le nom du geste, `Locked` par
   le paramètre, faux par défaut. `Unarchive(locked: true)` rouvre donc un fil en le gardant verrouillé, et verrouille un
   fil actif ; `Archive()` sur un fil archivé et verrouillé le déverrouille. `InvalidOperationException` quand rien ne
-  change (déjà archivé, ou déjà actif, avec ce verrou).
+  change (déjà archivé, ou déjà actif, avec ce verrou) ou que le fil n'existe plus. La passe précède le geste :
+  `Archive()` sur un fil **échu** l'archive par la passe puis lève, faute de rien à changer.
 - `AddMember` et `RemoveMember` : un tiers, ou le bot, entre ou sort **de lui-même** (`JoinThread`, `LeaveThread` en
   `Fixture`) : `ThreadMembersUpdated`, sans message système 1 ou 2, que seul un ajout ou un retrait par le bot produit.
   `InvalidOperationException` pour un geste sans effet (déjà membre, absent : amendement 04G de l'ADR 0004), un
   utilisateur hors de la guilde ou un 1 001ᵉ membre ; rien n'est écrit.
-- `Message` dans un fil archivé le désarchive, comme l'envoi d'un utilisateur ; `EditMessage`, `Pin` et `Reaction` y
-  lèvent (`ThreadArchived`).
+- `Message` dans un fil archivé le désarchive, comme l'envoi d'un utilisateur, et garde son verrou ; `EditMessage`,
+  `Pin` et `Reaction` y lèvent (`ThreadArchived`). Le verrou ne refuse rien à `Fixture`.
 - `Tag` : nom de 1 à 20 points de code (T24), 21ᵉ tag et nom déjà pris : `InvalidOperationException` ; publie le
   `ChannelUpdated` du forum. `Post` : contenu de 1 à 2000 points de code, auteur membre de la guilde.
 - Le propriétaire d'un fil et tout membre ajouté sont des membres de la guilde, bot compris.
@@ -3826,7 +3835,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-01C à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A et 01B livrés) : 01C archivage, verrou, listes ; 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
+| M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
 
 ## Tests
 
