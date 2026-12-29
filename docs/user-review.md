@@ -2645,6 +2645,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-231 — Fils : interactions et éditions dans un fil archivé, `applied_tags` d'un post (`test-manuel`, complète UR-208)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01F (`da5cd53e`, `1d6e4757`) ; ADR 0020
+- **Concerne** : `50083` ; `callback:4`, `callback:7`, `rule:followups`, `field:channel` ; messages de webhook
+- **Hypothèse / décision** : une route à jeton ne juge pas le verrou d'un fil ; un envoi désarchive le fil, une édition dans un fil archivé est refusée, une suppression passe ; aucune interaction ne peut naître dans un fil archivé.
+- **Procédure** :
+  1. Lancer une commande dans un fil, l'archiver et le verrouiller, puis envoyer un followup.
+  2. Archiver de nouveau, modifier la réponse, puis supprimer le followup.
+  3. Cliquer un bouton dans un fil archivé.
+  4. Modifier, puis supprimer, un message de webhook dans un fil archivé.
+  5. Lancer une commande dans un post tagué, avec ce post en option de salon ; relever le payload brut.
+- **Résultat attendu (fake)** : 1 ⇒ fil désarchivé, toujours verrouillé ; 2 et 4 ⇒ 400 `50083`, puis 204 ; 3 ⇒ clic impossible ; 5 ⇒ `applied_tags` présent dans `channel`, absent de `resolved.channels`.
+- **Si différent** : `IsInArchivedThreadUnderLock`, `CheckTakesInteractions`, `EditWebhookMessage` ; `ThreadChannelPayloadTests` pour 5.
+- **Réponse** : _(à remplir)_
+
 ### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
 
 - **Statut** : Ouvert
