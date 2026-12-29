@@ -649,7 +649,8 @@ public sealed class FakeDiscordInteractions
     /// <remarks>
     /// The REST requests attached to the interaction are read in the journal first; then, in the fake's state in one step: the accepted initial
     /// response, the original response and the followups in their current state, the modal, the choices and the refused initial responses. The
-    /// messages keep a client owned by the fake: their methods act on the fake.
+    /// messages keep a client owned by the fake: their methods act on the fake. Reading is not passive: in a guild, the threads whose auto-archive
+    /// delay has elapsed are archived first, as by any operation there.
     /// </remarks>
     /// <param name="interactionId">The ID of an interaction this fake created, such as <see cref="InteractionResult.InteractionId"/>.</param>
     /// <returns>The snapshot.</returns>
@@ -666,11 +667,12 @@ public sealed class FakeDiscordInteractions
     /// <para>
     /// The condition is evaluated on a first snapshot (see <see cref="GetResult"/>), then again after every change that can alter one: an
     /// initial response accepted or refused, a message of the interaction created, edited, deleted or reacted to (through its token or through
-    /// the channel routes: edit, delete (bulk deletes included), pin), the deletion of its channel, and a REST request attached to it (see
-    /// <see cref="InteractionResult.Requests"/>), even one that changes nothing else, such as a refused followup. A change of another interaction
-    /// may wake the wait once more for nothing. No change is missed: each signal is armed before the source it guards is read for the snapshot
-    /// it follows. The condition runs
-    /// outside any lock of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
+    /// the channel routes: edit, delete (bulk deletes included), pin), the thread started from such a message changed, joined, left or deleted, or
+    /// its messages created or deleted, the deletion of its channel, the status of the HTTP endpoint (see
+    /// <see cref="InteractionResult.EndpointStatusCode"/>), and a REST request attached to it (see <see cref="InteractionResult.Requests"/>), even
+    /// one that changes nothing else, such as a refused followup. A change of another interaction may wake the wait once more for nothing. No
+    /// change is missed: each signal is armed before the source it guards is read for the snapshot it follows. The condition runs outside any lock
+    /// of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
     /// </para>
     /// <para>
     /// An exception thrown by a handler of a connected client while it handles this interaction (see <see cref="InteractionRequest.DispatchAsync"/>)
@@ -824,8 +826,8 @@ public sealed class FakeDiscordInteractions
         );
 
     /// <summary>
-    /// Releases the bot's requests held by an HTTP delivery, fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the client the fake lent to interactions; called once by
-    /// <see cref="FakeDiscord.DisposeAsync"/>, after the fake is marked disposed.
+    /// Releases the bot's requests held by an HTTP delivery, fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the
+    /// client the fake lent to interactions; called once by <see cref="FakeDiscord.DisposeAsync"/>, after the fake is marked disposed.
     /// </summary>
     internal void Close()
     {

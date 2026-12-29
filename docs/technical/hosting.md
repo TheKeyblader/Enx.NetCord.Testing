@@ -5,8 +5,9 @@
 > Tenu par l'`interactions-implementer` ([README](README.md)).
 
 **Livré : les projets et les paquets (« Lot préparatoire »), la signature (« Signature Ed25519 »), interne au cœur,
-l'API de branchement du cœur et le package (« Package Hosting »).** Le reste de ce fichier est « à implémenter », lot
-par lot : chaque lot récrit sa section au présent, telle que le code est livré, et retire sa ligne du tableau des lots.
+l'API de branchement du cœur, le package (« Package Hosting ») et la voie HTTP du cœur (« Voie HTTP »).** Restent les
+samples, « à implémenter » : leur lot récrit sa section au présent, telle que le code est livré, et retire sa ligne du
+tableau des lots.
 « § N » désigne une section de l'ADR 0010.
 
 ## Lots
@@ -16,12 +17,8 @@ Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouv
 
 | Lot | Agent | Contenu | Écrit dans | Dépend de |
 | --- | --- | --- | --- | --- |
-| M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode`, retenue des routes à jeton | `src/Enx.NetCord.Testing/{Interactions,State,Serialization}/`, `Rest/Routes/{Webhooks,Interactions}/`, `tests/Enx.NetCord.Testing.Tests/{Interactions/Http,Rest/Interactions,Architecture}/`, ce fichier, [`interactions.md`](interactions.md), [`state.md`](state.md), `docs/parity/{interactions,errors}.md` | — |
-| M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | M5-02 |
-| PAR-SEAM-05 | `parity-auditor` | seams Hosting dans « Seams NetCord surveillés » de `sources.md` | `docs/parity/sources.md` | — |
+| M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | — |
 
-- M5-02 n'a besoin d'aucun fichier du pipeline REST : `RouteBinding` se construit avec un `RestRouteHandler`
-  asynchrone depuis `WebhookRoutes`.
 - Les lots qui écrivent dans `State/` ou `FakeDiscord.cs` suivent la règle n° 2 d'`AGENTS.md`.
 
 ### Lot préparatoire — livré (M5-00)
@@ -74,8 +71,9 @@ tests restent, comme gardes de dérive.
 | # | Point | Statut | Lot qui le prouve ou le consigne |
 | --- | --- | --- | --- |
 | H1 | `IHostedLifecycleService` : `StartingAsync` de tous les services, puis tous les `StartAsync`, puis `StartedAsync` ; une exception de l'un sort de `host.StartAsync()` (seule : telle quelle ; plusieurs, avec `ServicesStartConcurrently` : `AggregateException`) ; le jeton passé aux services est annulé à `HostOptions.StartupTimeout` | vérifié (`Microsoft.Extensions.Hosting/src/Internal/Host.cs`, `StartAsync`) | gardé par `HostGuardTests` (aucun service démarré quand la garde lève) et `HostLifetimeTests` (4014, annulation, `StartupTimeout`) |
-| H2 | `TestServer` transmet `Content-Length` d'un `ByteArrayContent` | vérifié (`Hosting/TestHost/src/ClientHandler.cs` : lit `Content.Headers.ContentLength`, recopie les en-têtes du contenu) | M5-02, test |
-| H3 | `TestServer` publie la réponse à la première écriture du corps ou à `CompleteAsync`, avant la fin du handler, et **réveille le client sur un autre fil** (`TaskCompletionSource` à `RunContinuationsAsynchronously`) | vérifié (`Hosting/TestHost/src/HttpContextBuilder.cs`) ; c'est la course que règle « Livraison en cours » | M5-02, tests de la retenue |
+| H2 | `TestServer` transmet `Content-Length` d'un `ByteArrayContent` | vérifié (`Hosting/TestHost/src/ClientHandler.cs` : lit `Content.Headers.ContentLength`, recopie les en-têtes du contenu) | `HttpInteractionTests`, contre l'endpoint de NetCord, qui le lit |
+| H3 | `TestServer` publie la réponse à la première écriture du corps ou à `CompleteAsync`, avant la fin du handler, et **réveille le client sur un autre fil** (`TaskCompletionSource` à `RunContinuationsAsynchronously`) | vérifié (`Hosting/TestHost/src/HttpContextBuilder.cs`) ; c'est la course que règle « Livraison en cours » | `HttpInteractionHoldTests` |
+| H3b | `TestServer` **ne termine pas le corps** à `CompleteAsync` : son `ResponseBodyPipeWriter.Complete()` ne fait rien, le flux ne finit qu'avec la requête. Et une annulation ne fait que signaler `RequestAborted` à l'application : tant qu'elle n'a rien écrit, `HttpClient.SendAsync` ne rend pas la main | vérifié (`ResponseBodyPipeWriter.cs`, `HttpContextBuilder.ClientInitiatedAbort`), puis constaté : lire jusqu'à la fin du flux bloquait tout module qui fait `defer` puis followup ; voir « Fin de la réponse » | `HttpInteractionHoldTests`, `InteractionResponseBodyTests` |
 | H4 | `X-Signature-Timestamp` : secondes Unix en décimal | hypothèse (non documenté) | UR-220 |
 | H5 | `User-Agent: Discord-Interactions/1.0 (+https://discord.com)` | hypothèse (non documenté) | UR-220 |
 | H6 | Payload du `PING` : `id`, `application_id`, `type`, `token`, `version`, `user` (utilisateur système de Discord), `entitlements: []`, `authorizing_integration_owners: {}`, `app_permissions`, `attachment_size_limit` | hypothèse ; `overview.mdx` ne montre que `type` | UR-220 |
@@ -94,7 +92,7 @@ branchement ». Le package n'a pas d'autre accès au cœur, hors `discord.Gatewa
 ## Signature Ed25519
 
 Dossier `src/Enx.NetCord.Testing/Interactions/Http/`, tout est interne. `FakeDiscord.PublicKey` publie la clé, que le
-package Hosting pose dans les options du host ; M5-02 signera les requêtes.
+package Hosting pose dans les options du host ; `HttpInteractionSender` signe les requêtes (« Voie HTTP »).
 
 **`Ed25519`** (statique) signe, sans vérifier : `CreateKey(graine)` rend une `Ed25519.Key` (scalaire, préfixe, clé
 publique), `Sign(clé, message)` rend 64 octets. Transcription de la
@@ -281,7 +279,7 @@ l'exemple de la XML doc, part de `Host.CreateApplicationBuilder` comme le ferait
 | --- | --- |
 | `GatewayHostTests` | `hosting:gateway`, `services:minimal-api` : module et commande minimale exécutés par `DispatchAsync`, un seul `PUT` des commandes (aucun si `AutoRegisterCommands` est faux), exception rendue par le *result handler*, bouton (`AddComponentInteractions`), commande texte, commandes de test sur le client du host, identité et réglages, hosts et fakes en parallèle |
 | `ShardedGatewayHostTests` | `hosting:sharded` : un shard par défaut sans `GET /gateway/bot`, trois shards sans attente réelle, `Disconnect` d'un shard, valeur ou fabrique du bot, erreurs de NetCord conservées |
-| `RestHostTests` | REST seul ; bot HTTP sur `TestServer` : commandes enregistrées, et l'endpoint accepte un `PING` signé par le fake, refuse (401) la clé étrangère. La livraison des interactions est à M5-02 |
+| `RestHostTests` | REST seul ; bot HTTP sur `TestServer` : commandes enregistrées, et l'endpoint accepte un `PING` signé par le fake, refuse (401) la clé étrangère. La livraison des interactions : « Voie HTTP », « Tests » |
 | `HostGuardTests` | chaque refus et son message ; chaque propriété scellée modifiée après coup, aucun service démarré, `ServicesStartConcurrently` compris ; client masqué, anonyme, `Scoped` ou alias `Transient` ; libération de la portée, synchrone et asynchrone ; remède du `WebhookClient` |
 | `HostLifetimeTests` | 4014, annulation, `StartupTimeout`, `AutoStartStop` faux, arrêt, second arrêt, fake fermé avant le host ou avant son démarrage |
 | `HostingOptionsDriftTests` | garde de dérive : propriétés publiques des trois types d'options, et types qui implémentent `IDiscordOptions` |
@@ -289,22 +287,29 @@ l'exemple de la XML doc, part de `Host.CreateApplicationBuilder` comme le ferait
 `StartAsync_StartupTimeout_BoundsAHostStartedWithoutToken` est le seul à dépendre d'un minuteur réel (1 ms), celui du
 Generic Host : le bot n'y est jamais prêt, l'issue ne dépend donc pas de l'instant où il se déclenche.
 
-## Voie HTTP — à implémenter (M5-02)
+## Voie HTTP
+
+| Fichier (`src/Enx.NetCord.Testing/`) | Contenu |
+| --- | --- |
+| `Interactions/HttpInteractionOptions.cs` | public : `HttpInteractionOptions`, `HttpInteractionSignature` |
+| `Interactions/FakeDiscordInteractions.cs` | `PingAsync`, chemin commun `DeliverAsync` (étapes 1, 2 et 10) |
+| `Interactions/Http/HttpInteractionSender.cs` | signature, envoi, règlement, diagnostic (étapes 3 à 9) |
+| `Interactions/Http/InteractionResponseBody.cs` | fin de la réponse du bot |
+| `State/FakeDiscordState.HttpInteractions.cs`, `State/HttpInteractionDelivery.cs` | `PING`, retenue, statut, règlement ([`state.md`](state.md), « Livraison HTTP ») |
+| `Rest/Routes/Webhooks/WebhookRoutes.cs` | `HandleOnceReleasedAsync` : l'attente des routes à jeton |
 
 `InteractionRequest.PostAsync` et `FakeDiscordInteractions.PingAsync` mènent au même chemin interne, dans l'ordre :
 
 1. arguments (`client`, `requestUri` non vide, `Signature` défini : `ArgumentOutOfRangeException` sinon) ; fake non
-   fermé ; jeton d'annulation ;
+   fermé ; jeton d'annulation ; construction de la requête, pour qu'une URI mal formée ne crée rien ;
 2. création dans l'état, voie `InteractionDelivery.Http` (aucun dispatch Gateway) : `Materialize` pour une requête,
-   avec ses refus locaux habituels ; pour le `PING`, une opération d'état propre, sans salon ni utilisateur du test ;
+   avec ses refus locaux habituels ; pour le `PING`, `CreatePingInteraction`, sans salon ni utilisateur du test ;
 3. les octets du payload unique ; horodatage = secondes Unix de l'horloge du fake, en décimal invariant ;
 4. signature de `UTF-8(horodatage) ‖ octets` : `Valid` avec la paire du fake, `Invalid` avec la clé étrangère,
    `Missing` sans aucun des deux en-têtes ;
 5. `POST` : `ByteArrayContent` (`Content-Type: application/json`, `Content-Length` fixé), `X-Signature-Ed25519` en
-   hexadécimal minuscule, `X-Signature-Timestamp`, `User-Agent` (H5) ; `SendAsync` avec `ResponseContentRead` : il
-   ne revient qu'une fois le corps **entièrement** reçu, donc la réponse terminée par l'endpoint. Le répondeur de
-   NetCord la termine avant de rendre la main ; un endpoint écrit à la main qui écrit le corps sans le terminer,
-   puis attend un followup, se bloque (« Handler qui attend… »). Une exception du transport, dont celle que
+   hexadécimal minuscule, `X-Signature-Timestamp`, `User-Agent` (H5) ; `SendAsync` avec `ResponseHeadersRead`, puis
+   le corps lu jusqu'à la fin de la **réponse** (« Fin de la réponse »). Une exception du transport, dont celle que
    `TestServer` relance de l'application, sort telle quelle, sauf appels retenus (« Livraison en cours ») ;
 6. statut noté **avec l'interaction** (observation, comme `HandlerFaults` : ni fait ni dispatch, mais elle réveille
    les attentes) : `InteractionResult.EndpointStatusCode`, aussi rendu par `GetResult` ;
@@ -314,16 +319,41 @@ Generic Host : le bot n'y est jamais prêt, l'issue ne dépend donc pas de l'ins
 9. `Valid` et statut hors 2xx ⇒ `InvalidOperationException` « The interactions endpoint answered {status} to the
    validly signed interaction {id}. », suivie pour 401 de « The host does not verify signatures with the public key
    of this fake: call AddFakeDiscord(discord), or give the bot discord.PublicKey. » ;
-10. `TakeResult`.
+10. `TakeResult`. Un fake fermé pendant la livraison lève ici `ObjectDisposedException`.
 
-- **`PING` dans l'état** : interaction de type 1 ; la règle `rule:callback-type` y accepte 1 seul, tout autre type
-  est refusé 400 `50035` « Value must be one of (1,). », gardé dans `RejectedCallbacks`. Les routes à jeton lui
-  appliquent leurs règles ordinaires. Payload : H6 ; `user` et `entitlements` sont nécessaires à NetCord.
+- **`PING` dans l'état** : interaction de type 1, qui ne publie aucun fait et n'ajoute aucun utilisateur ; la règle
+  `rule:callback-type` y accepte 1 seul, tout autre type est refusé 400 `50035` « Value must be one of (1,). », gardé
+  dans `RejectedCallbacks`. Les routes à jeton lui appliquent leurs règles ordinaires. Payload (H6) :
+  `InteractionWire.SerializePing` ; `user` et `entitlements` sont nécessaires à NetCord. `user` est l'utilisateur
+  système de Discord, d'ID `DiscordSystemUserId` (`643945264868098049`) ; `app_permissions` est celle du DM du bot.
 - **Barrière** : la réponse réglée. Un appel retenu est libéré à cet instant et reprend sur le pool : il peut finir
   après le retour de `PostAsync`. Tout ce que le bot fait après avoir répondu s'attend par
-  `Interactions.WaitForAsync(id, r => …)` ; l'écrire dans la XML doc de `PostAsync`, avec la règle de l'étape 5 :
-  un endpoint termine sa réponse HTTP avant d'attendre une route à jeton.
+  `Interactions.WaitForAsync(id, r => …)` ; la condition porte sur ce que le test affirme ensuite : l'effet d'un appel
+  est dans l'état avant que sa requête soit dans `Requests`.
 - **Délai de 3 s** : inchangé, comparé sur l'horloge du fake à l'entrée inline.
+
+### Fin de la réponse
+
+Le flux du corps ne dit pas où finit la réponse (H3b) : sous `TestServer` il ne se termine qu'avec le handler, qui
+peut attendre un followup retenu, lequel attend la réponse. `InteractionResponseBody.ReadAsync` s'arrête donc dès que
+les octets lus forment une réponse entière (`IsComplete`) :
+
+| Corps | Entier quand |
+| --- | --- |
+| avec `Content-Length` | autant d'octets que l'en-tête l'annonce |
+| `multipart/*` | il finit par le délimiteur final `--{boundary}--` (blancs de fin ignorés) |
+| tout autre | il est **une** valeur JSON complète, qui finit par `}` (blancs de fin ignorés) |
+
+Des octets qui ne sont ni l'un ni l'autre ne sont jamais entiers : la fin du flux décide, et l'entrée inline refuse le
+corps. Un corps non lu (hors 2xx, signature non valide) n'attend rien.
+
+- **Le reste de la requête est drainé en arrière-plan** (`DrainAsync`), puis la réponse libérée. La libérer plus tôt
+  annulerait `HttpContext.RequestAborted` sous un handler encore en cours, ce que ne fait pas un client qui a reçu sa
+  réponse. Une exception de l'application après sa réponse n'est donc pas relancée, comme en production.
+- **Abandon.** Le jeton du test et `HttpClient.Timeout` bornent l'envoi **et** la lecture, par un jeton lié et
+  `WaitAsync` : `PostAsync` rend la main même si `TestServer` attend toujours l'application (H3b). Le minuteur est celui
+  du client du test ; le fake n'en a pas. Sorties : `OperationCanceledException` au jeton du test, ou
+  `TaskCanceledException` qui contient une `TimeoutException`, comme `HttpClient`.
 
 ### Livraison en cours : retenue des routes à jeton
 
@@ -341,14 +371,14 @@ sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avan
   `NotAcknowledged` alors que son interaction est en livraison. Donc jamais : un jeton inconnu ou expiré (`50027`),
   une interaction déjà répondue (par l'entrée inline ou par la route de callback), une requête refusée par sa forme
   (la validation précède le handler), la route de callback `POST /interactions/{id}/{token}/callback`.
-- **Où.** Dans les handlers de `WebhookRoutes`, pour un webhook qui est l'application : une opération d'état rend
-  le signal ou `null` sous le verrou, en inscrivant l'appel dans la trace ; **l'inscription lève le signal de
-  réveil des attentes** (`SignalInteractionsObservedUnderLock`), pour qu'un test, ou un diagnostic, voie l'appel
-  retenu sans sonder. Le handler attend le signal **hors du verrou** (`WaitAsync(cancellationToken)` : l'annulation
-  de l'appel REST met fin à son attente et sort en `OperationCanceledException`, sa trace reste), puis appelle
-  l'opération d'état ordinaire, qui rejuge tout avec une horloge relue. Les liaisons concernées se construisent
+- **Où.** Dans `WebhookRoutes.HandleOnceReleasedAsync`, pour un webhook qui est l'application :
+  `HoldInteractionTokenRequest` rend le signal ou `null` sous le verrou, en inscrivant l'appel dans la trace ;
+  **l'inscription lève le signal de réveil des attentes** (`SignalInteractionsObservedUnderLock`), pour qu'un test, ou
+  un diagnostic, voie l'appel retenu sans sonder. Le handler attend le signal **hors du verrou**
+  (`WaitAsync(cancellationToken)` : l'annulation de l'appel REST met fin à son attente et sort en
+  `OperationCanceledException`, sa trace reste), puis appelle l'opération d'état ordinaire, qui rejuge tout avec une horloge relue. Les liaisons concernées se construisent
   avec un `RestRouteHandler` asynchrone (`new RouteBinding(…)`) : ni `RouteBinding.cs` ni `RestPipeline.cs` ne
-  changent.
+  connaissent la retenue.
 - **Libération.** Le signal des appels retenus est complété, sous le verrou, par le premier de deux événements :
   1. **une réponse initiale est acceptée**, quelle que soit son entrée : la mutation `RespondToInteraction` le
      complète dès qu'elle pose le callback, pour l'entrée inline de l'étape 7 comme pour la route de callback
@@ -360,18 +390,16 @@ sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avan
 
   Le drapeau, lui, ne tombe qu'au règlement, mais plus rien ne se retient après une réponse acceptée (« Qui est
   retenu »). `FakeDiscordInteractions.Close()`, appelé par `FakeDiscord.DisposeAsync`, règle toutes les livraisons
-  en cours.
+  en cours (`CloseInteractionDeliveries`) ; plus rien n'est retenu ensuite, même pour une interaction créée entre-temps.
 - **Journal.** Une tentative retenue n'entre dans `Recorded` et dans `InteractionResult.Requests` qu'à sa fin,
   comme toute tentative.
 - **Invariant REST** (ADR 0009, § 7). Seconde suspension possible d'un appel REST, après le délai d'interception.
   `FlushAsync` ne la voit pas et n'en dépend pas : le handler d'une interaction HTTP tourne dans le serveur web, pas
-  dans un handler de dispatch. Le lot la décrit dans `interactions.md`, « Routes à jeton » ; [`gateway.md`](gateway.md)
-  (« Barrières ») est hors de son périmètre : il y demande une ligne par « Tâches à créer », pour le
-  `gateway-implementer`.
-- **Handler qui attend une route à jeton avant de répondre, ou avant d'avoir terminé sa réponse.** Le premier cas
-  vaut pour tout bot ; le second pour un endpoint écrit à la main (étape 5). Il ne peut plus répondre : `SendAsync`
-  ne revient que par le jeton du test, `HttpClient.Timeout` (100 s par défaut, délai du `HttpClient` du test et non
-  du fake) ou `Close()`. L'étape 8 libère alors l'appel, qui reçoit `10015`. Si la **trace** n'est pas vide quand
+  dans un handler de dispatch. Côté routes : [`interactions.md`](interactions.md), « Routes à jeton ».
+- **Handler qui attend une route à jeton avant de répondre, ou avant la fin de sa réponse.** Le premier cas
+  vaut pour tout bot ; le second pour un endpoint écrit à la main qui n'a écrit qu'une partie du corps. Il ne peut plus
+  répondre : l'échange ne finit que par le jeton du test, `HttpClient.Timeout` (100 s par défaut, délai du `HttpClient`
+  du test et non du fake) ou `Close()`. L'étape 8 libère alors l'appel, qui reçoit `10015`. Si la **trace** n'est pas vide quand
   l'envoi échoue (un appel a été retenu pendant la livraison, même annulé depuis), `PostAsync` lève à la place de
   l'exception d'origine, gardée en `InnerException` : `OperationCanceledException` (jeton du test annulé) ou
   `InvalidOperationException` (tout autre échec), message « The interactions endpoint did not answer the
@@ -385,37 +413,45 @@ sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avan
 
 ### Tests (`tests/Enx.NetCord.Testing.Tests/Interactions/Http/`)
 
-Un host `TestServer` avec NetCord.Hosting.AspNetCore, branché par `AddFakeDiscord`.
+`HttpBotTestSupport` démarre un host sur `TestServer`, branché par `AddFakeDiscord` : modules, handler unique
+(`IHttpInteractionHandler`) ou endpoint écrit à la main. Aucun port, aucun délai réel dont l'issue dépende.
 
-- Voie : slash, composant, modal et autocomplétion en inline (`Callback.Entry` `Inline`, aucun callback dans
-  `Recorded`, `Interaction.Guild` `null`) ; réponse par REST et 202 (`Entry` `Rest`) ; `PING` ⇒ `Pong`
-  (`interaction:1`, `callback:1`) ; endpoint qui répond 4 à un `PING` ⇒ refus « (1,) » (le test de M2-T-04, par la
-  voie HTTP) ; `Invalid` et `Missing` ⇒ 401, rien d'appliqué ; clé d'un autre fake ⇒ exception avec la cause ; route
-  inconnue ⇒ exception ; horloge avancée de 3 s dans le handler ⇒ `10062` dans `RejectedCallbacks` ; endpoint écrit
-  avec `HttpEventValidator` et `HttpInteractionFactory` seuls ; même fake, mêmes octets de signature
-  (`hosting:http-interactions`, `harness:direct-http-transport`).
-- Retenue, **handler qui enchaîne sans se suspendre** : `await RespondAsync(defer)` puis `await FollowupAsync(…)` ;
+**`HttpInteractionTests`**, la voie : slash, multipart, composant, modal et autocomplétion en inline (`Callback.Entry`
+`Inline`, rien dans `Recorded`, `Interaction.Guild` `null`) ; réponse par REST puis 200, 202 ou 204 sans corps (`Entry`
+`Rest`) ; aucune réponse ; en-têtes de la requête (H2, H4, H5) et signature identique pour deux fakes semblables ; `PING`
+⇒ `Pong`, son payload (H6), endpoint qui répond autre chose ⇒ refus ; `Invalid` et `Missing` ⇒ 401, rien d'appliqué, et
+corps ignoré si l'endpoint les accepte ; clé d'un autre fake ⇒ exception avec la cause ; route inconnue ⇒ exception ;
+horloge avancée de 3 s dans le handler ⇒ `10062` dans `RejectedCallbacks` ; endpoint écrit avec `HttpEventValidator` et
+`HttpInteractionFactory` seuls ; exception de l'application, telle quelle ; arguments. Le refus « (1,) » d'un `PING`
+par la route de callback est dans `Rest/Interactions/InteractionCallbackRouteTests`.
+
+**`InteractionResponseBodyTests`** : fin de la réponse, coupée à chaque octet pour un multipart de NetCord.
+
+**`HttpInteractionHoldTests`**, la retenue et la fin de l'échange :
+
+- **Réponse avant la fin du handler** : `PostAsync` revient pendant que le handler tourne, et `RequestAborted` n'est pas
+  signalé à celui-ci.
+- **Handler qui enchaîne sans se suspendre** : `await RespondAsync(defer)` puis `await FollowupAsync(…)` ;
   `await RespondAsync(message)` puis `await ModifyResponseAsync(…)`. Le followup rend 200, le test l'attend par
   `WaitForAsync`.
-- Retenue, **preuve qui ne dépend pas de l'ordonnancement** : un `DelegatingHandler` du test, posé sur
+- **Preuve qui ne dépend pas de l'ordonnancement** : un `DelegatingHandler` du test, posé sur
   `TestServer.CreateHandler()`, garde la réponse jusqu'à ce que l'état montre un appel retenu (lecture interne,
   attendue par le signal de réveil, que l'inscription lève), puis la laisse passer : le followup aboutit, jamais
   `10015`.
-- Retenue, **libérée par la route de callback** : le handler lance un followup sans `await` (retenu), répond par
-  la route de callback, **puis** attend le followup, et seulement alors rend 202. Le followup aboutit pendant que
+- **Libérée par la route de callback** : le handler lance un followup sans `await` (retenu), répond par
+  la route de callback, **puis** attend le followup, et seulement alors rend la main. Le followup aboutit pendant que
   l'échange HTTP est encore ouvert : sans la libération n° 1, ce handler se bloquerait.
-- Retenue, libérée par l'entrée inline : followup lancé sans `await`, puis réponse inline (le followup aboutit
-  après elle).
-- Non retenus : bot qui répond par la route de callback puis envoie un followup avant de rendre 202 (aucune
-  attente) ; callback inline refusé puis followup ⇒ `10015`.
-- Faute du bot : handler qui attend un followup avant de répondre ; le test annule son propre jeton quand l'état
+- **Libérée par l'entrée inline** : les sept routes à jeton, dont six appelées avant la réponse inline et retenues ;
+  chacune est jugée après elle comme d'ordinaire (`10008` pour un followup inconnu).
+- **Non retenus** : bot qui répond par la route de callback puis envoie un followup avant de rendre la main (aucune
+  attente) ; callback inline refusé puis followup ⇒ `10015` ; voie directe, deux transports ⇒ `10015` aussitôt.
+- **Faute du bot** : handler qui attend un followup avant de répondre ; le test annule son propre jeton quand l'état
   montre l'appel retenu (sans délai réel) ⇒ `OperationCanceledException` au message ci-dessus, et le handler a reçu
-  `10015`. Variantes : endpoint écrit à la main qui écrit le corps sans le terminer puis attend un followup, même
-  message ; appel REST du bot annulé avant le jeton du test, le message le nomme encore (trace) ; `Close()` du fake
-  pendant la retenue ⇒ rien ne reste bloqué.
-
-Le lot décrit la voie et la retenue dans `interactions.md` (« Voies de livraison », « Routes à jeton », « À
-implémenter ») et l'état de livraison dans `state.md` (« Interactions dans l'état »).
+  `10015`. Variantes : endpoint écrit à la main qui attend un followup au milieu de son corps, même message ; appel
+  REST du bot annulé avant le jeton du test, le message le nomme encore (trace) ; envoi qui échoue autrement ⇒
+  `InvalidOperationException` ; `DisposeAsync` du fake pendant la retenue ⇒ rien ne reste bloqué.
+- **`HttpClient.Timeout`** : seul minuteur réel (1 ms), celui du client du test ; le handler ne répond jamais, l'issue ne
+  dépend pas de l'instant où il se déclenche.
 
 ## Samples — à implémenter (M5-03)
 
@@ -434,7 +470,7 @@ implémenter ») et l'état de livraison dans `state.md` (« Interactions dans l
 | Ligne (`interactions.md`) | Lot | Attendu |
 | --- | --- | --- |
 | `hosting:gateway`, `hosting:sharded`, `services:minimal-api` | livré | ✅ |
-| `interaction:1`, `callback:1`, `hosting:http-interactions`, `harness:direct-http-transport` | M5-02 | 🟡 « à confirmer » tant que H4 à H7 sont ouvertes |
+| `interaction:1`, `callback:1`, `hosting:http-interactions`, `harness:direct-http-transport` | livré | 🟡 « à confirmer (UR-220) » tant que H4 à H7 sont ouvertes |
 | `hosting:webhook-events` | — | reste ⬜ : hors périmètre (§ 5) |
 
 ## Limites et pistes
@@ -456,8 +492,9 @@ implémenter ») et l'état de livraison dans `state.md` (« Interactions dans l
   ASP.NET du bot. Le même maillon (option C de la course, rejetée) rendrait `10015` aussitôt au handler qui appelle
   une route à jeton avant de répondre ; à reconsidérer si ce délai de diagnostic gêne.
 - **Endpoint écrit à la main** : il doit **terminer** sa réponse HTTP (`CompleteAsync`, ou rendre la main) avant
-  d'attendre une route à jeton. Tant que le corps n'est pas terminé, `PostAsync` ne l'a pas lu, la livraison reste
-  en cours et l'appel reste retenu : le test se bloque jusqu'au diagnostic de « Handler qui attend… ». Le répondeur
-  de NetCord.Hosting.AspNetCore termine toujours la réponse.
+  d'attendre une route à jeton. Le fake ne voit pas un oubli de `CompleteAsync` quand le corps est écrit en entier : sous
+  `TestServer`, rien ne distingue les deux (H3b), et le followup aboutit, alors qu'un vrai serveur garderait la réponse
+  ouverte. Un corps incomplet, lui, mène au diagnostic de « Handler qui attend… ». Le répondeur de
+  NetCord.Hosting.AspNetCore termine toujours la réponse.
 - **`verify_key`** : quand `GET /applications/@me` sera lié, il rendra `discord.PublicKey`.
 - **`Program.cs` à instructions de premier niveau** d'un host non web : non intercepté (§ 1).
