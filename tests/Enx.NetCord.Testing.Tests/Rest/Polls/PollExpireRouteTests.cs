@@ -193,9 +193,7 @@ public sealed class PollExpireRouteTests
         var origin = f.General.Message("look", f.Alice);
         var thread = f.General.ThreadFromMessage(origin, "talk", f.Alice);
 
-        var refused = await Assert.ThrowsAsync<RestException>(() =>
-            f.Rest.EndMessagePollAsync(thread.Id, origin, cancellationToken: Ct)
-        );
+        var refused = await Assert.ThrowsAsync<RestException>(() => f.Rest.EndMessagePollAsync(thread.Id, origin, cancellationToken: Ct));
 
         AssertError(refused, HttpStatusCode.BadRequest, 520006);
     }

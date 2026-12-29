@@ -176,6 +176,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>The messages whose poll has not ended, by expiry then by ID: the index the deadline pass reads. Runs no pass.</summary>
+    internal ImmutableArray<ulong> FindOpenPolls()
+    {
+        lock (_gate)
+        {
+            return [.. _openPolls.Select(open => open.MessageId)];
+        }
+    }
+
     // The starter message of a thread, which the lookup refuses as a system message, exists and has no poll.
     private static StateFailure AsMissingPoll(StateFailure failure) =>
         failure.Kind == StateFailureKind.CannotExecuteOnSystemMessage ? failure with { Kind = StateFailureKind.NotAPollMessage } : failure;
