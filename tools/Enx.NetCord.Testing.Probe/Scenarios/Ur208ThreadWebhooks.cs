@@ -41,7 +41,7 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
     private static void ArchivedThread(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel)
     {
         var thread = PublicThread(scenario, "1.0a", "a public thread of the bot", channel, "ur208");
-        var (webhook, token) = Webhook(scenario, "1.0b", "a webhook in the text channel", channel);
+        var (webhook, token) = Webhook(scenario, "1.0b", "a webhook in the text channel", channel, "ur208");
         scenario
             .Step("1.0c", "archive and lock the thread")
             .Rest(HttpMethod.Patch, $"/channels/{thread}")
@@ -117,7 +117,7 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             .Capture("available_tags[1].id", out var moderated)
             .Cleanup(HttpMethod.Delete, $"/channels/{forum}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
-        var (webhook, token) = Webhook(scenario, "3.0b", "a webhook in the forum", forum);
+        var (webhook, token) = Webhook(scenario, "3.0b", "a webhook in the forum", forum, "ur208");
         scenario
             .Step("3", "execute with thread_name in the forum")
             .Rest(HttpMethod.Post, $"/webhooks/{webhook}/{token}", ProbeAuth.None)
@@ -196,17 +196,4 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             .Query("wait", "true")
             .Json(body)
             .Observe("error message", "message");
-
-    private static (Ref Id, SecretRef Token) Webhook(ScenarioBuilder scenario, string number, string title, Ref channel)
-    {
-        scenario
-            .Step(number, title)
-            .Rest(HttpMethod.Post, $"/channels/{channel}/webhooks")
-            .Json($$"""{"name": "probe-ur208-<run>"}""")
-            .Capture("id", out var id, Label("webhook", number))
-            .CaptureSecret("token", "webhook-token", out var token, Label("token", number))
-            .Cleanup(HttpMethod.Delete, $"/webhooks/{id}")
-            .Expect(Expect.Status(200));
-        return (id, token);
-    }
 }

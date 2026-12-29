@@ -117,6 +117,8 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
         ["GUILD_MEMBERS_CHUNK"] = [("members", ["user", "id"]), ("presences", ["user", "id"])],
         // removed_member_ids is a list of bare IDs: the element is the account itself (empty path).
         ["THREAD_MEMBERS_UPDATE"] = [("added_members", ["user_id"]), ("removed_member_ids", [])],
+        // The memberships Discord sends are those of the current user: any other would be a third party's.
+        ["THREAD_LIST_SYNC"] = [("members", ["user_id"])],
     };
 
     private readonly HashSet<string> _guilds = new(configuration.WhitelistedGuilds, StringComparer.Ordinal);

@@ -32,16 +32,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         DeclareCostsAndDeviations(scenario);
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
-        var botRole = OwnRole(scenario, "0.r", g1);
-        scenario
-            .Step("0.guard", "guard: the bot is no administrator, or no denial would bite")
-            .Rest(HttpMethod.Get, $"/guilds/{g1}/roles")
-            .Needs(botRole)
-            .CaptureIfMatched("[0].id", out var limited)
-            .Expect(
-                NotGranted(botRole, g1, Administrator)
-                    .Or("the bot or @everyone has Administrator: nothing would be refused", Expect.Status(200))
-            );
+        var limited = NotAdministrator(scenario, "0.guard", g1, OwnRole(scenario, "0.r", g1));
 
         var thread = PublicThread(scenario, "0.a", "a public thread of the bot", channel, "ur206");
         var archived = Archived(scenario, bot, g1, thread);
@@ -185,7 +176,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Expect(
                 Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)).WithBody("thread_metadata.locked", Json.Is(true))
             );
-        var denied = Deny(scenario, "3.0g", "deny the bot MANAGE_THREADS in the channel", channel, limited);
+        var denied = DenyManageThreads(scenario, "3.0g", "deny the bot MANAGE_THREADS in the channel", channel, limited);
 
         Refused(scenario, "3.b", "delete its own message", HttpMethod.Delete, $"/channels/{thread}/messages/{deleted}")
             .Needs(locked, denied);
@@ -219,7 +210,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         Patch(scenario, "3.1g", "lock the thread, still active", thread, $$"""{"locked": true}""")
             .CaptureIfMatched("id", out var locked)
             .Expect(Expect.Status(200).WithBody("thread_metadata.locked", Json.Is(true)));
-        var denied = Deny(scenario, "3.1h", "deny the bot MANAGE_THREADS in that channel", channel, limited);
+        var denied = DenyManageThreads(scenario, "3.1h", "deny the bot MANAGE_THREADS in that channel", channel, limited);
 
         Refused(scenario, "3.e", "witness: sending in the locked thread is refused", HttpMethod.Post, $"/channels/{thread}/messages")
             .Needs(locked, denied)
@@ -365,31 +356,11 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Observe("message", "$");
     }
 
-    private static StepBuilder Patch(ScenarioBuilder scenario, string number, string title, Ref thread, ProbeJson body) =>
-        scenario.Step(number, title).Rest(HttpMethod.Patch, $"/channels/{thread}").Json(body);
-
     // A field the bot may not change without Manage Threads, as the fake intends.
     private static StepBuilder Field(ScenarioBuilder scenario, string number, string title, Ref thread, ProbeJson body) =>
         Patch(scenario, number, title, thread, body)
             .Expect(Expect.Status(403).Code(50013).Or("changed", Expect.Status(200)).Or("another 400", Expect.Status(400)))
             .Observe("error message", "message");
-
-    // Denies the bot MANAGE_THREADS on a channel, then reads the overwrite back: what rests on the denial needs the value.
-    private static Ref Deny(ScenarioBuilder scenario, string number, string title, Ref channel, Ref limited)
-    {
-        scenario
-            .Step(number, title)
-            .Rest(HttpMethod.Put, $"/channels/{channel}/permissions/{scenario.Bot}")
-            .Needs(limited)
-            .Json($$$"""{"type": 1, "deny": {{{new PermissionMask(UrThreads.ManageThreads)}}}}""")
-            .Expect(Expect.Status(204));
-        scenario
-            .Step(number + "r", "read the overwrite back")
-            .Rest(HttpMethod.Get, $"/channels/{channel}")
-            .CaptureIfMatched("permission_overwrites[0].id", out var denied, Label("denied", number))
-            .Expect(Expect.Status(200).WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot)));
-        return denied;
-    }
 
     private static StepBuilder Refused(ScenarioBuilder scenario, string number, string title, HttpMethod method, ProbeRoute route) =>
         scenario
@@ -432,8 +403,6 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
                     )
             )
             .Observe("thread metadata", "thread_metadata");
-
-    private static RestExpectation ThreadArchived() => Expect.Status(400).Code(50083);
 
     private static ProbeRoute Reaction(Ref thread, Ref message, string emoji) =>
         ProbeRoute.From("/channels/", thread, "/messages/", message, "/reactions/", emoji, "/@me");

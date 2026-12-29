@@ -70,6 +70,63 @@ internal static class UrThreads
         return thread;
     }
 
+    /// <summary>What Discord answers to a write an archived thread does not take.</summary>
+    public static RestExpectation ThreadArchived() => Expect.Status(400).Code(50083);
+
+    /// <summary>A change of a thread; the caller expects what it judges.</summary>
+    public static StepBuilder Patch(ScenarioBuilder scenario, string number, string title, Ref thread, ProbeJson body) =>
+        scenario.Step(number, title).Rest(HttpMethod.Patch, $"/channels/{thread}").Json(body);
+
+    /// <summary>
+    /// The guard of a denial written for the bot: nothing would be refused to an administrator. Keeps the first role of the guild,
+    /// for the steps that <c>Needs</c> it.
+    /// </summary>
+    public static Ref NotAdministrator(ScenarioBuilder scenario, string number, Ref guild, Ref botRole)
+    {
+        scenario
+            .Step(number, "guard: the bot is no administrator, or no denial would bite")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
+            .Needs(botRole)
+            .CaptureIfMatched("[0].id", out var limited)
+            .Expect(
+                UrPermissions
+                    .NotGranted(botRole, guild, UrPermissions.Administrator)
+                    .Or("the bot or @everyone has Administrator: nothing would be refused", Expect.Status(200))
+            );
+        return limited;
+    }
+
+    /// <summary>Denies the bot <c>MANAGE_THREADS</c> on a channel, then reads the overwrite back: what rests on the denial needs the value.</summary>
+    public static Ref DenyManageThreads(ScenarioBuilder scenario, string number, string title, Ref channel, Ref limited)
+    {
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Put, $"/channels/{channel}/permissions/{scenario.Bot}")
+            .Needs(limited)
+            .Json($$$"""{"type": 1, "deny": {{{new PermissionMask(ManageThreads)}}}}""")
+            .Expect(Expect.Status(204));
+        scenario
+            .Step(number + "r", "read the overwrite back")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .CaptureIfMatched("permission_overwrites[0].id", out var denied, Label("denied", number))
+            .Expect(Expect.Status(200).WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot)));
+        return denied;
+    }
+
+    /// <summary>A webhook of the run in <paramref name="channel"/>, deleted at the end.</summary>
+    public static (Ref Id, SecretRef Token) Webhook(ScenarioBuilder scenario, string number, string title, Ref channel, string name)
+    {
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Post, $"/channels/{channel}/webhooks")
+            .Json(ProbeJson.FromLiteral($$"""{"name": "probe-{{name}}-<run>"}"""))
+            .Capture("id", out var id, Label("webhook", number))
+            .CaptureSecret("token", "webhook-token", out var token, Label("token", number))
+            .Cleanup(HttpMethod.Delete, $"/webhooks/{id}")
+            .Expect(Expect.Status(200));
+        return (id, token);
+    }
+
     /// <summary>The label of a capture of a step: two captures of one helper must not share one.</summary>
     public static string Label(string kind, string number) => kind + number.Replace(".", "", StringComparison.Ordinal);
 }

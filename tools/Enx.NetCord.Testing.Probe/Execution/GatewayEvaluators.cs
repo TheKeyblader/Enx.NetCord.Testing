@@ -201,6 +201,16 @@ internal static class DispatchEvaluator
             }
         }
 
+        foreach (var single in expectation.Single)
+        {
+            var seen = scoped.Where(f => Matches(single, f, resolve)).ToList();
+            if (seen.Count > 1)
+            {
+                failures.Add($"{single.Describe()} was received {seen.Count} times, once at the most");
+                evidence.AddRange(seen.Skip(1).Select(f => f.JournalSeq));
+            }
+        }
+
         return (failures, evidence, observations);
     }
 
@@ -232,6 +242,11 @@ internal static class DispatchEvaluator
             result["never"] = new JsonArray([.. expectation.Forbidden.Select(m => (JsonNode?)JsonValue.Create(m.Describe()))]);
         }
 
+        if (expectation.Single.Count > 0)
+        {
+            result["at_most_once"] = new JsonArray([.. expectation.Single.Select(m => (JsonNode?)JsonValue.Create(m.Describe()))]);
+        }
+
         if (expectation.Alternatives.Count > 0)
         {
             var alternatives = new JsonObject();
@@ -258,6 +273,11 @@ internal static class DispatchEvaluator
         if (expectation.Forbidden.Count > 0)
         {
             parts.Add("never " + string.Join(", ", expectation.Forbidden.Select(m => m.Describe())));
+        }
+
+        if (expectation.Single.Count > 0)
+        {
+            parts.Add("at most once " + string.Join(", ", expectation.Single.Select(m => m.Describe())));
         }
 
         var text = string.Join("; ", parts);

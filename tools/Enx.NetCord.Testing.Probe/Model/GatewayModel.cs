@@ -160,6 +160,9 @@ internal sealed record DispatchExpectation
     /// <summary>The dispatches that must not arrive in the window.</summary>
     public ImmutableList<DispatchMatcher> Forbidden { get; init; } = [];
 
+    /// <summary>The dispatches that may arrive once in the window, not twice (<c>one THREAD_LIST_SYNC per gesture</c>).</summary>
+    public ImmutableList<DispatchMatcher> Single { get; init; } = [];
+
     /// <summary>The windows the point already anticipates.</summary>
     public ImmutableList<NamedDispatchAlternative> Alternatives { get; init; } = [];
 
@@ -172,7 +175,7 @@ internal sealed record DispatchExpectation
     /// <summary>Every reference the expectation uses.</summary>
     public IEnumerable<Ref> References() =>
         Scope
-            .Concat(Ordered.Concat(Forbidden).SelectMany(m => m.Conditions).SelectMany(c => c.Value.References))
+            .Concat(Ordered.Concat(Forbidden).Concat(Single).SelectMany(m => m.Conditions).SelectMany(c => c.Value.References))
             .Concat(Alternatives.SelectMany(a => a.Expectation.References()));
 }
 
@@ -221,6 +224,15 @@ internal sealed class DispatchWindowBuilder
         return this;
     }
 
+    /// <summary>
+    /// Each of these dispatches arrives once at the most. It says nothing of its arrival: <see cref="InOrder"/> does that.
+    /// </summary>
+    public DispatchWindowBuilder AtMostOnce(params DispatchMatcher[] dispatches)
+    {
+        _value = _value with { Single = _value.Single.AddRange(dispatches) };
+        return this;
+    }
+
     /// <summary>These event names do not arrive in the window.</summary>
     public DispatchWindowBuilder Never(params string[] names) => Never(names.Select(Dispatch.Named).ToArray());
 
@@ -250,6 +262,12 @@ internal sealed class DispatchWindowBuilder
         if (_value.Ordered.Count == 0 && _value.Forbidden.Count == 0)
         {
             throw new ScenarioException("A dispatch window expects something: InOrder(…) or Never(…).");
+        }
+
+        // Alone, AtMostOnce would match a window that received nothing: it only bounds what InOrder waits for.
+        if (_value.Single.Count > 0 && _value.Ordered.Count == 0)
+        {
+            throw new ScenarioException("AtMostOnce(…) bounds a dispatch the window waits for: add InOrder(…).");
         }
 
         if (_value.Quiet <= TimeSpan.Zero || _value.Max < _value.Quiet)
