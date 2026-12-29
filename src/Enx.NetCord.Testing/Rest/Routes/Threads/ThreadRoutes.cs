@@ -1,4 +1,5 @@
 using System.Net;
+using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -100,9 +101,26 @@ internal static class ThreadRoutes
         RestResult.Ok(ThreadWire.ToThreads(threads, hasMore), FakeDiscordJsonContext.Default.ThreadsResponse);
 
     private static RestResult CreateWithoutMessage(FakeRestRequest request) =>
-        request.Scope.IsForumLike
-            ? throw new NotSupportedException("The fake does not implement the creation of a post in a forum or media channel yet.")
-            : Create(request);
+        request.Scope.IsForumLike ? CreatePost(request) : Create(request);
+
+    private static RestResult CreatePost(FakeRestRequest request)
+    {
+        var input = request.GetPayload<CreatePostInput>();
+        var result = request.State.CreatePost(
+            StateCaller.Bot,
+            input with
+            {
+                Thread = input.Thread with { OwnerId = request.Caller.UserId },
+            }
+        );
+        return result.TryGetValue(out var post)
+            ? RestResult.Json(
+                HttpStatusCode.Created,
+                ThreadWire.ToPost(post.Thread, MessageWire.ToRestResponse(post.Message, request.State)),
+                FakeDiscordJsonContext.Default.ThreadResponse
+            )
+            : DiscordError.FromStateFailure(result.Failure);
+    }
 
     private static RestResult Create(FakeRestRequest request)
     {

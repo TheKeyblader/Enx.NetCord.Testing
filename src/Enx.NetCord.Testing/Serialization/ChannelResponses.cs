@@ -201,7 +201,7 @@ internal sealed class CategoryChannelResponse
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
 }
 
-/// <summary>The Discord <c>GuildChannelTagResponse</c>; no tag is modeled before M4-REST-01, so the list that carries it is empty.</summary>
+/// <summary>The Discord <c>ForumTagResponse</c>: a tag of a forum or media channel.</summary>
 internal sealed class ForumTagResponse
 {
     /// <summary>Gets the tag ID.</summary>
@@ -215,9 +215,17 @@ internal sealed class ForumTagResponse
     /// <summary>Gets whether only moderators can apply the tag.</summary>
     [JsonPropertyName("moderated")]
     public required bool Moderated { get; init; }
+
+    /// <summary>Gets the ID of the custom emoji of the tag, or <see langword="null"/>.</summary>
+    [JsonPropertyName("emoji_id")]
+    public string? EmojiId { get; init; }
+
+    /// <summary>Gets the unicode emoji of the tag, or <see langword="null"/>.</summary>
+    [JsonPropertyName("emoji_name")]
+    public string? EmojiName { get; init; }
 }
 
-/// <summary>The Discord <c>DefaultReactionEmojiResponse</c>; none is modeled before M4-REST-01, so the field that carries it is <see langword="null"/>.</summary>
+/// <summary>The Discord <c>DefaultReactionEmojiResponse</c>.</summary>
 internal sealed class ForumReactionEmojiResponse
 {
     /// <summary>Gets the ID of a custom emoji, or <see langword="null"/>.</summary>
@@ -289,11 +297,11 @@ internal sealed class ForumChannelResponse
     [JsonPropertyName("default_thread_rate_limit_per_user")]
     public required int DefaultThreadRateLimitPerUser { get; init; }
 
-    /// <summary>Gets the tags; empty until M4-REST-01.</summary>
+    /// <summary>Gets the tags.</summary>
     [JsonPropertyName("available_tags")]
     public required List<ForumTagResponse> AvailableTags { get; init; }
 
-    /// <summary>Gets the default reaction emoji; <see langword="null"/> until M4-REST-01.</summary>
+    /// <summary>Gets the default reaction emoji, or <see langword="null"/>.</summary>
     [JsonPropertyName("default_reaction_emoji")]
     public ForumReactionEmojiResponse? DefaultReactionEmoji { get; init; }
 

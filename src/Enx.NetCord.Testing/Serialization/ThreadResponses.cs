@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Enx.NetCord.Testing.Serialization;
 
 /// <summary>The Discord <c>ThreadResponse</c>: a thread (types <c>10</c>, <c>11</c>, <c>12</c>), as <c>thread</c> of a message too.</summary>
-internal sealed class ThreadResponse
+internal sealed record ThreadResponse
 {
     /// <summary>Gets the thread ID, a snowflake string.</summary>
     [JsonPropertyName("id")]
@@ -66,6 +66,16 @@ internal sealed class ThreadResponse
     [JsonPropertyName("member")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ThreadMemberResponse? Member { get; init; }
+
+    /// <summary>Gets the tags of a post of a forum or media channel; omitted for any other thread.</summary>
+    [JsonPropertyName("applied_tags")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? AppliedTags { get; init; }
+
+    /// <summary>Gets the first message of a new post; written by the route that creates it only.</summary>
+    [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageResponse? Message { get; init; }
 }
 
 /// <summary>The Discord <c>ThreadMetadataResponse</c>.</summary>

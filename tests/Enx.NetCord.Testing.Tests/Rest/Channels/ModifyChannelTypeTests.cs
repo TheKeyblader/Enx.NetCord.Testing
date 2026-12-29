@@ -991,24 +991,24 @@ public sealed class ModifyChannelTypeTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task SendRequest_PatchWithTagsFlagsAndReactionEmoji_IsValidatedThenIgnored()
+    public async Task SendRequest_PatchATextChannelWithForumSettings_IsValidatedThenIgnored()
     {
         await using var discord = FakeDiscord.Create();
-        var forum = discord.Seed.Guild("Test").ForumChannel("ideas");
+        var text = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
         using var json = await PatchAsync(
             rest,
-            forum.Id,
+            text.Id,
             """
-            {"available_tags":[{"name":"bug","emoji_name":"x","moderated":true},{"id":"5","name":"idea","emoji_id":"9"}],
-             "default_reaction_emoji":{"emoji_name":"y"},"default_tag_setting":"match_all","flags":16}
+            {"available_tags":[{"id":"5","name":"idea","emoji_id":"9"}],"default_reaction_emoji":{"emoji_name":"y"},
+             "default_tag_setting":"match_all","flags":16}
             """
         );
 
-        Assert.Equal(0, json.RootElement.GetProperty("available_tags").GetArrayLength()); // tags wait for M4-REST-01 (UR-007)
-        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("default_reaction_emoji").ValueKind);
+        Assert.False(json.RootElement.TryGetProperty("available_tags", out _));
+        Assert.Equal(0, json.RootElement.GetProperty("flags").GetInt32());
         Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
@@ -1017,6 +1017,9 @@ public sealed class ModifyChannelTypeTests
     [Parity("50035")]
     [InlineData("""{"available_tags":[{"emoji_name":"x"}]}""", "available_tags.0.name", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"available_tags":[{"name":"%LONG%"}]}""", "available_tags.0.name", "BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"available_tags":[{"name":"a","emoji_id":"9","emoji_name":"x"}]}""", "available_tags.0", "FORUM_EMOJI_EXCLUSIVE")]
+    [InlineData("""{"default_reaction_emoji":{}}""", "default_reaction_emoji", "FORUM_EMOJI_EXCLUSIVE")]
+    [InlineData("""{"default_reaction_emoji":{"emoji_id":"9","emoji_name":"x"}}""", "default_reaction_emoji", "FORUM_EMOJI_EXCLUSIVE")]
     [InlineData("""{"available_tags":[5]}""", "available_tags.0", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"available_tags":"x"}""", "available_tags", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"available_tags":[{"name":"a","emoji_id":"abc"}]}""", "available_tags.0.emoji_id", "NUMBER_TYPE_COERCE")]
@@ -1030,7 +1033,7 @@ public sealed class ModifyChannelTypeTests
         var forum = discord.Seed.Guild("Test").ForumChannel("ideas");
         using var rest = discord.CreateRestClient();
 
-        var exception = await RefusedAsync(rest, forum.Id, body.Replace("%LONG%", new string('n', 51), StringComparison.Ordinal));
+        var exception = await RefusedAsync(rest, forum.Id, body.Replace("%LONG%", new string('n', 21), StringComparison.Ordinal));
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, path.Split('.'))).Code);
     }

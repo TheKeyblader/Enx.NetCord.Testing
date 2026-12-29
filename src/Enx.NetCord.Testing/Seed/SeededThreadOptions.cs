@@ -25,4 +25,10 @@ public sealed class SeededThreadOptions
     /// Gets whether members without <c>MANAGE_THREADS</c> may add others. Only a private thread can set it to <see langword="false"/>.
     /// </summary>
     public bool Invitable { get; init; } = true;
+
+    /// <summary>
+    /// Gets the tags applied to a post: at most five, all of the forum or media channel. Only <see cref="SeededForumChannel.Post"/> takes
+    /// them; a tag given twice is applied once.
+    /// </summary>
+    public IEnumerable<ulong>? AppliedTagIds { get; init; }
 }
