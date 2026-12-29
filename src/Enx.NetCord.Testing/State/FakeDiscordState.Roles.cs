@@ -109,6 +109,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(input.GuildId);
             var resolved = ResolveRole(caller, input.GuildId, input.RoleId, required: RoutePermissions.ManageRoles);
             if (!resolved.TryGetValue(out var role))
             {
@@ -305,6 +306,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(guildId);
             var resolved = ResolveRole(caller, guildId, roleId, required: RoutePermissions.ManageRoles);
             if (!resolved.TryGetValue(out var role))
             {

@@ -12,7 +12,9 @@ internal sealed partial class FakeDiscordState
     /// Joins, moves in or leaves a voice or stage channel, or changes the self mute and deafen flags there. Every refusal comes before the first
     /// write: the guild and the member, then the channel (<see cref="StateFailureKind.UnknownChannel"/> when it is not of the guild,
     /// <see cref="StateFailureKind.CannotExecuteOnChannelType"/> when it is neither voice nor stage). A <see cref="VoiceStateUpdated"/> is
-    /// published only when something changes, the session included. The <c>CONNECT</c> permission (M4-REST-05E) and the user limit are not checked.
+    /// published only when something changes, the session included. The <see cref="StateCaller.Bot"/> caller that enters a channel (from none, or
+    /// from another one) without <c>CONNECT</c>, or a full one without <c>MOVE_MEMBERS</c>, is ignored: nothing changes, its voice state stays
+    /// as it was (<see cref="MayBotEnterUnderLock"/>; ADR 0019, § 7). Changing the flags in place is not judged.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The request.</param>
@@ -23,6 +25,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(input.GuildId);
             var resolved = ResolveMember(caller, input.GuildId, input.UserId);
             if (!resolved.TryGetValue(out var member))
             {
@@ -41,7 +44,13 @@ internal sealed partial class FakeDiscordState
             }
 
             var key = (input.GuildId, input.UserId);
-            if (!_voiceStates.TryGetValue(key, out var voice))
+            var entered = _voiceStates.TryGetValue(key, out var voice) && voice.ChannelId == channelId;
+            if (caller == StateCaller.Bot && !entered && !MayBotEnterUnderLock(channel))
+            {
+                return false;
+            }
+
+            if (voice is null)
             {
                 voice = new VoiceStateEntity(input.GuildId, input.UserId, channelId, input.SessionId)
                 {
@@ -90,6 +99,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(channelId);
             var resolved = ResolveMemberOfChannelUnderLock(caller, channelId, userId);
             if (!resolved.TryGetValue(out var member))
             {
@@ -148,6 +158,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(channelId);
             var resolved = ResolveMemberOfChannelUnderLock(caller, channelId, userId);
             if (!resolved.TryGetValue(out var member))
             {
@@ -169,7 +180,12 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            EndVoiceStatesUnderLock(voice => string.Equals(voice.SessionId, sessionId, StringComparison.Ordinal));
+            var held = _voiceStates.Values.Where(voice => string.Equals(voice.SessionId, sessionId, StringComparison.Ordinal));
+            foreach (var key in held.Select(voice => (voice.GuildId, voice.UserId)).Order().ToList())
+            {
+                using var view = TrackBotViewUnderLock(key.GuildId); // the bot may have seen the channel only by being in it
+                EndVoiceStateUnderLock(key.GuildId, key.UserId);
+            }
         }
     }
 
@@ -245,11 +261,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>Ends the voice states of a channel that was deleted. Call only under the lock.</summary>
-    private void EndVoiceStatesOfChannelUnderLock(ulong channelId) => EndVoiceStatesUnderLock(voice => voice.ChannelId == channelId);
-
-    private void EndVoiceStatesUnderLock(Func<VoiceStateEntity, bool> predicate)
+    private void EndVoiceStatesOfChannelUnderLock(ulong channelId)
     {
-        foreach (var key in _voiceStates.Values.Where(predicate).Select(voice => (voice.GuildId, voice.UserId)).Order().ToList())
+        var held = _voiceStates.Values.Where(voice => voice.ChannelId == channelId);
+        foreach (var key in held.Select(voice => (voice.GuildId, voice.UserId)).Order().ToList())
         {
             EndVoiceStateUnderLock(key.GuildId, key.UserId);
         }
