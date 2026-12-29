@@ -40,7 +40,9 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = ResolveOperationChannelUnderLock(caller, input.ParentId);
+            // The due threads are archived before this one is written, with its instant: a thread created archived comes after them.
+            DateTimeOffset? instant = null;
+            var access = ResolveOperationChannelUnderLock(caller, input.ParentId, ref instant);
             if (!access.TryGetValue(out var parent))
             {
                 return access.Failure;
@@ -111,7 +113,7 @@ internal sealed partial class FakeDiscordState
 
             // Every ID is allocated before the first write: a generator that throws leaves the state as it was. A thread started from a
             // message has its ID; its system message takes a new one when the message is no longer the last one of the parent.
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             var id = origin?.Id ?? ResolveNewId(input.Id, now);
             ulong? newSystemId = origin is not null && parent.LastMessageId != origin.Id ? ResolveNewId(null, now) : null;
             _assigned.Add(id);

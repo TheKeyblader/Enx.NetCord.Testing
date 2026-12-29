@@ -1,28 +1,26 @@
 namespace Enx.NetCord.Testing.State;
 
-// Archived and locked threads (ADR 0020, § 5). Nothing runs on a timer: the threads that are due are archived when something looks at a
-// thread of their guild (ResolveOperationChannelUnderLock, the thread lists, the projections), in a commit of their own, before the operation
-// that caused it. What an archived or a locked thread then refuses is judged by the operations with the checks below.
+// Archived and locked threads (ADR 0020, § 5). Nothing runs on a timer: the threads that are due are archived by whatever operation may
+// show a thread of their guild or depend on one, in a commit of their own, before anything of that operation. A thread shows up well beyond
+// its own routes (message.thread on the messages of its parent, the resolved channels of an interaction), so the rule is by guild: every
+// operation on a channel or a message of a guild runs the pass (ArchiveDueThreadsOfChannelUnderLock), as do the thread lists and the
+// projections. What an archived or a locked thread then refuses is judged by the operations with the checks below.
 internal sealed partial class FakeDiscordState
 {
     // The flag of a thread pinned in its forum: it is never archived for inactivity, and archiving it removes the flag.
     private const int PinnedThreadFlag = 1 << 1;
 
     /// <summary>
-    /// <see cref="GuildAccess.ResolveChannel"/> for an operation: when the channel is a thread, the threads of its guild that are due are
-    /// archived first. Every operation resolves its channel here; only <see cref="ResolveChannelScope"/>, which writes nothing, does not.
-    /// Call only under the lock, before any other check.
+    /// <see cref="GuildAccess.ResolveChannel"/> for an operation: the threads of the channel's guild that are due are archived first. Every
+    /// operation resolves its channel here; only <see cref="ResolveChannelScope"/>, which writes nothing, does not. Call only under the
+    /// lock, before any other check.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="channelId">The channel.</param>
     /// <param name="now">The instant of the operation; set when the clock was read here, so that the operation writes with the same one.</param>
     private StateResult<ChannelEntity> ResolveOperationChannelUnderLock(StateCaller caller, ulong channelId, ref DateTimeOffset? now)
     {
-        if (_channels.TryGetValue(channelId, out var channel) && channel.Thread is not null)
-        {
-            ArchiveDueThreadsUnderLock(_guilds[channel.GuildId!.Value], ref now);
-        }
-
+        ArchiveDueThreadsOfChannelUnderLock(channelId, ref now);
         return _access.ResolveChannel(caller, channelId);
     }
 
@@ -31,6 +29,19 @@ internal sealed partial class FakeDiscordState
     {
         DateTimeOffset? now = null;
         return ResolveOperationChannelUnderLock(caller, channelId, ref now);
+    }
+
+    /// <summary>
+    /// Archives the due threads of the guild of a channel; nothing for a private channel or a channel that does not exist. For an operation
+    /// that reaches a channel or a message without <see cref="ResolveOperationChannelUnderLock(StateCaller, ulong, ref DateTimeOffset?)"/>.
+    /// Call only under the lock.
+    /// </summary>
+    private void ArchiveDueThreadsOfChannelUnderLock(ulong channelId, ref DateTimeOffset? now)
+    {
+        if (_channels.TryGetValue(channelId, out var channel) && channel.GuildId is { } guildId)
+        {
+            ArchiveDueThreadsUnderLock(_guilds[guildId], ref now);
+        }
     }
 
     /// <summary>

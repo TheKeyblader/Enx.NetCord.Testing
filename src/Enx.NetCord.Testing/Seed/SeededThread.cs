@@ -64,7 +64,7 @@ public sealed class SeededThread
     /// <remarks>
     /// The call sets both the archival and the lock. The archive timestamp is the clock of the fake cut to the second, at least one second
     /// after the previous archival of a thread of the parent. A thread that was already due is archived by the fake before the gesture, which
-    /// then has nothing left to change and throws. No REST request is recorded.
+    /// then has nothing left to change and throws, unless it changes the lock. No REST request is recorded.
     /// </remarks>
     /// <param name="locked">The lock of the thread afterwards: when locked, only a member with <c>MANAGE_THREADS</c> reopens it.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>

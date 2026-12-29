@@ -29,7 +29,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -51,7 +52,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxThreadMembers, thread.Id);
             }
 
-            PublishThreadJoinUnderLock(thread, userId, ReadClock());
+            PublishThreadJoinUnderLock(thread, userId, instant ?? ReadClock());
             return true;
         }
     }
@@ -103,7 +104,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -146,7 +148,7 @@ internal sealed partial class FakeDiscordState
             }
 
             // The ID of the system message is allocated before the first write: a generator that throws leaves the state as it was.
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             ulong? messageId = userId == _botId ? null : ResolveNewId(null, now);
             PublishThreadJoinUnderLock(thread, userId, now);
             if (messageId is { } id)
@@ -172,7 +174,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -192,7 +195,7 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             ulong? messageId = userId == _botId ? null : ResolveNewId(null, now);
             thread.Thread.Members.Remove(userId);
             Publish(new ThreadMembersUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), [], [userId], IsCreation: false));
@@ -255,10 +258,18 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The access to the channel (its due threads archived first), then that it is a thread. Call only under the lock.
+    // The same for a read, which needs no instant. Call only under the lock.
     private StateResult<ChannelEntity> ResolveThreadUnderLock(StateCaller caller, ulong threadId)
     {
-        var access = ResolveOperationChannelUnderLock(caller, threadId);
+        DateTimeOffset? now = null;
+        return ResolveThreadUnderLock(caller, threadId, ref now);
+    }
+
+    // The access to the channel (its due threads archived first), then that it is a thread. `now` is the instant of the operation if the
+    // clock was read. Call only under the lock.
+    private StateResult<ChannelEntity> ResolveThreadUnderLock(StateCaller caller, ulong threadId, ref DateTimeOffset? now)
+    {
+        var access = ResolveOperationChannelUnderLock(caller, threadId, ref now);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

@@ -579,6 +579,10 @@ internal sealed partial class FakeDiscordState
             // 07C, § 1): a woken waiter waits for this lock, so its next picture shows the whole commit.
             SignalInteractionsObservedUnderLock();
 
+            // Before the response writes in a due thread, or returns a message that shows one.
+            DateTimeOffset? instant = now;
+            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
+
             var snapshot = interaction.Snapshot;
             var elapsed = now - snapshot.CreatedAt;
             if (input.Token is { } token && !string.Equals(token, snapshot.Token, StringComparison.Ordinal))
@@ -625,6 +629,7 @@ internal sealed partial class FakeDiscordState
     /// Takes a detached picture of what an interaction produced, in one step: its accepted response, the original response in its current
     /// state (ephemeral included, as the invoking user sees it; <see langword="null"/> once it left with its channel), the modal, the choices
     /// and every refused initial response. For the interaction controls and tests, never for a handler of <c>Rest/</c>.
+    /// Not a pure read: in a guild, the due threads are archived first, and may publish <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
@@ -650,6 +655,10 @@ internal sealed partial class FakeDiscordState
             {
                 return null;
             }
+
+            // The messages of the picture may show a thread.
+            DateTimeOffset? now = null;
+            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
 
             MessageSnapshot? response = null;
             if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
@@ -1231,7 +1240,8 @@ internal sealed partial class FakeDiscordState
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
-    // An interaction in a thread first archives the threads of the guild that are due, like any operation on a thread.
+    // An interaction in a guild first archives the threads that are due, like any operation there: its channel, the channels of its options
+    // and the messages it resolves may show one.
     private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
     {
         if (!_channels.TryGetValue(channelId, out var channel))
@@ -1239,14 +1249,9 @@ internal sealed partial class FakeDiscordState
             throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
         }
 
-        var guild = channel.GuildId is { } guildId ? _guilds[guildId] : null;
-        if (channel.Thread is not null)
-        {
-            DateTimeOffset? now = null;
-            ArchiveDueThreadsUnderLock(guild!, ref now);
-        }
-
-        return (channel, guild);
+        DateTimeOffset? now = null;
+        ArchiveDueThreadsOfChannelUnderLock(channelId, ref now);
+        return (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null);
     }
 
     /// <summary>

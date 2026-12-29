@@ -349,7 +349,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            DateTimeOffset? now = null;
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId, ref now);
             return found.TryGetValue(out var message) ? Snapshot(message, _channels[message.ChannelId].GuildId) : found.Failure;
         }
     }
@@ -373,7 +374,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            DateTimeOffset? now = null;
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId, ref now);
             if (!found.TryGetValue(out var message))
             {
                 return found.Failure;
@@ -406,7 +408,7 @@ internal sealed partial class FakeDiscordState
 
             var permissions = WebhookPermissionsUnderLock(_webhooks[webhookId], _channels[message.ChannelId]);
             var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
-            return ApplyInteractionEditUnderLock(message, input, ReadClock(), mayMentionEveryone);
+            return ApplyInteractionEditUnderLock(message, input, now ?? ReadClock(), mayMentionEveryone);
         }
     }
 
@@ -417,7 +419,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId);
+            DateTimeOffset? now = null;
+            var found = ResolveWebhookMessageUnderLock(webhookId, token, messageId, threadId, ref now);
             if (!found.TryGetValue(out var message))
             {
                 return found.Failure;
@@ -512,8 +515,15 @@ internal sealed partial class FakeDiscordState
             : new StateFailure(StateFailureKind.InvalidWebhookToken, webhookId);
     }
 
-    // A null message ID is @original, which names the response to an interaction: an incoming webhook has none (hypothesis).
-    private StateResult<MessageEntity> ResolveWebhookMessageUnderLock(ulong webhookId, string token, ulong? messageId, ulong? threadId)
+    // A null message ID is @original, which names the response to an interaction: an incoming webhook has none (hypothesis). The message
+    // found may show a thread: the due threads of its guild are archived, and `now` is the instant of the operation if the clock was read.
+    private StateResult<MessageEntity> ResolveWebhookMessageUnderLock(
+        ulong webhookId,
+        string token,
+        ulong? messageId,
+        ulong? threadId,
+        ref DateTimeOffset? now
+    )
     {
         var found = ResolveWebhookTokenUnderLock(webhookId, token);
         if (!found.TryGetValue(out _))
@@ -528,9 +538,13 @@ internal sealed partial class FakeDiscordState
                 : new StateFailure(StateFailureKind.UnknownChannel, thread);
         }
 
-        return messageId is { } id && _messages.TryGetValue(id, out var message) && message.Webhook?.WebhookId == webhookId
-            ? message
-            : new StateFailure(StateFailureKind.UnknownMessage, messageId ?? 0);
+        if (messageId is not { } id || !_messages.TryGetValue(id, out var message) || message.Webhook?.WebhookId != webhookId)
+        {
+            return new StateFailure(StateFailureKind.UnknownMessage, messageId ?? 0);
+        }
+
+        ArchiveDueThreadsOfChannelUnderLock(message.ChannelId, ref now);
+        return message;
     }
 
     private WebhookDetails ApplyWebhookChangeUnderLock(WebhookEntity webhook, ModifyWebhookInput input)
