@@ -543,6 +543,26 @@ internal sealed class ClientStatusPayload
     public string? Web { get; init; }
 }
 
+/// <summary>The <c>d</c> of <c>THREAD_DELETE</c> (« Thread Delete »): « a subset of the channel object ».</summary>
+internal sealed class ThreadDeletePayload
+{
+    /// <summary>Gets the thread ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the ID of the channel the thread was created in.</summary>
+    [JsonPropertyName("parent_id")]
+    public required string ParentId { get; init; }
+
+    /// <summary>Gets the thread type.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+}
+
 /// <summary>The <c>d</c> of <c>TYPING_START</c> (« Typing Start Event Fields »).</summary>
 internal sealed class TypingStartPayload
 {

@@ -5,8 +5,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// <summary>
 /// Translates a committed fact into zero, one or more dispatches (ADR 0009, § 5, step 2): a pure function, which reads only the fact and the
 /// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
-/// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
-/// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
+/// channels, pins and typing (<see cref="ChannelDispatches"/>), threads (<see cref="ThreadDispatches"/>), messages
+/// (<see cref="MessageDispatches"/>), reactions (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
 /// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
 /// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>), emojis and
 /// stickers (<see cref="ExpressionDispatches"/>), webhooks (<see cref="WebhookDispatches"/>) and interactions
@@ -63,6 +63,12 @@ internal static class GatewayDispatches
             ChannelDeleted deleted => ChannelDispatches.DeleteOf(deleted),
             ChannelPinsUpdated pins => [ChannelDispatches.PinsUpdateOf(pins)],
             TypingStarted typing => [ChannelDispatches.TypingStartOf(typing)],
+
+            // Threads. The ones a deleted channel takes with it have no fact, nor does a message that changes their counters.
+            ThreadCreated created => ThreadDispatches.CreateOf(created),
+            ThreadUpdated updated => ThreadDispatches.UpdateOf(updated),
+            ThreadDeleted deleted => ThreadDispatches.DeleteOf(deleted),
+            ThreadMembersUpdated updated => ThreadDispatches.MembersUpdateOf(updated, botId),
 
             // Messages, ephemeral ones included (to the bot, without guild).
             MessageCreated created => [MessageDispatches.CreateOf(created, botId)],

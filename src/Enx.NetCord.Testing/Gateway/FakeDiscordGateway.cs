@@ -55,6 +55,11 @@ public sealed class FakeDiscordGateway
     /// wait for its own signal.
     /// </para>
     /// <para>
+    /// Advancing the clock of the fake changes nothing by itself. A thread whose <c>auto_archive_duration</c> has elapsed is archived, and its
+    /// <c>THREAD_UPDATE</c> sent, by the next operation on its guild's channels or threads: read the thread
+    /// (<c>GET /channels/{channel_id}</c>), then flush. Discord archives it, and sends the event, on its own.
+    /// </para>
+    /// <para>
     /// Do not call it from a gateway handler: blocking on it (<c>.Result</c>, <c>.Wait()</c>) before the handler first suspends never
     /// returns, unless the token is canceled, since NetCord runs that part of the handler in its read loop and reads nothing more
     /// meanwhile; awaiting it does not hang, but suspends the handler, which a barrier in progress then no longer waits for.
