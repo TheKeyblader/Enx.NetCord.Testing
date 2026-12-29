@@ -398,6 +398,29 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError ThreadLocked() => new(HttpStatusCode.Forbidden, 160005, "Thread is locked");
 
+    /// <summary>400 with code 10087: a tag is none of the forum or media channel's. The code is documented; the status is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownTag() => new(HttpStatusCode.BadRequest, 10087, "Unknown Tag");
+
+    /// <summary>
+    /// 400 with code 40067: the channel requires a tag on every post. The code and message are documented; the status is a hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError TagRequired() =>
+        new(HttpStatusCode.BadRequest, 40067, "A tag is required to create a forum post in this channel");
+
+    /// <summary>400 with code 40061: two tags have one name. The code and message are documented; the status is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError DuplicateTagName() => new(HttpStatusCode.BadRequest, 40061, "Tag names must be unique");
+
+    /// <summary>
+    /// 400 with code 30047: the forum or media channel already has a pinned post. The code and message are documented; the status is a
+    /// hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxPinnedThreadsReached() =>
+        new(HttpStatusCode.BadRequest, 30047, "Maximum number of pinned threads in a forum channel has been reached");
+
     /// <summary>
     /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
     /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
@@ -925,6 +948,11 @@ internal sealed class DiscordError
             StateFailureKind.MaxThreadMembers => MaxThreadMembersReached(),
             StateFailureKind.ThreadArchived => ThreadArchived(),
             StateFailureKind.ThreadLocked => ThreadLocked(),
+            StateFailureKind.UnknownTag => UnknownTag(),
+            StateFailureKind.TagRequired => TagRequired(),
+            StateFailureKind.DuplicateTagName => DuplicateTagName(),
+            StateFailureKind.MaxPinnedThreads => MaxPinnedThreadsReached(),
+            StateFailureKind.UnknownForumEmoji => UnknownReactionEmoji(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -1018,6 +1046,10 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30033) => MaxThreadMembersReached(),
             (HttpStatusCode.BadRequest, 50083) => ThreadArchived(),
             (HttpStatusCode.Forbidden, 160005) => ThreadLocked(),
+            (HttpStatusCode.BadRequest, 10087) => UnknownTag(),
+            (HttpStatusCode.BadRequest, 40067) => TagRequired(),
+            (HttpStatusCode.BadRequest, 40061) => DuplicateTagName(),
+            (HttpStatusCode.BadRequest, 30047) => MaxPinnedThreadsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),

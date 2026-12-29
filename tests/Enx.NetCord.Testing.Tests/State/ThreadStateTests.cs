@@ -66,6 +66,93 @@ public sealed class ThreadStateTests
     }
 
     [Fact]
+    public void CreatePost_PublishesTheThreadItsMemberThenTheFirstMessage()
+    {
+        var state = NewState();
+        var (guild, _, user) = Seed(state);
+        var forum = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "forum"))
+            .Value;
+        using var subscription = state.SubscribeGateway();
+
+        var post = state.CreatePost(StateCaller.Fixture, NewPost(forum.Id, user.Id)).Value;
+
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.Equal(post.Thread, Assert.IsType<ThreadCreated>(c).Thread),
+            c => Assert.True(Assert.IsType<ThreadMembersUpdated>(c).IsCreation),
+            c => Assert.Equal((post.Thread.Id, post.Thread.Id), (Assert.IsType<MessageCreated>(c).Message.Id, post.Message.ChannelId))
+        );
+        Assert.Equal(post.Thread.Id, state.FindChannel(forum.Id)!.LastMessageId);
+    }
+
+    [Fact]
+    public void CreatePost_WhenAnIdCannotBeAllocated_LeavesNothingBehind()
+    {
+        var next = 1000UL;
+        var fail = false;
+        var state = NewState(
+            ids: new ScriptedGenerator(at => fail ? throw new InvalidOperationException("no more IDs") : IdAt(at, next++))
+        );
+        var (guild, _, user) = Seed(state);
+        var forum = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "forum"))
+            .Value;
+        using var subscription = state.SubscribeGateway();
+        var input = NewPost(forum.Id, user.Id);
+        input = input with
+        {
+            // The ID of the thread is given: the generator fails on the attachment of the message.
+            Thread = input.Thread with
+            {
+                Id = IdAt(Start, 999),
+            },
+            Message = input.Message with { Attachments = [new NewAttachment("a.txt", 1, "text/plain", null, null)] },
+        };
+        fail = true;
+
+        Assert.Throws<InvalidOperationException>(() => state.CreatePost(StateCaller.Fixture, input));
+
+        Assert.Empty(Drain(subscription));
+        Assert.Null(state.FindChannel(IdAt(Start, 999)));
+        Assert.Null(state.FindChannel(forum.Id)!.LastMessageId);
+    }
+
+    [Fact]
+    public void ForumTags_WhenAnIdCannotBeAllocated_WritesNothing()
+    {
+        var next = 1000UL;
+        var fail = false;
+        var state = NewState(
+            ids: new ScriptedGenerator(at => fail ? throw new InvalidOperationException("no more IDs") : IdAt(at, next++))
+        );
+        var (guild, _, _) = Seed(state);
+        var forum = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "forum"))
+            .Value;
+        using var subscription = state.SubscribeGateway();
+        fail = true;
+        var tags = new EquatableArray<ForumTagInput>([new ForumTagInput("bug")]);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(forum.Id, Name: "renamed", AvailableTags: tags))
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            state.CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildForum, "second", Id: IdAt(Start, 999), AvailableTags: tags)
+            )
+        );
+
+        Assert.Empty(Drain(subscription));
+        Assert.Equal("forum", state.FindChannel(forum.Id)!.Name);
+        Assert.Null(state.FindChannel(IdAt(Start, 999)));
+    }
+
+    private static CreatePostInput NewPost(ulong forumId, ulong authorId) =>
+        new(new CreateThreadInput(forumId, "title", authorId), new CreateMessageInput(forumId, authorId, "body"));
+
+    [Fact]
     public void CreateThread_PrivateThread_PublishesNoMessage()
     {
         var state = NewState();

@@ -47,6 +47,9 @@ internal static class MessageValidators
     // SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS, IS_VOICE_MESSAGE, IS_COMPONENTS_V2: the bits Discord lets a client set on a new message.
     private const int CreatableFlags = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
 
+    // The first message of a forum post cannot be a voice message (channel.mdx, "Forum and Media Thread Message Params").
+    private const int CreatablePostFlags = CreatableFlags & ~(1 << 13);
+
     /// <summary>Assembles the request of <c>GET /channels/{channel_id}/messages</c> from its channel and the query <see cref="ReadWindow"/> parsed.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="MessageListQuery"/> payload.</returns>
@@ -94,81 +97,97 @@ internal static class MessageValidators
 
         using (document)
         {
-            var root = document.RootElement;
             var errors = new FormErrors();
-
-            var content = MessageFormReaders.ReadContent(root, errors, out _);
-            if (content is not null)
-            {
-                FormValidation.CheckMaxLength(content, "content", MaxContentLength, errors);
-            }
-
-            var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
-            var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors) ?? 0;
-            var (nonce, numericNonce, enforceNonce) = ReadNonce(root, errors);
-            var embeds = EmbedValidation.ReadEmbeds(root, errors, out _);
-            var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
-            var reference = ReadReference(root, errors);
-            var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
-            var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, FakeDiscordState.MaxMessageStickers, false, errors);
-            var mode = ComponentValidation.ModeOf(flags, creating: true);
-            var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
-            var poll = PollValidation.ReadPoll(root, errors);
-            var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || poll is not null;
-
-            // A Components V2 message shows its components only: content, embeds, stickers and a poll are refused (message.mdx, Create Message).
-            // shared_client_theme is refused with the others ("Providing content, embeds, sticker_ids, poll, or shared_client_theme will fail"); the
-            // theme itself is read by nothing else, so only its presence is judged.
-            var hasSharedTheme = root.TryGetProperty("shared_client_theme", out var theme) && theme.ValueKind == JsonValueKind.Object;
-            ComponentValidation.CheckLegacyFields(
-                errors,
-                mode,
-                !string.IsNullOrEmpty(content),
-                embeds.Count > 0,
-                stickerIds is { Count: > 0 },
-                poll is not null,
-                hasSharedTheme
-            );
+            var (message, isEmpty) = ReadNewMessage(document.RootElement, request.Scope.Id, files, errors, ofPost: false);
 
             if (!errors.IsEmpty)
             {
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            // Shared themes are accepted but not modeled. The stickers (judged by the state), the components and the poll are kept (the
-            // components normalized: a message the route creates always knows its own, none when absent). A forward is never empty: its
-            // snapshot is its content ("When forwarding a message, only message_reference is required").
-            var isEmpty =
-                string.IsNullOrEmpty(content)
-                && embeds.Count == 0
-                && attachments.Count == 0
-                && !hasOtherParts
-                && reference is not { Type: FakeDiscordState.ForwardReferenceType };
-            if (isEmpty)
-            {
-                return DiscordError.EmptyMessage();
-            }
-
-            return RestValidation.Valid(
-                new CreateMessageInput(
-                    request.Scope.Id,
-                    0,
-                    content ?? string.Empty,
-                    Tts: tts,
-                    Flags: flags & CreatableFlags,
-                    Embeds: embeds,
-                    Attachments: attachments,
-                    AllowedMentions: allowedMentions,
-                    Reference: reference,
-                    Nonce: nonce,
-                    EnforceNonce: enforceNonce,
-                    Components: components ?? MessageComponents.Empty,
-                    Poll: poll,
-                    NumericNonce: numericNonce,
-                    StickerIds: stickerIds
-                )
-            );
+            return isEmpty ? DiscordError.EmptyMessage() : RestValidation.Valid(message);
         }
+    }
+
+    /// <summary>
+    /// Reads a new message: the body of <c>POST /channels/{channel_id}/messages</c>, or the <c>message</c> object of a forum post
+    /// (<c>ForumAndMediaThreadMessageParams</c>), which has neither <c>tts</c>, nor <c>nonce</c>, nor <c>message_reference</c>, and takes the
+    /// flags <c>SUPPRESS_EMBEDS</c>, <c>SUPPRESS_NOTIFICATIONS</c> and <c>IS_COMPONENTS_V2</c> only.
+    /// </summary>
+    /// <param name="root">The message object.</param>
+    /// <param name="channelId">The channel of the request.</param>
+    /// <param name="files">The uploaded parts by index.</param>
+    /// <param name="errors">The collector, scoped to the object.</param>
+    /// <param name="ofPost">Whether the object is the first message of a forum post.</param>
+    /// <returns>The message with a zero author, and whether it has nothing to show, which is <c>50006</c> once the form is valid.</returns>
+    internal static (CreateMessageInput Message, bool IsEmpty) ReadNewMessage(
+        JsonElement root,
+        ulong channelId,
+        IReadOnlyDictionary<int, MultipartPart> files,
+        FormErrors errors,
+        bool ofPost
+    )
+    {
+        var content = MessageFormReaders.ReadContent(root, errors, out _);
+        if (content is not null)
+        {
+            FormValidation.CheckMaxLength(content, "content", MaxContentLength, errors);
+        }
+
+        var tts = !ofPost && (FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false);
+        var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors) ?? 0;
+        var (nonce, numericNonce, enforceNonce) = ofPost ? default : ReadNonce(root, errors);
+        var embeds = EmbedValidation.ReadEmbeds(root, errors, out _);
+        var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
+        var reference = ofPost ? null : ReadReference(root, errors);
+        var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
+        var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, FakeDiscordState.MaxMessageStickers, false, errors);
+        var mode = ComponentValidation.ModeOf(flags, creating: true);
+        var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
+        var poll = PollValidation.ReadPoll(root, errors);
+        var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || poll is not null;
+
+        // A Components V2 message shows its components only: content, embeds, stickers and a poll are refused (message.mdx, Create Message).
+        // shared_client_theme is refused with the others ("Providing content, embeds, sticker_ids, poll, or shared_client_theme will fail"); the
+        // theme itself is read by nothing else, so only its presence is judged.
+        var hasSharedTheme = root.TryGetProperty("shared_client_theme", out var theme) && theme.ValueKind == JsonValueKind.Object;
+        ComponentValidation.CheckLegacyFields(
+            errors,
+            mode,
+            !string.IsNullOrEmpty(content),
+            embeds.Count > 0,
+            stickerIds is { Count: > 0 },
+            poll is not null,
+            hasSharedTheme
+        );
+
+        // Shared themes are accepted but not modeled. The stickers (judged by the state), the components and the poll are kept (the
+        // components normalized: a message the route creates always knows its own, none when absent). A forward is never empty: its
+        // snapshot is its content ("When forwarding a message, only message_reference is required").
+        var isEmpty =
+            string.IsNullOrEmpty(content)
+            && embeds.Count == 0
+            && attachments.Count == 0
+            && !hasOtherParts
+            && reference is not { Type: FakeDiscordState.ForwardReferenceType };
+        var message = new CreateMessageInput(
+            channelId,
+            0,
+            content ?? string.Empty,
+            Tts: tts,
+            Flags: flags & (ofPost ? CreatablePostFlags : CreatableFlags),
+            Embeds: embeds,
+            Attachments: attachments,
+            AllowedMentions: allowedMentions,
+            Reference: reference,
+            Nonce: nonce,
+            EnforceNonce: enforceNonce,
+            Components: components ?? MessageComponents.Empty,
+            Poll: poll,
+            NumericNonce: numericNonce,
+            StickerIds: stickerIds
+        );
+        return (message, isEmpty);
     }
 
     /// <summary>

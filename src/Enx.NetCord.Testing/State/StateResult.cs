@@ -318,6 +318,27 @@ internal enum StateFailureKind
 
     /// <summary>The thread is locked and the bot lacks <c>MANAGE_THREADS</c>: 403 <c>160005</c> (the status is a hypothesis).</summary>
     ThreadLocked,
+
+    /// <summary>A tag is none of the forum or media channel's: 400 <c>10087</c> (the status is a hypothesis).</summary>
+    UnknownTag,
+
+    /// <summary>A post carries no tag in a channel that requires one: 400 <c>40067</c> (the status is a hypothesis).</summary>
+    TagRequired,
+
+    /// <summary>Two tags of a forum or media channel have the same name: 400 <c>40061</c> (the status is a hypothesis).</summary>
+    DuplicateTagName,
+
+    /// <summary>The forum or media channel already has a pinned post: 400 <c>30047</c> (the status is a hypothesis).</summary>
+    MaxPinnedThreads,
+
+    /// <summary>
+    /// The custom emoji of a tag or of the default reaction is no emoji of the guild: 400 <c>10014</c> (the check, the code and the status are
+    /// hypotheses).
+    /// </summary>
+    UnknownForumEmoji,
+
+    /// <summary>The forum or media channel already has 20 tags: only reachable by the seed, a request is refused on its body.</summary>
+    MaxForumTags,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

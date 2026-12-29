@@ -51,7 +51,19 @@ internal sealed record CreateGuildChannelInput(
     ForumSettings? Forum = null,
     int? DefaultAutoArchiveDuration = null,
     int? DefaultThreadRateLimitPerUser = null,
-    EquatableArray<PermissionOverwriteInput>? Overwrites = null
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null,
+    // Forum and media channels only (ADR 0020, § 7); ignored by the other kinds. The IDs of the tags are ignored: a new channel has none.
+    EquatableArray<ForumTagInput>? AvailableTags = null,
+    ForumEmoji? DefaultReactionEmoji = null
+);
+
+// One tag of a forum or media channel as a caller writes it: with the ID of a tag the channel has, that tag is kept, without one it is new.
+internal sealed record ForumTagInput(
+    string Name,
+    bool Moderated = false,
+    ulong? Id = null,
+    ulong? EmojiId = null,
+    string? EmojiName = null
 );
 
 // One permission overwrite as a caller writes it (ADR 0019, § 5): without a kind, a role of the guild is a role and anything else a user.
@@ -103,7 +115,13 @@ internal sealed record UpdateChannelInput(
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
     string? IconHash = null,
-    EquatableArray<PermissionOverwriteInput>? Overwrites = null
+    EquatableArray<PermissionOverwriteInput>? Overwrites = null,
+    // Forum and media channels only: the list replaces the tags, the emoji has three states like the sort order, and only the flags a
+    // forum or media channel takes are read.
+    EquatableArray<ForumTagInput>? AvailableTags = null,
+    bool ChangeDefaultReactionEmoji = false,
+    ForumEmoji? DefaultReactionEmoji = null,
+    int? Flags = null
 );
 
 internal sealed record CreateRoleInput(

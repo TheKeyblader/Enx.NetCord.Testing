@@ -191,14 +191,33 @@ internal sealed record VoiceSettings(int Bitrate, int UserLimit, string? RtcRegi
     internal static VoiceSettings Default { get; } = new(ChannelTraits.DefaultBitrate, 0, null, null);
 }
 
-/// <summary>The settings of a forum or media channel (tags and reaction emoji wait for M4-REST-01).</summary>
+/// <summary>The settings of a forum or media channel.</summary>
 /// <param name="DefaultSortOrder">The default sort order of posts, or <see langword="null"/> for none.</param>
 /// <param name="DefaultForumLayout">The default layout (0-2).</param>
 internal sealed record ForumSettings(int? DefaultSortOrder, int DefaultForumLayout)
 {
     /// <summary>Gets the settings of a new forum channel.</summary>
     internal static ForumSettings Default { get; } = new(null, 0);
+
+    /// <summary>Gets the tags a post may carry, in the order they were given (ADR 0020, § 7).</summary>
+    internal EquatableArray<ForumTag> AvailableTags { get; init; }
+
+    /// <summary>Gets the emoji of the reaction button of a post, or <see langword="null"/> for none.</summary>
+    internal ForumEmoji? DefaultReactionEmoji { get; init; }
 }
+
+/// <summary>A tag of a forum or media channel.</summary>
+/// <param name="Id">The tag ID.</param>
+/// <param name="Name">The name, unique in its channel.</param>
+/// <param name="Moderated">Whether adding the tag to a post takes <c>MANAGE_THREADS</c>.</param>
+/// <param name="EmojiId">The custom emoji of the guild shown with the tag, or <see langword="null"/>.</param>
+/// <param name="EmojiName">The unicode emoji shown with the tag, or <see langword="null"/>.</param>
+internal sealed record ForumTag(ulong Id, string Name, bool Moderated, ulong? EmojiId, string? EmojiName);
+
+/// <summary>The default reaction emoji of a forum or media channel: a custom emoji of the guild or a unicode one.</summary>
+/// <param name="EmojiId">The custom emoji, or <see langword="null"/>.</param>
+/// <param name="EmojiName">The unicode emoji, or <see langword="null"/>.</param>
+internal sealed record ForumEmoji(ulong? EmojiId, string? EmojiName);
 
 /// <summary>What only a group DM carries; <see langword="null"/> for every other kind (ADR 0014, § 1).</summary>
 /// <param name="OwnerId">The creator of the group.</param>

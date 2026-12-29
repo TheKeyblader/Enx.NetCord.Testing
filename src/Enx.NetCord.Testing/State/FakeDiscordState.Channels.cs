@@ -136,6 +136,21 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // The tags and the reaction emoji of a forum, judged after everything a channel of any type has. A new channel has no tag, so the
+            // IDs sent with them mean nothing (the creation schema of the spec has none).
+            var forumLike = traits.Family == ChannelFamily.Forum;
+            var newTags = forumLike ? input.AvailableTags?.Items.Select(tag => tag with { Id = null }).ToArray() : null;
+            var reaction = forumLike ? input.DefaultReactionEmoji : null;
+            if (newTags is not null && CheckForumTagsUnderLock(guild, default, newTags) is { } refusedTags)
+            {
+                return refusedTags;
+            }
+
+            if (CheckForumEmoji(guild, reaction?.EmojiId) is { } unknownEmoji)
+            {
+                return unknownEmoji;
+            }
+
             var now = ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
@@ -153,7 +168,13 @@ internal sealed partial class FakeDiscordState
                 DefaultThreadRateLimitPerUser = traits.HasThreadDefaults ? input.DefaultThreadRateLimitPerUser : null,
             };
             channel.Voice = traits.Family == ChannelFamily.Voice ? input.Voice ?? VoiceSettings.Default : null;
-            channel.Forum = traits.Family == ChannelFamily.Forum ? input.Forum ?? ForumSettings.Default : null;
+            channel.Forum = forumLike
+                ? (input.Forum ?? ForumSettings.Default) with
+                {
+                    AvailableTags = newTags is null ? default : AllocateForumTagsUnderLock(newTags, now),
+                    DefaultReactionEmoji = reaction,
+                }
+                : null;
             channel.Overwrites = overwrites;
             _channels.Add(id, channel);
             guild.ChannelIds.Add(id);
@@ -246,7 +267,8 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             using var view = TrackBotViewOfChannelUnderLock(input.ChannelId);
-            var access = ResolveOperationChannelUnderLock(caller, input.ChannelId);
+            DateTimeOffset? instant = null;
+            var access = ResolveOperationChannelUnderLock(caller, input.ChannelId, ref instant);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -337,6 +359,20 @@ internal sealed partial class FakeDiscordState
                     }
                 }
 
+                var sentTags = traits.Family == ChannelFamily.Forum ? input.AvailableTags : null;
+                if (traits.Family == ChannelFamily.Forum && channel.Forum is { } before)
+                {
+                    if (sentTags is { } written && CheckForumTagsUnderLock(guild, before.AvailableTags, written) is { } refusedTags)
+                    {
+                        return refusedTags;
+                    }
+
+                    if (input.ChangeDefaultReactionEmoji && CheckForumEmoji(guild, input.DefaultReactionEmoji?.EmojiId) is { } unknownEmoji)
+                    {
+                        return unknownEmoji;
+                    }
+                }
+
                 // The overwrites are judged after the parent: with both sent, the category whose permissions count is the one the channel
                 // moves into (ADR 0019, § 5; hypothesis).
                 ImmutableArray<PermissionOverwriteValue>? overwrites = null;
@@ -352,6 +388,11 @@ internal sealed partial class FakeDiscordState
 
                     overwrites = list;
                 }
+
+                // The IDs of the new tags, before the first write.
+                EquatableArray<ForumTag>? tags = sentTags is { } toStore
+                    ? AllocateForumTagsUnderLock(toStore, instant ?? ReadClock())
+                    : null;
 
                 // Writes. A field the type has no use for is validated upstream and ignored here (ADR 0013, § 1). The conversion keeps the
                 // slowmode (observed, UR-010).
@@ -419,7 +460,19 @@ internal sealed partial class FakeDiscordState
                             kind == ChannelKind.GuildForum
                                 ? input.DefaultForumLayout ?? forum.DefaultForumLayout
                                 : forum.DefaultForumLayout,
+                        AvailableTags = tags ?? forum.AvailableTags,
+                        DefaultReactionEmoji = input.ChangeDefaultReactionEmoji ? input.DefaultReactionEmoji : forum.DefaultReactionEmoji,
                     };
+                    if (tags is not null)
+                    {
+                        RemoveMissingTagsFromPostsUnderLock(channel);
+                    }
+
+                    if (input.Flags is { } flags)
+                    {
+                        var mask = ForumFlagsMask(kind);
+                        channel.Flags = (channel.Flags & ~mask) | (flags & mask);
+                    }
                 }
 
                 publish = true; // every accepted update of a guild channel is announced, a change or not (observed, UR-010)

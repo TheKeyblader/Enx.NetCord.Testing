@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
+
 namespace Enx.NetCord.Testing.State;
 
-// The update of a thread (ADR 0020, § 5): its name, its metadata and its slowmode.
+// The update of a thread (ADR 0020, § 5): its name, its metadata, its slowmode and, for a post, its tags and its pin.
 internal sealed partial class FakeDiscordState
 {
     private const int ChannelNameChangeMessageType = 4;
@@ -11,12 +13,15 @@ internal sealed partial class FakeDiscordState
     /// caller: a locked thread without <c>MANAGE_THREADS</c> (<see cref="StateFailureKind.ThreadLocked"/>, whatever is sent); the permission
     /// of each field sent (<see cref="StateFailureKind.MissingPermissions"/>, <c>threads.mdx</c>, "Editing &amp; Deleting Threads"); and an
     /// archived thread that the request does not unarchive and yet changes (<see cref="StateFailureKind.ThreadArchived"/>). Last, the name
-    /// (<see cref="StateFailureKind.InvalidChannelName"/>).
+    /// (<see cref="StateFailureKind.InvalidChannelName"/>), then for a post the tags (<see cref="StateFailureKind.UnknownTag"/>,
+    /// <see cref="StateFailureKind.TagRequired"/>, <see cref="StateFailureKind.MissingPermissions"/> for a moderated one) and the pin
+    /// (<see cref="StateFailureKind.MaxPinnedThreads"/>).
     /// <para>
     /// Every accepted update commits a <see cref="ThreadUpdated"/>, even one that changes nothing, followed by the
     /// <c>CHANNEL_NAME_CHANGE</c> message of the thread when the name changes. Archiving, unarchiving and changing the auto-archive duration
-    /// set <c>archive_timestamp</c> and count as activity; archiving also unpins the thread. A field a thread of its kind has no use for
-    /// (<c>invitable</c> on a public thread, <c>flags</c> and <c>applied_tags</c> outside a forum) is accepted and ignored.
+    /// set <c>archive_timestamp</c> and count as activity; archiving also unpins the thread, and unpinning counts as activity. A field a
+    /// thread of its kind has no use for (<c>invitable</c> on a public thread, <c>flags</c> and <c>applied_tags</c> outside a forum) is
+    /// accepted and ignored; of <c>flags</c>, only <c>PINNED</c> is read.
     /// </para>
     /// </summary>
     /// <param name="caller">The caller.</param>
@@ -51,6 +56,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var invitable = thread.Kind == ChannelKind.PrivateThread ? input.Invitable : null;
+            var isPost = settings.AppliedTagIds is not null;
+            var appliedTags = isPost ? input.AppliedTagIds : null;
+            var pin = isPost && input.Flags is { } flags ? (flags & PinnedThreadFlag) != 0 : (bool?)null;
             if (
                 caller == StateCaller.Bot
                 && settings.Archived
@@ -61,6 +69,8 @@ internal sealed partial class FakeDiscordState
                     || input.AutoArchiveDuration is not null
                     || input.RateLimitPerUser is not null
                     || invitable is not null
+                    || appliedTags is not null
+                    || pin is not null
                 )
             )
             {
@@ -72,6 +82,23 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.InvalidChannelName, thread.Id);
             }
 
+            ImmutableArray<ulong>? tags = null;
+            if (appliedTags is { } sent)
+            {
+                tags = [.. sent.Distinct()];
+                var forum = _channels[thread.ParentId!.Value];
+                if (CheckPostTagsUnderLock(caller, forum, settings.AppliedTagIds!.Value, tags.Value) is { } refusedTags)
+                {
+                    return refusedTags;
+                }
+            }
+
+            var wasPinned = (thread.Flags & PinnedThreadFlag) != 0;
+            if (pin == true && !wasPinned && input.Archived != true && CheckPostPinUnderLock(thread) is { } tooManyPins)
+            {
+                return tooManyPins;
+            }
+
             using var view = TrackBotViewUnderLock(thread.GuildId);
             var now = instant ?? ReadClock();
             ulong? renameMessageId = input.Name is { } name && name != thread.Name ? ResolveNewId(null, now) : null;
@@ -80,6 +107,20 @@ internal sealed partial class FakeDiscordState
             thread.Name = input.Name ?? thread.Name;
             thread.RateLimitPerUser = input.RateLimitPerUser ?? thread.RateLimitPerUser;
             settings.Invitable = invitable ?? settings.Invitable;
+            settings.AppliedTagIds = tags ?? settings.AppliedTagIds;
+            if (pin is { } pinned)
+            {
+                thread.Flags = pinned ? thread.Flags | PinnedThreadFlag : thread.Flags & ~PinnedThreadFlag;
+
+                // Unpinning restarts the delay of inactivity (hypothesis): a post idle for long while pinned is neither archived at once
+                // nor dated before it was unpinned.
+                if (wasPinned && !pinned)
+                {
+                    settings.LastActivityAt = now;
+                }
+            }
+
+            // After the pin: a request that also archives the post unpins it.
             SetThreadMetadataUnderLock(thread, input.Archived, input.Locked, input.AutoArchiveDuration, now);
 
             Publish(new ThreadUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), unarchived));

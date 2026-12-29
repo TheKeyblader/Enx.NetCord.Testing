@@ -5,6 +5,9 @@ namespace Enx.NetCord.Testing;
 /// <summary>Creates seeded threads for every handle that can, through the operation of the REST routes, as the fixture caller.</summary>
 internal static class SeedThreads
 {
+    // message.mdx: a content is at most 2000 characters long.
+    private const int MaxContentLength = 2000;
+
     /// <summary>Validates the arguments, then creates the thread through the state and returns its handle.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="input">The thread to create, without its settings, which <paramref name="options"/> give.</param>
@@ -16,6 +19,145 @@ internal static class SeedThreads
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The state refused the thread.</exception>
     public static SeededThread Create(FakeDiscord fake, CreateThreadInput input, SeededThreadOptions? options)
+    {
+        CheckNameAndOptions(input, options);
+        if (options is { Invitable: false } && input.Type != (int)ChannelKind.PrivateThread)
+        {
+            throw new ArgumentException("Only a private thread can be closed to invitations.", nameof(options));
+        }
+
+        if (options?.AppliedTagIds is not null)
+        {
+            throw new ArgumentException("Only a post of a forum or media channel takes tags.", nameof(options));
+        }
+
+        fake.ThrowIfDisposed();
+        var result = fake.State.CreateThread(StateCaller.Fixture, WithOptions(input, options));
+        if (!result.TryGetValue(out var thread))
+        {
+            throw Describe(input, result.Failure);
+        }
+
+        return new SeededThread(fake, thread.Id);
+    }
+
+    /// <summary>Validates the arguments, then creates the post through the state and returns the handle of its thread.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The forum or media channel.</param>
+    /// <param name="name">The title.</param>
+    /// <param name="content">The content of the first message.</param>
+    /// <param name="authorId">The author.</param>
+    /// <param name="id">An explicit ID, or <see langword="null"/>.</param>
+    /// <param name="options">The options, or <see langword="null"/>.</param>
+    /// <returns>The handle of the post.</returns>
+    public static SeededThread Post(
+        FakeDiscord fake,
+        ulong channelId,
+        string name,
+        string content,
+        ulong authorId,
+        ulong? id,
+        SeededThreadOptions? options
+    )
+    {
+        var thread = new CreateThreadInput(channelId, name, authorId, Id: id);
+        CheckNameAndOptions(thread, options);
+        ArgumentNullException.ThrowIfNull(content);
+        var length = content.EnumerateRunes().Count();
+        if (length is < 1 or > MaxContentLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(content),
+                length,
+                $"The content of a post is between 1 and {MaxContentLength} characters long."
+            );
+        }
+
+        if (options is { Invitable: false })
+        {
+            throw new ArgumentException("Only a private thread can be closed to invitations.", nameof(options));
+        }
+
+        ulong[] tags = [.. (options?.AppliedTagIds ?? []).Distinct()];
+        if (tags.Length > FakeDiscordState.MaxAppliedTags)
+        {
+            throw new ArgumentException($"A post takes {FakeDiscordState.MaxAppliedTags} tags at most.", nameof(options));
+        }
+
+        fake.ThrowIfDisposed();
+        var result = fake.State.CreatePost(
+            StateCaller.Fixture,
+            new CreatePostInput(
+                WithOptions(thread, options),
+                new CreateMessageInput(channelId, authorId, content),
+                EquatableArray<ulong>.From(tags)
+            )
+        );
+        if (!result.TryGetValue(out var post))
+        {
+            throw result.Failure.Kind switch
+            {
+                StateFailureKind.UnknownTag => new InvalidOperationException(
+                    $"Tag {result.Failure.ResourceId} is not a tag of channel {channelId}."
+                ),
+                _ => Describe(thread, result.Failure),
+            };
+        }
+
+        return new SeededThread(fake, post.Thread.Id);
+    }
+
+    /// <summary>Adds a tag to a forum or media channel, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="id">An explicit ID, or <see langword="null"/>.</param>
+    /// <param name="moderated">Whether the tag is moderated.</param>
+    /// <returns>The tag ID.</returns>
+    public static ulong AddTag(FakeDiscord fake, ulong channelId, string name, ulong? id, bool moderated)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var length = name.EnumerateRunes().Count();
+        if (length is < 1 or > FakeDiscordState.MaxForumTagNameLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(name),
+                length,
+                $"A tag name is between 1 and {FakeDiscordState.MaxForumTagNameLength} characters long."
+            );
+        }
+
+        SeedGuard.ValidateId(id);
+        fake.ThrowIfDisposed();
+        var result = fake.State.AddForumTag(channelId, name, moderated, id);
+        if (!result.TryGetValue(out var tagId))
+        {
+            throw result.Failure.Kind switch
+            {
+                StateFailureKind.MaxForumTags => new InvalidOperationException(
+                    $"Channel {channelId} already has {FakeDiscordState.MaxForumTags} tags."
+                ),
+                StateFailureKind.DuplicateTagName => new InvalidOperationException(
+                    $"Channel {channelId} already has a tag named \"{name}\"."
+                ),
+                _ => SeedGuard.Describe(result.Failure),
+            };
+        }
+
+        return tagId;
+    }
+
+    private static CreateThreadInput WithOptions(CreateThreadInput input, SeededThreadOptions? options) =>
+        input with
+        {
+            AutoArchiveDuration = options?.AutoArchiveDuration,
+            RateLimitPerUser = options?.Slowmode,
+            Invitable = options?.Invitable ?? true,
+            Archived = options?.Archived ?? false,
+            Locked = options?.Locked ?? false,
+        };
+
+    private static void CheckNameAndOptions(CreateThreadInput input, SeededThreadOptions? options)
     {
         ArgumentNullException.ThrowIfNull(input.Name, "name");
         var length = input.Name.EnumerateRunes().Count();
@@ -42,30 +184,6 @@ internal static class SeedThreads
         {
             throw new ArgumentOutOfRangeException(nameof(options), slowmode, "A slowmode is between 0 and 21600 seconds.");
         }
-
-        if (options is { Invitable: false } && input.Type != (int)ChannelKind.PrivateThread)
-        {
-            throw new ArgumentException("Only a private thread can be closed to invitations.", nameof(options));
-        }
-
-        fake.ThrowIfDisposed();
-        var result = fake.State.CreateThread(
-            StateCaller.Fixture,
-            input with
-            {
-                AutoArchiveDuration = options?.AutoArchiveDuration,
-                RateLimitPerUser = options?.Slowmode,
-                Invitable = options?.Invitable ?? true,
-                Archived = options?.Archived ?? false,
-                Locked = options?.Locked ?? false,
-            }
-        );
-        if (!result.TryGetValue(out var thread))
-        {
-            throw Describe(input, result.Failure);
-        }
-
-        return new SeededThread(fake, thread.Id);
     }
 
     /// <summary>Makes a member of the guild join a thread on their own, as the fixture caller.</summary>
