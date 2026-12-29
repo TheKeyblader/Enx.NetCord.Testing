@@ -1,6 +1,5 @@
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
-using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 using static Enx.NetCord.Testing.Probe.Scenarios.UrPermissions;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
@@ -8,12 +7,11 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// <summary>
 /// UR-210: mentions without <c>MENTION_EVERYONE</c>, op 4 and the reserved events (hypotheses HM1 to HM4 and HG1 to HG4 of
 /// <c>rest-validation.md</c>). The tool never sends a live <c>@everyone</c> or role mention (ADR 0015, amendment 15F), so what the
-/// point says of mentions stays by hand; op 4, the events and the move of a member are played.
+/// point says of mentions stays by hand; <c>tts</c> (webhooks and an interaction), op 4, the events and the move of a member are
+/// played.
 /// </summary>
 internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
 {
-    private const string Lot05E = "M4-REST-05E";
-    private const string LotTts = "PAR-PERM-04";
     private const string VoiceUpdate = "VOICE_STATE_UPDATE";
 
     // GUILDS and GUILD_VOICE_STATES.
@@ -43,6 +41,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                 | GatewayIntents.GuildModeration
                 | GatewayIntents.GuildInvites
                 | GatewayIntents.GuildVoiceStates
+                | GatewayIntents.GuildWebhooks
         );
         var voice = scenario.RawGateway("voice");
         var connect = scenario.TempRole(g1, "ur210");
@@ -76,9 +75,9 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
     {
         scenario.Costs(
             Cost.Quota("guild role creations", 1, "about 250 role creations per 48 h and guild, refusals included"),
-            Cost.Quota("channels-create", 6, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
+            Cost.Quota("channels-create", 7, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, Ban Members and View Audit Log, and WITH View Channels, Manage Channels, Manage Roles, Create Invite, Send Messages, Send TTS Messages, Connect and Move Members; Server Members intent enabled; $Second and $Operator are in no voice channel, you control $Second's client; optional: Users:OtherBot, a disposable bot of yours that is a member of $G1"
+                "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, Ban Members and View Audit Log, and WITH View Channels, Manage Channels, Manage Roles, Manage Webhooks, Create Invite, Send Messages, Send TTS Messages, Connect and Move Members; Server Members intent enabled; $Second and $Operator are in no voice channel, you control $Second's client; optional: Users:OtherBot, a disposable bot of yours that is a member of $G1. Some messages are sent with tts: a client that shows the channel may read them aloud"
             )
         );
         scenario.CostsOf(Cost.Quota("application-command creates", 1, "200 per day per guild"), "3.0");
@@ -98,7 +97,10 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             ),
             "4.d"
         );
-        scenario.Deviation("1, 2 and the mentions of 3 stay by hand: the tool never sends a live @everyone or role mention");
+        scenario.Deviation("1 and the mentions of 2 and 3 stay by hand: the tool never sends a live @everyone or role mention");
+        scenario.Deviation(
+            "2: only tts is measured (a, with your webhook as the control, and b), one permission at a time, without any mention; c, d and e stay by hand"
+        );
         scenario.Deviation(
             "3.a: only tts and app_permissions are measured, on the response and a followup of a command used in a channel that denies the bot SEND_TTS_MESSAGES"
         );
@@ -121,10 +123,6 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             .NotAutomated(
                 LiveMention + "the intended result is 200, mention_everyone false and the role absent of mention_roles; do it by hand"
             );
-        scenario
-            .Step("2", "the same content by a webhook the bot created, then by one a user created")
-            .NotAutomated(LiveMention + "the intended result is filtered, then everything kept; do it by hand");
-
         var app = scenario.Application;
         var channel = Channel(
             scenario,
@@ -133,6 +131,8 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             guild,
             $$"""{"name": "probe-ur210-tts-<run>", "type": 0, "permission_overwrites": [{"id": {{scenario.Bot}}, "type": 1, "deny": "4096"}]}"""
         );
+        WebhookTts(scenario, bot, guild, channel);
+
         scenario
             .Step("3.0", "create the guild command of the run")
             .Rest(HttpMethod.Post, $"/applications/{app}/guilds/{guild}/commands")
@@ -166,17 +166,14 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("resource.message.tts", Json.Is(false))
-                    .Or(CurrentFakeUntil("sent as TTS", LotTts), Expect.Status(200).WithBody("resource.message.tts", Json.Is(true)))
+                    .Or("sent as TTS", Expect.Status(200).WithBody("resource.message.tts", Json.Is(true)))
             );
         scenario
             .Step("3.a2", "a followup with tts true")
             .Rest(HttpMethod.Post, $"/webhooks/{app}/{token}", ProbeAuth.None)
             .Json($$"""{"content": "probe ur210 followup tts", "tts": true}""")
             .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("tts", Json.Is(false))
-                    .Or(CurrentFakeUntil("sent as TTS", LotTts), Expect.Status(200).WithBody("tts", Json.Is(true)))
+                Expect.Status(200).WithBody("tts", Json.Is(false)).Or("sent as TTS", Expect.Status(200).WithBody("tts", Json.Is(true)))
             );
 
         foreach (
@@ -194,7 +191,70 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         }
     }
 
-    // Step 4: op 4 into a full channel and without CONNECT. Returns the full channel $Operator sits in.
+    // Step 2, the tts part only: it needs no mention. The webhook of the operator goes first, while it is the only one of the channel.
+    private static void WebhookTts(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel)
+    {
+        scenario
+            .Step("2.0", "you create a webhook in the channel that denies the bot SEND_TTS_MESSAGES")
+            .Human(
+                $"in $G1, right-click the channel {channel} > Edit Channel > Integrations > Webhooks > New Webhook (one only)",
+                HumanCompletion.Event(Dispatch.Named("WEBHOOKS_UPDATE").Where("channel_id", Json.Is(channel))).On(bot)
+            );
+        scenario
+            .Step("2.1", "read it")
+            .Rest(HttpMethod.Get, $"/channels/{channel}/webhooks")
+            .Capture("[0].id", out var theirs)
+            .CaptureSecret("[0].token", "webhook-token", out var theirToken)
+            .Expect(Expect.Status(200).WithBody("$", Json.CountAtMost(1)));
+        var (own, ownToken) = Webhook(scenario, "2.2", "the bot creates a webhook there", channel);
+        Execute(scenario, "2.a", "with tts true by the webhook of the bot, which has no SEND_TTS_MESSAGES", own, ownToken)
+            .Expect(Tts(false).Or("sent as TTS", Tts(true)));
+        Execute(scenario, "2.a1", "the same by your webhook", theirs, theirToken)
+            .Expect(Tts(true).Or("filtered like the webhook of the bot", Tts(false)));
+
+        var muted = Channel(
+            scenario,
+            "0.i",
+            "text channel that denies the bot SEND_MESSAGES only",
+            guild,
+            $$"""{"name": "probe-ur210-muted-<run>", "type": 0, "permission_overwrites": [{"id": {{scenario.Bot}}, "type": 1, "deny": "2048"}]}"""
+        );
+        var (mute, muteToken) = Webhook(scenario, "2.3", "the bot creates a webhook there", muted);
+        Execute(scenario, "2.b", "with tts true, SEND_TTS_MESSAGES granted and SEND_MESSAGES denied", mute, muteToken)
+            .Expect(Tts(true).Or("filtered without SEND_MESSAGES", Tts(false)));
+
+        scenario
+            .Step("2.m", "the mentions of 2 (a, b, c), then d (bot kicked) and e (bot in timeout)")
+            .NotAutomated(
+                LiveMention
+                    + "do the mentions by hand, and d and e with them: they cost a kick and a new authorization of the bot, or its timeout"
+            );
+    }
+
+    private static (Ref Id, SecretRef Token) Webhook(ScenarioBuilder scenario, string number, string title, Ref channel)
+    {
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Post, $"/channels/{channel}/webhooks")
+            .Json($$"""{"name": "probe-ur210-<run>"}""")
+            .Capture("id", out var id, "webhook" + number.Replace(".", "", StringComparison.Ordinal))
+            .CaptureSecret("token", "webhook-token", out var token, "token" + number.Replace(".", "", StringComparison.Ordinal))
+            .Cleanup(HttpMethod.Delete, $"/webhooks/{id}")
+            .Expect(Expect.Status(200));
+        return (id, token);
+    }
+
+    private static StepBuilder Execute(ScenarioBuilder scenario, string number, string title, Ref webhook, SecretRef token) =>
+        scenario
+            .Step(number, title)
+            .Rest(HttpMethod.Post, $"/webhooks/{webhook}/{token}", ProbeAuth.None)
+            .Query("wait", "true")
+            .Json($$"""{"content": "probe ur210 webhook tts", "tts": true}""")
+            .Observe("tts", "tts");
+
+    private static RestExpectation Tts(bool value) => Expect.Status(200).WithBody("tts", Json.Is(value));
+
+    // Step 4: op 4 into a full channel and without CONNECT. Returns the full channel, once $Operator sits in it.
     private static Ref OpFour(
         ScenarioBuilder scenario,
         GatewayHandle bot,
@@ -236,10 +296,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             .Step("4.a", "op 4 into the full channel without MOVE_MEMBERS")
             .Needs(filled)
             .Raw(connection, e =>
-                e.Send(joinFull)
-                    .Expect(
-                        Frame.NoDispatch(VoiceUpdate, NoAnswer).Or(CurrentFakeUntil("the bot joins", Lot05E), Joined(scenario.Bot, full))
-                    )
+                e.Send(joinFull).Expect(Frame.NoDispatch(VoiceUpdate, NoAnswer).Or("the bot joins anyway", Joined(scenario.Bot, full)))
             );
         Leave(scenario, "4.l1", connection, guild);
         scenario
@@ -261,9 +318,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             .Step("4.e", "op 4 into a channel without CONNECT")
             .Raw(connection, e =>
                 e.Send(Join(guild, closed))
-                    .Expect(
-                        Frame.NoDispatch(VoiceUpdate, NoAnswer).Or(CurrentFakeUntil("the bot joins", Lot05E), Joined(scenario.Bot, closed))
-                    )
+                    .Expect(Frame.NoDispatch(VoiceUpdate, NoAnswer).Or("the bot joins anyway", Joined(scenario.Bot, closed)))
                     // The connection is still open: the request was ignored, not refused by a closing.
                     .Send(Frames.Heartbeat(null))
                     .ExpectOp(11)
@@ -277,7 +332,8 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             .Step("4.g", "control: the same op 4 with CONNECT")
             .Raw(connection, e => e.Send(Join(guild, closed)).Expect(Joined(scenario.Bot, closed)));
         Leave(scenario, "4.l4", connection, guild);
-        return full;
+        // Read from the gesture: without the member who fills it, step 6 would move into an empty channel.
+        return filled;
     }
 
     // Leaves voice; nothing comes back when the bot was in none.
@@ -345,7 +401,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                     .Scope(guild)
                     .Never("GUILD_BAN_ADD")
                     .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-                    .Or(CurrentFakeUntil("GUILD_BAN_ADD", Lot05E), other => other.InOrder(Dispatch.Named("GUILD_BAN_ADD")))
+                    .Or("GUILD_BAN_ADD sent anyway", other => other.InOrder(Dispatch.Named("GUILD_BAN_ADD")))
             );
         scenario
             .Step("5.b", "you unban it")
@@ -356,7 +412,12 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                     .Scope(guild)
                     .Never("GUILD_BAN_REMOVE")
                     .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-                    .Or(CurrentFakeUntil("GUILD_BAN_REMOVE", Lot05E), other => other.InOrder(Dispatch.Named("GUILD_BAN_REMOVE")))
+                    .Or("GUILD_BAN_REMOVE sent anyway", other => other.InOrder(Dispatch.Named("GUILD_BAN_REMOVE")))
+            );
+        scenario
+            .Step("5.t", "the bot in timeout while someone bans")
+            .NotAutomated(
+                "it needs Ban Members on the role of the bot, then its timeout and a second ban: three more gestures for one event; do it by hand"
             );
     }
 
@@ -394,7 +455,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                     .Scope(guild)
                     .Never(unseen)
                     .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-                    .Or(CurrentFakeUntil("INVITE_CREATE", Lot05E), other => other.InOrder(unseen))
+                    .Or("INVITE_CREATE sent anyway", other => other.InOrder(unseen))
             );
         scenario
             .Step("5.e", "control: create an invite where it has it")

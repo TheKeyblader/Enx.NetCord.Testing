@@ -489,8 +489,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Retirer une permission au bot** (permissions, hiérarchie) : jamais de son rôle par le bot. Permission d'un salon : des
   salons temporaires la refusent par overwrite à un rôle temporaire que le bot se donne, et dont le retrait s'exécute
   **avant toute suppression de salon ou de webhook**. Permission de la guilde : un geste humain qui la retire puis la rend,
-  chaque étape tenant à une lecture des rôles (`Needs`). Jamais de `DELETE` du rôle géré du bot. Détail : `probe.md`,
-  « Permissions et fonctionnalités de guilde ».
+  chaque étape tenant à une lecture des rôles (`Needs`). Jamais de `DELETE` du rôle géré du bot. Sans rôle à créer,
+  l'overwrite d'un salon temporaire peut viser le bot lui-même, tant qu'il ne refuse ni `VIEW_CHANNEL`,
+  `MANAGE_CHANNELS`, `MANAGE_ROLES` ni `CONNECT` (le salon reste supprimable). Détail : `probe.md`,
+  « Permissions et fonctionnalités de guilde » et « Permissions : overwrites, contenu, mentions ».
 - **Un `match` doit démontrer l'hypothèse** : quand un autre état donne la même réponse (un refus faute d'une permission non
   rendue, un 204 sur un compte déjà membre, un 200 qui ignore le champ), l'étape tient à un témoin (`CaptureIfMatched` puis
   `Needs`, ou précondition) ou juge la valeur rendue, avec une alternative nommée.
@@ -759,8 +761,8 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   contenu doit être plus courte que le nombre de `$`) : écrire `{{x}} }` avec une espace. Pour un JSON dense
   en tests, construire un `JsonObject`.
 - **ID littéral interdit dans un corps** : une chaîne ou un nombre de 15 chiffres ou plus dans les parties
-  littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un champ numérique légitime de 15
-  chiffres ou plus (masque de permissions) devra être déclaré par un `Ref` ou une exception à créer.
+  littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un masque de permissions s'écrit par le
+  trou `{{new PermissionMask(bits)}}` (chaîne décimale sur le fil, `0x…` dans `plan`), jamais en littéral.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
   littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
   écrit `1` se passe donc par `Unknown`).

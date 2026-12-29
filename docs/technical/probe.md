@@ -38,7 +38,7 @@ UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, 
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
-UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194.
+UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-209, UR-210, UR-212, UR-213.
 
 ## Commandes
 
@@ -235,6 +235,8 @@ connu (`RunState.Received`), `RequestFactory` pose `InteractionReceivedAt` et l'
 fichier est un court texte du scénario ou des octets engendrés à l'envoi (`ProbeFile.Generated`,
 64 Mio au plus), ou un contenu binaire engendré par le scénario (`ProbeFile.Binary`, dont `plan` montre
 les 8 premiers chiffres du SHA-256 pour que l'empreinte suive le contenu) : rien n'est lu sur le disque.
+`GeneratedAudio.SilentOggOpus` (`Model/GeneratedAudio.cs`) engendre ainsi le court Ogg Opus muet
+des messages vocaux d'UR-213.
 La garde des cibles et le journal ne lisent que
 `payload_json` ; `request_body` vaut `{payload_json, files: [{name, filename, content_type, size}]}`.
 Le délai d'une tentative gagne 1 s par Mio de corps.
@@ -329,6 +331,10 @@ internal sealed class Ur900Example : IProbeScenario
 - `FromNow(décalage)` est l'autre trou de `ProbeJson` : une date écrite quand la requête est
   construite (`RequestFactory`, horloge de la run, `RunState.Time`), en ISO 8601 UTC ; `plan` la
   montre en `now+27d23h59m`, si bien que l'empreinte ne dépend pas du jour. UR-019 15.a et 15.b.
+- `PermissionMask(bits)` (`Model/ProbeJson.cs`) est le trou d'un masque de permissions : la requête
+  porte la chaîne décimale, `plan` montre la forme `0x…`. Un masque qui atteint 10^14 (sondages,
+  messages vocaux) s'écrirait sinon comme un ID et serait refusé dans la partie littérale.
+  `Json.RoleWithout` décrit de même un grand masque en hexadécimal (`Model/Expectations.cs`).
 - `SecretRef` : `CaptureSecret(path, kind, out …)` ; `Altered()` rend un autre `SecretRef`, dont
   la valeur (`RunState.Alter` : quatre derniers caractères changés) est inscrite au registre
   sous l'alias de l'original suffixé `~altered`.
@@ -1246,7 +1252,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, salons créés tous nettoyés, Ogg engendré) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
@@ -1350,6 +1356,10 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024). Les attendus sont les réponses du fake ; « the fake before M4-REST-05B » (7, 9.a) et « the fake before M4-REST-05C » (1, 5, 11.b, 11.c, 12.a, 12.b, 13) nomment les anciennes |
 | UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; en 2.a à 2.d et 2.f, l'attendu applique au rôle géré de `$OtherBot` la règle que le fake n'a que pour celui de son bot (H5 de `rest-validation.md`) |
 | UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 3.b si le témoin 3.0 n'est pas passé (pas de `SEND_MESSAGES`) ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
+| UR-209 | hors geste passé ou expiré (2 gestes) ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont HO1 à HO5 |
+| UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
+| UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
+| UR-213 | 7 (`NotAutomated`) ; 4.b hors geste passé (1 geste) | aucun connu, jamais observé : les attendus sont HM5 à HM9. 6 ne vaut que si `@everyone` de `$G1` n'a jamais été modifié |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1759,6 +1769,56 @@ après sa désactivation : ils sont listés à part, à supprimer à la main. Ap
 `sweep` ne rétablit ni les positions de rôles ni les `features` de `$G5` : réactiver alors les
 invitations et les alertes d'activité dans ses réglages. Créations : trois rôles pour UR-192 (un
 quatrième si 2 est accepté), deux pour UR-193, quatre pour UR-176 ; aucun pour UR-194.
+
+### Permissions : overwrites, contenu, mentions (MP-PERM-01)
+
+`Ur209OverwriteGrants`, `Ur210MentionsVoiceAndEvents`, `Ur212OverwriteEdgeCases` et
+`Ur213MessagePermissions`. Le rôle géré est le seul rôle du bot (0.a), sans `ADMINISTRATOR` (0.b,
+précondition). Rien n'est retiré de ce rôle par le bot :
+
+- **Permission refusée** : un overwrite d'un salon temporaire vise le bot lui-même (aucun rôle à
+  créer). Il ne cache jamais le salon et ne refuse ni `MANAGE_CHANNELS` ni `MANAGE_ROLES`, donc le
+  salon reste supprimable. `CONNECT` passe par un rôle temporaire que le bot se donne, et dont le
+  retrait s'exécute avant les suppressions.
+- **Ce qu'un bot ne peut pas écrire** (accorder ce qu'il n'a pas, ou `MANAGE_ROLES`) : un geste de
+  l'utilisateur sur un salon ou une catégorie temporaire, relu par une garde.
+- **Mentions** : aucune mention réelle n'est envoyée et aucune exception n'est ajoutée ; une forme
+  inerte ne prouverait rien sur le filtrage. Ces cas sont `NotAutomated`. De l'étape 2 d'UR-210,
+  seul `tts` est mesuré : webhook du bot (2.a, 2.b) contre webhook de l'utilisateur (2.a1, lu par
+  2.1 tant qu'il est le seul du salon).
+
+**Préparation.** Le détail, permission par permission, est la note de coût que `plan` affiche : un
+bot ne peut refuser par overwrite que ce qu'il a. UR-209 veut un bot sans `MANAGE_MESSAGES`
+(précondition 0.b). UR-210 veut un bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG`, avec
+`MANAGE_WEBHOOKS` et `CREATE_INSTANT_INVITE`. UR-210 et UR-212 déplacent `$Second` en vocal. Les
+clés facultatives sont `Users:OtherBot`, membre de `$G1` (bans d'UR-210), et `Guilds:G2`,
+application autorisée sans le bot (4 d'UR-212).
+
+**Coûts.** Aucun `IDENTIFY` au-delà de 2 par run ; 6 gestes au plus par scénario.
+
+| Point | Rôles créés | Salons créés | Commandes créées | Gestes |
+| --- | --- | --- | --- | --- |
+| UR-209 | 1 | 6, plus un si 3.c est accepté | 0 | 2 |
+| UR-210 | 1 | 7 | 1 | 6 |
+| UR-212 | 2 | 9, plus le DM de `$Operator` | 4 | 6 |
+| UR-213 | 0 | 5 | 0 | 1 |
+
+**Relance.** `--steps` ajoute les préconditions, pas les gardes qui donnent un `Needs` ni les
+salons : nommer les groupes. UR-209 : `0,2` ; `0,A,4,1` ; `0,B,3` ; `0,5`. UR-210 : `0,2` ; `0,3` ;
+`0,4,6` (6 a besoin du salon rempli par 4) ; `0,5`. UR-212 : `0,1,2,3` ; `0,5,6` ; `0,7` ; `4` ;
+`0,8`. UR-213 : `0,6` ; `0,1,2` ; `0,5` ; `0,3,4`.
+
+**À défaire à la main, effets qui restent.**
+
+- UR-209 : rien ; les overwrites des gestes disparaissent avec leurs salons.
+- UR-210 : débannir `$OtherBot` et le réinviter au besoin (liste « à défaire » dès 5.a). Après un
+  processus tué entre 5.c et le nettoyage, le salon `probe-ur210-quiet-*` refuse `MANAGE_CHANNELS`
+  au bot : le supprimer à la main. Entre 4.d et 4.f, lancer `sweep` **deux fois**. Les invitations
+  de 5.d et 5.e partent avec leurs salons, ou expirent en 5 minutes.
+- UR-212 : rendre `MANAGE_ROLES` au rôle du bot (7.off) ; retirer le refus d'« Embed Links » posé
+  dans `$G2` (4.b). `$Second` peut rester muet après un processus tué : le rétablir à la main. Après
+  5.role, `sweep` **deux fois**.
+- UR-213 : rien.
 
 ### `MESSAGE_CONTENT` (MP-UR128)
 
