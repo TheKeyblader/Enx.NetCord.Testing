@@ -1105,6 +1105,40 @@ Aucun ne change une décision.
 | `attachment://nom` sans pièce de ce nom laissé tel quel dans une réponse, un followup ou une édition | décision du fake | UR-107 |
 | `attachment_size_limit` = 20 Mio | `reference.mdx` (maximum des limites ; Nitro et boost non modélisés) | — |
 
+## À implémenter
+
+- **M4-REST-06C** : sondage d'une interaction ([ADR 0021](../adr/0021-polls.md), § 2 et § 3), après M4-REST-06A, qui
+  livre l'état (`CreatePoll`, `CannotEditPollMessage`, la passe des échéances : [`state.md`](state.md), « Sondages »).
+  Hypothèses P3 à P5 : [`rest-validation.md`](rest-validation.md), « Sondages ».
+  - **Lecture** : le `poll` du callback 4 (`data.poll`), d'un followup et des deux `PATCH` à jeton passe par
+    `PollValidation.ReadPoll`, le lecteur de la route de salon, au lieu d'être « accepté sans modèle » ; ses erreurs
+    entrent dans le `50035` de la requête. Le callback 5 n'a pas de message, le 7 ne crée jamais de sondage.
+  - **Création** : `CreateResponseUnderLock` (callback 4) et `CreateInteractionFollowup` passent le `PollInput` à
+    `CreatePoll` ; `ApplyInteractionEditUnderLock` le fait **seulement** quand il remplit la réponse d'un callback 5 qui
+    n'a pas encore été modifiée (`webhook.mdx` : « Polls can only be added when editing a deferred interaction
+    response »). Partout ailleurs, le `poll` d'une modification est ignoré. Aucune permission : le jeton fait foi
+    (ADR 0019, § 2). L'auteur du sondage est le bot : il le clôt par `EndMessagePollAsync`.
+  - **Éphémère** : un `poll` dans un message éphémère ⇒ 400 `50035` au champ, en phase 1 si le corps porte le drapeau,
+    dans l'opération d'état si l'éphémère vient du callback 5 ; refus gardé dans `RejectedCallbacks` comme tout refus
+    de callback. Code de champ et texte : `rest-validation.md`, « Création : ce qui s'ajoute ».
+  - **Modification** : `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage, à deux endroits.
+    `EditInteractionWebhookMessage` (`@original`, `{message_id}`), juste après `FindMessageOfInteractionUnderLock` :
+    avant ses propres refus (`50035`, `50006`), l'état du fil (`50083`, `160005`) et tout le reste (P2).
+    `UpdateSourceMessageUnderLock`, pour le **callback 7 seulement** (`!deferred`), après la recherche du message
+    source ; le callback 6 ne modifie rien et reste accepté, c'est la modification par jeton qui le suit qui est
+    refusée. `ApplyInteractionEditUnderLock` ne refuse rien : ses appelants ont déjà jugé. Ce lot est le **dernier** à poser le refus
+    (06A l'a posé pour la route de salon et le webhook entrant) : c'est lui qui retire le code partagé devenu
+    inatteignable, soit le paramètre `hasPoll` de `MessageComponents.CheckEdited` et ses quatre appels, et la condition
+    de sondage de `WouldBeEmpty` et de `WouldUpdateBeEmpty`, avec leurs tests. Les deux lignes `EmptyMessage` des
+    tableaux de refus (« Réponse initiale », « Routes à jeton »), qui citent le sondage, sont récrites.
+  - **Échéance** : rien à lancer. La passe des échéances court déjà par les points d'entrée de ces chemins (création
+    d'une interaction, `RespondToInteraction`, routes à jeton, `GetInteractionOutcome`) ; un test : le clic sur un
+    composant d'un message à sondage échu porte, dans son payload, le sondage terminé.
+  - **`InteractionResult`** : aucun membre nouveau. Le sondage d'une réponse se lit dans le message que rend NetCord
+    (`RestMessage.Poll`) ou par `GET` ; le message de résultat est un message ordinaire du salon, hors de la photographie.
+  - Parité : `callback:4`, `callback:5`, `callback:7` (`interactions.md`), `create_interaction_response` et les routes à
+    jeton (`rest.md`). Tests : `Interactions/InteractionPollTests`.
+
 ## Installation par l'utilisateur
 
 Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel)
