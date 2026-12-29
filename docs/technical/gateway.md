@@ -61,11 +61,12 @@
 | `ExpressionDispatches` | `Dispatch/ExpressionDispatches.cs` | `GUILD_EMOJIS_UPDATE` (`EmojisUpdateOf`), `GUILD_STICKERS_UPDATE` (`StickersUpdateOf`) |
 | `WebhookDispatches` | `Dispatch/WebhookDispatches.cs` | `WEBHOOKS_UPDATE` (`UpdateOf`) |
 | `ChannelDispatches` | `Dispatch/ChannelDispatches.cs` | `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`, `CHANNEL_PINS_UPDATE`, `TYPING_START` |
+| `ThreadDispatches` | `Dispatch/ThreadDispatches.cs` | `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` ; élément de `GUILD_CREATE.threads` (`WriteInGuildCreate`) |
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `WebhooksUpdatePayload`, `ThreadDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -514,15 +515,16 @@ les dispatchs du geste qui en est la cause. Règles : [`state.md`](state.md), «
 
 `RequiredFor(nom, inGuild, concernsCurrentUser)` : `inGuild` est vrai quand le dispatch a une guilde ;
 `concernsCurrentUser` reprend `GatewayDispatch.ConcernsCurrentUser`, que la traduction met à vrai pour un
-dispatch sur le bot lui-même (`GUILD_MEMBER_UPDATE`, et `THREAD_MEMBERS_UPDATE` quand il sera produit). Un dispatch sans guilde (DM, group DM,
+dispatch sur le bot lui-même (`GUILD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`). Un dispatch sans guilde (DM, group DM,
 message éphémère, `USER_UPDATE`) prend l'intent de DM ; une session reçoit l'event si elle a **l'un** des
 intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Dispatch`, `Allows(nom, inGuild, intents)`.
 
 | Event | Avec guilde | Sans guilde |
 | --- | --- | --- |
 | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_DELETE`, `GUILD_ROLE_*` | `GUILDS` | (toujours de guilde) |
-| `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_LIST_SYNC`, `THREAD_MEMBER_UPDATE`, `STAGE_INSTANCE_*`, `VOICE_CHANNEL_STATUS_UPDATE`, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
-| `THREAD_MEMBERS_UPDATE` † | `GUILD_MEMBERS` ; `GUILDS` **ou** `GUILD_MEMBERS` si le bot lui-même est ajouté ou retiré (« Caveats ») | (toujours de guilde) |
+| `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE` | `GUILDS` | (toujours de guilde) |
+| `THREAD_LIST_SYNC` †, `STAGE_INSTANCE_*` †, `VOICE_CHANNEL_STATUS_UPDATE` †, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
+| `THREAD_MEMBERS_UPDATE` | `GUILD_MEMBERS` ; `GUILDS` **ou** `GUILD_MEMBERS` si le bot lui-même est ajouté ou retiré (« Caveats ») | (toujours de guilde) |
 | `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` | `GUILD_MEMBERS` (privilégié) | (toujours de guilde) |
 | `GUILD_MEMBER_UPDATE` | `GUILD_MEMBERS` ; **aucun** pour le bot lui-même (`gateway.mdx`, « Caveats ») | (toujours de guilde) |
 | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE`, `GUILD_AUDIT_LOG_ENTRY_CREATE` † | `GUILD_MODERATION` | (toujours de guilde) |
@@ -553,9 +555,6 @@ change le `d` (« `MESSAGE_CONTENT` », plus bas).
 
 Ce que la table ne suffit pas à dire, à traiter par la tâche qui produira l'event :
 
-- `THREAD_MEMBERS_UPDATE` « contains different data depending on which intents are used » : sans
-  `GUILD_MEMBERS`, une session ne doit rien apprendre des autres membres ajoutés ou retirés avec le bot. La
-  traduction posera `ConcernsCurrentUser`, et le `d` dépendra de `GUILD_MEMBERS` (à ajouter alors à `ShapingIntents`).
 - `AUTO_MODERATION_ACTION_EXECUTION` : `content` et `matched_content` exigent `MESSAGE_CONTENT`
   (`gateway-events.mdx`), par `GatewayDispatch.Shaped`.
 
@@ -581,6 +580,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `MessageDeleted` | `MESSAGE_DELETE` ; sans guilde si `IsEphemeral` |
 | `MessagesBulkDeleted` | `MESSAGE_DELETE_BULK` |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared` | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` |
+| `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted`, `ThreadMembersUpdated` | `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBERS_UPDATE`, parfois deux (« Fils ») ; aucun pour un fil privé dont le bot n'est pas membre |
 | `UserUpdated` | `USER_UPDATE` (sans guilde) |
 | `GuildUpdated` | `GUILD_UPDATE` (la guilde) |
 | `MemberRemoved` du bot | `GUILD_DELETE` **puis** `GUILD_MEMBER_REMOVE` du bot (la guilde ; voir « Départ du bot ») |
@@ -602,8 +602,8 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
-fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate` : `GUILD_CREATE`, et un message dont
-`MESSAGE_CONTENT` protège quelque chose. Sans `Shape`, `Data` est commun à toutes les sessions (tous les
+fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate` : `GUILD_CREATE`, un message dont
+`MESSAGE_CONTENT` protège quelque chose, et le `THREAD_MEMBERS_UPDATE` qui ajoute ou retire le bot. Sans `Shape`, `Data` est commun à toutes les sessions (tous les
 autres dispatchs).
 
 ### Salons (`ChannelDispatches`)
@@ -910,8 +910,9 @@ Forme :
      pour eux ;
    - sans l'intent : les seuls membres en vocal qui sont en ligne. Docs : « members and presences returned in this event
      will only contain your bot and users in voice channels » ; `Interaction.Guild.Presences` de la voie directe suit ce cas ;
-6. `threads`, `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides ; dans le JSON, `threads` précède
-   `presences`.
+6. `threads` : les fils actifs que le bot voit, déjà choisis par la projection (« Fils ») ; dans le JSON, il précède
+   `presences` ;
+7. `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
 
 Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
 champs non documentés vus le 2026-12-06 ne sont pas imités.
@@ -951,15 +952,14 @@ reçoit tout ce que sa propre formule lui donne (`gateway.mdx`, « Sharding »).
   les shards un par un, avec 5 s **réelles** entre deux (`Task.Delay(5000)`). Lui donner un `MaxConcurrency`
   au moins égal au nombre de shards l'évite.
 
-## Fils — à implémenter (M4-REST-01E, 01G)
+## Fils
 
-Décision : [ADR 0020](../adr/0020-threads.md), § 8 (proposée). Rien n'est livré : la pompe ignore les faits de fils et
-`GUILD_CREATE.threads` est vide. Faits et instantanés : [`state.md`](state.md), « Fils — à implémenter » ; hypothèses
-T1 à T35 : [`rest-validation.md`](rest-validation.md), « Fils ». Le lot récrit cette section au présent et met à jour
-les tableaux « Intents », « Traduction » et « `GUILD_CREATE` ». Aucun des deux lots n'écrit dans `State/` : les faits
-arrivent avec 01A à 01C, `GuildProjection.Threads` avec 01C.
+Décision : [ADR 0020](../adr/0020-threads.md), § 8 (proposée). Livré par M4-REST-01E : la traduction des quatre faits et
+`GUILD_CREATE.threads`. Reste à implémenter : les fils non vus et `THREAD_LIST_SYNC` (01G, plus bas). Faits et
+instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md),
+« Fils ».
 
-### Traduction (01E) — `Gateway/Dispatch/ThreadDispatches.cs`
+### Traduction (`ThreadDispatches`)
 
 | Fait | Dispatchs, dans l'ordre (guilde du fil) |
 | --- | --- |
@@ -968,33 +968,47 @@ arrivent avec 01A à 01C, `GuildProjection.Threads` avec 01C.
 | `ThreadDeleted` | `THREAD_DELETE` : `id`, `guild_id`, `parent_id`, `type`, rien d'autre |
 | `ThreadMembersUpdated` | si le bot est dans `Added` et que `IsCreation` est faux : `THREAD_CREATE` sans `newly_created`, avec `member` ; puis `THREAD_MEMBERS_UPDATE` (le `THREAD_CREATE` est documenté, `gateway-events.mdx`, « Thread Create » ; son rang avant `THREAD_MEMBERS_UPDATE` est T32) |
 
+- **Fil privé dont le bot n'est pas membre** (`IsUntold` : `Thread.BotMember` nul) : aucun dispatch, sauf le
+  `THREAD_MEMBERS_UPDATE` qui retire le bot. C'est tout ce que le fait dit de la vue ; ses limites sont dans « Fils non
+  vus ».
 - **Objet fil** : le DTO REST (`ThreadWire`, celui de `GET /channels/{channel_id}`), avec `guild_id`. Les compteurs et
   `last_message_id` n'ont pas d'event : aucun `THREAD_UPDATE` pour un message envoyé ou supprimé.
+- **Ordres qui en résultent** : envoi dans un fil archivé ⇒ `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE` si le bot est déjà
+  membre, `THREAD_MEMBERS_UPDATE` si l'auteur entre (précédé de `THREAD_CREATE` si l'auteur est le bot), `MESSAGE_CREATE` ;
+  renommage ⇒ `THREAD_UPDATE`, puis le `MESSAGE_CREATE` du message de type 4 (T16, T19).
 - **`THREAD_MEMBERS_UPDATE`** : `id`, `guild_id`, `member_count` (50 au plus), `added_members` (membre de fil, `member`
-  de guilde avec `user`, `presence: null`) et `removed_member_ids`, chacun omis s'il est vide (hypothèse).
-  `ConcernsCurrentUser` quand le bot est ajouté ou retiré. Le `d` dépend de la session (`GatewayDispatch.Shaped`,
-  `GUILD_MEMBERS` ajouté à `ShapingIntents`) : avec l'intent, tout ; sans, la session ne reçoit l'event que si le bot est
-  concerné, et les deux listes n'y nomment que lui.
+  de guilde avec `user`, `presence: null`, que le fait ne porte pas) et `removed_member_ids`, chacun omis s'il est vide
+  (hypothèse). `ConcernsCurrentUser` quand le bot est ajouté ou retiré ; le `d` dépend alors de la session
+  (`GatewayDispatch.Shaped`, `GUILD_MEMBERS` dans `ShapingIntents`) : avec l'intent, tout ; sans, les deux listes ne
+  nomment que le bot. Quand le bot n'est pas concerné, seule une session avec l'intent reçoit l'event, et le `d` est commun.
+- **Archivage paresseux** : l'état archive un fil échu quand une opération concerne sa guilde, pas à l'échéance
+  ([`state.md`](state.md), « Fils »). Son `THREAD_UPDATE` part donc à ce moment-là : avancer l'horloge puis appeler
+  `FlushAsync` ne suffit pas, il faut lire le fil (`GET /channels/{channel_id}`) entre les deux. Discord, lui, l'envoie de
+  lui-même. Écrit dans la doc XML de `FakeDiscordGateway.FlushAsync`.
 - **Events d'un salon** : `MESSAGE_*`, `MESSAGE_REACTION_*`, `CHANNEL_PINS_UPDATE` et `TYPING_START` d'un fil passent par
   les traductions existantes, avec l'ID du fil pour `channel_id`. Le `MESSAGE_UPDATE` du message d'origine porte
   `thread` et `HAS_THREAD` : c'est `MessageWire` qui l'écrit (01A).
-- **`GUILD_CREATE.threads`** : `GuildProjection.Threads` (livré par 01C), les fils **actifs** de la guilde par ID
-  croissant, écrits avec `member` quand le bot en est membre. Ce `member` **omet `id` et `user_id`** (`channel.mdx`,
-  « Thread Member Structure » : « omitted on the member sent within each thread in the `GUILD_CREATE` event ») : un DTO
-  ou un drapeau d'écriture propre, pas celui de `THREAD_CREATE`. La voie directe des interactions
-  (`InteractionGuildCache`) en hérite sans code.
-- **Suppression du parent** : aucun fait de fil, donc aucun `THREAD_DELETE` (T21). À vérifier dans NetCord à
-  l'implémentation : si son cache garde les fils d'un salon supprimé, le noter ici, pas le corriger.
-- **Cache de NetCord**, pour écrire les tests : `THREAD_CREATE` ajoute à `Guild.ActiveThreads`, un `THREAD_UPDATE`
-  archivé retire, un désarchivage remet, `THREAD_DELETE` retire.
-- Tests avec un vrai `GatewayClient`, après `FlushAsync` ; clés de parité `THREAD_CREATE`, `THREAD_UPDATE`,
-  `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `GUILD_CREATE`.
+- **`GUILD_CREATE.threads`** (`WriteInGuildCreate`) : `GuildProjection.Threads` tel quel, les fils **actifs que le bot
+  voit**, par ID croissant. Le filtre est fait dans la projection de l'état, `Gateway/` n'en a pas. Chaque fil a son
+  `member` quand le bot en est membre, **sans `id` ni `user_id`** (`channel.mdx`, « Thread Member Structure » : « omitted
+  on the member sent within each thread in the `GUILD_CREATE` event »), au contraire de `THREAD_CREATE`. La voie directe
+  des interactions (`InteractionGuildCache`) en hérite : `Interaction.Guild.ActiveThreads` est rempli.
+- **Suppression du parent** : aucun fait de fil, donc aucun `THREAD_DELETE` (T21). NetCord retire lui-même de son cache les
+  fils du salon au `CHANNEL_DELETE`.
+- **Cache de NetCord** (`Guild.ActiveThreads`) : `THREAD_CREATE` ajoute, un `THREAD_UPDATE` archivé retire, un désarchivage
+  remet, `THREAD_DELETE` retire. Le retrait du bot d'un fil n'y change rien, `CurrentUser` compris.
 
-### Fils non vus et `THREAD_LIST_SYNC` (01G)
+### Fils non vus et `THREAD_LIST_SYNC` — à implémenter (01G)
 
-Jusqu'à ce lot, la Gateway envoie les events de tous les fils, vus ou non : écart connu, à noter dans la matrice par 01E.
-Le lot applique aux fils le mécanisme posé pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au
-bot ») : la vue d'un fil dans `IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`,
+La traduction ne connaît pas les permissions. Deux écarts restent donc jusqu'à ce lot :
+
+- un `THREAD_*` d'un fil **public** dont le bot ne voit pas le **parent** part quand même (nom et ID du fil compris) ;
+- un `THREAD_*` d'un fil **privé** que le bot voit par `MANAGE_THREADS` sans en être membre ne part pas, alors que
+  `GUILD_CREATE.threads` et les events de ses messages le montrent. Le bot administrateur, celui que le seed crée par
+  défaut, est dans ce cas : son cache NetCord ne suit ni la création, ni l'archivage, ni la suppression d'un tel fil.
+
+Le lot retire `IsUntold` de `ThreadDispatches` au profit d'un jugement dans l'état. Il applique aux fils le mécanisme posé
+pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au bot ») : la vue d'un fil dans `IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`,
 et la comparaison avant/après de `BotViewCommit`, à étendre aux salons nouvellement vus pour `THREAD_LIST_SYNC` :
 
 - un fil non vu (`IsViewedUnderLock` : parent non vu, ou fil privé sans le bot ni `MANAGE_THREADS`) est absent de
@@ -1006,6 +1020,9 @@ et la comparaison avant/après de `BotViewCommit`, à étendre aux salons nouvel
   they are removed from the thread, in which case they will receive a Thread Members Update »). Le filtre de 01G laisse
   donc passer tout `ThreadMembersUpdated` dont `RemovedIds` contient le bot ; sans `GUILD_MEMBERS`, le `d` ne nomme que
   lui, comme en 01E ;
+- la vue d'un fil supprimé se lit **avant** son retrait de l'état : à la publication de `ThreadDeleted`, le fil n'y est
+  plus et `IsUnseenByBotUnderLock` ne peut plus le juger ;
+- `ThreadDispatchTests.KnownGaps_OfTheView_UntilTheStateJudgesIt` fixe les deux écarts : ce lot inverse ses assertions ;
 - perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (même section) ;
 - gagner la vue d'un salon produit `THREAD_LIST_SYNC` (`GUILDS`) : `guild_id`, `channel_ids` (les parents nouvellement
   vus), `threads` (leurs fils actifs vus), `members` (les adhésions du bot à ces fils). NetCord le range par
@@ -1380,15 +1397,16 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | salon non vu : aucun event de message, réaction, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | UR-214 |
 | `GUILD_BAN_*` réservés à `BAN_MEMBERS` ou `VIEW_AUDIT_LOG`, `INVITE_*` à `MANAGE_CHANNELS` dans le salon | documenté (`gateway-events.mdx`) ; valeur jugée au moment du fait : hypothèse | UR-210 |
 | op 4 vers un salon plein sans `MOVE_MEMBERS` : ignoré ; sans `CONNECT` : ignoré, sans close | limite documentée (`voice-connections.mdx`) ; le reste : hypothèse | UR-210 |
+| `THREAD_DELETE` réduit à quatre champs ; `newly_created` à la création seule ; `THREAD_MEMBER_UPDATE` au désarchivage ; `member` sans `id` ni `user_id` dans `GUILD_CREATE.threads` ; `THREAD_MEMBERS_UPDATE` du retrait du bot | documenté (`gateway-events.mdx`, `threads.mdx`, `channel.mdx`) | — |
+| ordre des events à la création d'un fil (T5) | hypothèse : à confirmer | UR-204 |
+| bot ajouté : `THREAD_CREATE` avant `THREAD_MEMBERS_UPDATE` (T32) ; listes vides omises ; aucun event de fil quand un membre quitte la guilde (T22) | hypothèse : à confirmer | UR-205 |
+| envoi dans un fil archivé, renommage : ordre des events (T16, T19) ; auteur d'un renommage ou d'un pin | hypothèse : à confirmer | UR-206, UR-221, UR-223 |
+| fil supprimé : `THREAD_DELETE` seul ; salon parent supprimé : aucun `THREAD_DELETE` (T21) | hypothèse : à confirmer | UR-207 |
 
 ## À implémenter
 
-- **M4-REST-01E, 01G** : fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01E traduit les quatre
-  faits de fils et remplit `GUILD_CREATE.threads` ; 01G tait les fils non vus et produit
-  `THREAD_LIST_SYNC`.
-- **M5-01** ([ADR 0010](../adr/0010-hosting-integration.md)) : `AddFakeDiscord` recopie dans les options NetCord les
-  configurations de l'« API de branchement », seams de temps compris, et rattache le client du host à
-  `WaitForReadyAsync` et aux commandes de test par l'instance de jeton. Consignes : [`hosting.md`](hosting.md).
+- **M4-REST-01G** : fils non vus et `THREAD_LIST_SYNC` ([ADR 0020](../adr/0020-threads.md)) : « Fils non vus et
+  `THREAD_LIST_SYNC` ».
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
@@ -1430,7 +1448,9 @@ vocal par le seed : retrait, ban, salon supprimé, `members` de `GUILD_CREATE` ;
 pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
-retrait d'un destinataire sans dispatch, pins bruts et intents, saisie, dont catégorie muette et forum), `MessageDispatchTests` (forme
+retrait d'un destinataire sans dispatch, pins bruts et intents, saisie, dont catégorie muette et forum), `ThreadDispatchTests`
+(les cinq events de fils et le cache, formes brutes, ordres, entrée et départ du bot, avec et sans `GUILD_MEMBERS`, fil
+privé, archivage paresseux, `GUILD_CREATE.threads`, parent supprimé, rejeu, shards), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, doublon `enforce_nonce`, `tts` d'une mise à jour, message de webhook édité, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
 édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction (Components V2 comprise), messages de webhook, message cité, forward, rejeu,
