@@ -2645,6 +2645,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-227 — Exemple : deux façons de tester, modules déclarés deux fois (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-03 (`683a8448`)
+- **Concerne** : `samples/SampleBot.Tests` (`HostTests`, `SampleBotHarness`), guide 01
+- **Hypothèse / décision** : `HostTests` teste le vrai bot démarré ; les tests de modules par `discord.Services()` restent, car le guide 01 s'appuie dessus et ils montrent le résultat et l'exception d'une commande, que le vrai host cache. Les modules restent donc déclarés dans le bot et dans `SampleBotHarness`.
+- **Alternatives** : tout tester par le vrai host, avec une seule déclaration, mais sans ces détails.
+- **Réponse** : _(à remplir)_
+
 ### UR-226 — Composant fichier dont la pièce n'existe pas (`test-manuel`)
 
 - **Statut** : Ouvert (automatisable par la sonde, sans geste)
