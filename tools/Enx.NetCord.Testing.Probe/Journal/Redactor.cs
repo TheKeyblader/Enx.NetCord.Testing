@@ -22,7 +22,9 @@ internal enum TokenFamily
 /// </summary>
 internal sealed partial class Redactor
 {
-    private const int MinimumSecretLength = 8;
+    /// <summary>A shorter value cannot be replaced safely wherever it shows: <see cref="PathMasks"/> covers what may be shorter.</summary>
+    public const int MinimumSecretLength = 8;
+
     private const int MinFirstSegmentLength = 23;
     private const int MaxFirstSegmentLength = 27;
 

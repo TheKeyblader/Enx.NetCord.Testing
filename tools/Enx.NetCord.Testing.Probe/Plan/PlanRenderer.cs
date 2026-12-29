@@ -216,7 +216,10 @@ internal static partial class PlanRenderer
 
         foreach (var capture in step.Captures)
         {
-            var positions = capture.RolePositions is null ? string.Empty : " (id and position of the roles below the bot's)";
+            var positions =
+                capture.RolePositions is not null ? " (id and position of the roles below the bot's)"
+                : capture.PositionOf is { } role ? $" (position of the role {role.Label})"
+                : string.Empty;
             lines.Add(
                 $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}{positions}"
             );
@@ -325,7 +328,8 @@ internal static partial class PlanRenderer
         var note = step.Trigger == StepTrigger.NotAutomated ? " (intended: not evaluated until the step is automated)" : string.Empty;
         var scope =
             spec.Expectation.Scope.Count == 0 ? string.Empty : $" scope {string.Join(", ", spec.Expectation.Scope.Select(r => r.Label))}";
-        lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}, window {WindowText(spec.Expectation)}{note}");
+        var since = spec.Since is { } origin ? $" since step {origin}" : string.Empty;
+        lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}{since}, window {WindowText(spec.Expectation)}{note}");
         RenderWindow(lines, spec.Expectation, "  ");
         foreach (var alternative in spec.Expectation.Alternatives)
         {

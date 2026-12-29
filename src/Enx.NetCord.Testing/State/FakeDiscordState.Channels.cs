@@ -623,11 +623,11 @@ internal sealed partial class FakeDiscordState
             var snapshot = SnapshotOfChannelUnderLock(channel);
 
             // A thread has its own fact, and nothing points to it: no invite, no guild setting, no voice state. The message it was started
-            // from keeps HAS_THREAD.
+            // from keeps HAS_THREAD. The fact comes before the removal, in the same commit: whether the bot sees the thread is judged on it.
             if (channel.Thread is not null)
             {
-                RemoveChannelUnderLock(channel);
                 Publish(new ThreadDeleted(NextChangeNumber(), snapshot));
+                RemoveChannelUnderLock(channel);
                 return snapshot;
             }
 

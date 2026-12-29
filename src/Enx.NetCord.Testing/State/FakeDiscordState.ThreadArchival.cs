@@ -3,9 +3,10 @@ namespace Enx.NetCord.Testing.State;
 // Archived and locked threads (ADR 0020, § 5). Nothing runs on a timer: the threads that are due are archived by whatever operation may
 // show a thread of their guild or depend on one, in a commit of their own, before anything of that operation. A thread shows up well beyond
 // its own routes (message.thread on the messages of its parent, the resolved channels of an interaction), so the rule is by guild: every
-// operation on a channel or a message of a guild runs the pass (ArchiveDueThreadsOfChannelUnderLock), as do the thread lists and the
-// projections. What an archived or a locked thread then refuses is judged by the operations with the checks below. A token route (an incoming
-// webhook, an interaction) judges no permission, so the lock never stops it: only the archiving does, and only for an edit.
+// operation on a channel or a message of a guild runs the pass (ArchiveDueThreadsOfChannelUnderLock), as do the thread lists, the
+// projections and the operations that may change what the bot sees (TrackBotViewUnderLock). What an archived or a locked thread then refuses
+// is judged by the operations with the checks below. A token route (an incoming webhook, an interaction) judges no permission, so the lock
+// never stops it: only the archiving does, and only for an edit.
 internal sealed partial class FakeDiscordState
 {
     // The flag of a thread pinned in its forum: it is never archived for inactivity, and archiving it removes the flag.

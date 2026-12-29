@@ -36,10 +36,10 @@ modifié) ; le journal la porte.
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
-UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
+UR-081, UR-088, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
 UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
-UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-215.
+UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215, UR-216.
 
 ## Commandes
 
@@ -277,6 +277,35 @@ corps et la query par ceux de NetCord, marque `Via = "netcord"` et passe par
 corps, **sans en-tête de quota** (les reprises appartiennent au transport) ; les en-têtes par défaut
 de NetCord sont ignorés.
 
+**Invitations.** Deux protections valent pour tous les scénarios.
+
+- **Listes** (`TargetPolicy.OwnInvites`) : une 2xx à `GET /guilds/{guild}/invites` ou
+  `GET /channels/{channel}/invites` est réduite, dès sa réception dans `ProbeHttpHandler`, aux
+  invitations des salons **créés par la run** ; une réponse qui n'est pas une liste devient `[]`.
+  Le journal, les attendus, les captures et NetCord ne voient rien des invitations qui étaient là
+  avant, pas même leur nombre.
+- **Codes** : un `code` de type chaîne, d'au moins 8 caractères, dans un objet qui porte `channel`,
+  `channel_id` ou `guild` est inscrit au registre (`<redacted:invite#n>`, `ProbeHttpHandler.Walk`),
+  y compris quand l'étape ne le capture pas. Deux alias identiques désignent le même code : c'est
+  ainsi que l'analyse lit une réutilisation.
+
+**Masques par chemin** (`Journal/PathMasks`). Ce que le registre ne peut pas tenir (moins de
+`Redactor.MinimumSecretLength` caractères, où `Register` lève) est masqué là où il se trouve :
+
+- `vanity_url_code` non nul, où qu'il soit : `<redacted:vanity-code>` ;
+- le `code` de moins de 8 caractères d'un objet d'invitation (mêmes clés que ci-dessus) et le
+  segment d'un chemin `/invites/{code}` (champ `path`) : `<redacted:invite>`, sans numéro, la
+  réutilisation se lisant alors par `created_at`. `CaptureSecret("code", "invite")` garde un tel
+  code sans l'inscrire ;
+- `old_value` et `new_value` d'un changement d'entrée d'audit dont `key` vaut `code` ou
+  `vanity_url_code` (`GET …/audit-logs`, `GUILD_AUDIT_LOG_ENTRY_CREATE`), quelle que soit leur
+  longueur : `<redacted:invite>` ou `<redacted:vanity-code>`.
+
+Appliqués à ce qui est écrit ou cité : `BodySanitizer.Body` (avant troncature), `JournalWriter`
+(toute entrée, donc le résumé) et `Shown` du runner et de la session Gateway (relevés, valeurs
+citées dans les écarts). Les attendus jugent la réponse et la frame brutes : aucun verdict n'en
+dépend.
+
 `User-Agent` : `DiscordBot (<UserAgentUrl>, <version>)`, l'URL par défaut étant neutre.
 
 ## Modèle de scénario
@@ -393,6 +422,12 @@ internal sealed class Ur900Example : IProbeScenario
 `ExpectDispatches(handle, window => …)` s'ajoute à toute étape sauf `Raw` et sauf le
 `Disconnect` du handle lu. Seule une étape `Rest` prend corps, fichiers et attendu ; les captures et
 les relevés vont aux étapes `Rest` et `Human`.
+
+`ExpectDispatchesSince("<étape>", handle, window => …)` ouvre la fenêtre avant le déclencheur d'une
+étape **antérieure** et la juge sur celle qui la porte : ce qu'un geste (ou une autre étape) a fait
+arriver, ou non, jugé quand une lecture a prouvé l'action. L'étape d'origine doit être déclarée avant,
+faire quelque chose (ni `NotAutomated`, ni `Connect`, ni `Disconnect`) et le handle y être connecté
+(`GatewayScope.Validate`). `--steps` n'ajoute pas l'étape d'origine.
 
 **Gestes humains** (`Model/HumanModel.cs`). La consigne est un `ProbeText` : texte anglais et trous
 `Ref` (aucun `SecretRef`, aucune chaîne, aucun ID littéral) ; `plan` affiche les alias, la run les
@@ -584,6 +619,11 @@ ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Seco
   `permissions`. Le plan écrit la valeur en hexadécimal : un masque de quinze chiffres s'y lirait comme un
   ID. `Json.RoleAbove(haut, bas)` juge que la `position` du premier rôle dépasse celle du second ; faux
   si l'un des deux manque.
+- `Json.RoleWith(rôle, bits)` est le pendant de `Json.RoleWithout` : le rôle est listé et porte tous
+  ces bits. `Json.Grants(bits)` et `Json.Withholds(bits)` jugent de même le masque d'un seul rôle
+  (`role.permissions` d'un `GUILD_ROLE_UPDATE`).
+- `Json.AtLeast(ref)` et `Json.AtMost(ref)` : un nombre au moins, ou au plus, égal à celui que
+  porte la référence (une position lue par `CaptureRolePosition`).
 - Ces formes ne changent pas ce que le journal écrit des réponses et des frames elles-mêmes : le contenu
   d'un compte connu y reste (« Payloads de tiers », limites).
 - `ExpectationEvaluator` : attendu principal, puis chaque alternative ; une alternative
@@ -718,6 +758,15 @@ qu'une `Ref`, jamais un `SecretRef`. UR-024 l'inscrit en `Cleanup` de 1.b et de 
 rétablissement, à la console comme au journal, porte les ID bruts des rôles. Un run tué les laisse
 renumérotés, `sweep` ne le rétablit pas. L'attendu `Json.BotRoleAtLeast(bot, n)` juge que le rôle
 propre du bot est à la position `n` ou au-dessus.
+
+**Position d'un rôle** (`CaptureRolePosition(rôle, out position)`, UR-216 2.f et 2.i). La capture
+d'un `GET …/roles` garde la `position` de ce rôle ; ce n'est ni une cible autorisée ni une
+ressource au journal. Elle sert à la fin d'un geste qui glisse un rôle : au-dessus, le rôle glissé
+prend au moins la position qu'avait celui du bot (`AtLeast`) ; redescendu, au plus celle que le
+bot a alors (`AtMost`). Un renommage ou un autre changement du rôle ne finit pas le geste. Avec
+`onlyIfMatched` (2.i), rien n'est gardé d'une réponse autre que l'attendu principal : le geste qui
+dépend de cette position n'est pas demandé ; 2.f garde la sienne dans tous les cas, 2.h ne tenant
+pas au masque du rôle temporaire.
 
 **Objet indexé par ID** (`data.resolved.channels`). `Json.Entry(ref, chemin, valeur)` s'applique au
 chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge `valeur` au `chemin`
@@ -894,6 +943,10 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
   écrivent un groupe `(A and B, in any order)` (`GroupTexts()`).
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
+- Fenêtre ouverte à une étape antérieure (`DispatchSpec.Since`) : `ScenarioRunner` garde la marque
+  de cette étape (`_origins`), vide si elle n'a pas été jouée (geste passé, étape retenue ou non
+  sélectionnée) ⇒ `inconclusive`. Une connexion terminée depuis ⇒ `inconclusive` aussi pour une
+  alternative et pour un `match` qui porte un `Never`.
 - `match` d'un attendu principal qui porte un `Never`, avec une frame illisible (ni `op` ni `t`)
   dans la fenêtre ⇒ `inconclusive`, la frame parmi les preuves (`EvaluateDispatchesAsync`). Une
   alternative ou un `mismatch` ne sont pas rétrogradés ; le résumé compte les frames illisibles par
@@ -1072,7 +1125,9 @@ porte `dropped`.
   rien.
 - **Jetons des dispatchs** (`GatewayRuntime.RegisterSecrets`) : `d.token` d'un dispatch
   (`interaction-token` pour `INTERACTION_CREATE`, `gateway-token` sinon) est inscrit au registre à
-  la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture.
+  la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture. De même
+  `d.code` d'un `INVITE_CREATE` ou d'un `INVITE_DELETE` (`invite`), qui peut précéder la réponse
+  qui crée l'invitation.
 - **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : `Screen` est
   appelé une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
   la réponse voyage (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`).
@@ -1176,7 +1231,8 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `by_hand` | `item`, `gesture`, `first`, `state` (`pending`, `undone`) |
 | `run.end` | `outcome`, `verdicts`, `invalid_responses`, `identify`, `identify_refused`, `quotas`, `leftovers`, `by_hand`, `reason` |
 
-**Masquage** (`Redactor`, ADR 0015, § 5) :
+**Masquage** (`Redactor`, ADR 0015, § 5 ; les valeurs trop courtes pour le registre et
+`vanity_url_code` relèvent de `PathMasks`, « Transport REST ») :
 
 1. Registre : `Register(value, kind)` rend l'alias `<redacted:kind#n>` ; `RegisterAltered` pour
    un jeton altéré. Inscrits : jetons des bots (`ProbeCredentials`), jeton invalide constant,
@@ -1267,7 +1323,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212, UR-213 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `InvitePrivacyTests` (listes réduites aux salons de la run, codes masqués à la Gateway, invitations créées sur des salons de la run seulement), `PathMaskTests` (masques par chemin à la Gateway, effet destructeur d'UR-088 8, gestes d'UR-216 qui ne finissent que sur l'état demandé), `ProbeHttpHandlerTests` (les mêmes masques au journal REST), `PermissionContentRunTests` (UR-088, UR-209, UR-210, UR-212 à UR-214 et UR-216 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
@@ -1337,7 +1393,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 4.a2 n'a jamais été observée et attend la réponse du fake (`user` absent) |
 | UR-080 | 6 sans `Stickers:G2Sticker` ; 4.a à 4.d, 4.h et 4.i avec plus d'un sticker dans `$G1` (`4.0` en `mismatch`) ; 4.e à 4.g si 4.a n'a rien créé | 1 à 3 : aucun (observé le 2026-12-27). Les créations, les suites et 7 (pack inexistant) n'ont jamais été observées : leurs attendus sont l'hypothèse du point, la spec et le fake (`user` au `POST` de 4.a et au `PATCH` de 4.f, 400 `50035` au-delà de 512 Kio en 4.h, 400 `50046` pour le JPEG de 4.i, 404 `10061` en 7). Dans une `$G1` boostée, 5 accepte ses six créations (« no refusal in 6 requests ») |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
-| UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 n'est en `mismatch` « current fake, before PAR-REST-04B » que si Discord rend `max_members` 500000 comme le fake ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
+| UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | aucun connu contre Discord (attendus observés le 2026-12-10). 3 attend `max_members` 25000000, que le fake suit depuis PAR-REST-04B ; `approximate_presence_count` n'est jugé que présent, sa valeur est relevée |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
 | UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») n'est en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.a attend l'observé (404 `10004`), que le fake suit depuis PAR-ERR-02A ; 19.b et 19.c n'ont jamais été observées et attendent la réponse du fake, 403 `50001` (« the guild is hidden » nomme 404 `10004`) |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c, 3 et 5 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») ; 5.c et 5.d si le renommage de 5.a n'a créé aucun message (5.b) | aucun connu. 1.a à 4.c attendent l'observé du 2026-12-10 (le fake le suit depuis PAR-REST-08A) ; 5 n'a jamais été observée (hypothèse du fake). La fenêtre de 3.b n'a jamais été observée : un `MESSAGE_DELETE` à la place du `MESSAGE_DELETE_BULK` (un seul message supprimé) y est une alternative nommée. Le silence de 5.c (ni `MESSAGE_DELETE_BULK`, ni `MESSAGE_DELETE`) ne prouve quelque chose que si la fenêtre de 5.a a reçu le `MESSAGE_CREATE` de type 4 du renommage, son témoin (1 `IDENTIFY`, `GUILDS` et `GUILD_MESSAGES`) |
@@ -1382,6 +1438,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
 | UR-213 | 7 (`NotAutomated`) ; 4.b hors geste passé (1 geste) | aucun connu, jamais observé : les attendus sont HM5 à HM9. 6 ne vaut que si `@everyone` de `$G1` n'a jamais été modifié |
+| UR-214 | aucun `NotAutomated` ; hors geste passé (5 gestes) ; 2.v et 2.t si les gestes de 2.act ne sont pas relus (2.p) ou si le masquage ne l'est pas (1.c1, 2.o) ; 2.t sans le témoin 0.m ; 5.v2 si 5.v ne lit pas l'état vocal (404 ou 403, tous deux nommés) ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`FakeDiscordState.BotView.cs`, `state.md`, « Ce que la Gateway dit au bot ») |
+| UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé ; 8.c sans 8.a `match`, 8.h sans 8.f `match` | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
+| UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1852,6 +1911,83 @@ salons : nommer les groupes. UR-209 : `0,2` ; `0,A,4,1` ; `0,B,3` ; `0,5`. UR-21
   autoriser de nouveau l'application avec `applications.commands` seul.
 - UR-213 : rien.
 
+### Salons masqués au bot (MP-PERM-02)
+
+`Ur214HiddenChannels`. Un bot qui ne voit pas un salon ne peut ni modifier ses overwrites ni le
+supprimer. La règle : `VIEW_CHANNEL` n'est refusé qu'à des **rôles temporaires de la run**, sous
+celui du bot (0.c, précondition), qu'il se donne ; jamais à lui-même, à son rôle ni à `@everyone`.
+La vue se rend en retirant le rôle (`MANAGE_ROLES` de guilde suffit), jamais en supprimant
+l'overwrite. Les retraits sont le nettoyage des `PUT …/members/{bot}/roles/{role}`, enregistrés après
+les créations de salons : ils s'exécutent avant les suppressions.
+
+- **Ce qui est joué.** Masquage d'un salon par un overwrite posé sur un rôle porté (1.b), d'un salon
+  texte et d'un vocal par le don d'un rôle qu'ils refusent (1.c), d'une catégorie et de ses salons
+  synchronisés (1.e) ; gestes du tiers dans un salon masqué (2.act) ; second client pour le
+  `GUILD_CREATE` (4) ; état vocal et webhook (5) ; interaction, réponse publique et éphémère (6) ;
+  vue rendue (3.a à 3.c), catégorie créée avant ses salons pour que « la catégorie en dernier » et
+  « par ID » diffèrent.
+- **Ordre.** 0, 1, 2 (le geste), 4, 5, 6, 3 puis les preuves de 2 : le silence de 2 se juge depuis
+  2.act (`ExpectDispatchesSince`) sur 2.v et 2.t, après qu'une lecture a montré l'épingle éditée et
+  réagie (2.p), la suppression (2.v) et l'overwrite (2.o). Les témoins 0.m et 0.n montrent que le bot
+  recevait `TYPING_START` et `MESSAGE_CREATE` de ce salon. 5.v2 ne part que si 5.v lit l'état vocal.
+- **Processus tué après 1.a.** Lancer `sweep` **deux fois** : `GET /guilds/{guild}/channels` omet les
+  salons masqués ; la première passe supprime les rôles, la seconde les salons. Un `PUT` de rôle dont
+  la réponse est perdue n'a pas de nettoyage : les rôles partent quand même en fin de run, les salons
+  restants se balaient avec `sweep`.
+- **Coûts.** 3 rôles, 6 salons, 1 commande, 1 webhook, 5 gestes, 2 `IDENTIFY`.
+- **Préparation.** Bot à un seul rôle, sans `ADMINISTRATOR`, avec `VIEW_CHANNEL`, `MANAGE_CHANNELS`,
+  `MANAGE_ROLES`, `MANAGE_WEBHOOKS`, `SEND_MESSAGES`, `READ_MESSAGE_HISTORY`, `PIN_MESSAGES` et
+  `CONNECT` ; `$Operator` propriétaire ou administrateur de `$G1`, hors de tout vocal.
+- **À défaire à la main** : rien. `$Operator` reste dans le vocal jusqu'à sa suppression.
+
+### Invitations (MP-UR088)
+
+`Ur088InviteBounds` et `Ur216InvitePermissions`. Toute invitation est créée sur un salon temporaire
+de la run et part avec lui ; la seule exception de chemin est le message privé d'UR-088 5, où la
+création attendue est un refus.
+
+**UR-088.** Bot `GUILDS`, `GUILD_INVITES`, `GUILD_VOICE_STATES`.
+
+- 3 juge une réutilisation par `created_at`, égal à celui du premier `POST`, et par le silence
+  d'`INVITE_CREATE` ; le journal donne le même alias aux deux codes.
+- 6 reste à la main : il faut le code d'une invitation d'une guilde que le bot a quittée, que
+  l'outil ne reçoit pas.
+- 7 attend 62 s, puis environ quatre minutes ; l'absence d'`INVITE_DELETE` se juge depuis 7.a
+  (`ExpectDispatchesSince`).
+- 8 désigne un salon de la run comme salon système, puis comme salon AFK, et le supprime : c'est
+  un **effet destructeur** déclaré sur 8.c, 8.e, 8.h et 8.k (confirmation saisie). Les deux salons
+  sont à noter avant le run ; les valeurs lues et relevées en 8.a et 8.f sont rendues par le
+  nettoyage seul. Processus tué : les remettre à la main, `sweep` ne rend aucun réglage de guilde.
+  Réglage vide au départ : l'étape de lecture est `inconclusive`, il n'y a rien à rendre. Un run
+  partiel prend 8 en entier (`--steps 0,8`). 8.c et 8.h exigent que 8.a et 8.f soient `match`
+  (capture `id` par `CaptureIfMatched`, puis `Needs`) : une lecture ratée ou écartée les retient,
+  un réglage vide non. 8.k ne part que si le `VOICE_STATE_UPDATE` d'`$Operator` a prouvé le geste.
+
+**UR-216.** Bot `GUILDS`, à un seul rôle, sans `ADMINISTRATOR`, `MANAGE_GUILD` ni
+`PRIORITY_SPEAKER` (précondition 0.b).
+
+- **Ce que le bot se retire.** La vue d'un salon, par un rôle temporaire qu'il se donne (3.b),
+  comme pour UR-214 ; `CREATE_INSTANT_INVITE`, par des overwrites sur lui-même qui ne touchent ni
+  `MANAGE_CHANNELS` ni `MANAGE_ROLES`.
+- **Processus tué.** Avant `sweep`, dans Server Settings > Roles : rendre Manage Roles au rôle du
+  bot, redescendre `probe-ur216-above-…` sous lui (un rôle au-dessus ne se supprime pas) et retirer
+  Manage Server ; puis `sweep` **deux fois** (la première passe supprime le rôle qui cache un
+  salon, la seconde le salon).
+- **Preuves.** 3.d exige `VIEW_AUDIT_LOG` lu en 3.c2, 4.d `MANAGE_GUILD` lu en 4.c. Chaque geste
+  sur un rôle finit sur l'état demandé : bits donnés ou retirés (`Grants`, `Withholds`), masque
+  exact du rôle temporaire (2.e), position (2.h, 2.k). La consigne de 2.h dit de taper `skip` si
+  le geste est fait et que rien ne se passe : 2.i le lit. 4.e et 2.on ne sont demandés que si 4.c
+  et 2.m ont lu le changement à défaire (un geste fait puis passé compris), 2.k que si 2.i est
+  `match`.
+- **Ce que l'utilisateur change.** `MANAGE_SERVER` (4.b, 4.e), Priority Speaker d'un rôle (2.e),
+  la position d'un rôle au-dessus de celui du bot (2.h, 2.k), `MANAGE_ROLES` du bot (2.off, 2.on)
+  et un overwrite *Manage Permissions* (2.p). Les trois changements à défaire restent listés
+  jusqu'à la lecture qui les montre défaits (4.f, 2.l, 2.back).
+- **Ordre.** 3 et 4 d'abord : la liste de la guilde ne porte alors que l'invitation du salon caché.
+  Puis 1, avec un témoin 1.w (le même corps est refusé en `50035` là où le bot peut inviter), puis 2.
+- **Préparation.** `VIEW_CHANNEL`, `CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_ROLES`,
+  `VIEW_AUDIT_LOG` ; `@everyone` sans Priority Speaker.
+
 ### `MESSAGE_CONTENT` (MP-UR128)
 
 `Ur128MessageContent` : ce qu'une application sans `MESSAGE_CONTENT` lit d'un message. La session
@@ -2157,7 +2293,6 @@ UR-014 attendent cet ordre, l'ancien étant nommé `FormerFake`. Restent en avan
 | Étape | Attendu principal | Alternative (le fake aujourd'hui) | Tâche |
 | --- | --- | --- | --- |
 | UR-009 6.a | 500 code 0 (observé) | 400 `50035` `BASE_TYPE_REQUIRED` | aucune : divergence volontaire |
-| UR-016 3 | `max_members` 25000000 (observé) | 500000 | PAR-REST-04B |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'observation, et le fake **doit
@@ -2652,12 +2787,6 @@ garde sur ce qui partirait.
 
 ## À implémenter
 
-- **UR-088** n'a pas de scénario (MP-07). Son étape 8 (suppression d'un salon qui porte une
-  invitation et que la guilde désigne, puis d'un salon AFK occupé) demande la Gateway avec `GUILDS`,
-  `GUILD_INVITES` et `GUILD_VOICE_STATES`, une fenêtre ordonnée `INVITE_DELETE`, `GUILD_UPDATE`,
-  `CHANNEL_DELETE`, puis `VOICE_STATE_UPDATE`, et, pour la seconde moitié, un geste humain (un membre
-  qui rejoint le salon vocal, comme UR-144). La première moitié ne demande que le bot, sur des salons
-  temporaires, avec `system_channel_id` rendu ensuite (comme UR-016 0.a).
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
   UR-017 3.d, UR-001 7, UR-023 2), qui remplacent leur `NotAutomated` **sans toucher à leur
   attendu**. Un `INTERACTION_CREATE` arrive quels que soient les intents. UR-019 4 et UR-027 4

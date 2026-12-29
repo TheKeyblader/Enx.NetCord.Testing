@@ -61,7 +61,11 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Opération qui publie un fait de salon de guilde, ou qui change ce que le bot voit** (rôle, rôles d'un membre, overwrite,
   parent, état vocal) : `using var view = TrackBotViewUnderLock(guildId);` (ou `TrackBotViewOfChannelUnderLock(channelId)`)
   **juste après** `lock (_gate)`. Sans lui, le fait part en clair même pour un salon non vu, et la perte ou le retour de la
-  vue n'est pas annoncé (`state.md`, « Ce que la Gateway dit au bot »).
+  vue n'est pas annoncé (`state.md`, « Ce que la Gateway dit au bot »). Le suivi lance d'abord la passe d'archivage des fils ;
+  une opération sur un fil seul n'en ouvre pas.
+- **Nouveau fait lié à un fil** (`THREAD_*`) : une ligne dans `IsUnseenThreadFactUnderLock`, sinon il part pour un fil non vu.
+  Publie-le tant que le fil est dans l'état (`ThreadDeleted` précède `RemoveChannelUnderLock`), et écris l'adhésion avant le
+  fait qui l'annonce. La vue d'un fil n'a qu'une source, `ThreadAccessUnderLock` : ne la recalcule nulle part.
 - **Event que les docs réservent à une permission** (`GUILD_AUDIT_LOG_ENTRY_CREATE`, `AUTO_MODERATION_*`…) : une ligne dans
   `IsWithheldFromBotUnderLock` (`State/FakeDiscordState.BotView.cs`), jamais un test dans la traduction, qui ne connaît pas les
   permissions. Un fait de ressource qui disparaît avec son salon se publie **avant** le retrait du salon, pour être jugé.
@@ -275,7 +279,9 @@ Pièges et conventions de test :
   ne produit pas, `GUILD_INTEGRATIONS_UPDATE` sert d'exemple aux tests de `Dispatch`.
 - **Fil** : `channel.Thread(…)` dispatche `THREAD_CREATE` sous `GUILDS`, le `THREAD_MEMBERS_UPDATE` de son créateur sous
   `GuildUsers` seulement, puis le `MESSAGE_CREATE` du message système ; l'entrée du bot, un `THREAD_CREATE` de plus. Un test
-  qui compte `SequenceNumber` en tient compte. Un fil privé dont le bot n'est pas membre ne dispatche rien (`gateway.md`,
+  qui compte `SequenceNumber` en tient compte. Un fil que le bot ne voit pas ne dispatche rien (parent non vu, ou fil privé
+  sans être membre ni avoir `MANAGE_THREADS`) ; l'administrateur que le seed crée par défaut voit tout. Rendre un salon au
+  bot, ou lui donner `MANAGE_THREADS`, ajoute un `THREAD_LIST_SYNC` en dernier, même sans aucun fil (`gateway.md`,
   « Fils »). L'archivage est paresseux : après `clock.Advance(…)`, lire le fil (`GetChannelAsync`) **avant** `FlushAsync`,
   sinon aucun `THREAD_UPDATE` ne part. Modèle : `ThreadDispatchTests` (`FramesOfAsync`).
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,

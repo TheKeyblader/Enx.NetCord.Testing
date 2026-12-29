@@ -80,6 +80,21 @@ internal abstract record JsonExpectation
     /// </summary>
     internal sealed record RoleAbove(Ref Higher, Ref Lower) : JsonExpectation;
 
+    /// <summary>The value is a list of roles whose role <paramref name="Role"/> grants every bit of <paramref name="Permissions"/>.</summary>
+    internal sealed record RoleWith(Ref Role, ulong Permissions) : JsonExpectation;
+
+    /// <summary>
+    /// The value is a permission mask (a string of digits, the <c>permissions</c> of one role) with every bit of
+    /// <paramref name="Permissions"/> when <paramref name="Held"/> is true, and none of them when it is false.
+    /// </summary>
+    internal sealed record PermissionBits(ulong Permissions, bool Held) : JsonExpectation;
+
+    /// <summary>
+    /// The value is a number at least (<paramref name="AtLeast"/>) or at most the one <paramref name="Bound"/> holds (a position
+    /// read earlier).
+    /// </summary>
+    internal sealed record Against(Ref Bound, bool AtLeast) : JsonExpectation;
+
     /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
     public IEnumerable<Ref> References =>
         this switch
@@ -87,8 +102,10 @@ internal abstract record JsonExpectation
             IsReference reference => [reference.Reference],
             Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
+            RoleWith role => [role.Role],
             ExactPermissions exact => [exact.Id],
             RoleAbove above => [above.Higher, above.Lower],
+            Against against => [against.Bound],
             BotRoleAtLeast role => [role.Bot],
             Entry entry => [entry.Key, .. entry.Value.References],
             Item item => [item.Id, .. item.Value.References],
@@ -128,9 +145,13 @@ internal abstract record JsonExpectation
             RoleWithout role when role.Permissions >= 100_000_000_000_000 =>
                 $"the role {role.Role.Label} without the permission bits {new PermissionMask(role.Permissions).Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
+            RoleWith role => $"the role {role.Role.Label} with the permission bits {role.Permissions}",
             ExactPermissions exact =>
                 $"a list whose element of id {exact.Id.Label} holds exactly the permissions 0x{exact.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",
             RoleAbove above => $"the role {above.Higher.Label} above the role {above.Lower.Label}",
+            PermissionBits bits =>
+                $"a permission mask {(bits.Held ? "with" : "without")} the bits {bits.Permissions.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+            Against against => $"a number at {(against.AtLeast ? "least" : "most")} {against.Bound.Label}",
             BotRoleAtLeast role => $"the own role of {role.Bot.Label} at position {role.Position} or higher",
             Entry entry => $"an object whose entry {entry.Key.Label} holds {entry.Path} = {entry.Value.Describe()}",
             Item item => $"a list whose element of id {item.Id.Label} holds {item.Path} = {item.Value.Describe()}",
@@ -190,6 +211,21 @@ internal static class Json
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
+
+    /// <summary>In a list of roles, the role of <paramref name="role"/> grants all of <paramref name="permissions"/>.</summary>
+    public static JsonExpectation RoleWith(Ref role, ulong permissions) => new JsonExpectation.RoleWith(role, permissions);
+
+    /// <summary>A permission mask that has every bit of <paramref name="permissions"/>.</summary>
+    public static JsonExpectation Grants(ulong permissions) => new JsonExpectation.PermissionBits(permissions, true);
+
+    /// <summary>A permission mask that has no bit of <paramref name="permissions"/>.</summary>
+    public static JsonExpectation Withholds(ulong permissions) => new JsonExpectation.PermissionBits(permissions, false);
+
+    /// <summary>A number at least the one <paramref name="bound"/> holds.</summary>
+    public static JsonExpectation AtLeast(Ref bound) => new JsonExpectation.Against(bound, true);
+
+    /// <summary>A number at most the one <paramref name="bound"/> holds.</summary>
+    public static JsonExpectation AtMost(Ref bound) => new JsonExpectation.Against(bound, false);
 
     /// <summary>In a list, the element of <paramref name="id"/> holds exactly <paramref name="permissions"/>.</summary>
     public static JsonExpectation ExactPermissions(Ref id, ulong permissions) => new JsonExpectation.ExactPermissions(id, permissions);

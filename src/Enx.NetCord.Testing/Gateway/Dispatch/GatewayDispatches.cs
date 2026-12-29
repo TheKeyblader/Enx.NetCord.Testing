@@ -69,6 +69,7 @@ internal static class GatewayDispatches
             ThreadUpdated updated => ThreadDispatches.UpdateOf(updated),
             ThreadDeleted deleted => ThreadDispatches.DeleteOf(deleted),
             ThreadMembersUpdated updated => ThreadDispatches.MembersUpdateOf(updated, botId),
+            ThreadAccessGained gained => [ThreadDispatches.ListSyncOf(gained)],
 
             // Messages, ephemeral ones included (to the bot, without guild).
             MessageCreated created => [MessageDispatches.CreateOf(created, botId)],

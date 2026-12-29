@@ -139,8 +139,6 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotSendVoiceMessages, channel.Id);
             }
 
-            // Its author joins a thread: the bot may enter a private one by writing in it.
-            using var view = TrackBotViewUnderLock(channel.Thread is null ? null : channel.GuildId);
             var now = instant ?? ReadClock();
             if (
                 input is { EnforceNonce: true, Nonce: { } nonce }

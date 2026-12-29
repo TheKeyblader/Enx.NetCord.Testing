@@ -37,7 +37,10 @@ public sealed class ChannelVisibilityTests
         return client;
     }
 
-    /// <summary>Runs a gesture and returns the dispatches it brings, in order; a channel event tells its channel and its form.</summary>
+    /// <summary>
+    /// Runs a gesture and returns the dispatches it brings, in order; a channel event tells its channel and its form, a thread list sync its
+    /// channels.
+    /// </summary>
     private static async Task<string[]> DispatchesOfAsync(FakeDiscord discord, Action gesture)
     {
         await discord.Gateway.FlushAsync(Ct);
@@ -48,10 +51,18 @@ public sealed class ChannelVisibilityTests
     }
 
     private static string Describe(RecordedGatewayFrame frame) =>
-        frame.EventName is "CHANNEL_CREATE" or "CHANNEL_UPDATE" or "CHANNEL_DELETE"
-            ? $"{frame.EventName} {frame.Data!.Value.GetProperty("id").GetString()} "
-                + (IsObfuscated(frame.Data.Value) ? "hidden" : frame.Data.Value.GetProperty("name").GetString())
-            : frame.EventName!;
+        frame.EventName switch
+        {
+            "CHANNEL_CREATE" or "CHANNEL_UPDATE" or "CHANNEL_DELETE" =>
+                $"{frame.EventName} {frame.Data!.Value.GetProperty("id").GetString()} "
+                    + (IsObfuscated(frame.Data.Value) ? "hidden" : frame.Data.Value.GetProperty("name").GetString()),
+            "THREAD_LIST_SYNC" => ListSync([
+                .. frame.Data!.Value.GetProperty("channel_ids").EnumerateArray().Select(id => ulong.Parse(id.GetString()!)),
+            ]),
+            _ => frame.EventName!,
+        };
+
+    private static string ListSync(params ulong[] channelIds) => $"THREAD_LIST_SYNC {string.Join(',', channelIds)}";
 
     private static bool IsObfuscated(JsonElement channel) => (channel.GetProperty("flags").GetInt32() & (1 << 17)) != 0;
 
@@ -152,7 +163,7 @@ public sealed class ChannelVisibilityTests
 
         Assert.All(ids, id => Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, id)));
 
-        // The whole guild comes back at once: the channels by ascending ID, the category last.
+        // The whole guild comes back at once: the channels by ascending ID, the category last, then the threads of those that can have some.
         var events = await DispatchesOfAsync(discord, () => guild.SetRolePermissions(guild.Id, Permissions.ViewChannel));
         Assert.Equal(
             [
@@ -164,6 +175,7 @@ public sealed class ChannelVisibilityTests
                 $"CHANNEL_UPDATE {ids[5]} forum",
                 $"CHANNEL_UPDATE {ids[6]} media",
                 $"CHANNEL_UPDATE {ids[0]} category",
+                ListSync(ids[1], ids[2], ids[5], ids[6]),
             ],
             events
         );
@@ -211,7 +223,7 @@ public sealed class ChannelVisibilityTests
         Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, general.Id));
 
         Assert.Equal(
-            [$"CHANNEL_UPDATE {general.Id} general"],
+            [$"CHANNEL_UPDATE {general.Id} general", ListSync(general.Id)],
             await DispatchesOfAsync(discord, () => general.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ViewChannel))
         );
         Assert.Equal("general", Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, general.Id)).Name);
@@ -236,7 +248,7 @@ public sealed class ChannelVisibilityTests
 
         // Documented: the parent category that was also obfuscated gets its own update.
         Assert.Equal(
-            [$"CHANNEL_UPDATE {second.Id} second", $"CHANNEL_UPDATE {staff.Id} staff"],
+            [$"CHANNEL_UPDATE {second.Id} second", $"CHANNEL_UPDATE {staff.Id} staff", ListSync(second.Id)],
             await DispatchesOfAsync(discord, () => second.SetPermissionOverwrite(guild.Id, allow: Permissions.ViewChannel))
         );
         Assert.IsType<CategoryGuildChannel>(Cached(client, guild.Id, staff.Id));
@@ -244,7 +256,7 @@ public sealed class ChannelVisibilityTests
 
         // The category is already seen through the second channel: nothing more is told about it.
         Assert.Equal(
-            [$"CHANNEL_UPDATE {first.Id} first"],
+            [$"CHANNEL_UPDATE {first.Id} first", ListSync(first.Id)],
             await DispatchesOfAsync(discord, () => first.SetPermissionOverwrite(guild.Id, allow: Permissions.ViewChannel))
         );
 
@@ -294,7 +306,12 @@ public sealed class ChannelVisibilityTests
             await DispatchesOfAsync(discord, () => staff.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel))
         );
         Assert.Equal(
-            [$"CHANNEL_UPDATE {staff.Id} staff", $"CHANNEL_UPDATE {first.Id} first", $"CHANNEL_UPDATE {second.Id} second"],
+            [
+                $"CHANNEL_UPDATE {staff.Id} staff",
+                $"CHANNEL_UPDATE {first.Id} first",
+                $"CHANNEL_UPDATE {second.Id} second",
+                ListSync(first.Id), // a voice channel has no thread
+            ],
             await DispatchesOfAsync(discord, () => staff.RemovePermissionOverwrite(guild.Id))
         );
 
@@ -334,7 +351,7 @@ public sealed class ChannelVisibilityTests
         // With it, the channel takes the list of its new category: hidden in staff, which stays hidden, seen again in lobby.
         Assert.Equal([$"CHANNEL_UPDATE {plans.Id} hidden"], await MoveAsync(staff.Id, true));
         Assert.Equal(staff.Id, Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, plans.Id)).ParentId);
-        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} plans"], await MoveAsync(lobby.Id, true));
+        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} plans", ListSync(plans.Id)], await MoveAsync(lobby.Id, true));
         Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, plans.Id));
     }
 
@@ -399,7 +416,7 @@ public sealed class ChannelVisibilityTests
 
         Assert.Equal(["GUILD_MEMBER_UPDATE"], await DispatchesOfAsync(discord, () => guild.SetMemberRoles(alice, [reader])));
         Assert.Equal(
-            ["GUILD_MEMBER_UPDATE", $"CHANNEL_UPDATE {general.Id} general"],
+            ["GUILD_MEMBER_UPDATE", $"CHANNEL_UPDATE {general.Id} general", ListSync(general.Id)],
             await DispatchesOfAsync(discord, () => guild.SetMemberRoles(bot, [reader]))
         );
         Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, general.Id));
@@ -544,7 +561,8 @@ public sealed class ChannelVisibilityTests
         );
         Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, open.Id));
         Assert.Equal(
-            ["GUILD_ROLE_UPDATE", $"CHANNEL_UPDATE {secret.Id} secret"],
+            // The threads of the channel it never lost are listed again: the private ones are back in its view.
+            ["GUILD_ROLE_UPDATE", $"CHANNEL_UPDATE {secret.Id} secret", ListSync(open.Id, secret.Id)],
             await DispatchesOfAsync(discord, () => guild.SetRolePermissions(guild.BotRoleId!.Value, Permissions.Administrator))
         );
     }
@@ -659,7 +677,7 @@ public sealed class ChannelVisibilityTests
         // Each fact was decided when it happened: the present view changes nothing to it.
         var replayed = discord.Recorded.GatewayFrames.Skip(before).Where(frame => frame.IsReplay).ToArray();
         Assert.Equal(
-            ["MESSAGE_CREATE", $"CHANNEL_UPDATE {general.Id} hidden", $"CHANNEL_UPDATE {general.Id} general"],
+            ["MESSAGE_CREATE", $"CHANNEL_UPDATE {general.Id} hidden", $"CHANNEL_UPDATE {general.Id} general", ListSync(general.Id)],
             replayed.Select(Describe)
         );
         Assert.Equal(Id(seen), replayed[0].Data!.Value.GetProperty("id").GetString());

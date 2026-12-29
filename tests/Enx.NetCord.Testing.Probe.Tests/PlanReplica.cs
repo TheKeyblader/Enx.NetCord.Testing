@@ -22,6 +22,12 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
     /// <summary>The answer to give to a step instead of its main expectation, by step number.</summary>
     public Dictionary<string, ProbeRestResponse> Overrides { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>What to change in the answer built for a step, by step number: the IDs it holds are those of the run.</summary>
+    public Dictionary<string, Action<JsonNode>> Rewrites { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The value every captured secret gets, instead of a new long one each time.</summary>
+    public string? SecretValue { get; set; }
+
     /// <summary>The text a value expected as non-empty holds.</summary>
     public string NotEmptyText { get; init; } = "replica";
 
@@ -139,6 +145,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.Null:
                     Set(ref root, body.Path, null);
                     break;
+                case JsonExpectation.CountAtMost when body.Path == "$":
+                    root = new JsonArray();
+                    break;
                 case JsonExpectation.CountAtMost:
                     Set(ref root, body.Path, new JsonArray());
                     break;
@@ -148,8 +157,17 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.IsReference reference:
                     Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
                     break;
+                // Several expectations may read one list of IDs: each one adds its own.
                 case JsonExpectation.Holds holds:
-                    Set(ref root, body.Path, new JsonArray(Resolve(holds.Reference)));
+                    if (JsonPath.TryGet(root, body.Path, out var ids) && ids is JsonArray held1)
+                    {
+                        held1.Add(JsonValue.Create(Resolve(holds.Reference)));
+                    }
+                    else
+                    {
+                        Set(ref root, body.Path, new JsonArray(Resolve(holds.Reference)));
+                    }
+
                     break;
                 case JsonExpectation.Shape { Kind: ShapeKind.Empty }:
                     Set(ref root, body.Path, JsonValue.Create(string.Empty));
@@ -192,6 +210,31 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     roles.Add(new JsonObject { ["id"] = Resolve(without.Role), ["permissions"] = "0" });
                     root = roles;
                     break;
+                case JsonExpectation.RoleWith with when body.Path == "$":
+                    var granting = root as JsonArray ?? new JsonArray();
+                    granting.Add(
+                        new JsonObject
+                        {
+                            ["id"] = Resolve(with.Role),
+                            ["permissions"] = with.Permissions.ToString(CultureInfo.InvariantCulture),
+                        }
+                    );
+                    root = granting;
+                    break;
+                case JsonExpectation.ExactPermissions exact when body.Path == "$":
+                    var masked = root as JsonArray ?? new JsonArray();
+                    masked.Add(
+                        new JsonObject { ["id"] = Resolve(exact.Id), ["permissions"] = exact.Value.ToString(CultureInfo.InvariantCulture) }
+                    );
+                    root = masked;
+                    break;
+                // The two roles are listed with positions in the order asked; a role already listed keeps its own.
+                case JsonExpectation.RoleAbove above when body.Path == "$":
+                    var ranked = root as JsonArray ?? new JsonArray();
+                    Rank(ranked, Resolve(above.Higher), 10);
+                    Rank(ranked, Resolve(above.Lower), 1);
+                    root = ranked;
+                    break;
                 case JsonExpectation.BotRoleAtLeast role:
                     var own = new JsonObject
                     {
@@ -209,6 +252,24 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             // A refusal creates nothing: the error body carries no ID (and writing one could replace the body).
             if (capture.OnlyIfCreated && expectation.Status >= 400)
             {
+                continue;
+            }
+
+            // The position of one role: it is listed with the others, at 5 unless an expectation already ranked it.
+            if (capture.PositionOf is { } role && capture.Reference is { } place)
+            {
+                var listed = root as JsonArray ?? new JsonArray();
+                var id = Resolve(role);
+                var element = ExpectationEvaluator.ElementOf(listed, id);
+                if (element is null)
+                {
+                    element = new JsonObject { ["id"] = id };
+                    listed.Add(element);
+                }
+
+                element["position"] ??= 5;
+                _ids[place.Label] = element["position"]!.ToString();
+                root = listed;
                 continue;
             }
 
@@ -232,7 +293,7 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             }
             else if (capture.Secret is not null)
             {
-                Set(ref root, capture.Path, JsonValue.Create("replica-secret-" + NewId()));
+                Set(ref root, capture.Path, JsonValue.Create(SecretValue ?? "replica-secret-" + NewId()));
             }
         }
 
@@ -241,7 +302,16 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             NameTheAuthor(request, root!);
         }
 
+        Rewrites.GetValueOrDefault(step.Number)?.Invoke(root!);
         return Replies.Json(expectation.Status, root!.ToJsonString());
+    }
+
+    private static void Rank(JsonArray roles, string id, int position)
+    {
+        if (ExpectationEvaluator.ElementOf(roles, id) is null)
+        {
+            roles.Add(new JsonObject { ["id"] = id, ["position"] = position });
+        }
     }
 
     /// <summary>The value the replica gives a reference.</summary>

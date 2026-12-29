@@ -17,6 +17,8 @@ internal static class GatewayScope
         var open = new HashSet<RawGatewayHandle>();
         var everOpened = new HashSet<RawGatewayHandle>();
         var resolved = new List<ProbeStep>(steps.Count);
+        // The handles connected while each step ran, for a window opened at an earlier step.
+        var connectedAt = new Dictionary<string, (ProbeStep Step, HashSet<GatewayHandle> Connected)>(StringComparer.Ordinal);
 
         foreach (var step in steps)
         {
@@ -73,6 +75,31 @@ internal static class GatewayScope
                 );
             }
 
+            if (step.Dispatches is { Since: { } since } late)
+            {
+                if (!connectedAt.TryGetValue(since, out var origin))
+                {
+                    throw new ScenarioException(
+                        $"Step {step.Number}: its window opens at step '{since}', which is not declared before it."
+                    );
+                }
+
+                if (origin.Step.Trigger is StepTrigger.NotAutomated or StepTrigger.Connect or StepTrigger.Disconnect)
+                {
+                    throw new ScenarioException(
+                        $"Step {step.Number}: a window cannot open at step '{since}', which does nothing to watch."
+                    );
+                }
+
+                if (!origin.Connected.Contains(late.Handle))
+                {
+                    throw new ScenarioException(
+                        $"Step {step.Number}: '{late.Handle.Label}' is not connected at step '{since}', where its window opens."
+                    );
+                }
+            }
+
+            connectedAt[step.Number] = (step, [.. connected]);
             resolved.Add(kept);
         }
 

@@ -10,7 +10,9 @@ internal static class UrPermissions
     public const ulong BanMembers = 1UL << 2;
     public const ulong Administrator = 1UL << 3;
     public const ulong ManageChannels = 1UL << 4;
+    public const ulong ManageGuild = 1UL << 5;
     public const ulong ViewAuditLog = 1UL << 7;
+    public const ulong PrioritySpeaker = 1UL << 8;
     public const ulong ViewChannel = 1UL << 10;
     public const ulong SendMessages = 1UL << 11;
     public const ulong SendTtsMessages = 1UL << 12;

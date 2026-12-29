@@ -9,8 +9,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Threads;
 
 /// <summary>
 /// What a real <see cref="GatewayClient"/> is told of a thread depends on what the bot sees of it (ADR 0019, § 7; ADR 0020, § 4): the parent,
-/// and for a private thread being in it or <c>MANAGE_THREADS</c>. The silence itself is a hypothesis (UR-214). The <c>THREAD_*</c>
-/// dispatches do not judge the view of the parent yet (M4-REST-01G).
+/// and for a private thread being in it or <c>MANAGE_THREADS</c>. The silence itself is a hypothesis (UR-214).
 /// </summary>
 public sealed class ThreadBotViewTests
 {
@@ -173,9 +172,8 @@ public sealed class ThreadBotViewTests
         SeededThread thread = null!;
 
         Assert.Equal(["THREAD_CREATE", "MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread = general.Thread("topic", alice)));
-        // Known gap, to be inverted by M4-REST-01G: Discord would tell nothing of a thread whose parent the bot does not see. The system
-        // message of the parent is already withheld.
-        Assert.Equal(["THREAD_CREATE"], await DispatchesOfAsync(discord, () => hidden.Thread("unseen", alice)));
+        // Nothing is told of a thread whose parent the bot does not see.
+        Assert.Empty(await DispatchesOfAsync(discord, () => hidden.Thread("unseen", alice)));
         Assert.Equal(["THREAD_DELETE"], await DispatchesOfAsync(discord, () => rest.DeleteChannelAsync(thread.Id, cancellationToken: Ct)));
         general.Thread("other", alice);
 

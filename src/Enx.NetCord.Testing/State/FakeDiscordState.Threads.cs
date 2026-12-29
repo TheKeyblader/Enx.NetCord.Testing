@@ -278,16 +278,37 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // Whether a member sees a thread: the parent is seen and, for a private thread, the member is in it or has MANAGE_THREADS in the parent.
-    private bool IsThreadViewedUnderLock(GuildEntity guild, ChannelEntity thread, MemberEntity member)
+    /// <summary>Which threads of a channel a member sees, in growing order.</summary>
+    private enum ThreadAccess
     {
-        var parent = _channels[thread.ParentId!.Value];
-        return IsViewedUnderLock(guild, parent, member) && !IsOutOfPrivateThreadUnderLock(guild, thread, member);
+        /// <summary>None: the channel itself is not seen, even for a thread the member is in.</summary>
+        None,
+
+        /// <summary>The public ones, and the private ones the member is in.</summary>
+        Joined,
+
+        /// <summary>All of them: the member has <c>MANAGE_THREADS</c> in the channel.</summary>
+        All,
     }
 
-    // Whether a private thread is closed to a member, who is neither in it nor a moderator of its parent. False for any other channel.
+    // What a member sees of the threads of a channel: the only judgment of it, for one thread as for the bot's gain of access. Call only
+    // under the lock.
+    private ThreadAccess ThreadAccessUnderLock(GuildEntity guild, ChannelEntity parent, MemberEntity member) =>
+        !IsViewedUnderLock(guild, parent, member) ? ThreadAccess.None
+        : (ChannelPermissionsUnderLock(guild, parent, member) & (ulong)Permissions.ManageThreads) != 0 ? ThreadAccess.All
+        : ThreadAccess.Joined;
+
+    private bool IsThreadViewedUnderLock(GuildEntity guild, ChannelEntity thread, MemberEntity member) =>
+        ThreadAccessUnderLock(guild, _channels[thread.ParentId!.Value], member) switch
+        {
+            ThreadAccess.All => true,
+            ThreadAccess.Joined => thread.Kind != ChannelKind.PrivateThread || thread.Thread!.Members.ContainsKey(member.UserId),
+            _ => false,
+        };
+
+    // Whether a private thread is closed to a member who sees its parent: they are neither in it nor a moderator. False for any other channel.
     private bool IsOutOfPrivateThreadUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
         channel.Kind == ChannelKind.PrivateThread
         && !channel.Thread!.Members.ContainsKey(member.UserId)
-        && (ChannelPermissionsUnderLock(guild, _channels[channel.ParentId!.Value], member) & (ulong)Permissions.ManageThreads) == 0;
+        && ThreadAccessUnderLock(guild, _channels[channel.ParentId!.Value], member) == ThreadAccess.Joined;
 }
