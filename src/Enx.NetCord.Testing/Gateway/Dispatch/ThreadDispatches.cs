@@ -17,7 +17,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// </summary>
 /// <remarks>
 /// A private thread the bot is not in is not told, but for the removal of the bot. The fact does not say whether the bot sees it by
-/// <c>MANAGE_THREADS</c>, nor whether it sees the parent of a public thread: both views belong to the state (M4-REST-01G).
+/// <c>MANAGE_THREADS</c>, nor whether it sees the parent: any thread under a parent it does not see is still told, a private one it is in
+/// included. Both views belong to the state (M4-REST-01G).
 /// </remarks>
 internal static class ThreadDispatches
 {

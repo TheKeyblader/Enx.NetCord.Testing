@@ -369,23 +369,43 @@ public sealed class ThreadDispatchTests
         // No operation of the state changes two members at once: the fact is written by hand, on the snapshot of a real thread.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var seeded = guild.TextChannel("general").Thread("topic", guild.Member("alice"));
-        Assert.True(discord.State.GetChannel(StateCaller.Fixture, seeded.Id).TryGetValue(out var snapshot));
-        var thread = snapshot with { Thread = snapshot.Thread! with { MemberCount = 60 } };
+        var alice = guild.Member("alice");
         var botId = discord.ApplicationId;
-        var fact = new ThreadMembersUpdated(1, thread, [], [botId, 2, 3], IsCreation: false);
+        var seeded = guild.TextChannel("general").Thread("topic", alice);
+        seeded.AddMember(botId);
+        Assert.True(discord.State.GetChannel(StateCaller.Fixture, seeded.Id).TryGetValue(out var snapshot));
+        Assert.True(discord.State.GetThreadMember(StateCaller.Fixture, seeded.Id, alice).TryGetValue(out var other));
+        Assert.True(discord.State.GetThreadMember(StateCaller.Fixture, seeded.Id, botId).TryGetValue(out var bot));
+        var thread = snapshot with { Thread = snapshot.Thread! with { MemberCount = 60 } };
 
-        var dispatch = Assert.Single(GatewayDispatches.Translate(fact, botId));
+        var added = Assert.Single(
+            GatewayDispatches.Translate(new ThreadMembersUpdated(1, thread, [other, bot], [2], IsCreation: true), botId)
+        );
+        var removed = Assert.Single(
+            GatewayDispatches.Translate(new ThreadMembersUpdated(2, thread, [], [botId, 2, 3], IsCreation: false), botId)
+        );
 
-        Assert.True(EventIntents.Allows(dispatch, GatewayIntents.Guilds));
-        Assert.Equal([Id(botId)], RemovedFor(GatewayIntents.Guilds));
-        Assert.Equal([Id(botId), "2", "3"], RemovedFor(GatewayIntents.Guilds | GatewayIntents.GuildUsers));
+        Assert.True(EventIntents.Allows(added, GatewayIntents.Guilds));
+        Assert.True(EventIntents.Allows(removed, GatewayIntents.Guilds));
 
-        string[] RemovedFor(GatewayIntents intents)
+        var addedWithout = DataFor(added, GatewayIntents.Guilds);
+        Assert.Equal([Id(botId)], AddedIds(addedWithout));
+        Assert.False(addedWithout.TryGetProperty("removed_member_ids", out _)); // only someone else
+        var addedWith = DataFor(added, GatewayIntents.Guilds | GatewayIntents.GuildUsers);
+        Assert.Equal([Id(alice), Id(botId)], AddedIds(addedWith));
+        Assert.Equal(["2"], Ids(addedWith.GetProperty("removed_member_ids")));
+
+        Assert.Equal([Id(botId)], Ids(DataFor(removed, GatewayIntents.Guilds).GetProperty("removed_member_ids")));
+        Assert.Equal(
+            [Id(botId), "2", "3"],
+            Ids(DataFor(removed, GatewayIntents.Guilds | GatewayIntents.GuildUsers).GetProperty("removed_member_ids"))
+        );
+
+        static JsonElement DataFor(GatewayDispatch dispatch, GatewayIntents intents)
         {
             using var document = JsonDocument.Parse(dispatch.DataFor(GatewaySessionShape.Of(intents, 50)));
             Assert.Equal(50, document.RootElement.GetProperty("member_count").GetInt32()); // capped
-            return Ids(document.RootElement.GetProperty("removed_member_ids"));
+            return document.RootElement.Clone();
         }
     }
 
@@ -450,7 +470,7 @@ public sealed class ThreadDispatchTests
     [Fact, Parity("channel-visibility")]
     public async Task KnownGaps_OfTheView_UntilTheStateJudgesIt()
     {
-        // Not what Discord does: the fact tells neither MANAGE_THREADS nor the view of the parent. M4-REST-01G inverts both assertions.
+        // Not what Discord does: the fact tells neither MANAGE_THREADS nor the view of the parent. M4-REST-01G inverts these assertions.
         await using var discord = FakeDiscord.Create();
         var managed = discord.Seed.Guild("Managed", botPermissions: Permissions.ManageThreads);
         var restricted = discord.Seed.Guild("Restricted", botPermissions: 0);
@@ -471,6 +491,15 @@ public sealed class ThreadDispatchTests
             ["THREAD_CREATE", "THREAD_MEMBERS_UPDATE"],
             Events(await FramesOfAsync(discord, () => hidden.Thread("unseen", alice)))
         );
+
+        // The same for a private thread the bot is in, once it loses the parent: only its own removal should be told (threads.mdx, « Losing
+        // Access to Channels »), and that one stays.
+        var lost = restricted.TextChannel("lost");
+        var joined = lost.PrivateThread("joined", alice);
+        joined.AddMember(discord.ApplicationId);
+        lost.SetPermissionOverwrite(restricted.Id, deny: Permissions.ViewChannel);
+        Assert.Equal(["THREAD_UPDATE"], Events(await FramesOfAsync(discord, () => joined.Archive())));
+        Assert.Equal(["THREAD_MEMBERS_UPDATE"], Events(await FramesOfAsync(discord, () => joined.RemoveMember(discord.ApplicationId))));
     }
 
     [Fact, Parity("THREAD_UPDATE")]

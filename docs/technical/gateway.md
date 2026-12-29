@@ -1002,18 +1002,25 @@ instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`re
 
 La traduction ne connaît pas les permissions. Deux écarts restent donc jusqu'à ce lot :
 
-- un `THREAD_*` d'un fil **public** dont le bot ne voit pas le **parent** part quand même (nom et ID du fil compris) ;
+- un `THREAD_*` de tout fil dont le bot ne voit pas le **parent** part quand même (nom et ID du fil compris), fil privé
+  rejoint compris : le bot qui perd `VIEW_CHANNEL` sur le parent reçoit encore le `THREAD_UPDATE` d'un archivage, alors que
+  les docs n'autorisent que le `THREAD_MEMBERS_UPDATE` de son propre retrait (« Losing Access to Channels ») ;
 - un `THREAD_*` d'un fil **privé** que le bot voit par `MANAGE_THREADS` sans en être membre ne part pas, alors que
   `GUILD_CREATE.threads` et les events de ses messages le montrent. Le bot administrateur, celui que le seed crée par
   défaut, est dans ce cas : son cache NetCord ne suit ni la création, ni l'archivage, ni la suppression d'un tel fil.
 
-Le lot retire `IsUntold` de `ThreadDispatches` au profit d'un jugement dans l'état. Il applique aux fils le mécanisme posé
-pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au bot ») : la vue d'un fil dans `IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`,
-et la comparaison avant/après de `BotViewCommit`, à étendre aux salons nouvellement vus pour `THREAD_LIST_SYNC` :
+Le second est un écart à l'ADR 0020, § 8, qui dit : « D'ici 01G, la Gateway envoie tous les fils ». Raison : cette phrase
+ferait fuiter le nom et les membres d'un fil privé vers un bot qui n'a pas le droit de le voir. Un event manquant est
+préféré à une fuite, et le fait ne permet pas de distinguer les deux cas. L'écart disparaît avec 01G.
 
-- un fil non vu (`IsViewedUnderLock` : parent non vu, ou fil privé sans le bot ni `MANAGE_THREADS`) est absent de
-  `GUILD_CREATE.threads` et n'a aucun event, ni les siens ni ceux de ses messages, **à une exception près**. Le bot
-  ajouté à un fil privé le voit : son `THREAD_CREATE` et son `THREAD_MEMBERS_UPDATE` partent ;
+Le lot retire `IsUntold` de `ThreadDispatches` au profit d'un jugement dans l'état. Il applique aux fils le mécanisme posé
+pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au bot ») : la vue d'un fil dans
+`IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`, et la comparaison
+avant/après de `BotViewCommit`, à étendre aux salons nouvellement vus pour `THREAD_LIST_SYNC` :
+
+- un fil non vu (`IsViewedUnderLock` : parent non vu, même si le bot est membre du fil, privé ou public ; ou fil privé sans
+  le bot ni `MANAGE_THREADS`) est absent de `GUILD_CREATE.threads` et n'a aucun event, ni les siens ni ceux de ses
+  messages, **à une exception près**. Le bot ajouté à un fil privé le voit : son `THREAD_CREATE` et son `THREAD_MEMBERS_UPDATE` partent ;
 - **exception documentée** : le `THREAD_MEMBERS_UPDATE` qui **retire le bot** d'un fil part toujours, même quand le bot
   ne voit plus le fil (`threads.mdx`, « Syncing for the current user » : « always sent when the current user is added to
   or removed from a thread » ; « Losing Access to Channels » : « they will not receive any new Gateway events unless
@@ -1022,7 +1029,9 @@ et la comparaison avant/après de `BotViewCommit`, à étendre aux salons nouvel
   lui, comme en 01E ;
 - la vue d'un fil supprimé se lit **avant** son retrait de l'état : à la publication de `ThreadDeleted`, le fil n'y est
   plus et `IsUnseenByBotUnderLock` ne peut plus le juger ;
-- `ThreadDispatchTests.KnownGaps_OfTheView_UntilTheStateJudgesIt` fixe les deux écarts : ce lot inverse ses assertions ;
+- deux tests fixent ces écarts, et ce lot inverse leurs assertions : `ThreadDispatchTests.KnownGaps_OfTheView_UntilTheStateJudgesIt`
+  (les deux) et `ThreadBotViewTests.ThreadFacts_AreTranslatedAndLeaveTheViewOfChannelsAlone` (le `THREAD_CREATE` d'un fil
+  dont le parent n'est pas vu) ;
 - perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (même section) ;
 - gagner la vue d'un salon produit `THREAD_LIST_SYNC` (`GUILDS`) : `guild_id`, `channel_ids` (les parents nouvellement
   vus), `threads` (leurs fils actifs vus), `members` (les adhésions du bot à ces fils). NetCord le range par
