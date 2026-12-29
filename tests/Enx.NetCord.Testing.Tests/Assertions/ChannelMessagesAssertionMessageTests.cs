@@ -17,6 +17,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     private static string Failure(Action assertion) => Assert.Throws<FakeDiscordAssertionException>(assertion).Message;
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Message_DescribesTheSentenceTheMessagesAndTheirMarks()
     {
         await using var discord = FakeDiscord.Create();
@@ -53,6 +54,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Message_WebhookAndInteraction_OnlyAnIncomingWebhookIsNamed()
     {
         await using var discord = FakeDiscord.Create();
@@ -79,6 +81,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Message_EmptyChannel_WritesTheSectionsAndTheNothingNote()
     {
         await using var discord = FakeDiscord.Create();
@@ -93,6 +96,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Message_DeferredResponse_ReplacesTheNothingNote()
     {
         await using var discord = FakeDiscord.Create();
@@ -113,6 +117,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    [Parity("harness:channel-messages")]
     public async Task Message_RefusedRequest_IsListedWithItsBody(bool rateLimited)
     {
         await using var discord = FakeDiscord.Create();
@@ -140,6 +145,7 @@ public sealed class ChannelMessagesAssertionMessageTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Message_LongSections_KeepTheLastTenLines()
     {
         await using var discord = FakeDiscord.Create();

@@ -136,6 +136,44 @@ public sealed class ChannelMessagesWaitTests
         Assert.Contains($"POST /channels/{general.Id}/messages -> 403 (50013)", error.Message);
     }
 
+    // The channel is deleted, then the test cancels, while the condition runs: the state at the cancellation can no longer be read.
+    [Fact]
+    [Parity("harness:channel-messages")]
+    public async Task WaitForAsync_CanceledOnceTheChannelIsDeleted_ReportsTheLastSnapshotOfTheWait()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var general = discord.Seed.Guild("Test").TextChannel("general").Id;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var evaluating = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var waiting = discord.Messages.WaitForAsync(
+            general,
+            c =>
+            {
+                // The first evaluation, on the calling thread, must not block: the channel is still empty.
+                if (c.All.Count > 0)
+                {
+                    evaluating.TrySetResult();
+                    resume.Wait(Guard, CancellationToken.None);
+                }
+
+                return false;
+            },
+            cancellation.Token
+        );
+
+        await rest.SendMessageAsync(general, "last seen", cancellationToken: Ct);
+        await evaluating.Task.WaitAsync(Guard, Ct);
+        await rest.DeleteChannelAsync(general, cancellationToken: Ct);
+        await cancellation.CancelAsync();
+        resume.Set();
+
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Guard, Ct));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Contains("last seen", error.Message);
+    }
+
     [Fact]
     [Parity("harness:channel-messages")]
     public async Task WaitForAsync_FakeDisposedWhileWaiting_Fails()

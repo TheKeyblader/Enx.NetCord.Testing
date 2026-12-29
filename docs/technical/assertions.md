@@ -561,7 +561,7 @@ vide, le bloc d'état (trois rubriques toujours présentes), puis les notes. Le 
 première rubrique, et sans notes.
 
 ```
-Expected the bot to have sent exactly one message in channel 1100 where m.Content == "You rolled 4 (d6).", but found none.
+Expected the bot to have sent exactly one message in channel 1100 where m => m.Content == "You rolled 4 (d6).", but found none.
 
 Messages of the bot (1; * = match):
   #2 1302 reply to 1301  You rolled 3 (d6).
@@ -603,15 +603,17 @@ The assertion reads this snapshot only: await discord.Gateway.FlushAsync() befor
   même ID, et réveille une attente posée sur `Sent.Count == 1` ; fil, post de forum, DM
   (`Seed.DMChannel`), group DM, salon privé sans le bot, salon que le bot ne voit pas, contenu d'un tiers entier sans
   `MessageContent` ; ordre ; `Sent` ⊂ `All` par référence ; photographie antérieure inchangée ; ni entrée au journal ni frame
-  Gateway, sauf le `THREAD_UPDATE` d'un fil échu que la lecture archive ; chaque ligne du tableau des refus. Attente :
+  Gateway, sauf ce que publient les échéances que la lecture applique : le `THREAD_UPDATE` d'un fil échu qu'elle archive,
+  le `MESSAGE_UPDATE` puis le `MESSAGE_CREATE` d'un sondage échu qu'elle termine ; chaque ligne du tableau des refus. Attente :
   condition déjà vraie ; réveil par création, édition, suppression, réaction ; handler retenu par un signal du test, qui
   répond après `FlushAsync` ; annulation : le message porte l'état et une requête refusée **arrivée après** la dernière
-  photographie de la boucle (403 qui ne réveille rien) ; fermeture et salon supprimé pendant l'attente ; condition qui lève ;
+  photographie de la boucle (403 qui ne réveille rien), et, si le salon a été supprimé entre-temps, la dernière photographie
+  de la boucle ; fermeture et salon supprimé pendant l'attente ; condition qui lève ;
   échéance : horloge avancée avant l'attente ⇒ vue à la première photographie, avancée pendant ⇒ vue au réveil suivant
   seulement ; fil de reprise et réveil jamais perdu, sur le modèle de `WaitForAsyncWakeTests`. `Architecture/` : le nom de la
   lecture dans `mustBeForbidden` de `RestIsolationTests`.
 - **Assertions**, `tests/Enx.NetCord.Testing.Tests/Assertions/ChannelMessagesAssertionsTests.cs` et
-  `ChannelMessagesAssertionMessageTests.cs`, sans `[Parity]` : le trio avec et sans prédicat, instances rendues, récepteur
+  `ChannelMessagesAssertionMessageTests.cs`, `[Parity("harness:channel-messages")]` : le trio avec et sans prédicat, instances rendues, récepteur
   `null`, prédicat qui lève, validité après `DisposeAsync` ; éléments du message, marques (`*`, `[edited]`, `[loading]`),
   ` by webhook` pour un webhook entrant et absent pour une réponse d'interaction, plafonds, les trois notes et leur absence
   pour `ShouldNotHaveSent`, requête refusée (403 `50013` par un overwrite, 429 par `Rest.Intercept`).

@@ -23,6 +23,7 @@ public sealed class ChannelMessagesAssertionsTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task ShouldHaveSent_Matches_ReturnsTheInstancesOfTheSnapshotOldestFirst()
     {
         await using var discord = FakeDiscord.Create();
@@ -39,6 +40,7 @@ public sealed class ChannelMessagesAssertionsTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task ShouldHaveSent_NoMatch_Fails()
     {
         await using var discord = FakeDiscord.Create();
@@ -52,6 +54,7 @@ public sealed class ChannelMessagesAssertionsTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task ShouldHaveSent_Predicate_IsCalledOnceForEachMessageOfTheBotAndItsExceptionEscapes()
     {
         await using var discord = FakeDiscord.Create();
@@ -70,6 +73,7 @@ public sealed class ChannelMessagesAssertionsTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public void Assertions_NullReceiver_Throw()
     {
         ChannelMessages messages = null!;
@@ -80,6 +84,7 @@ public sealed class ChannelMessagesAssertionsTests
     }
 
     [Fact]
+    [Parity("harness:channel-messages")]
     public async Task Assertions_AfterTheFakeIsDisposed_StillReadTheSnapshot()
     {
         var discord = FakeDiscord.Create();
