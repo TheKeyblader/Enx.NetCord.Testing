@@ -391,7 +391,7 @@ internal sealed partial class FakeDiscordState
                 "allow the user or one of their roles there, or invoke it as an administrator"
             ),
             { Type: RolePermissionEntry } => ($"their role {entry.Id}", "allow the user or another of their roles there"),
-            _ when entry.Id == guild.Id - 1 => ("all channels", "allow this channel there"),
+            _ when entry.Id == guild.Id - 1 => ("all channels", inThread ? "allow its parent channel there" : "allow this channel there"),
             { Type: ChannelPermissionEntry } when inThread => ("the parent channel of the thread", "invoke it elsewhere"),
             _ => ("this channel", "invoke it in another channel"),
         };

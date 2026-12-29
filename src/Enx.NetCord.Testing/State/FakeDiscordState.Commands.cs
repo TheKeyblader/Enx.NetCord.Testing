@@ -591,9 +591,15 @@ internal sealed partial class FakeDiscordState
                 case 2 when !_users.ContainsKey(entry.Id):
                     return new StateFailure(StateFailureKind.UnknownUser, entry.Id);
                 // A thread follows the entries of its parent channel: one naming it would never be read (hypothesis).
-                case 3 when _channels.TryGetValue(entry.Id, out var named) && named.GuildId == guildId && named.Thread is not null:
-                    return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, entry.Id);
-                case 3 when entry.Id != guildId - 1 && !(_channels.TryGetValue(entry.Id, out var channel) && channel.GuildId == guildId):
+                // guildId - 1 stands for all channels, even should a channel or a thread have that ID.
+                case 3 when entry.Id != guildId - 1 && _channels.TryGetValue(entry.Id, out var named) && named.GuildId == guildId:
+                    if (named.Thread is not null)
+                    {
+                        return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, entry.Id);
+                    }
+
+                    break;
+                case 3 when entry.Id != guildId - 1:
                     return new StateFailure(StateFailureKind.UnknownChannel, entry.Id);
             }
         }

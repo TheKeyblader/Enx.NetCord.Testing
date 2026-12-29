@@ -196,6 +196,24 @@ public sealed class ThreadCommandVisibilityTests
 
     [Fact]
     [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_CommandPermissionDenyingAllChannels_AsksForTheParentAndTheRemedyWorks()
+    {
+        await using var f = Seed();
+        var command = await RegisterAsync(f);
+        ApplicationCommandGuildPermissionProperties all = new(f.Guild.Id - 1, ApplicationCommandGuildPermissionType.Channel, false);
+        f.Guild.SetCommandPermissions(command, [all]);
+
+        Assert.Contains(
+            $"deny all channels. Change them with guild.SetCommandPermissions({command}, …), or allow its parent channel there.",
+            await InvokeAsync(f.Ping),
+            StringComparison.Ordinal
+        );
+        f.Guild.SetCommandPermissions(command, [all, new(f.Parent.Id, ApplicationCommandGuildPermissionType.Channel, true)]);
+        Assert.Null(await InvokeAsync(f.Ping));
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
     public async Task SetCommandPermissions_Thread_IsRefusedAndNamesTheParent()
     {
         // Hypothesis: command permissions name channels, whose threads follow them; the docs say nothing of an entry naming a thread.
