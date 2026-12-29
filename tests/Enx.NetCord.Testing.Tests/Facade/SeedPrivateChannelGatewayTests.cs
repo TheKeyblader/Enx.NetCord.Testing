@@ -31,6 +31,8 @@ public sealed class SeedPrivateChannelGatewayTests
         client.MessageReactionAdd += _ => Record("MESSAGE_REACTION_ADD");
         client.ChannelPinsUpdate += _ => Record("CHANNEL_PINS_UPDATE");
         client.MessageUpdate += _ => Record("MESSAGE_UPDATE");
+        client.MessagePollVoteAdd += _ => Record("MESSAGE_POLL_VOTE_ADD");
+        client.MessagePollVoteRemove += _ => Record("MESSAGE_POLL_VOTE_REMOVE");
         return (client, events);
 
         ValueTask Record(string name)
@@ -38,6 +40,13 @@ public sealed class SeedPrivateChannelGatewayTests
             events.Enqueue(name);
             return default;
         }
+    }
+
+    private static void VoteAndRemove(SeededDMChannel channel, ulong author, ulong voter)
+    {
+        var poll = channel.Message("", author, options: new() { Poll = new(new() { Text = "Q" }, [new(new() { Text = "A" })]) });
+        channel.Vote(poll, 1, voter);
+        channel.RemoveVote(poll, 1, voter);
     }
 
     [Theory]
@@ -57,6 +66,7 @@ public sealed class SeedPrivateChannelGatewayTests
         var hello = channel.Message("hello", alice);
         channel.Reaction(hello, "👍", bob);
         channel.Pin(hello, bob);
+        VoteAndRemove(channel, alice, bob);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Empty(events);
@@ -64,6 +74,7 @@ public sealed class SeedPrivateChannelGatewayTests
     }
 
     [Fact, Parity("CHANNEL_CREATE"), Parity("MESSAGE_CREATE"), Parity("MESSAGE_REACTION_ADD"), Parity("CHANNEL_PINS_UPDATE")]
+    [Parity("MESSAGE_POLL_VOTE_ADD"), Parity("MESSAGE_POLL_VOTE_REMOVE")]
     public async Task TheSameGestures_InAGroupDmOfTheBot_AreDispatched()
     {
         await using var discord = FakeDiscord.Create();
@@ -76,8 +87,11 @@ public sealed class SeedPrivateChannelGatewayTests
         var hello = channel.Message("hello", alice);
         channel.Reaction(hello, "👍", bob);
         channel.Pin(hello, bob);
+        VoteAndRemove(channel, alice, bob);
         await discord.Gateway.FlushAsync(Ct);
 
+        Assert.Contains("MESSAGE_POLL_VOTE_ADD", events);
+        Assert.Contains("MESSAGE_POLL_VOTE_REMOVE", events);
         Assert.Contains("CHANNEL_CREATE", events);
         Assert.Contains("MESSAGE_CREATE", events);
         Assert.Contains("MESSAGE_REACTION_ADD", events);

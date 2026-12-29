@@ -185,6 +185,34 @@ internal sealed class MessageReactionRemoveEmojiPayload
     public required PartialEmojiPayload Emoji { get; init; }
 }
 
+/// <summary>
+/// The <c>d</c> of <c>MESSAGE_POLL_VOTE_ADD</c> and <c>MESSAGE_POLL_VOTE_REMOVE</c> (« Message Poll Vote Add Fields », « Message Poll Vote
+/// Remove Fields »): one user, one answer.
+/// </summary>
+internal sealed class PollVotePayload
+{
+    /// <summary>Gets the ID of the voter.</summary>
+    [JsonPropertyName("user_id")]
+    public required string UserId { get; init; }
+
+    /// <summary>Gets the channel ID, the one of the thread for a poll in a thread.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string ChannelId { get; init; }
+
+    /// <summary>Gets the ID of the message with the poll.</summary>
+    [JsonPropertyName("message_id")]
+    public required string MessageId { get; init; }
+
+    /// <summary>Gets the guild ID, omitted in a DM.</summary>
+    [JsonPropertyName("guild_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GuildId { get; init; }
+
+    /// <summary>Gets the ID of the answer: a number, not a snowflake.</summary>
+    [JsonPropertyName("answer_id")]
+    public required int AnswerId { get; init; }
+}
+
 /// <summary>The <c>d</c> of <c>CHANNEL_PINS_UPDATE</c> (« Channel Pins Update Event Fields »).</summary>
 internal sealed class ChannelPinsUpdatePayload
 {
