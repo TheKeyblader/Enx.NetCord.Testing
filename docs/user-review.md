@@ -2727,7 +2727,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-209 — Permissions d'un salon : ce que le bot peut y accorder (`test-manuel`, complète UR-192 et UR-193)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-01)
+- **Statut** : Ouvert (scénario prêt : `run UR-209`, `a39fb839`)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 5 ; hypothèses HO1 à HO5 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT /channels/{channel_id}/permissions/{overwrite_id}`, `PATCH /channels/{channel_id}` ; `50013` ; M4-REST-05C
 - **Hypothèse** : seuls les bits ajoutés à ce que l'overwrite porte déjà sont jugés ; le bot peut accorder ce qu'il a dans la guilde **ou** dans la catégorie parente ; un overwrite du salon qui lui donne `MANAGE_ROLES` lève toute limite (documenté), que cet overwrite vise le bot, un de ses rôles ou `@everyone` (supposé).
@@ -2743,7 +2743,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-212 — Permissions d'un salon : cas limites (`test-manuel`, complète UR-209)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-PERM-01)
+- **Statut** : Ouvert (scénario prêt : `run UR-212`, `b7f7fd41`)
 - **Origine** : M4-REST-05C (`1ab7401` à `2106df7`) ; hypothèses HO6 à HO10 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, `POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /guilds/{guild_id}/members/{user_id}` ; `50003`, `50013`
 - **Procédure** :
@@ -2761,7 +2761,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-210 — Mentions sans `MENTION_EVERYONE`, op 4 et events réservés (`test-manuel`)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-01)
+- **Statut** : Ouvert (scénario prêt : `run UR-210`, `0864d69f` ; mentions (1, 2, 3.b à 3.f) à la main)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 2 et § 7 ; HM1 à HM4, HG1 à HG4
 - **Concerne** : routes de messages, exécution d'un webhook, réponses d'interaction ; `op 4`, `GUILD_BAN_*`, `INVITE_*` ; M1-REST-03C, PAR-PERM-02, PAR-PERM-04, M4-REST-05E
 - **Hypothèse / décision** : sans `MENTION_EVERYONE`, le message part sans erreur, mais ne mentionne ni `@everyone` ni un rôle non mentionnable. La permission est celle du bot, du bot créateur pour un webhook entrant, et l'`app_permissions` pour une interaction (ce dernier cas ne vient que du changelog de 2022).
@@ -2789,7 +2789,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-213 — Permissions des messages : refus selon le contenu (`test-manuel`, complète UR-210)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-PERM-01)
+- **Statut** : Ouvert (scénario prêt : `run UR-213`, `683ec601`)
 - **Origine** : M1-REST-03C (`c1de33b`) ; hypothèses HM5 à HM9 de [`rest-validation.md`](technical/rest-validation.md), « Permissions des messages »
 - **Concerne** : routes `/channels/{channel_id}/messages` ; `50013`, `160002`, `50173` ; `MessagePermissionTests`
 - **Procédure**, avec un bot sans `ADMINISTRATOR`, la permission visée étant refusée par un overwrite du salon :

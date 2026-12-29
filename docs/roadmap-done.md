@@ -286,6 +286,7 @@ Implémentation :
 - [x] M4-REST-03C — Fait (merge M4-REST-03C, commits `9675c0f`, `b5328b1` ; APPROVE, MINOR/NIT traités ; hypothèses UR-216) — Invitations après UR-088 et M4-REST-05 : permissions `CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`, `MANAGE_ROLES` (`role_ids`) ; alignement sur la réponse d'UR-088 — rest-implementer — M4-REST-05A
 - [x] M4-REST-01A — Fait (merge M4-REST-01A, commits `db1cdb9`, `6c57256`, `4f0c4f8`, `44154d3`, `9741a87`, `7333199`, `01e80bd`, `11ab025` ; CHANGES_REQUESTED (2 MAJOR, commandes dans un fil) puis APPROVE ; hypothèses UR-202 à UR-208, UR-215) — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
 - [x] M2-11E — Fait (`9741a87`, merge M4-REST-01A) — Commandes invoquées dans un fil : `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES` (à joindre à M4-REST-01F) — interactions-implementer — M2-11C, M4-REST-01A
+- [x] MP-PERM-01 — Fait (merge MP-PERM-01, commits `14923ae`, `eddcd60`, `aa3bd98`, `0c3381b`, `53fc25f`, `7b3d244`, `0fa3799` ; CHANGES_REQUESTED (4 MAJOR) puis APPROVE ; à lancer par l’utilisateur) — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
 
 ## M6 — Qualité, docs, release
 
