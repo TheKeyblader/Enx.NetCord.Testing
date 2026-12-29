@@ -13,7 +13,7 @@
 | Type | Fichier (`Rest/`) | Rôle |
 | --- | --- | --- |
 | `FakeRestRequestHandler` | `FakeRestRequestHandler.cs` | l'`IRestRequestHandler` d'**un** client NetCord : garde ses en-têtes par défaut, délègue au pipeline |
-| `RestClientFactory` | `RestClientFactory.cs` | `CreateConfiguration` : la `RestClientConfiguration` de tout client du fake (hôte sentinelle, handler neuf, `NoWaitRateLimitManager` neuf) ; le client est construit par son appelant |
+| `RestClientFactory` | `RestClientFactory.cs` | `CreateConfiguration` : la `RestClientConfiguration` de tout client du fake, REST ou Gateway (hôte sentinelle, handler neuf, `NoWaitRateLimitManager` neuf) ; de celle de l'appelant, non modifiée, seuls `Version`, `DefaultRequestProperties` et `Logger` sont repris, ce dernier remplacé par le journal de repli quand il manque ([`gateway.md`](gateway.md), « Journal du client ») ; le client est construit par son appelant. À implémenter (M5-01D) : les clients Gateway passent encore par `GatewayClientFactory.CreateRestConfiguration`, qui refait la même reprise des trois réglages au lieu d'appeler cette méthode |
 | `RestPipelineContext` | `RestPipelineContext.cs` | ce que partagent tous les clients d'un fake : table de routes, état, identités, mode des routes non implémentées, journal, hôte, registre d'interception |
 | `RestPipeline` | `RestPipeline.cs` | une tentative de transport, de l'URI à l'entrée de journal |
 | `RestRequestParser`, `ParsedRequestTarget` | `RestRequestParser.cs` | découpe l'URI absolue de NetCord |
