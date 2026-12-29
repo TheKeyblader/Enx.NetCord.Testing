@@ -61,10 +61,16 @@ internal sealed class ScenarioCatalog
             new Ur192PermissionRefusals(),
             new Ur193ManagedRoleOverwrites(),
             new Ur194RenderedPermissions(),
+            new Ur204ThreadCreation(),
+            new Ur205ThreadMembers(),
+            new Ur206ThreadArchiving(),
+            new Ur207ThreadDeletionAndForums(),
+            new Ur208ThreadWebhooks(),
             new Ur209OverwriteGrants(),
             new Ur210MentionsVoiceAndEvents(),
             new Ur212OverwriteEdgeCases(),
             new Ur213MessagePermissions(),
+            new Ur215ThreadRefusals(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
