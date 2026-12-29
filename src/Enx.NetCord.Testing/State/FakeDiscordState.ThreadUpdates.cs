@@ -88,7 +88,17 @@ internal sealed partial class FakeDiscordState
             {
                 tags = [.. sent.Distinct()];
                 var forum = _channels[thread.ParentId!.Value];
-                if (CheckPostTagsUnderLock(caller, forum, settings.AppliedTagIds!.Value, tags.Value) is { } refusedTags)
+                var mayModerate = CheckChannelPermissionsUnderLock(caller, forum, RoutePermissions.ManageThreads) is null;
+                if (
+                    CheckPostTags(
+                        forum,
+                        settings.AppliedTagIds!.Value,
+                        tags.Value,
+                        requiresTag: caller != StateCaller.Fixture,
+                        mayModerate
+                    ) is
+                    { } refusedTags
+                )
                 {
                     return refusedTags;
                 }

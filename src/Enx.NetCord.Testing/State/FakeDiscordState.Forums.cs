@@ -82,7 +82,8 @@ internal sealed partial class FakeDiscordState
 
             // A tag sent twice is applied once (hypothesis).
             ImmutableArray<ulong> tags = [.. input.AppliedTagIds.Distinct()];
-            if (CheckPostTagsUnderLock(caller, forum, [], tags) is { } refusedTags)
+            var mayModerate = CheckChannelPermissionsUnderLock(caller, forum, RoutePermissions.ManageThreads) is null;
+            if (CheckPostTags(forum, [], tags, requiresTag: caller != StateCaller.Fixture, mayModerate) is { } refusedTags)
             {
                 return refusedTags;
             }
@@ -108,20 +109,7 @@ internal sealed partial class FakeDiscordState
             var now = instant ?? ReadClock();
             var id = ResolveNewId(input.Thread.Id, now);
             _assigned.Add(id);
-            var thread = new ChannelEntity(id, ChannelKind.PublicThread, NextOrdinal())
-            {
-                GuildId = guild.Id,
-                Name = input.Thread.Name,
-                ParentId = forum.Id,
-                RateLimitPerUser = input.Thread.RateLimitPerUser ?? forum.DefaultThreadRateLimitPerUser ?? 0,
-                Thread = new ThreadSettings(owner.Id, now)
-                {
-                    AutoArchiveDuration = input.Thread.AutoArchiveDuration
-                        ?? forum.DefaultAutoArchiveDuration
-                        ?? DefaultThreadAutoArchiveDuration,
-                    AppliedTagIds = tags,
-                },
-            };
+            var thread = NewPost(id, forum, input.Thread, tags, now);
             var first = BuildMessageUnderLock(
                 caller,
                 id,
@@ -136,31 +124,7 @@ internal sealed partial class FakeDiscordState
                 now
             );
 
-            var membership = new ThreadMembership(now);
-            thread.Thread.Members.Add(owner.Id, membership);
-            _channels.Add(id, thread);
-            guild.ThreadIds.Add(id);
-            forum.ThreadIds.Add(id);
-            if (forum.LastMessageId is not { } lastPost || id > lastPost)
-            {
-                forum.LastMessageId = id;
-            }
-
-            StoreMessageUnderLock(thread, first, now);
-
-            var snapshot = SnapshotOfChannelUnderLock(thread);
-            var message = Snapshot(first, guild.Id);
-            Publish(new ThreadCreated(NextChangeNumber(), snapshot));
-            Publish(
-                new ThreadMembersUpdated(
-                    NextChangeNumber(),
-                    snapshot,
-                    [ThreadMemberDetailsUnderLock(thread, owner.Id, membership)],
-                    [],
-                    IsCreation: true
-                )
-            );
-            Publish(new MessageCreated(NextChangeNumber(), message, owner.ToSnapshot(), ownerMember.ToSnapshot()));
+            var (snapshot, message) = StorePostUnderLock(guild, forum, thread, first, owner.ToSnapshot(), ownerMember, now);
 
             // A post seeded archived or locked: created as any other, then updated, in the same commit.
             if (input.Thread.Archived || input.Thread.Locked)
@@ -172,6 +136,69 @@ internal sealed partial class FakeDiscordState
 
             return new PostSnapshot(snapshot, message);
         }
+    }
+
+    // A new post, not stored yet: what the request leaves out comes from the forum. Allocates nothing but its order.
+    private ChannelEntity NewPost(ulong id, ChannelEntity forum, CreateThreadInput input, ImmutableArray<ulong> tags, DateTimeOffset now) =>
+        new(id, ChannelKind.PublicThread, NextOrdinal())
+        {
+            GuildId = forum.GuildId,
+            Name = input.Name,
+            ParentId = forum.Id,
+            RateLimitPerUser = input.RateLimitPerUser ?? forum.DefaultThreadRateLimitPerUser ?? 0,
+            Thread = new ThreadSettings(input.OwnerId, now)
+            {
+                AutoArchiveDuration = input.AutoArchiveDuration ?? forum.DefaultAutoArchiveDuration ?? DefaultThreadAutoArchiveDuration,
+                AppliedTagIds = tags,
+            },
+        };
+
+    // Stores a post and its first message, built before, and publishes their facts. The author joins the post when they are a member of the
+    // guild; a webhook is not, so its post has no member and no ThreadMembersUpdated. Call only under the lock, once nothing can fail.
+    private PostSnapshot StorePostUnderLock(
+        GuildEntity guild,
+        ChannelEntity forum,
+        ChannelEntity thread,
+        MessageEntity first,
+        UserSnapshot author,
+        MemberEntity? authorMember,
+        DateTimeOffset now
+    )
+    {
+        var membership = new ThreadMembership(now);
+        if (authorMember is not null)
+        {
+            thread.Thread!.Members.Add(author.Id, membership);
+        }
+
+        _channels.Add(thread.Id, thread);
+        guild.ThreadIds.Add(thread.Id);
+        forum.ThreadIds.Add(thread.Id);
+        if (forum.LastMessageId is not { } lastPost || thread.Id > lastPost)
+        {
+            forum.LastMessageId = thread.Id;
+        }
+
+        StoreMessageUnderLock(thread, first, now);
+
+        var snapshot = SnapshotOfChannelUnderLock(thread);
+        var message = Snapshot(first, guild.Id);
+        Publish(new ThreadCreated(NextChangeNumber(), snapshot));
+        if (authorMember is not null)
+        {
+            Publish(
+                new ThreadMembersUpdated(
+                    NextChangeNumber(),
+                    snapshot,
+                    [ThreadMemberDetailsUnderLock(thread, author.Id, membership)],
+                    [],
+                    IsCreation: true
+                )
+            );
+        }
+
+        Publish(new MessageCreated(NextChangeNumber(), message, author, authorMember?.ToSnapshot()));
+        return new PostSnapshot(snapshot, message);
     }
 
     /// <summary>
@@ -273,15 +300,19 @@ internal sealed partial class FakeDiscordState
         return EquatableArray<ForumTag>.From(tags);
     }
 
-    // The tags a post has after a change, judged in this order (hypothesis T25): each is one of the forum; one at least under REQUIRE_TAG
-    // (the seed is not held to it), refused with 40066 when every tag of the forum is moderated and the caller has no MANAGE_THREADS
-    // (documented code, the exact case is a hypothesis, UR-225), else with 40067; and adding or removing a moderated tag takes
-    // MANAGE_THREADS (documented, channel.mdx, "Forum Tag Object"; the code of that refusal is a hypothesis). Call only under the lock.
-    private StateFailure? CheckPostTagsUnderLock(
-        StateCaller caller,
+    // The tags a post has after a change, judged in this order (hypothesis T25): each is one of the forum; one at least under REQUIRE_TAG,
+    // refused with 40066 when every tag of the forum is moderated and the author may not moderate (documented code, the exact case is a
+    // hypothesis, UR-225), else with 40067; and adding or removing a moderated tag takes MANAGE_THREADS (documented, channel.mdx, "Forum Tag
+    // Object"; the code of that refusal is a hypothesis). The caller says what holds for the author:
+    //   the bot      requiresTag, mayModerate = it has MANAGE_THREADS;
+    //   the seed     neither is judged;
+    //   a webhook    requiresTag, mayModerate: its token judges no permission (hypothesis T27, UR-208).
+    private static StateFailure? CheckPostTags(
         ChannelEntity forum,
         ImmutableArray<ulong> current,
-        ImmutableArray<ulong> wanted
+        ImmutableArray<ulong> wanted,
+        bool requiresTag,
+        bool mayModerate
     )
     {
         var available = forum.Forum!.AvailableTags;
@@ -293,19 +324,16 @@ internal sealed partial class FakeDiscordState
             }
         }
 
-        if (caller != StateCaller.Fixture && wanted.IsEmpty && (forum.Flags & RequireTagFlag) != 0)
+        if (requiresTag && wanted.IsEmpty && (forum.Flags & RequireTagFlag) != 0)
         {
             // With no tag at all, nothing sets the moderators apart: the plain refusal.
             var onlyModerated = available.Count > 0 && available.All(tag => tag.Moderated);
-            var kind =
-                onlyModerated && CheckChannelPermissionsUnderLock(caller, forum, RoutePermissions.ManageThreads) is not null
-                    ? StateFailureKind.NoTagForNonModerators
-                    : StateFailureKind.TagRequired;
+            var kind = onlyModerated && !mayModerate ? StateFailureKind.NoTagForNonModerators : StateFailureKind.TagRequired;
             return new StateFailure(kind, forum.Id);
         }
 
-        return available.Any(tag => tag.Moderated && current.Contains(tag.Id) != wanted.Contains(tag.Id))
-            ? CheckChannelPermissionsUnderLock(caller, forum, RoutePermissions.ManageThreads)
+        return !mayModerate && available.Any(tag => tag.Moderated && current.Contains(tag.Id) != wanted.Contains(tag.Id))
+            ? new StateFailure(StateFailureKind.MissingPermissions, forum.Id)
             : null;
     }
 

@@ -76,13 +76,15 @@ internal sealed record ModifyWebhookInput(string? Name, bool ChangeAvatar, strin
 /// <param name="Username">The name that replaces the webhook's one for this message, or <see langword="null"/>.</param>
 /// <param name="AvatarHash">The avatar hash that replaces the webhook's one for this message, or <see langword="null"/>.</param>
 /// <param name="Poll">The poll, or <see langword="null"/>.</param>
-/// <param name="HasThreadName">Whether <c>thread_name</c> was sent: it creates a thread in a forum or media channel.</param>
+/// <param name="ThreadName">The <c>thread_name</c>, which creates a post in a forum or media channel, or <see langword="null"/>.</param>
 /// <param name="ThreadId">The <c>thread_id</c> of the query, or <see langword="null"/>.</param>
+/// <param name="AppliedTagIds">The <c>applied_tags</c> of the post; without <paramref name="ThreadName"/> they mean nothing.</param>
 internal sealed record ExecuteWebhookInput(
     InteractionWebhookMessageInput Message,
     string? Username,
     string? AvatarHash,
     PollInput? Poll,
-    bool HasThreadName,
-    ulong? ThreadId
+    string? ThreadName,
+    ulong? ThreadId,
+    EquatableArray<ulong> AppliedTagIds = default
 );
