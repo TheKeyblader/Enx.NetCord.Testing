@@ -90,8 +90,9 @@ du test). `CreateSlashCommandInteraction` (commande et autocomplétion) :
 1. le fake a une identité de bot (`InteractionBotIdUnderLock`) ;
 2. le salon existe ; une installation y autorise l'interaction (`ResolveInteractionChannelUnderLock` :
    guilde où l'application est installée, DM du bot, ou `WithUserInstall()` ; voir « Installation par
-   l'utilisateur », « Lieu de l'interaction ») ; en guilde, le salon accepte des messages
-   (`CheckMessageable`, `ChannelTraits.IsMessageable`) ;
+   l'utilisateur », « Lieu de l'interaction ») ; ce n'est pas un fil archivé, échu compris, et, en guilde, le salon accepte
+   des messages (`CheckTakesInteractions`, `ChannelTraits.IsMessageable` ; le même contrôle vaut pour les composants et les
+   modals) ;
 3. l'utilisateur existe, n'est pas le bot, est membre de la guilde (ou participant du DM) ;
 4. au plus 25 options, sans doublon de nom (l'option tapée d'une autocomplétion compte : la remplir
    aussi par un `With…` est un doublon) ; une autocomplétion a exactement une option `Focused` ;
@@ -287,9 +288,13 @@ marque « (hidden here) ». Une commande de guilde cachée ne laisse pas paraît
 
 Non modélisés : l'âge de l'utilisateur et son réglage pour les DM
 (supposé majeur et activé), la fonctionnalité de guilde `APPLICATION_COMMAND_PERMISSIONS_V2` (ancienne logique
-exclusive), l'invocateur qui ne voit pas le salon dans une guilde où l'application n'est pas installée (sa commande passe), l'appartenance à un fil privé (un non-membre peut y invoquer une commande).
+exclusive), l'invocateur qui ne voit pas le salon dans une guilde où l'application n'est pas installée (sa commande passe), et, partout, l'utilisateur d'un composant ou d'un modal qui ne voit pas le salon, fil privé compris (seules les commandes sont jugées).
 
 **Dans un fil** (ADR 0020, § 4), `nsfw`, les overwrites et les permissions de commande sont ceux du salon **parent** (`threads.mdx`, « Age-Restricted Threads » ; `application-commands.mdx`, « Permissions »), lus par `OverwrittenChannelUnderLock`, et `SEND_MESSAGES_IN_THREADS` tient lieu de `SEND_MESSAGES` : ce qui manque est nommé sous ce nom (`LackedInChannel`). Les messages nomment le parent : « the parent channel P of the thread T is not » pour `nsfw`, « the permissions of the command deny the parent channel of the thread » pour un overwrite de commande, « in the parent channel P » et « on the parent channel P » dans les causes et les remèdes. Une permission de commande de type salon qui nomme un fil est refusée par le seed (`CannotExecuteOnChannelType`) au lieu d'être gardée sans effet : **hypothèse** (UR-215), les docs ne parlent que de salons. Tests : `Interactions/ThreadCommandVisibilityTests`.
+
+**Fil privé que l'utilisateur ne voit pas.** Seuls ses membres et ceux qui ont `MANAGE_THREADS` dans le parent le voient (`threads.mdx`, « Private Threads ») : une commande, enregistrée ou *ad hoc*, y lève `InvalidOperationException` pour tout autre, où que l'application soit installée. `UninvocableCommandMessageUnderLock` le dit **après** les permissions qui manquent (sans `VIEW_CHANNEL` dans le parent, le fil n'est pas vu non plus, et ce remède-là vient d'abord) : « they are not in it and lack ManageThreads in its parent channel P, so Discord does not show it to them. Add them with thread.AddMember(U), or give them a role with ManageThreads. » Le contrôle est `IsOutOfPrivateThreadUnderLock`, partagé avec `IsThreadViewedUnderLock`.
+
+**Fil archivé.** Aucune interaction n'y est créée, commande, autocomplétion, composant ou modal : `CheckTakesInteractions` lève `InvalidOperationException` et nomme `thread.Unarchive()`. Documenté pour les commandes (`threads.mdx`, « Active & Archived Threads »), étendu aux autres familles (hypothèse T28, UR-208). Ce qu'une interaction écrit dans un fil archivé **depuis** : « Mutation `RespondToInteraction` » et « Routes à jeton ». Tests : `Interactions/ThreadInteractionTests`.
 
 Tests : `Interactions/CommandVisibilityTests` (chaque branche du diagramme), `Interactions/ChannelOverwriteInvocationTests`
 (overwrites du salon : refus, admission, messages, et le remède suivi pour chaque combinaison d'overwrites),
@@ -398,6 +403,10 @@ Un **fil**, racine ou résolu, ajoute `thread_metadata` (`receiving-and-respondi
 pris de `ThreadWire.ToThread` ; sans lui, NetCord lève `NullReferenceException` à la lecture de
 `GuildThread.Metadata`. `parent_id` est le salon parent ; `position`, `nsfw` et `topic`, qu'un fil n'a pas, sont omis, et
 les autres champs d'un fil (`owner_id`, `message_count`, `member_count`, `member`…) ne sont pas dans la liste des docs.
+Le `channel` racine d'un **post** porte aussi ses `applied_tags`, `[]` sans tag, pas `resolved.channels`, dont les docs
+donnent la liste fermée des champs, sans celui-là : **hypothèse**, les docs ne listent pas les champs du `channel` racine.
+`permissions` et `app_permissions` sont ceux du salon parent, `SEND_MESSAGES_IN_THREADS` compris. Le type jugé par les
+`channel_types` d'une option ou d'un menu est celui du fil (10, 11 ou 12), jamais celui de son parent.
 Tests : `Interactions/ThreadChannelPayloadTests`.
 
 La valeur passe par `ResolvedChannel.AppPermissions` (`ulong?`) pour un salon résolu et par
@@ -743,6 +752,7 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
 | 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
 | 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
+| 5 bis | `ThreadArchived` | callback 7 avec des données, sur un message non éphémère d'un fil archivé depuis l'interaction (`IsInArchivedThreadUnderLock`) ; un 6, ou un 7 sans données, n'écrit rien et passe | 400 `50083` « Thread is archived » (code documenté pour l'édition d'un message ; callback : hypothèse T28) |
 | 6 | `UnknownAttachment` | callback 7 qui veut conserver une pièce (`data.attachments[].id`) que le message n'a pas ; la première seulement (`UnknownAttachmentIndex`) | 400 `50035` sur `data.attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 7 | `InvalidComponents` | callback 7 : premier niveau des composants, ou champs hérités, incompatibles avec le drapeau `IS_COMPONENTS_V2` du message après la mise à jour (`MessageComponents.CheckEdited`) | 400 `50035` sous `data` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
 | 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) ; un message à sondage ou à stickers, que le callback ne peut pas retirer, n'est jamais vide | 400 `50006` « Cannot send an empty message » |
@@ -757,7 +767,9 @@ Effets d'une acceptation, en un commit :
 - **4 et 5** : message du bot, type 20 (commande slash), 23 (menu contextuel) ou 0 ; `flags`
   filtrés par `CallbackMessageFlags` ; un 5 ne garde que `EPHEMERAL` et pose `LOADING` ; un
   éphémère va dans `_ephemeralMessages` (rien dans le salon, ni `last_message_id`), un autre dans
-  `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64). Les pièces sont
+  `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64). Non éphémère, dans un fil
+  archivé depuis l'interaction, même verrouillé, il le désarchive d'abord (`ThreadUpdated` ; hypothèse T28), et le bot
+  n'entre pas dans le fil (T9). Les pièces sont
   allouées avant les embeds, dont les URL `attachment://nom` sont réécrites par `AttachmentLinks.Rewrite`
   (voir « Réécriture `attachment://` »).
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
@@ -873,6 +885,7 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
 | 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
+| 4 bis | `ThreadArchived` | édition d'un message non éphémère d'un fil archivé (`IsInArchivedThreadUnderLock`) ; le verrou ne la refuse pas, et la suppression passe | 400 `50083` « Thread is archived » (hypothèse T28) |
 | 5 | `UnknownAttachment` | édition qui veut conserver une pièce (`attachments[].id`) que le message n'a pas ; la première seulement | 400 `50035` sur `attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 6 | `InvalidComponents` | édition : même contrôle que le callback 7 (`MessageComponents.CheckEdited`) | 400 `50035` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
 | 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde ; un message à sondage ou à stickers, que l'édition ne peut pas retirer, n'est jamais vide (même règle au callback 7) | 400 `50006` (à confirmer, UR-091) |
@@ -881,7 +894,8 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
   il **édite** ce message (contenu forcé, drapeau éphémère ignoré) et ne crée rien. Sinon un message
   du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
-  dans `FollowupIds` ; fait `MessageCreated`.
+  dans `FollowupIds` ; fait `MessageCreated`. Dans un fil archivé, l'un comme l'autre, s'il n'est pas éphémère, le désarchive :
+  `ThreadUpdated` précède `MessageCreated` ou `MessageEdited`, une fois tous les ID alloués.
 - **Limite de cinq** : `FollowupIds.Count` suffit. Il garde l'ID d'un followup supprimé (qui compte donc
   encore) et n'a pas le premier followup d'un `defer` (il édite). Elle se juge sur les clés écrites à la création
   de l'interaction, que le départ du bot ne révise pas. Un refus se lit dans `InteractionResult.Requests`, pas
@@ -1103,6 +1117,9 @@ Aucun ne change une décision.
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 | `40005` (413) sur le callback et les routes à jeton : statut, texte et place (après les paramètres de route, avant le corps et l'état) | code et bornes documentés ; statut et ordre : hypothèses | à confirmer (UR-106) |
 | `attachment://nom` sans pièce de ce nom laissé tel quel dans une réponse, un followup ou une édition | décision du fake | UR-107 |
+| aucune interaction dans un fil archivé ; réponse ou followup non éphémère qui désarchive, verrou compris ; édition par jeton et callback 7 ⇒ 400 `50083`, suppression permise | commandes : documenté (`threads.mdx`) ; le reste : hypothèses T28 | à confirmer (UR-208) |
+| `applied_tags` dans le `channel` racine d'un post, pas dans `resolved.channels` | hypothèse (docs muettes sur le `channel` racine) | — |
+| commande refusée dans un fil privé que l'utilisateur ne voit pas | visibilité documentée (`threads.mdx`, « Private Threads ») ; refus local du fake | — |
 | `attachment_size_limit` = 20 Mio | `reference.mdx` (maximum des limites ; Nitro et boost non modélisés) | — |
 
 ## Installation par l'utilisateur
@@ -1524,7 +1541,9 @@ l'entrée inline — évaluée seulement après ce retour ; réveil par une rép
 `GatewayClient` prêt : chaque famille reçue et comparée au payload direct, chaque famille refusée sans rien créer
 quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator` et numéro du dernier fait —, puis les
 conséquences listées dans « Voie Gateway » et la relance d'« Exceptions des handlers » ; le dispatch lui-même est testé par
-`Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`), et `Http/`
+`Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`),
+`ThreadInteractionTests` (fil archivé : chaque famille refusée, désarchivage par les trois voies, éphémères, `50083`,
+générateur qui échoue), `ThreadChannelPayloadTests` et `ThreadCommandVisibilityTests` (« Dans un fil »), et `Http/`
 (voie HTTP, retenue : [`hosting.md`](hosting.md), « Voie HTTP »). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
