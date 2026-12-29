@@ -144,11 +144,6 @@ Pour ne pas être refusé :
    - le fichier `docs/technical/<domaine>.md` du domaine décrit le code livré (types, ordre de
      validation, messages, hypothèses « à confirmer (UR-NNN) ») ; périmé ou non mis à jour ⇒
      `[MAJOR]` ; numéros de ligne ou historique (« révision », « avant / après ») ⇒ `[MINOR]` ;
-     **transition** : seul `hosting.md` n'existe pas encore (créé avec l'ADR de M5-ADR-10) ; pour
-     une tâche qui touche au Hosting, l'implementer ne le crée pas ; son rapport porte « fichier
-     technique pas encore créé (`hosting.md`) » et met ce qu'il faudrait y reporter dans
-     « Tâches à créer » : pas de `[MAJOR]` dans ce cas (un rapport qui omet les deux ⇒
-     `[MINOR]`) ;
    - une ADR **acceptée** modifiée hors « Statut » et « Remplacée par » ⇒ `[MAJOR]` (les
      migrations DOC-02 à DOC-04 sont terminées) ;
    - un écart code ↔ ADR qui ne change pas la décision ⇒ demander la mise à jour de

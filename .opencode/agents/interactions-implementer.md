@@ -94,8 +94,7 @@ Tu implémentes les **interactions** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-interaction`, `netcord-seams` et `dotnet-test-conventions`.
 Lis `AGENTS.md`, `docs/architecture.md` (vue d'ensemble), `docs/technical/README.md` et
 les fichiers techniques de ton domaine : `docs/technical/interactions.md`, `services.md`,
-`state.md` et `hosting.md` (ce dernier n'existe pas encore : il est créé par l'`architect` avec
-l'ADR de M5-ADR-10).
+`state.md` et `hosting.md`.
 
 ## Sources
 
@@ -132,9 +131,7 @@ l'ADR de M5-ADR-10).
   (`docs/technical/interactions.md`, `services.md`, `hosting.md`, `state.md` si l'état change)
   pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
   de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. Mets-le
-  à jour, même pour une famille qu'il ne couvre pas encore. Seul `hosting.md` n'existe pas
-  encore : si tu touches au Hosting, ne le crée pas ; règle de transition de « Fini »
-  (`AGENTS.md`).
+  à jour, même pour une famille qu'il ne couvre pas encore.
 
 - **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
   la décision se décrit dans le fichier technique ; un écart qui change la décision se signale
