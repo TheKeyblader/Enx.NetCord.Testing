@@ -1,7 +1,6 @@
 using Enx.NetCord.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Xunit;
 
 namespace SampleBot.Tests;
 
@@ -33,7 +32,8 @@ internal sealed class RunningSampleBot : IAsyncDisposable
 
     /// <summary>Starts the bot, and returns once it is connected and its commands are registered.</summary>
     /// <param name="dice">The die <c>!roll</c> throws, instead of the random one of the real bot.</param>
-    public static async Task<RunningSampleBot> StartAsync(IDice? dice = null)
+    /// <param name="cancellationToken">The token of the test.</param>
+    public static async Task<RunningSampleBot> StartAsync(IDice? dice = null, CancellationToken cancellationToken = default)
     {
         var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -51,7 +51,7 @@ internal sealed class RunningSampleBot : IAsyncDisposable
         var bot = new RunningSampleBot(discord, host, alice, general);
         try
         {
-            await host.StartAsync(TestContext.Current.CancellationToken);
+            await host.StartAsync(cancellationToken);
             return bot;
         }
         catch

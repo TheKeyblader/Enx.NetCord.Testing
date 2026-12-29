@@ -125,7 +125,7 @@ public sealed class SampleBotHarness : IAsyncDisposable
             var textCommands = new CommandService<CommandContext>();
             textCommands.AddModule<TextCommandModule>();
 
-            // What Program.cs registers for the modules, with the test's die.
+            // What SampleBotHost registers for the modules, with the test's die.
             services = new ServiceCollection().AddSingleton(dice).BuildServiceProvider();
             builder
                 .UseServices(services)
