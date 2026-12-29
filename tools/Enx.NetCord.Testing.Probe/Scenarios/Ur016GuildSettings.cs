@@ -9,9 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// what Discord answered on 2026-12-10 (the "Réponse" of the point), which the fake follows since PAR-REST-04A: a setting that
 /// designates a channel needs a channel of the guild of the right type, otherwise 400 <c>50035</c> with <c>INVALID_CHANNEL</c> (one
 /// refusal at a time); deleting the designated channel clears the setting and publishes <c>GUILD_UPDATE</c>, then
-/// <c>CHANNEL_DELETE</c>; the <c>region</c> of the guild is <c>us-east</c>. <c>max_members</c> was observed as 25000000, which the
-/// fake does not follow until PAR-REST-04B. The run changes two settings of <c>$G1</c> and puts them back from the values step 0
-/// reads.
+/// <c>CHANNEL_DELETE</c>; the <c>region</c> of the guild is <c>us-east</c>; <c>max_members</c> is 25000000, which the fake follows
+/// since PAR-REST-04B. The run changes two settings of <c>$G1</c> and puts them back from the values step 0 reads.
 /// </summary>
 internal sealed class Ur016GuildSettings : IProbeScenario
 {
@@ -193,7 +192,7 @@ internal sealed class Ur016GuildSettings : IProbeScenario
             .Query("with_counts", "true")
             .Expect(
                 Synthetic("us-east", 25000000)
-                    .Or(CurrentFakeUntil("max_members is 500000", "PAR-REST-04B"), Synthetic("us-east", 500000))
+                    .Or(FormerFake("max_members is 500000", "PAR-REST-04B"), Synthetic("us-east", 500000))
                     .Or(FormerFake("region deprecated", "PAR-REST-04A"), Expect.Status(200).WithBody("region", Json.Is("deprecated")))
             )
             .Observe("owner_id", "owner_id")
