@@ -69,7 +69,10 @@ utilisateurs, la création de guilde, les DM et les lectures communes.
 - **Allocation.** `ResolveNewId(explicite, instant)` valide un ID explicite (non nul, sinon
   `ArgumentOutOfRangeException`) ou alloue (`Allocate`), puis vérifie qu'il n'est pas dans `_assigned`
   (sinon `InvalidOperationException`, avant tout commit). L'ID n'entre dans `_assigned` qu'au commit :
-  un ID réservé puis refusé peut rester inutilisé. `Allocate` lève si l'instant sort des 42 bits, si
+  un ID réservé puis refusé peut rester inutilisé. `Allocate` lève si l'instant sort des 42 bits
+  (avant le 2015-01-01 ou après 2154 : `InvalidOperationException` qui nomme le `TimeProvider`, la
+  date lue, la borne et le remède ; `new FakeTimeProvider()`, qui démarre en 2000, l'atteint dès
+  `FakeDiscord.Create`, sauf ID du bot explicite, auquel cas à la première allocation), si
   le générateur rend zéro, un ID qui ne suit pas strictement le dernier alloué (`_lastAllocated`), ou
   un ID dont la milliseconde n'est pas celle demandée. Ni attente, ni nouvelle tentative.
 - **Réutilisation structurelle.** L'ID du rôle `@everyone` (celui de la guilde) et celui du bot

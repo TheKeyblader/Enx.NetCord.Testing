@@ -126,7 +126,10 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// The application ID is zero, the unimplemented-route mode is undefined, or <see cref="FakeDiscordOptions.GatewayHeartbeatInterval"/>
     /// is outside 1 ms to 4 294 967 294 ms.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The snowflake generator violates its contract while allocating the bot ID.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The bot ID cannot be allocated: <see cref="FakeDiscordOptions.TimeProvider"/> reads a date that no snowflake can encode (before
+    /// 2015-01-01), or the snowflake generator violates its contract.
+    /// </exception>
     public static FakeDiscord Create(FakeDiscordOptions? options = null) => Create(options, RouteTable.Default);
 
     /// <summary>Creates a fake over an explicit route table (tests register handlers that no real endpoint provides yet).</summary>

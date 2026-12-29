@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.State;
@@ -232,8 +233,13 @@ internal sealed partial class FakeDiscordState
 
     private ulong Allocate(DateTimeOffset now)
     {
+        // Reached by the first allocation, often in FakeDiscord.Create: new FakeTimeProvider() starts in 2000, so the message says what to change.
         var expectedMilliseconds = Snowflake.MillisecondsOf(now)
-            ?? throw new InvalidOperationException("The current instant is outside the 42-bit snowflake timestamp range.");
+            ?? throw new InvalidOperationException(
+                $"The TimeProvider of the fake reads {now.ToString("u", CultureInfo.InvariantCulture)}, which no snowflake can encode: "
+                    + "snowflake IDs hold an instant from 2015-01-01 to 2154. Give the TimeProvider a recent start date, for example "
+                    + "new FakeTimeProvider(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero))."
+            );
 
         var id = _ids.Next(now);
         if (id == 0)
