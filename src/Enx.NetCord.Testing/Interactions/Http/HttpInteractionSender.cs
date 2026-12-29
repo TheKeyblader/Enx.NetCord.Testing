@@ -46,17 +46,11 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
         try
         {
             Write(request, payload, signature);
-            using var response = await SendOrExplainAsync().ConfigureAwait(false);
-            status = response.StatusCode;
+            (status, var contentType, var body) = await ExchangeOrExplainAsync().ConfigureAwait(false);
             fake.State.RecordInteractionEndpointStatus(interactionId, status);
-            if (signature == HttpInteractionSignature.Valid && response.IsSuccessStatusCode)
+            if (body.Length > 0)
             {
-                // Already received whole; the token no longer has a say in a response the bot has given.
-                var body = await response.Content.ReadAsByteArrayAsync(CancellationToken.None).ConfigureAwait(false);
-                if (body.Length > 0)
-                {
-                    fake.Interactions.RespondInline(interactionId, response.Content.Headers.ContentType?.MediaType, body);
-                }
+                fake.Interactions.RespondInline(interactionId, contentType, body);
             }
         }
         finally
@@ -78,11 +72,11 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
         }
 
         // A failure is reported as it is, unless the bot waited on a token route: it is then most likely the reason of the failure.
-        async Task<HttpResponseMessage> SendOrExplainAsync()
+        async Task<(HttpStatusCode Status, string? ContentType, byte[] Body)> ExchangeOrExplainAsync()
         {
             try
             {
-                return await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(client, request, signature, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
@@ -93,6 +87,95 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
                 }
 
                 throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends the request and reads the response of the bot, without waiting for the end of the request when the handler goes on after it
+    /// (<see cref="InteractionResponseBody"/>). The body is only read, and returned, for a 2xx answer to a valid signature.
+    /// </summary>
+    private static async Task<(HttpStatusCode Status, string? ContentType, byte[] Body)> ExchangeAsync(
+        HttpClient client,
+        HttpRequestMessage request,
+        HttpInteractionSignature signature,
+        CancellationToken cancellationToken
+    )
+    {
+        // The timeout of the client of the test, for the whole exchange: HttpClient only applies it to the headers here.
+        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        abandon.CancelAfter(client.Timeout);
+        var sending = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, abandon.Token);
+        try
+        {
+            // The wait ends with the token by itself: TestServer only reports a cancellation to the application (RequestAborted) and goes on
+            // waiting for its first write, which a handler waiting on a held route never makes.
+            var response = await sending.WaitAsync(abandon.Token).ConfigureAwait(false);
+            var stream = await response.Content.ReadAsStreamAsync(abandon.Token).ConfigureAwait(false);
+            byte[] body =
+                signature == HttpInteractionSignature.Valid && response.IsSuccessStatusCode
+                    ? await InteractionResponseBody.ReadAsync(stream, response.Content.Headers, abandon.Token).ConfigureAwait(false)
+                    : [];
+            var answer = (response.StatusCode, response.Content.Headers.ContentType?.MediaType, body);
+            _ = DrainAsync(response, stream);
+            return answer;
+        }
+        catch (Exception failure)
+        {
+            // As HttpClient does when a response fails: the server sees the request aborted.
+            _ = DisposeLateAsync(sending);
+            ThrowIfAbandoned(failure);
+            throw;
+        }
+
+        void ThrowIfAbandoned(Exception failure)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(failure.Message, failure, cancellationToken);
+            }
+
+            if (abandon.IsCancellationRequested)
+            {
+                var message = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The response was not complete within the HttpClient.Timeout of {client.Timeout.TotalSeconds} seconds."
+                );
+                throw new TaskCanceledException(message, new TimeoutException(message, failure));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Releases the response of an exchange that failed, at once when it is already there, and observes the failure of a request without one.
+    /// </summary>
+    private static async Task DisposeLateAsync(Task<HttpResponseMessage> sending)
+    {
+        try
+        {
+            (await sending.ConfigureAwait(false)).Dispose();
+        }
+        catch (Exception)
+        {
+            // Already reported when the request itself failed; the abandonment is the outcome otherwise.
+        }
+    }
+
+    /// <summary>
+    /// Releases the response at the end of the request, which the test does not wait for. Disposing it earlier would cancel
+    /// <c>HttpContext.RequestAborted</c> under a handler that goes on, which a client that has its whole response never does.
+    /// </summary>
+    private static async Task DrainAsync(HttpResponseMessage response, Stream stream)
+    {
+        using (response)
+        {
+            try
+            {
+                await stream.CopyToAsync(Stream.Null, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The application failed after its response, already delivered: as in production, only its own log knows.
             }
         }
     }

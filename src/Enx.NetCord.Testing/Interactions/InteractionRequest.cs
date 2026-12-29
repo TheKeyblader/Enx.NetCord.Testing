@@ -195,9 +195,9 @@ public abstract class InteractionRequest
     /// <para>
     /// Until the response is settled, the bot's requests to the token routes of this unanswered interaction (followups, original response) wait
     /// for it: an endpoint must complete its HTTP response before it awaits one. NetCord.Hosting.AspNetCore always does; an endpoint written by
-    /// hand must call <c>Response.CompleteAsync()</c>, or return. A handler that awaits a token route before it has responded cannot respond
-    /// any more: the method then only ends with <paramref name="cancellationToken"/> or the timeout of <paramref name="client"/>, and its
-    /// exception names the requests that waited. Always pass the test's token.
+    /// hand must write its whole body and call <c>Response.CompleteAsync()</c>, or return. A handler that awaits a token route before it has
+    /// responded cannot respond any more: the method then only ends with <paramref name="cancellationToken"/> or the timeout of
+    /// <paramref name="client"/>, and its exception names the requests that waited. Always pass the test's token.
     /// </para>
     /// <para>The request can be posted again: each time creates a new interaction.</para>
     /// </remarks>
