@@ -2493,7 +2493,7 @@ Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Le sondage est stocké
 salon, par un webhook entrant et par le premier message d'un post de forum, et rendu partout (« Messages, pins et
 réactions », puce « Sondage »). Les votes (seed), la fin, le message de résultat, la passe des échéances, les deux routes
 et le refus `520003` hors interactions sont livrés (M4-REST-06A). **À implémenter** : ce qui est marqué 06C
-(interactions-implementer) et les dispatchs de vote (06B). Routes, refus, messages exacts et hypothèses P1 à P23 :
+(interactions-implementer). Routes, refus, messages exacts et hypothèses P1 à P23 :
 [`rest-validation.md`](rest-validation.md), « Sondages » ; dispatchs : [`gateway.md`](gateway.md), « Sondages ».
 
 ### Modèle

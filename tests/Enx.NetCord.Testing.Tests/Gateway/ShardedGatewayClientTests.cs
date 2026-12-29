@@ -101,7 +101,7 @@ public sealed class ShardedGatewayClientTests
         Assert.Contains(nameof(ShardedGatewayClientConfiguration.TotalShardCount), error.Message, StringComparison.Ordinal);
     }
 
-    [Fact, Parity("shard-routing")]
+    [Fact, Parity("shard-routing"), Parity("MESSAGE_POLL_VOTE_ADD"), Parity("MESSAGE_POLL_VOTE_REMOVE")]
     public async Task Dispatches_ThreeShards_ReachTheOneShardOfTheirGuildAndShardZeroWithoutGuild()
     {
         await using var discord = FakeDiscord.Create();
@@ -111,12 +111,15 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, role, emoji, sticker, member, ban, invite, webhook.
+        // One gesture per domain on each guild: channel, message, reaction, poll vote, role, emoji, sticker, member, ban, invite, webhook.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
             var alice = guild.Member("alice");
-            channel.Reaction(channel.Message("hello", alice), "👍", alice);
+            var message = channel.Message("hello", alice, options: new() { Poll = new(new() { Text = "Q" }, [new(new() { Text = "A" })]) });
+            channel.Reaction(message, "👍", alice);
+            channel.Vote(message, 1, alice);
+            channel.RemoveVote(message, 1, alice);
             guild.Role("Helper");
             guild.Emoji("wave");
             guild.Sticker("hello");
@@ -148,6 +151,8 @@ public sealed class ShardedGatewayClientTests
             "GUILD_MEMBER_ADD",
             "MESSAGE_CREATE",
             "MESSAGE_REACTION_ADD",
+            "MESSAGE_POLL_VOTE_ADD",
+            "MESSAGE_POLL_VOTE_REMOVE",
             "GUILD_ROLE_CREATE",
             "GUILD_EMOJIS_UPDATE",
             "GUILD_STICKERS_UPDATE",

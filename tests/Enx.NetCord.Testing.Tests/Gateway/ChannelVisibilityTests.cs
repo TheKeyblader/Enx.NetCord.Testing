@@ -12,7 +12,7 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// <summary>
 /// M4-REST-05E (ADR 0019, § 7): what the Gateway tells a bot that does not see a channel, or lacks the permission an event is reserved to.
 /// Obfuscation is documented (<c>channel.mdx</c>, "Obfuscated Channels"); a <c>CHANNEL_UPDATE</c> on the loss of the view, the silence of the
-/// messages, reactions, pins and typing, the values of the reduced fields and the order of the events are hypotheses.
+/// messages, reactions, poll votes, pins and typing, the values of the reduced fields and the order of the events are hypotheses.
 /// </summary>
 public sealed class ChannelVisibilityTests
 {
@@ -25,6 +25,7 @@ public sealed class ChannelVisibilityTests
         | GatewayIntents.GuildWebhooks
         | GatewayIntents.GuildMessages
         | GatewayIntents.GuildMessageReactions
+        | GatewayIntents.GuildMessagePolls
         | GatewayIntents.GuildMessageTyping;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -602,6 +603,8 @@ public sealed class ChannelVisibilityTests
     [Parity("MESSAGE_REACTION_REMOVE")]
     [Parity("MESSAGE_REACTION_REMOVE_ALL")]
     [Parity("MESSAGE_REACTION_REMOVE_EMOJI")]
+    [Parity("MESSAGE_POLL_VOTE_ADD")]
+    [Parity("MESSAGE_POLL_VOTE_REMOVE")]
     [Parity("CHANNEL_PINS_UPDATE")]
     [Parity("TYPING_START")]
     public async Task Content_OfAnUnseenChannel_IsNotToldUntilTheViewComesBack()
@@ -625,6 +628,9 @@ public sealed class ChannelVisibilityTests
             general.Pin(first, alice);
             general.Typing(alice);
             general.DeleteMessage(first);
+            var poll = general.Message("", alice, options: new() { Poll = new(new() { Text = "Q" }, [new(new() { Text = "A" })]) });
+            general.Vote(poll, 1, alice);
+            general.RemoveVote(poll, 1, alice);
             ulong[] several = [general.Message("three", alice), general.Message("four", alice)];
             Assert.True(discord.State.BulkDeleteMessages(StateCaller.Fixture, general.Id, several).IsSuccess);
         }
@@ -636,6 +642,8 @@ public sealed class ChannelVisibilityTests
                 "MESSAGE_CREATE",
                 "MESSAGE_DELETE",
                 "MESSAGE_DELETE_BULK",
+                "MESSAGE_POLL_VOTE_ADD",
+                "MESSAGE_POLL_VOTE_REMOVE",
                 "MESSAGE_REACTION_ADD",
                 "MESSAGE_REACTION_REMOVE",
                 "MESSAGE_REACTION_REMOVE_ALL",
