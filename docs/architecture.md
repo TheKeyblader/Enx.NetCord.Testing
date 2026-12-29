@@ -85,8 +85,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   par défaut, `Seed.Guild(…, botPermissions:)`, `BotRoleId`, `AboveBot` ; livré par M4-REST-05C : overwrites d'un salon
   par `SetPermissionOverwrite` et `RemovePermissionOverwrite`),
   [ADR 0020](adr/0020-threads.md) § 10 (proposée ; livré par M4-REST-01A à 01D : `Thread`, `PrivateThread` et
-  `ThreadFromMessage` d'un salon texte, `Post` d'un forum, qui rendent un `SeededThread` avec ses messages, ses membres
-  et son archivage ; `Tag` d'un forum).
+  `ThreadFromMessage` d'un salon texte ou d'annonces (`PrivateThread` : texte seulement), `Post` d'un forum ou d'un
+  media, qui rendent un `SeededThread` avec ses messages, ses membres et son archivage ; `Tag` d'un forum ou d'un media).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -169,7 +169,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   [ADR 0019](adr/0019-permissions.md), § 7 (proposée, livré par M4-REST-05E, dernier des lots 05A à 05E : salon non vu
   masqué et son contenu tu, events de ban et d'invitation réservés aux permissions documentées, op 4 ignorée sans
   `CONNECT` ou dans un salon plein) ; fils : [ADR 0020](adr/0020-threads.md), § 8 (proposée, livré par M4-REST-01E et
-  01G : rien d'un fil que le bot ne voit pas n'est dispatché, sauf son retrait du fil).
+  01G : rien d'un fil que le bot ne voit pas n'est dispatché, sauf son retrait du fil, `INTERACTION_CREATE` et un
+  éphémère).
 - Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
   Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à

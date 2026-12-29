@@ -303,10 +303,9 @@ async Task Ping_OverSignedHttp_RepliesInline()                      // an ASP.NE
 - **Limites assumées.** Pas de relance de l'exception d'un handler du host ; la barrière HTTP s'arrête à la réponse ;
   un handler qui attend une route à jeton avant d'avoir répondu, ou terminé sa réponse, n'a son `10015` qu'à la fin
   de la livraison ; ce second cas ne vaut que pour un corps qui n'est pas entier, si bien que le fake ne voit pas une
-  réponse laissée ouverte après un corps entier ; un bot
-  qui répond deux fois, inline **et** par la route de callback, voit l'une refusée selon l'ordre d'arrivée, comme
-  chez Discord ; deux fakes de même ID d'application signent de la même clé ; libsodium reste nécessaire aux tests
-  HTTP, par NetCord.
+  réponse laissée ouverte après un corps entier ; un bot qui répond deux fois, inline **et** par la route de callback,
+  voit l'une refusée selon l'ordre d'arrivée, comme chez Discord ; deux fakes de même ID d'application signent de la
+  même clé ; libsodium reste nécessaire aux tests HTTP, par NetCord.
 - **Passages rendus caducs.** Cette ADR fait foi sur le rejet d'une configuration branchée publique (ADR 0008,
   § 2 : le besoin est nouveau, NetCord.Hosting construit lui-même le client), sur « pas de requête publique pour
   `PING` » (ADR 0007, § 3), sur l'invariant REST de l'ADR 0009, § 7 (une exception de plus), sur « un client du host
