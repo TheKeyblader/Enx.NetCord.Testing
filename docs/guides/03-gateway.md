@@ -574,9 +574,11 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
-- Beaucoup d'events ne sont pas encore envoyés (threads, intégrations, événements planifiés,
-  auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
-  Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Des events ne sont pas encore envoyés : intégrations, événements planifiés, auto-modération, votes de
+  sondage, instances de stage, droits et abonnements (`ENTITLEMENT_*`, `SUBSCRIPTION_*`), journal d'audit,
+  effets de salon vocal et `RATE_LIMITED`. Ceux du soundboard, `CHANNEL_INFO` et le statut ou l'heure de
+  début d'un salon vocal sont hors périmètre. Voir la [matrice de parité](../parity/gateway.md). Un test
+  peut écrire un event avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
 - Emojis et stickers : `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE` (intent
   `GuildEmojisAndStickers`) suivent leur création, leur modification et leur suppression par REST, ainsi
   que `guild.Emoji` et `guild.Sticker`. Ils portent la liste complète de la guilde. Un emoji
@@ -590,7 +592,9 @@ Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Dét
   réglages, sans `Unique = true`) ou expirée n'envoie rien. Le comportement de Discord à la réutilisation,
   à l'expiration et à la suppression du salon reste à confirmer ([parité](../parity/gateway.md)).
 - Aucune limite de débit Gateway ni expiration de session dans le temps.
-- Un client construit par `NetCord.Hosting` n'est pas encore branché (Hosting non livré).
+
+Un bot construit sur un host `NetCord.Hosting` se branche avec `AddFakeDiscord` : voir le
+[guide Hosting](06-hosting.md).
 
 Détail : [`docs/technical/gateway.md`](../technical/gateway.md) ; parité :
 [`docs/parity/gateway.md`](../parity/gateway.md).
