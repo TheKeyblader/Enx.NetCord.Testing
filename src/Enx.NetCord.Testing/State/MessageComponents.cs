@@ -291,8 +291,8 @@ internal static class MessageComponents
     /// validation accepted, its booleans (<c>disabled</c>, <c>spoiler</c>, <c>divider</c>, <c>required</c>, the <c>default</c> of an option or a
     /// checkbox) as booleans likewise, and the default <c>min_values</c> and <c>max_values</c> of a select menu that leaves them out or sends
     /// <see langword="null"/>. Its snowflakes (<c>sku_id</c>, the <c>id</c> of an emoji and of a default value) are strings, whereas NetCord sends
-    /// numbers, and an emoji keeps only its <c>id</c> and <c>name</c>. A <see langword="null"/> <c>disabled</c>, option <c>default</c> or
-    /// <c>sku_id</c>, which no response schema allows, is left out. Also rewritten: the <c>channel_types</c> of a channel select, the media items
+    /// numbers, and an emoji keeps only its <c>id</c> and <c>name</c>. A field of a component or of an option sent as <see langword="null"/> is
+    /// left out, unless its response schema allows <see langword="null"/>. Also rewritten: the <c>channel_types</c> of a channel select, the media items
     /// and the fields a Components V2 type must have. Every other property that is kept is written as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
@@ -595,15 +595,12 @@ internal static class MessageComponents
                 continue;
             }
 
-            // A null the response schema does not allow (a separator's spacing, a select menu's bounds, disabled) is the field left out: its
-            // default, when the response must have one, is written below.
+            // A null is the field left out: its default, when the response must have one, is written below. The response schemas allow null only
+            // for the fields whose default it is and for the url of a button.
             if (
                 property.Value.ValueKind == JsonValueKind.Null
-                && (
-                    defaults is not null && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null")
-                    || IsSelect(type) && property.Name is "min_values" or "max_values"
-                    || property.NameEquals("disabled")
-                )
+                && !property.NameEquals("url")
+                && defaults?.Any(d => property.NameEquals(d.Name) && d.Raw == "null") is not true
             )
             {
                 continue;
@@ -616,16 +613,11 @@ internal static class MessageComponents
                 continue;
             }
 
-            // The snowflakes of a component are answered as strings, whereas NetCord sends its ulongs as numbers; a null sku_id, which no
-            // response schema allows, is left out.
+            // The snowflakes of a component are answered as strings, whereas NetCord sends its ulongs as numbers.
             if (type == Button && property.NameEquals("sku_id"))
             {
-                if (property.Value.ValueKind != JsonValueKind.Null)
-                {
-                    writer.WritePropertyName(property.Name);
-                    WriteSnowflake(writer, property.Value);
-                }
-
+                writer.WritePropertyName(property.Name);
+                WriteSnowflake(writer, property.Value);
                 continue;
             }
 
@@ -808,8 +800,8 @@ internal static class MessageComponents
         writer.WriteEndArray();
     }
 
-    // The options of a string select, a radio group or a checkbox group: their default as a boolean, left out when null, their emoji as
-    // WriteEmojiRequest keeps it, the rest as sent.
+    // The options of a string select, a radio group or a checkbox group: no null (their response schema allows none), their default as a boolean,
+    // their emoji as WriteEmojiRequest keeps it, the rest as sent.
     private static void WriteOptions(Utf8JsonWriter writer, JsonElement options)
     {
         writer.WriteStartArray();
@@ -824,6 +816,11 @@ internal static class MessageComponents
             writer.WriteStartObject();
             foreach (var property in option.EnumerateObject())
             {
+                if (property.Value.ValueKind == JsonValueKind.Null)
+                {
+                    continue;
+                }
+
                 if (property.NameEquals("emoji"))
                 {
                     writer.WritePropertyName(property.Name);

@@ -151,9 +151,22 @@ modal montre. Contrôles, `required` vrai par défaut : texte (pré-rempli par `
 `min_values` (1)..`max_values` (1, ou le nombre d'options d'un `CheckboxGroup`), vide permis si non
 requis ; options pour un menu de chaînes et un `CheckboxGroup` ; défauts : options `default`,
 `default_values`) ; `RadioGroup` (option offerte ; `null` seulement si non requis ; défaut : première
-option `default`) ; `Checkbox` (défaut : `default`). Un `With…` qui ne nomme aucun champ du modal lève
+option `default`) ; `Checkbox` (défaut : `default`) ; fichiers d'un `FileUpload` contre ses `file_types`
+(`CheckFileTypes`, ci-dessous). Un `With…` qui ne nomme aucun champ du modal lève
 `InvalidOperationException` listant les `custom_id` du modal. `FromFields` : chaque champ dans un `Label`,
 `id` 1, 2, 3… (le label, puis son champ).
+
+`CheckFileTypes` applique `FileTypeFilter.Check` (`State/FileTypeFilter.cs`), partagé avec les options `ATTACHMENT` d'une commande
+(« Validation contre le registre ») et tiré de `reference.mdx`, « File Type Filtering » : seule compte la **fin du nom** de fichier,
+sans tenir compte de la casse, comparée aux extensions de la liste et à celles des groupes qu'elle nomme (`Groups` : `image`, `video`,
+`audio`, liste des docs épinglées). Les docs demandent de ne pas coder ces listes en dur (« subject to change ») ; le fake n'a
+pas d'autre source et peut donc retarder sur Discord : à comparer à chaque synchro, et le message le dit quand un groupe est en
+cause. Ni le contenu ni le type MIME donné à
+`WithFile` ne sont lus. `file_types` absent, `null` ou vide accepte tout fichier. Le contrôle suit celui du nombre de fichiers ;
+le premier fichier refusé lève « The file upload 'F' does not take the file 'N': its file_types ('image', '.pdf') accept only
+names ending with .png, …, .pdf, whatever the case. Give WithFile such a file name, or add the extension to the file_types of
+the component. », suivi, avec un groupe, de « The extensions of 'image' come from the Discord documentation the fake follows and
+may lag behind Discord. » Un modal que seule la requête nomme (`FromFields`) n'a pas de `file_types` : rien n'est contrôlé.
 
 Puis, pour toutes : permissions de l'invocateur et de l'application par
 `InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions ») ;
@@ -224,11 +237,12 @@ Ordre des contrôles et messages (extraits) :
 | 8 | valeur hors des `choices` (chaîne : égalité ordinale ; entier et nombre : égalité numérique) | « The value "medium" of the option 'mode' of … is not one of its choices: "fast" (Fast), "slow" (Slow). » |
 | 9 | `min_value`/`max_value` (entier, nombre) ; `min_length`/`max_length` (chaîne, longueur UTF-16 comme `InteractionArguments`) | « … is below its min_value 1. », « … has 6 characters, more than its max_length 5. » |
 | 10 | salon hors des `channel_types` (salon existant ; un salon inconnu est signalé par la résolution des entités) | « The channel C of the option 'where' of … is of type 2 (GuildVoice), not one of its channel_types [0]. » |
+| 11 | fichier d'une option `ATTACHMENT` hors de ses `file_types` (`FileTypeFilter.Check`, la règle et le message d'un `FileUpload`, avec `WithAttachment` et « of the option ») | « The option 'file' of the slash command '/x' does not take the file 'notes.txt': its file_types ('.pdf') accept only names ending with .pdf, … » |
 
-Les contrôles 8 à 10 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
+Les contrôles 8 à 11 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
 n'envoie que des saisies qui passent sa validation, `application-commands.mdx`) ; la saisie partielle de
 l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1, 1 bis, 2, 2 bis
-et 2 ter. Non contrôlé : `file_types` d'une option `ATTACHMENT` (filtre du client par extension).
+et 2 ter.
 
 ### Visibilité pour l'invocateur
 
@@ -487,12 +501,16 @@ accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'
 sont normalisés à la soumission (`ModalSubmissions.FromModal`), comme ses booléens. Les booléens (`BooleanFields` : `disabled`,
 `spoiler`, `divider`, `required`, `default` d'une case à cocher ; `default` d'une option, par `WriteOptions`) sont écrits en
 booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
-`min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null` ;
-un `null` à `disabled` ou au `default` d'une option, booléens facultatifs que la réponse n'admet pas `null`, est omis (que Discord
-les omette plutôt que d'écrire `false` : à confirmer (UR-098)) ; pour les types 1 à 8, seuls les champs
+`min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null`.
+**Un champ envoyé `null` est un champ omis**, dans un composant (`label`, `custom_id`, `emoji`, `sku_id`, `placeholder`,
+`default_values`, `channel_types`, `disabled`…) comme dans une option (`description`, `emoji`, `default`) : les schémas de
+requête admettent ce `null`, pas ceux de réponse, sauf pour l'`url` d'un bouton, gardée telle qu'envoyée, et pour la
+`description` d'une miniature ou d'un élément de galerie et l'`accent_color` d'un conteneur, dont `null` est la valeur par
+défaut (`Defaults`). Que Discord omette ces champs plutôt que d'écrire une valeur par défaut (`false`, `""`) : à confirmer
+(UR-098). Pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Les Snowflakes d'un composant (`sku_id`, `emoji.id`,
-`default_values.K.id`) sont écrits en **chaîne** (`SnowflakeType`), alors que NetCord les envoie en nombre ; un `sku_id` `null` est
-omis ; un `emoji` ne garde que son `id` et son `name` non `null` (`animated` est dit par l'état à l'écriture, [`state.md`](state.md),
+`default_values.K.id`) sont écrits en **chaîne** (`SnowflakeType`), alors que NetCord les envoie en nombre ;
+un `emoji` ne garde que son `id` et son `name` non `null` (`animated` est dit par l'état à l'écriture, [`state.md`](state.md),
 « Emojis et Snowflakes des composants »). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
 `component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
@@ -1078,7 +1096,10 @@ Aucun ne change une décision.
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
 | autres refus de structure d'un modal, et cas acceptés faute de source ([`rest-validation.md`](rest-validation.md), « Hypothèses des composants d'un modal ») | règles : spec et docs ; codes, messages et cas acceptés : hypothèses | à confirmer (UR-195) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
-| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
+| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu : schémas `*ComponentResponse` | à confirmer (UR-098) |
+| champ facultatif d'un composant ou d'une option envoyé `null` (`label`, `emoji`, `placeholder`, `disabled`…) rendu absent | acceptation : schémas de requête ; absence de `null` : schémas `*ComponentResponse` ; omission plutôt qu'une valeur par défaut : hypothèse | à confirmer (UR-098) |
+| fichier d'un `FileUpload` ou d'une option `ATTACHMENT` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
+| `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (UR-234) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
@@ -1567,7 +1588,7 @@ autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommand
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
 par un bouton ou une commande), `InteractionDefaultMentionsTests` (« Mentions » : chaque écriture du tableau,
 `allowed_mentions` explicite, dispatchs), `ComponentsV2MentionsInteractionTests` (mentions lues dans les Text
-Display : 4, 5 complété, 7, followup, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+Display : 4, 5 complété, 7, followup, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles, `file_types` compris),
 `InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
 `GatewayClient` prêt, bot puis tiers en vocal, présences, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
@@ -1606,7 +1627,9 @@ soumis ; un test échoue quand NetCord gagne un composant de modal ou de `Label`
 d'un composant écrits en chaîne, V2 imbriqués compris : relus en entiers par `GET` et par NetCord, `id` gardé et sauté par les
 `id` générés, bornes d'un modal appliquées à la soumission) et `ComponentBooleanSpellingTests` (booléens dans les autres écritures :
 réponse d'interaction, `POST`, `PATCH` et `GET` d'un message lus par NetCord, clic refusé, composants V2, soumission d'un modal ;
-`null` de `min_values`, `max_values`, `disabled` et `default`).
+`null` de `min_values`, `max_values`, `disabled` et `default`) et `ComponentNullFieldTests` (chaque autre champ envoyé `null`
+rendu absent par `POST`, `PATCH`, `GET` et une réponse d'interaction ; `null` gardé là où le schéma l'admet ; `min_values`
+au-dessus de 1 avec `max_values` `null` refusé pour les cinq menus).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.

@@ -63,6 +63,40 @@ public sealed class MessagesConformanceTests
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
     }
 
+    // PAR-INT-09: the request schemas take these nulls, the response schemas do not. NetCord never writes them: the request is raw.
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("component:2")]
+    [Parity("component:3")]
+    [Parity("component:8")]
+    public async Task SendRequestAsync_ComponentFieldsSentAsNull_ConformsToTheComponentResponses()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var created = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            new StringContent(
+                """
+                {"components":[
+                  {"type":1,"components":[
+                    {"type":2,"style":1,"custom_id":"go","label":null,"url":null,"emoji":{"name":"👋"}},
+                    {"type":2,"style":5,"custom_id":null,"label":"Docs","url":"https://example.com","emoji":null}]},
+                  {"type":1,"components":[{"type":3,"custom_id":"pick","placeholder":null,"options":[
+                    {"label":"A","value":"a","description":null,"emoji":null,"default":null}]}]},
+                  {"type":1,"components":[{"type":8,"custom_id":"where","placeholder":null,"default_values":null,"channel_types":null}]}]}
+                """,
+                System.Text.Encoding.UTF8,
+                "application/json"
+            ),
+            $"/channels/{general.Id}/messages",
+            cancellationToken: Ct
+        );
+
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+    }
+
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]
