@@ -75,7 +75,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [ ] M5-DOC-01 — `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
-- [~] (gateway-implementer ; en relecture) M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
+- [ ] M5-01B — `RestClientFactory.Create` (`Rest/`) : code mort dans `src/`, à retirer ; `RestTestHarness` construit le client depuis `CreateConfiguration` ; y déplacer `GatewayClientFactory.CreateRestConfiguration` ; `rest-pipeline.md` ; à joindre à M4-REST-01D — rest-implementer — M5-01A
+- [~] (gateway-implementer ; APPROVE, corrections en cours) M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [ ] M5-01 — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
 - [ ] M5-02 — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
 - [ ] M5-03 — Sample : host complet testé (gateway + HTTP) ; faire tourner `samples/SampleBot.Tests` sur le host réel du bot (`Program.cs`), pour ne plus enregistrer les modules deux fois (`SampleBotHarness`, relecture M2-T-01) — test-engineer — M5-02
