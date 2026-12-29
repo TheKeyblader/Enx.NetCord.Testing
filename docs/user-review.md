@@ -2639,7 +2639,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   1. Sur un fil : `PUT …/permissions/{id}`, `POST …/invites`, `POST …/webhooks`, `POST …/threads`.
   2. Répondre au message de départ, puis le transférer.
   3. `PATCH /guilds/{guild_id}/channels` avec l'ID du fil et une `position`.
-- **Résultat attendu (fake)** : 1 ⇒ 400 `50024` aux quatre ; 2 ⇒ 400 `50035`, puis 400 `50021` ; 3 ⇒ 204, l'ID est ignoré.
+  4. Paramètres du serveur → Intégrations → une commande : chercher un fil dans le sélecteur de salons.
+  5. Transférer un message qui a un fil ; lire `message_snapshots[0].message.flags`.
+- **Résultat attendu (fake)** : 1 ⇒ 400 `50024` aux quatre ; 2 ⇒ 400 `50035`, puis 400 `50021` ; 3 ⇒ 204, l'ID est ignoré ; 4 ⇒ aucun fil proposé ; 5 ⇒ bit 32 (`HAS_THREAD`) absent.
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
