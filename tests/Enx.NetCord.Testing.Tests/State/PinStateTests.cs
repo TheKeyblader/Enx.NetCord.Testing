@@ -69,6 +69,24 @@ public sealed class PinStateTests
     }
 
     [Fact]
+    public void PinMessage_GeneratorFails_PinsNothingAndPublishesNothing()
+    {
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(ids: new ScriptedGenerator(now => failing ? throw new InvalidOperationException("no more") : ids.Next(now)));
+        var (_, channel, user) = Seed(state);
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "x")).Value;
+        using var subscription = state.SubscribeGateway();
+        failing = true;
+
+        Assert.Throws<InvalidOperationException>(() => state.PinMessage(StateCaller.Fixture, channel.Id, message.Id, user.Id));
+
+        Assert.Empty(Drain(subscription));
+        Assert.False(state.FindMessage(channel.Id, message.Id)!.Pinned);
+        Assert.Null(state.FindChannel(channel.Id)!.LastPinTimestamp);
+    }
+
+    [Fact]
     public void PinMessage_UnknownPinner_FailsWithUnknownUserAndCommitsNothing()
     {
         var state = NewState();

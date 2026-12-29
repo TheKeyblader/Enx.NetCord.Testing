@@ -70,6 +70,8 @@ internal sealed partial class FakeDiscordState
             // The pinner joins a thread as the author of the system message: the bot may enter a private one by pinning in it.
             using var view = TrackBotViewUnderLock(channel.Thread is null ? null : channel.GuildId);
             var now = ReadClock();
+            // Drawn before the first write: a generator which fails leaves the message unpinned and publishes nothing.
+            var systemId = ResolveNewId(null, now);
             var pinnedAt = NextPinTime(channel, now);
             message.PinnedAt = pinnedAt;
             channel.LastPinTimestamp = pinnedAt;
@@ -77,7 +79,6 @@ internal sealed partial class FakeDiscordState
             PublishMessageEdited(channel, message);
             Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, pinnedAt));
 
-            var systemId = ResolveNewId(null, now);
             _assigned.Add(systemId);
             var system = new MessageEntity(systemId, channel.Id, pinner.Id, NextOrdinal())
             {
