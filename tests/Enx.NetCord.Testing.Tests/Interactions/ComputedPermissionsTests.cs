@@ -43,7 +43,7 @@ public sealed class ComputedPermissionsTests
     }
 
     [Fact]
-    [Parity("field:member")]
+    [Parity("field:guild-context")]
     [Parity("field:resolved")]
     public async Task ExecuteAsync_MemberInTimeout_RendersWhatTheTimeoutLeaves()
     {
@@ -82,7 +82,7 @@ public sealed class ComputedPermissionsTests
 
     [Fact]
     [Parity("field:app_permissions")]
-    [Parity("field:member")]
+    [Parity("field:guild-context")]
     [Parity("field:resolved")]
     public async Task ExecuteAsync_ChannelWithOverwrites_RendersWhatTheyLeaveToEachOne()
     {

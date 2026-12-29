@@ -553,13 +553,15 @@ Modules et providers de test dans `ServicesTestModules.cs` (un provider écrit �
 assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPreconditionAttribute`,
 `ThrowingComponentTypeReader` et `TallyButtonModule`).
 
-Sample (M2-T-01, M2-T-01C, M3-T-02) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+Sample : `samples/SampleBot.Tests`. `HostTests` et `RunningSampleBot` testent le host réel du bot par `AddFakeDiscord`
+([`hosting.md`](hosting.md), « Samples ») ; les autres classes testent les modules par `discord.Services()`.
+`SampleBotHarness` compose `discord.Services()`,
 `AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
 commandes. Deux entrées : `CreateAsync()`, sans connexion Gateway, pour les interactions ;
 `CreateWithTextCommandsAsync(IDice dice)`, qui y ajoute `UseServices` (un `ServiceProvider` avec le dé du test,
 libéré par le harnais du sample), `ConnectGateway(new() { Intents = BotSettings.Intents })` et
 `AddCommands(textCommands, BotSettings.Prefix)`. `BotSettings` porte le préfixe et les intents
-(`AllNonPrivileged | MessageContent`) que `Program.cs` et les tests partagent.
+(`AllNonPrivileged | MessageContent`) que `SampleBotHost.cs`, où sont les enregistrements, et les tests partagent.
 
 Un test d'interaction qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
 qui rend l'`InteractionResult` sur lequel s'enchaînent les assertions de l'amendement 12B

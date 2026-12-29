@@ -524,6 +524,9 @@ internal enum InteractionCallbackRefusal
     /// the index in <see cref="InteractionCallbackOutcome.AttachmentIndex"/>.
     /// </summary>
     UnknownAttachment,
+
+    /// <summary>A callback 7 edits a message of a thread archived since the interaction: <c>50083</c>, as any edit (hypothesis T28).</summary>
+    ThreadArchived,
 }
 
 /// <summary>
@@ -661,6 +664,9 @@ internal enum InteractionWebhookRefusal
     /// index in <see cref="InteractionWebhookOutcome.AttachmentIndex"/>.
     /// </summary>
     UnknownAttachment,
+
+    /// <summary>An edit of a message, not ephemeral, of a thread archived since the interaction: 400 <c>50083</c> (hypothesis T28).</summary>
+    ThreadArchived,
 }
 
 /// <summary>

@@ -263,6 +263,14 @@ internal sealed class InteractionChannelPayload
     public ThreadMetadataResponse? ThreadMetadata { get; init; }
 
     /// <summary>
+    /// Gets the tags of the post an interaction is invoked in; omitted for every other channel and for a resolved post, whose documented fields
+    /// do not include it.
+    /// </summary>
+    [JsonPropertyName("applied_tags")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? AppliedTags { get; init; }
+
+    /// <summary>
     /// Gets the recipients of the private channel an interaction is invoked in (every user of it, never the bot); omitted for a guild channel and for every
     /// resolved channel, whose partial form has no <c>recipients</c> (<c>receiving-and-responding.mdx</c>, resolved data, note **).
     /// </summary>

@@ -305,4 +305,10 @@ internal sealed partial class FakeDiscordState
             ThreadAccess.Joined => thread.Kind != ChannelKind.PrivateThread || thread.Thread!.Members.ContainsKey(member.UserId),
             _ => false,
         };
+
+    // Whether a private thread is closed to a member who sees its parent: they are neither in it nor a moderator. False for any other channel.
+    private bool IsOutOfPrivateThreadUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
+        channel.Kind == ChannelKind.PrivateThread
+        && !channel.Thread!.Members.ContainsKey(member.UserId)
+        && ThreadAccessUnderLock(guild, _channels[channel.ParentId!.Value], member) == ThreadAccess.Joined;
 }

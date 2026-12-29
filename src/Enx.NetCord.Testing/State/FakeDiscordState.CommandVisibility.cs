@@ -132,7 +132,9 @@ internal sealed partial class FakeDiscordState
     /// <c>USE_APPLICATION_COMMANDS</c> and <c>SEND_MESSAGES</c>; elsewhere, the commands of an application the user installed stay usable, with
     /// ephemeral responses (<see cref="ForcesEphemeralUnderLock"/>), except a user command, which always needs <c>SEND_MESSAGES</c>
     /// (<c>application-commands.mdx</c>, « User Commands »; for such an application, <c>application.mdx</c> diverges: to confirm, UR-211). The
-    /// owner and the administrators hold both. Call only under the lock.
+    /// owner and the administrators hold both. A private thread the user does not see takes none of their commands, wherever the application is
+    /// installed (<c>threads.mdx</c>, « Private Threads »: only its members and those who have <c>MANAGE_THREADS</c> view it). Call only under
+    /// the lock.
     /// </summary>
     /// <param name="type">The command type (1, 2 or 3).</param>
     /// <param name="label">The command, as messages name it.</param>
@@ -165,7 +167,12 @@ internal sealed partial class FakeDiscordState
         var lacked = required & ~EffectivePermissionsUnderLock(guild, channel, member);
         if (lacked == 0)
         {
-            return null;
+            // Said last: a thread is not seen either without VIEW_CHANNEL in its parent, which the permissions above explain.
+            return IsOutOfPrivateThreadUnderLock(guild, channel, member)
+                ? $"The {label} cannot be invoked by the user {member.UserId} in the private thread {channel.Id} of the guild {guild.Id}: they are not "
+                    + $"in it and lack ManageThreads in its parent channel {channel.ParentId}, so Discord does not show it to them. Add them with "
+                    + $"thread.AddMember({member.UserId}), or give them a role with ManageThreads."
+                : null;
         }
 
         var denied =

@@ -193,6 +193,13 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   `@everyone` réduit et `SetPermissionOverwrite(discord.ApplicationId, …)` (`InteractionWritePermissionTests`). Sans
   le bot, c'est `@everyone` (application installée) ou l'invocateur (installation utilisateur) qu'il faut régler ; un salon privé garde
   tout. Détail : `interactions.md`, « Permissions d'écriture ».
+- **Écrire dans un fil** (M4-REST-01F) : un message non éphémère créé par un jeton (interaction, webhook) s'écrit toujours par
+  `UnarchiveForNewMessageUnderLock(channel, now)` puis `StoreMessageUnderLock(channel, message, now)`, **une fois tous les ID
+  alloués** (pièces, composants, sondage), jamais par `_messages.Add` ; aucun membre ajouté, aucun verrou jugé. Une édition
+  par jeton refuse d'abord un fil archivé (`IsInArchivedThreadUnderLock`, `50083`). Une nouvelle famille d'interaction passe
+  par `CheckTakesInteractions` (fil archivé, salon sans messages). Test : ordre des faits lu par `State.SubscribeGateway()`,
+  et générateur d'ID qui échoue sur la pièce jointe (rien d'écrit, fil toujours archivé ; `ThreadInteractionTests`). Une
+  interaction dans un fil privé demande `thread.AddMember(user)`. Détail : `state.md`, « Webhooks et interactions ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

@@ -329,9 +329,6 @@ public sealed class ExecuteWebhookTests
         AssertError(await Execute(inForum, named, threadId: 424242), HttpStatusCode.BadRequest, 220002);
         AssertError(await Execute(inText, named), HttpStatusCode.BadRequest, 220003);
         AssertError(await Execute(inText, message, threadId: 424242), HttpStatusCode.NotFound, 10003);
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            rest.ExecuteWebhookAsync(inForum.Id, inForum.Token, named, cancellationToken: Ct)
-        );
     }
 
     [Fact]

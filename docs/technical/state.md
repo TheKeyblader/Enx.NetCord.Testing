@@ -935,15 +935,14 @@ Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables
 
 ## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A à 01D)** : le modèle, la création dans un salon
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A à 01H)** : le modèle, la création dans un salon
 texte ou d'annonces, les forums et media (tags, drapeaux, posts, `PINNED`), la lecture, la modification et la suppression,
-les messages d'un fil, ses membres, l'archivage, le verrou, les listes, les permissions et le seed. La sous-section marquée
-01F reste **à implémenter** : le lot la récrit ici, au présent. Refus REST, messages
+les messages d'un fil, ses membres, l'archivage, le verrou, les listes, les permissions, le seed, les webhooks et les
+interactions dans un fil. Refus REST, messages
 et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
-**Ordre des lots.** Il ne reste que 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`). 01E et
-01G sont livrés : les faits d'un fil que le bot voit sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
+Les faits d'un fil que le bot voit sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
 `GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
@@ -1086,7 +1085,8 @@ l'opération, après l'accès, la permission et l'existence du message, avant to
 | --- | --- | --- |
 | envoi | fil verrouillé, archivé ou non, bot sans `MANAGE_THREADS` : `ThreadLocked` (T16, T17), jugé juste après `SEND_MESSAGES` ; un fil archivé est désarchivé dans le commit, une fois que plus rien ne peut refuser le message, et garde son verrou | `CheckThreadNotLockedUnderLock`, `UnarchiveForNewMessageUnderLock` |
 | envoi accepté (`CreateMessage`, message système d'un pin) | `LastMessageId`, `LastActivityAt` ; les compteurs suivent `MessageIds`. L'auteur devient membre par `JoinAsAuthorUnderLock` s'il est membre de la guilde, pas encore du fil, et que le fil a moins de 1 000 membres ; au-delà le message passe et personne n'entre (T9). Un envoi dédoublonné par son `nonce` n'ajoute personne | — |
-| réponse et followup d'interaction, message de webhook | envoi **sans** membre ajouté (T9, ADR 0020, § 3) : ces opérations n'appellent pas `JoinAsAuthorUnderLock` ; elles ne désarchivent pas encore (01F) | — |
+| réponse et followup d'interaction, message de webhook | envoi **sans** membre ajouté (T9, ADR 0020, § 3) : ces opérations n'appellent pas `JoinAsAuthorUnderLock` ; elles désarchivent, même un fil verrouillé (route à jeton : aucune permission jugée), sauf pour un éphémère. Détail : « Webhooks et interactions » | `UnarchiveForNewMessageUnderLock` |
+| modification par jeton (webhook, interaction, callback 7) | fil archivé : `ThreadArchived` ; le verrou ne la refuse pas, et la suppression passe toujours | `CheckThreadNotArchived` |
 | modification, pin, retrait de pin | fil archivé : `ThreadArchived`, pour tout appelant (T15 ; le retrait de pin est une extrapolation) ; verrouillé sans `MANAGE_THREADS` : `ThreadLocked` | `CheckThreadMessagesWritableUnderLock` |
 | ajout de réaction | fil archivé : `ThreadArchived` ; le verrou ne le refuse pas | `CheckThreadNotArchived` |
 | suppression, lot de suppression, retraits de réactions | refusés au seul fil **archivé et verrouillé**, bot sans `MANAGE_THREADS` : `ThreadLocked`, le lot en entier (`threads.mdx`, « Locked Threads » ; code : T30). `MessageCount` baisse, `TotalMessageSent` non ; le premier message d'un post n'est pas compté (T10) | `CheckThreadMessagesRemovableUnderLock` |
@@ -1163,15 +1163,15 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   - la création d'une interaction (`FindInteractionChannelUnderLock`) ;
   - les chemins qui atteignent un message sans résoudre son salon, par
     `ArchiveDueThreadsOfChannelUnderLock(channelId, ref now)` : la réponse à une interaction (`RespondToInteraction`),
-    les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), la lecture, la modification et
-    la suppression d'un message de webhook entrant (`ResolveWebhookMessageUnderLock`) et la photographie
-    `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
+    les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), l'exécution d'un webhook entrant
+    (`ExecuteWebhook`, sur le salon du webhook), la lecture, la modification et la suppression d'un de ses messages
+    (`ResolveWebhookMessageUnderLock`) et la photographie `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
   - les listes de fils et les projections ci-dessous ;
   - toute opération qui peut changer ce que le bot voit (`TrackBotViewUnderLock` : rôles, rôles d'un membre, positions de
     salons, états vocaux), avant qu'elle n'écrive.
 
-  Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : l'exécution d'un webhook entrant (message neuf
-  du salon), les autres opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
+  Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : les autres opérations de guilde, de membre et de
+  rôle (un membre qui part quitte ses fils, archivés ou non), et les
   lectures d'inspection réservées aux tests (`FindChannel`, `FindMessage`), qui rendent l'état tel qu'il est écrit.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
   passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
@@ -1238,37 +1238,55 @@ Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un f
   le premier message (type 0) a l'**ID du fil** (`BuildMessageUnderLock`, `StoreMessageUnderLock`, partagés avec
   `CreateMessage`), l'auteur comme propriétaire et membre, `LastMessageId` du forum = cet ID. Durée et slowmode par défaut
   du forum (T7). Faits : `ThreadCreated`, `ThreadMembersUpdated` (`IsCreation`), `MessageCreated`, puis `ThreadUpdated`
-  si le post naît archivé ou verrouillé (seed).
-- **Tags d'un post** (`CheckPostTagsUnderLock`, création et `PATCH`) : chaque ID est un tag du forum (`UnknownTag`) ; sous
-  `REQUIRE_TAG`, un au moins (sauf `Fixture` : `NoTagForNonModerators` si tous les tags sont `Moderated` et que le bot
-  n'a pas `MANAGE_THREADS`, hypothèse UR-225, sinon `TagRequired`) ; un tag `Moderated` ajouté ou retiré demande
-  `MANAGE_THREADS` au bot (documenté, `channel.mdx` ; le code `50013` du refus est à confirmer, T25, UR-225).
+  si le post naît archivé ou verrouillé (seed). `NewPost` construit le fil et `StorePostUnderLock` écrit et publie : le
+  post d'un webhook passe par les deux mêmes.
+- **Tags d'un post** (`CheckPostTags(forum, current, wanted, requiresTag, mayModerate)`, création, `PATCH` et webhook) :
+  chaque ID est un tag du forum (`UnknownTag`) ; sous `REQUIRE_TAG`, si `requiresTag`, un au moins
+  (`NoTagForNonModerators` si tous les tags sont `Moderated` et que l'auteur ne modère pas, hypothèse UR-225, sinon
+  `TagRequired`) ; un tag `Moderated` ajouté ou retiré demande `mayModerate` (documenté, `channel.mdx` ; le code `50013`
+  du refus est à confirmer, T25, UR-225). L'appelant dit ce qui vaut pour l'auteur :
+
+  | Auteur | Permission d'écrire (`SEND_MESSAGES`) | `mayModerate` | `requiresTag` | Propriétaire, membre |
+  | --- | --- | --- | --- | --- |
+  | `Bot` | jugée | `MANAGE_THREADS` du bot | oui | le bot, membre |
+  | `Fixture` (seed) | non | oui | non | l'auteur donné, membre |
+  | webhook entrant | non (route à jeton) | oui (T27) | oui (T27) | l'ID du webhook, aucun membre |
 - **`PINNED`** (`UpdateThread`, posts seulement) : un seul post épinglé par forum (`CheckPostPinUnderLock`,
   `MaxPinnedThreads`) ; la passe d'archivage l'épargne ; archiver le retire. **Désépingler remet `LastActivityAt` à
   l'instant** : sans cela, un post inactif depuis longtemps serait échu avant d'être désépinglé, et son
   `archive_timestamp` dépendrait du moment de la lecture (T26, hypothèse, UR-225).
 
-### Webhooks et interactions (01F)
+### Webhooks et interactions
 
-- `ExecuteWebhook` : `thread_id` désigne un fil dont `ParentId` est le salon du webhook, sinon `UnknownChannel` ; passe
-  d'archivage, désarchivage même verrouillé (T27), puis le message, avec les compteurs d'un envoi, sans membre ajouté.
-  `thread_name` : un post dont `OwnerId` est l'ID du webhook, avec `applied_tags` du corps (`webhook.mdx`, « Execute
-  Webhook » ; `WebhookMessageProperties.AppliedTags`), sans membre ni `ThreadMembersUpdated` (T27).
-  `GetWebhookMessage`, `EditWebhookMessage` et `DeleteWebhookMessage` prennent le fil : un message d'un fil n'est
-  trouvé qu'avec son `thread_id`, un message du salon qu'en son absence (`UnknownMessage`, T27).
-- **Voie du webhook dans `CreatePost`.** Ni `StateCaller.Bot` (une route à jeton ne juge aucune permission), ni
-  `StateCaller.Fixture` (qui sauterait `REQUIRE_TAG` sans le dire). `CreatePost` et `ExecuteWebhook` devront partager un
-  cœur sous verrou qui nomme qui crée et ce qui se juge (`CreatePost` ne prend aujourd'hui qu'un `StateCaller`) :
+Une route à jeton ne juge aucune permission : le **verrou** d'un fil ne l'arrête jamais, seul l'**archivage** le fait, et
+seulement pour une modification (hypothèses T27 et T28, à confirmer : UR-208 pour l'exécution d'un webhook, UR-231 pour le
+reste). Partout, l'auteur n'entre pas dans le fil
+(T9, UR-221). Aucune de ces écritures ne change la vue du bot : elles n'ouvrent pas de `TrackBotViewUnderLock`, et
+`IsWithheldFromBotUnderLock` tait leurs faits au bot qui ne voit pas le fil, sauf `INTERACTION_CREATE` et les éphémères
+(tests : `Rest/Interactions/WebhookThreadTests`, `Interactions/ThreadInteractionTests`).
 
-  | Auteur | Permissions (`SEND_MESSAGES`, tag `Moderated`) | `REQUIRE_TAG` | Tags du forum (`UnknownTag`) | Propriétaire, membre |
-  | --- | --- | --- | --- | --- |
-  | `Bot` | jugées | jugé | jugé | le bot, membre |
-  | `Fixture` (seed) | non | non | jugé | l'auteur donné, membre |
-  | `Webhook` | non | **jugé** (T27) | jugé | l'ID du webhook, aucun membre |
-- Interactions : un fil passe le contrôle « salon à messages d'une guilde » ; après la passe, un fil archivé lève
-  `InvalidOperationException` à la création de l'interaction. Une réponse ou un followup dans un fil est un envoi sans
-  membre ajouté ; si le fil a été archivé entre-temps, il est désarchivé (T28). Détail du payload :
-  [`interactions.md`](interactions.md), par ce lot.
+- **Envoi par webhook** (`ExecuteWebhook`) : `thread_id` désigne un fil du salon du webhook (`ChannelEntity.ThreadIds`),
+  sinon `UnknownChannel`. Le message est construit (`BuildWebhookMessageUnderLock`, tous les ID alloués), puis
+  `UnarchiveForNewMessageUnderLock` et `StoreMessageUnderLock`. Faits : `ThreadUpdated` si le fil était archivé, échu
+  compris (le `ThreadUpdated` de la passe précède), puis `MessageCreated`. Ses permissions filtrées (mentions, `tts`) sont
+  celles du parent.
+- **Post par webhook** (`thread_name` en forum ou media, `CreateWebhookPostUnderLock`) : tags dédoublonnés et jugés par
+  `CheckPostTags` (« Forums »), `NewPost`, puis `StorePostUnderLock` sans membre. `OwnerId` est l'ID du webhook. Faits :
+  `ThreadCreated`, `MessageCreated`, sans `ThreadMembersUpdated`. `applied_tags` sans `thread_name` est ignoré
+  (hypothèse).
+- **Messages d'un webhook** (`ResolveWebhookMessageUnderLock`) : un message d'un fil n'est trouvé qu'avec le `thread_id`
+  de ce fil, un message d'un salon qu'en son absence (`UnknownMessage`). Le `thread_id` est jugé sur le salon **actuel** du
+  webhook : après un déplacement, un message d'un fil de l'ancien salon n'est plus atteint (`UnknownChannel`), un message
+  de ce salon l'est encore. `EditWebhookMessage` refuse un fil archivé (`ThreadArchived`) avant tout autre contrôle du
+  corps ; `DeleteWebhookMessage` l'accepte, archivé et verrouillé compris.
+- **Création d'une interaction** : `CheckTakesInteractions` lève `InvalidOperationException` pour un fil archivé, après la
+  passe ; et une commande dans un fil privé que l'utilisateur ne voit pas est refusée (`IsOutOfPrivateThreadUnderLock`).
+  Détail : [`interactions.md`](interactions.md), « Dans un fil ».
+- **Réponse et followup** (`CreateResponseUnderLock`, `CreateInteractionFollowup`) : un message non éphémère désarchive le
+  fil archivé depuis l'interaction, `ThreadUpdated` puis `MessageCreated`. Le followup qui complète un callback 5
+  désarchive de même, puis publie `MessageEdited`. Un éphémère n'est pas dans le fil : il ne le désarchive pas et son
+  édition n'est pas refusée. L'édition par jeton et le callback 7 dans un fil archivé rendent `ThreadArchived` ; un 6, ou
+  un 7 sans données, n'écrit rien et passe.
 
 ### Seed
 
@@ -2053,9 +2071,9 @@ comportement des messages de webhook (UR-187).
   `UnknownChannel` ; puis sa limite de 15. Le jeton ne change pas. `ModifyWebhookByToken` force `ChannelId` à `null`.
 - **Exécution** (`ExecuteWebhook`) : refus dans l'ordre, jeton, `thread_id` avec `thread_name`
   (`WebhookThreadConflict`), `thread_id` qui n'est pas un fil du salon du webhook (`UnknownChannel`), `thread_name` hors
-  forum et media (`WebhookThreadNameOutsideForum`), forum ou media sans fil (`WebhookThreadRequired`). Un `thread_name`
-  en forum ou media et un `thread_id` d'un fil du salon lèvent `NotSupportedException` (M4-REST-01F). Publie
-  `MessageCreated` sans adhésion.
+  forum et media (`WebhookThreadNameOutsideForum`), forum ou media sans fil (`WebhookThreadRequired`), puis les tags d'un
+  post (`UnknownTag`, `TagRequired`). Publie `MessageCreated` sans adhésion, précédé dans un fil des faits décrits dans
+  « Fils », « Webhooks et interactions ».
 - **Message d'un webhook.** `MessageEntity.Webhook` (`MessageWebhookValue(ApplicationId, Author)`, repris par le
   snapshot) ; `AuthorId` est l'ID du webhook, qui **n'est pas un utilisateur** de `_users`. L'auteur synthétique est
   fixé à l'envoi (nom, avatar, `bot`, `discriminator` « 0000 ») : un changement du webhook ne réécrit pas ses messages.
@@ -2066,10 +2084,11 @@ comportement des messages de webhook (UR-187).
   - `ReactionAdded.MessageAuthorId` est `null` pour lui (hypothèse), l'ID du bot pour le message d'une interaction.
   - Ses composants sont ceux d'une application : une interaction de composant sur lui est admise
     (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`, hypothèse).
-  - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId`, où qu'il soit : il reste lisible
-    après un déplacement. `EditWebhookMessage` partage `ApplyInteractionEditUnderLock` et ses refus.
-  - Leur `thread_id` est jugé comme à l'exécution (`ResolveWebhookMessageUnderLock`) : un fil du salon du webhook lève
-    `NotSupportedException`, tout autre ID rend `UnknownChannel`.
+  - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId` : un message d'un salon reste lisible
+    après un déplacement. `EditWebhookMessage` partage `ApplyInteractionEditUnderLock` et ses refus, après
+    `ThreadArchived`.
+  - Leur `thread_id` est jugé comme à l'exécution (`ResolveWebhookMessageUnderLock`) : un ID qui n'est pas un fil du salon
+    du webhook rend `UnknownChannel`, et le message doit être de ce fil (« Fils », « Webhooks et interactions »).
 - **Suppression.** `DeleteWebhook` garde les messages. La suppression d'un salon retire ses webhooks dans
   `RemoveChannelUnderLock` (`RemoveWebhooksOfChannelUnderLock`), **sans fait** (hypothèse) ; leurs messages partent
   avec le salon. Le départ du bot ne supprime rien (hypothèse).
@@ -4443,7 +4462,6 @@ Aucun ne change une décision.
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
 | M4-REST-03D, 03E | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` ; 03E : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
 | PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
-| M4-REST-01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E et 01G livrés) : webhooks et interactions |
 | M4-REST-06A, 06C | sondages ([ADR 0021](../adr/0021-polls.md)), « Sondages » : 06A votes, fin, message de résultat, passe des échéances, `520003`, seed ; 06C sondage d'une interaction ; 06B : [`gateway.md`](gateway.md) |
 
 ## Tests

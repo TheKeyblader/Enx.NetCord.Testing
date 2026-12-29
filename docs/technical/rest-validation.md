@@ -964,7 +964,7 @@ Validateurs : `WebhookResourceValidators` (ressource et champs propres à un web
 ([`state.md`](state.md), « Webhooks entrants »). Les deux routes de salon déclarent une portée de salon (accès avant
 le corps), `GET /guilds/{guild_id}/webhooks` une portée `Denied` comme les invitations, les trois avec
 `MANAGE_WEBHOOKS` (« Permissions ») ; les routes `/webhooks/…` n'ont pas de portée. Les refus du tableau sont à
-confirmer (UR-186) là où aucune source ne les établit.
+confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relèvent de T27 (« Fils » ; UR-208, et UR-231 pour le `50083`).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
@@ -976,8 +976,8 @@ confirmer (UR-186) là où aucune source ne les établit.
 | `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024`, `10003` (d'une autre guilde), `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
-| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media, ou `thread_id` d'un fil du salon ⇒ `NotSupportedException` (M4-REST-01F) |
-| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` ⇒ `10003` ; `10008` ; puis, à l'édition, pièce inconnue, composants, `50006` |
+| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `thread_id` avec `thread_name` ⇒ `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; sans `thread_id`, forum ou media sans `thread_name` ⇒ `220001`, autre salon avec `thread_name` ⇒ `220003` ; tags d'un post : `10087`, `40067`. Un fil archivé n'est pas un refus : l'envoi le désarchive |
+| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; message absent, ou `thread_id` qui n'est pas son salon (absent pour un message d'un fil) ⇒ `10008` ; puis, à l'édition, fil archivé ⇒ `50083`, pièce inconnue, composants, `50006`. La suppression passe dans un fil archivé |
 
 - **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
   « clyde » ni « discord », casse ignorée : `USERNAME_INVALID_CONTAINS` « Username cannot contain "x" ». La règle est
@@ -1409,11 +1409,12 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 
 ## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A à 01D)** : la création en texte, en annonces et en
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A à 01H)** : la création en texte, en annonces et en
 forum ou media (post), depuis un message ou non, `GET`, `PATCH` et `DELETE` d'un fil, les six routes de membres, les trois
-listes, les refus des messages d'un fil, archivé et verrouillé compris, les tags et drapeaux d'un forum. Les points 01F
-restent **à implémenter**. Modèle, opérations et faits : [`state.md`](state.md), « Fils ». Code : `Rest/Routes/Threads/`
-(`ThreadRoutes`, `ThreadValidators`, `ThreadWire`) ; le `PATCH` (`ChannelValidators.ValidateChannelPatch`,
+listes, les refus des messages d'un fil, archivé et verrouillé compris, les tags et drapeaux d'un forum, les webhooks
+(refus : « Webhooks ») et les interactions dans un fil ([`interactions.md`](interactions.md), « Dans un fil »). Modèle,
+opérations et faits : [`state.md`](state.md), « Fils ». Code : `Rest/Routes/Threads/` (`ThreadRoutes`,
+`ThreadValidators`, `ThreadWire`) ; le `PATCH` (`ChannelValidators.ValidateChannelPatch`,
 `ThreadValidators.ValidatePatch`) et le `DELETE` d'un fil restent dans `Routes/Channels/`.
 
 ### Routes, corps et permissions
@@ -1573,8 +1574,8 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T24 | tags : nom de 0 à 20 par REST (docs ; la spec dit 50), de 1 à 20 au seed ; ID de tag inconnu ou répété au `PATCH` du salon ⇒ 400 `10087` ; emoji hors de la guilde ⇒ 400 `10014` (UR-225) ; nom en double (ordinal) ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH`, la phase 1 le refusant avant l'opération (la spec dit `maxItems: 20`) ; `30048` « Maximum number of tags in a forum channel has been reached » existe et **n'est pas produit** : à sonder, c'est peut-être lui que Discord répond ; un tag retiré sort des fils sans `THREAD_UPDATE` ; un tag conservé garde l'emoji supprimé qu'il porte (UR-225) |
 | T25 | post : tag inconnu ⇒ 400 `10087`, `REQUIRE_TAG` sans tag ⇒ 400 `40067` (400 `40066` si tous les tags sont `moderated` et sans `MANAGE_THREADS` : cas exact à sonder, UR-225), tag `moderated` ajouté ou retiré sans `MANAGE_THREADS` ⇒ 403 `50013` (la règle est documentée, le code est à confirmer) ; events `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_CREATE` ; supprimer le premier message garde le post |
 | T26 | second fil épinglé d'un forum ⇒ 400 `30047` ; archiver retire `PINNED` (documenté) ; désépingler compte comme une activité : un post inactif depuis longtemps repart pour une durée entière, au lieu d'être échu avant le désépinglage (UR-225) |
-| T27 | webhook : `thread_id` désarchive même un fil verrouillé ; un message de webhook d'un fil lu, modifié ou supprimé sans `thread_id` ⇒ 404 `10008` ; `thread_name` crée un post dont `owner_id` est l'ID du webhook, sans membre, avec `applied_tags` du corps (documenté, `webhook.mdx`). Règles de tags d'un post de webhook : tag inconnu ⇒ 400 `10087` et `REQUIRE_TAG` sans tag ⇒ 400 `40067`, comme pour le bot ; un tag `moderated` est accepté et aucune permission n'est jugée (route à jeton) |
-| T28 | aucune interaction dans un fil archivé (documenté pour les commandes, étendu aux composants et aux modals) ; un followup vers un fil archivé depuis le désarchive |
+| T27 | webhook : `thread_id` désarchive même un fil verrouillé ; un message de webhook d'un fil lu, modifié ou supprimé sans `thread_id` ⇒ 404 `10008` ; `thread_name` crée un post dont `owner_id` est l'ID du webhook, sans membre, avec `applied_tags` du corps (documenté, `webhook.mdx`). Règles de tags d'un post de webhook : tag inconnu ⇒ 400 `10087` et `REQUIRE_TAG` sans tag ⇒ 400 `40067`, comme pour le bot ; un tag `moderated` est accepté et aucune permission n'est jugée (route à jeton) ; `applied_tags` sans `thread_name` est ignoré (UR-208, pour l'exécution et la recherche par `thread_id`). Dans un fil archivé, l'édition d'un message de webhook ⇒ 400 `50083` et sa suppression passe (documenté pour les utilisateurs, `threads.mdx`, « Active & Archived Threads » ; étendu à la route à jeton) ; le verrou n'arrête ni l'une ni l'autre (UR-231) |
+| T28 | aucune interaction ne naît dans un fil archivé (documenté pour les commandes, étendu aux composants et aux modals ; le fake lève `InvalidOperationException`). Depuis une interaction antérieure à l'archivage, une réponse ou un followup non éphémère désarchive le fil, même verrouillé ; l'édition d'un message non éphémère par son jeton ou par le callback 7 ⇒ 400 `50083`, et sa suppression passe ; un callback 6, ou 7 sans données, n'écrit rien et passe ; un éphémère ne désarchive pas le fil et reste modifiable (UR-231) |
 | T29 | fil privé non vu (bot ni membre ni `MANAGE_THREADS`) ⇒ 403 `50001` sur toutes ses routes, `PUT …/thread-members/@me` compris |
 | T30 | fil archivé **et** verrouillé, bot sans `MANAGE_THREADS` : supprimer un message, supprimer un lot, retirer une réaction ⇒ refusés (documenté, « Locked Threads »), par 403 `160005` (supposé ; `50083` est l'autre lecture) ; le lot est refusé en entier ; ajouter une réaction y répond déjà `50083` (T15), qui passe avant (UR-206) |
 | T31 | messages système 1 et 2 d'un ajout ou d'un retrait par un autre (documentés, « New Message Types ») : dans le fil, auteur l'appelant, `mentions` l'utilisateur visé, contenu vide ; `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE` ; comptés dans `message_count` et `total_message_sent`, `last_message_id` du fil ; activité qui repousse l'archivage d'un fil actif ; créés dans un fil archivé sans le désarchiver ; aucun pour qui entre ou sort de lui-même, ni pour un ajout ou un retrait sans effet |
@@ -2060,5 +2061,4 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-| M4-REST-01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01D livrés) : webhooks et interactions |
 | M4-REST-06A, 06C | sondages ([ADR 0021](../adr/0021-polls.md)), « Sondages » : les deux routes `…/polls/…`, `520001`, `520003`, `520006`, refus d'un éphémère ; récrit la ligne UR-104 sur l'édition (« Hypothèses de ce lot ») et le `poll` de « Champs hérités d'un message V2 » |

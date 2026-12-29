@@ -313,7 +313,8 @@ internal static class InteractionWire
     /// <c>application_id</c>, <c>managed</c>), so they are omitted there. A private channel, DM or group DM, has neither <c>permissions</c> nor
     /// <c>app_permissions</c>; a guild channel has <c>app_permissions</c>, the bot user's, only when the bot user is a member of the guild
     /// (<paramref name="appPermissions"/> is otherwise <see langword="null"/>). A thread, invoked in or resolved, adds <c>thread_metadata</c>
-    /// only, and has no <c>position</c>.
+    /// and has no <c>position</c>; the post an interaction is invoked in also has its <c>applied_tags</c> (hypothesis: the docs list the fields of
+    /// a resolved channel, not those of the invoked one).
     /// </summary>
     private static InteractionChannelPayload ToChannel(
         ChannelSnapshot channel,
@@ -360,6 +361,9 @@ internal static class InteractionWire
             RateLimitPerUser = traits.HasSlowmode ? channel.RateLimitPerUser : null,
             Topic = traits.TopicMaxLength > 0 ? channel.Topic : null,
             ThreadMetadata = channel.Thread is null ? null : ThreadWire.ToThread(channel).ThreadMetadata,
+
+            // No recipients: a resolved channel, whose fields the docs list without this one.
+            AppliedTags = recipients is not null && channel.Thread?.AppliedTagIds is { } tags ? [.. tags.Select(Id)] : null,
         };
     }
 

@@ -70,7 +70,7 @@ internal sealed partial class FakeDiscordState
                 );
             }
 
-            CheckMessageable(channel);
+            CheckTakesInteractions(channel);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             var component = FindMessageComponentUnderLock(message, input);
             var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners);
@@ -251,7 +251,7 @@ internal sealed partial class FakeDiscordState
             );
         }
 
-        CheckMessageable(channel);
+        CheckTakesInteractions(channel);
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 

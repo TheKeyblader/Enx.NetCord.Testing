@@ -25,7 +25,6 @@ internal static class WebhookResourceValidators
     private const int MaxNameLength = 80;
     private const int MaxAvatarUrlLength = 2048;
     private const int MaxThreadNameLength = 100;
-    private const int MaxAppliedTags = 5;
 
     private static readonly string[] ForbiddenNameParts = ["clyde", "discord"];
 
@@ -96,7 +95,7 @@ internal static class WebhookResourceValidators
 
     /// <summary>
     /// Reads the fields of <c>Execute Webhook</c> an incoming webhook adds to the message: <c>username</c>, <c>avatar_url</c>,
-    /// <c>thread_name</c>, <c>applied_tags</c> (bounded, then ignored: the fake has no forum post yet) and the <c>poll</c>.
+    /// <c>thread_name</c>, <c>applied_tags</c> (5 IDs at most; ignored without a <c>thread_name</c>, hypothesis) and the <c>poll</c>.
     /// </summary>
     /// <param name="root">The message object.</param>
     /// <param name="message">The message part already read.</param>
@@ -139,9 +138,9 @@ internal static class WebhookResourceValidators
             FormValidation.CheckLength(threadName, "thread_name", 1, MaxThreadNameLength, errors);
         }
 
-        _ = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, MaxAppliedTags, false, errors);
+        var tags = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, FakeDiscordState.MaxAppliedTags, false, errors);
         var poll = PollValidation.ReadPoll(root, errors);
-        return new ExecuteWebhookInput(message, username, avatarHash, poll, threadName is not null, threadId);
+        return new ExecuteWebhookInput(message, username, avatarHash, poll, threadName, threadId, EquatableArray<ulong>.From(tags ?? []));
     }
 
     private static RestValidation ValidateChange(FakeRestRequest request, bool withToken)

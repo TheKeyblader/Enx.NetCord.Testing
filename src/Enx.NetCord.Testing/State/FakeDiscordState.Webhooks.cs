@@ -243,12 +243,16 @@ internal sealed partial class FakeDiscordState
     /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> that is not a thread of the webhook's channel
     /// (<see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
     /// (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
-    /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>). Publishes <see cref="MessageCreated"/>.
+    /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>), and for a new post its name
+    /// (<see cref="StateFailureKind.InvalidChannelName"/>), then its tags (<see cref="StateFailureKind.UnknownTag"/>,
+    /// <see cref="StateFailureKind.TagRequired"/>).
+    /// <para>
+    /// With <c>thread_id</c> the message goes to the thread, which it unarchives, even locked (hypothesis T27, UR-208): <see cref="ThreadUpdated"/>
+    /// then precedes <see cref="MessageCreated"/>. With <c>thread_name</c> it is the first message of a new post, whose <c>owner_id</c> is the
+    /// ID of the webhook (hypothesis T27): <see cref="ThreadCreated"/>, then <see cref="MessageCreated"/>. A webhook is no user: it joins
+    /// neither, and none of its permissions is judged.
+    /// </para>
     /// </summary>
-    /// <exception cref="NotSupportedException">
-    /// A <c>thread_name</c> in a forum or media channel, or a <c>thread_id</c> of a thread of the webhook's channel: a webhook does not reach
-    /// threads yet.
-    /// </exception>
     internal StateResult<MessageSnapshot> ExecuteWebhook(ulong webhookId, string token, ExecuteWebhookInput input)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -262,87 +266,128 @@ internal sealed partial class FakeDiscordState
                 return found.Failure;
             }
 
+            DateTimeOffset? instant = null;
+            ArchiveDueThreadsOfChannelUnderLock(webhook.ChannelId, ref instant);
+
             var channel = _channels[webhook.ChannelId];
-            var isForum = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum;
+            var target = channel;
             if (input.ThreadId is { } threadId)
             {
-                if (input.HasThreadName)
+                if (input.ThreadName is not null)
                 {
                     return new StateFailure(StateFailureKind.WebhookThreadConflict, webhook.Id);
                 }
 
-                return channel.ThreadIds.Contains(threadId)
-                    ? throw new NotSupportedException("The fake does not implement the execution of a webhook in a thread (thread_id) yet.")
-                    : new StateFailure(StateFailureKind.UnknownChannel, threadId);
-            }
+                if (!channel.ThreadIds.Contains(threadId))
+                {
+                    return new StateFailure(StateFailureKind.UnknownChannel, threadId);
+                }
 
-            if (!isForum && input.HasThreadName)
+                target = _channels[threadId];
+            }
+            else if (ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum)
+            {
+                return input.ThreadName is { } name
+                    ? CreateWebhookPostUnderLock(webhook, channel, name, input, instant)
+                    : new StateFailure(StateFailureKind.WebhookThreadRequired, channel.Id);
+            }
+            else if (input.ThreadName is not null)
             {
                 return new StateFailure(StateFailureKind.WebhookThreadNameOutsideForum, channel.Id);
             }
 
-            if (isForum)
-            {
-                return input.HasThreadName
-                    ? throw new NotSupportedException(
-                        "The fake does not implement the creation of a thread by a webhook (thread_name) yet."
-                    )
-                    : new StateFailure(StateFailureKind.WebhookThreadRequired, channel.Id);
-            }
-
-            var now = ReadClock();
-            var sent = input.Message;
+            // Every ID is allocated before the first write: a generator that throws leaves the thread archived and the channel as it was.
+            var now = instant ?? ReadClock();
             var id = ResolveNewId(null, now);
             _assigned.Add(id);
-            var attachments = AllocateAttachments(sent.Attachments, now);
-            var author = new UserSnapshot(
-                webhook.Id,
-                input.Username ?? webhook.Name,
-                GlobalName: null,
-                input.AvatarHash ?? webhook.AvatarHash,
-                BannerHash: null,
-                IsBot: true,
-                Snowflake.CreatedAt(webhook.Id),
-                Ordinal: 0
-            );
-            var permissions = WebhookPermissionsUnderLock(webhook, channel);
-            var message = new MessageEntity(id, channel.Id, webhook.Id, NextOrdinal())
-            {
-                Content = sent.Content ?? string.Empty,
-                Tts = sent.Tts && (permissions & (ulong)Permissions.SendTtsMessages) != 0,
-                Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
-                Components = CompleteComponents(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
-                Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
-                Webhook = new MessageWebhookValue(webhook.ApplicationId, author),
-            };
-            if (sent.Embeds is { } embeds)
-            {
-                message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, attachments));
-            }
+            var message = BuildWebhookMessageUnderLock(webhook, id, target, input, now);
+            UnarchiveForNewMessageUnderLock(target, now);
+            StoreMessageUnderLock(target, message, now);
 
-            message.Attachments.AddRange(attachments);
-            var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
-            ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
-
-            _messages.Add(id, message);
-            channel.MessageIds.Add(id);
-            if (channel.LastMessageId is not { } lastId || id > lastId)
-            {
-                channel.LastMessageId = id;
-            }
-
-            var snapshot = Snapshot(message, channel.GuildId);
-            Publish(new MessageCreated(NextChangeNumber(), snapshot, author, AuthorMember: null));
+            var snapshot = Snapshot(message, target.GuildId);
+            Publish(new MessageCreated(NextChangeNumber(), snapshot, message.Webhook!.Author, AuthorMember: null));
             return snapshot;
         }
     }
 
+    // The post of a thread_name: the tags are judged as the bot's are, but no permission is, so a moderated tag is accepted (hypothesis T27,
+    // UR-208). Call only under the lock.
+    private StateResult<MessageSnapshot> CreateWebhookPostUnderLock(
+        WebhookEntity webhook,
+        ChannelEntity forum,
+        string name,
+        ExecuteWebhookInput input,
+        DateTimeOffset? instant
+    )
+    {
+        if (!IsValidChannelName(name))
+        {
+            return new StateFailure(StateFailureKind.InvalidChannelName, forum.Id);
+        }
+
+        ImmutableArray<ulong> tags = [.. input.AppliedTagIds.Distinct()];
+        if (CheckPostTags(forum, [], tags, requiresTag: true, mayModerate: true) is { } refusedTags)
+        {
+            return refusedTags;
+        }
+
+        var now = instant ?? ReadClock();
+        var id = ResolveNewId(null, now);
+        _assigned.Add(id);
+        var post = NewPost(id, forum, new CreateThreadInput(forum.Id, name, webhook.Id), tags, now);
+        var first = BuildWebhookMessageUnderLock(webhook, id, post, input, now);
+        return StorePostUnderLock(_guilds[webhook.GuildId], forum, post, first, first.Webhook!.Author, authorMember: null, now).Message;
+    }
+
+    // Builds a new message of a webhook once nothing can refuse it any more: it allocates the IDs the message contains and writes nothing
+    // else. The channel may be a post that is not stored yet: its permissions are those of its parent. Call only under the lock.
+    private MessageEntity BuildWebhookMessageUnderLock(
+        WebhookEntity webhook,
+        ulong id,
+        ChannelEntity channel,
+        ExecuteWebhookInput input,
+        DateTimeOffset now
+    )
+    {
+        var sent = input.Message;
+        var attachments = AllocateAttachments(sent.Attachments, now);
+        var author = new UserSnapshot(
+            webhook.Id,
+            input.Username ?? webhook.Name,
+            GlobalName: null,
+            input.AvatarHash ?? webhook.AvatarHash,
+            BannerHash: null,
+            IsBot: true,
+            Snowflake.CreatedAt(webhook.Id),
+            Ordinal: 0
+        );
+        var permissions = WebhookPermissionsUnderLock(webhook, channel);
+        var message = new MessageEntity(id, channel.Id, webhook.Id, NextOrdinal())
+        {
+            Content = sent.Content ?? string.Empty,
+            Tts = sent.Tts && (permissions & (ulong)Permissions.SendTtsMessages) != 0,
+            Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
+            Components = CompleteComponents(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
+            Webhook = new MessageWebhookValue(webhook.ApplicationId, author),
+        };
+        if (sent.Embeds is { } embeds)
+        {
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, attachments));
+        }
+
+        message.Attachments.AddRange(attachments);
+        var mayMentionEveryone = (permissions & (ulong)Permissions.MentionEveryone) != 0;
+        ApplyMentions(message, channel.GuildId, sent.AllowedMentions, repliedAuthorId: null, mayMentionEveryone);
+        return message;
+    }
+
     /// <summary>
     /// Reads a message the webhook sent. Refusals, in order: the webhook and token, a <c>thread_id</c> that is no thread of the webhook's
-    /// channel (<see cref="StateFailureKind.UnknownChannel"/>), then <see cref="StateFailureKind.UnknownMessage"/>. A message sent before
-    /// the webhook moved is still read.
+    /// channel (<see cref="StateFailureKind.UnknownChannel"/>), then <see cref="StateFailureKind.UnknownMessage"/>. A message of a thread is
+    /// only found with the <c>thread_id</c> of that thread, a message of a channel only without one (hypothesis T27, UR-208). A message sent
+    /// to a channel before the webhook moved is still read.
     /// </summary>
-    /// <exception cref="NotSupportedException">A <c>thread_id</c> of a thread of the webhook's channel: a webhook does not reach threads yet.</exception>
     internal StateResult<MessageSnapshot> GetWebhookMessage(ulong webhookId, string token, ulong? messageId, ulong? threadId)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -358,8 +403,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. The mentions it rewrites are limited by the bot
     /// that created the webhook, as it is now, in the channel of the message (<see cref="WebhookPermissionsUnderLock"/>). Refusals as
-    /// <see cref="GetWebhookMessage"/>, then an unknown retained attachment, the components the flags do not allow and a message left empty.
-    /// Publishes <see cref="MessageEdited"/>.
+    /// <see cref="GetWebhookMessage"/>, then an archived thread (<see cref="StateFailureKind.ThreadArchived"/>; a locked one is not refused:
+    /// the token judges no permission, hypothesis), an unknown retained attachment, the components the flags do not allow and a message left
+    /// empty. Publishes <see cref="MessageEdited"/>.
     /// </summary>
     internal StateResult<MessageSnapshot> EditWebhookMessage(
         ulong webhookId,
@@ -379,6 +425,11 @@ internal sealed partial class FakeDiscordState
             if (!found.TryGetValue(out var message))
             {
                 return found.Failure;
+            }
+
+            if (CheckThreadNotArchived(_channels[message.ChannelId]) is { } archived)
+            {
+                return archived;
             }
 
             if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
@@ -412,7 +463,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Deletes a message the webhook sent and publishes <see cref="MessageDeleted"/>. Refusals as <see cref="GetWebhookMessage"/>.</summary>
+    /// <summary>
+    /// Deletes a message the webhook sent and publishes <see cref="MessageDeleted"/>. Refusals as <see cref="GetWebhookMessage"/>: a message
+    /// of an archived thread is deleted (<c>threads.mdx</c>), locked too (hypothesis, the token judges no permission).
+    /// </summary>
     internal StateResult<MessageSnapshot> DeleteWebhookMessage(ulong webhookId, string token, ulong? messageId, ulong? threadId)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -526,24 +580,28 @@ internal sealed partial class FakeDiscordState
     )
     {
         var found = ResolveWebhookTokenUnderLock(webhookId, token);
-        if (!found.TryGetValue(out _))
+        if (!found.TryGetValue(out var webhook))
         {
             return found.Failure;
         }
 
-        if (threadId is { } thread)
+        // The webhook never leaves its guild: its channel gives the threads of every message it sent.
+        ArchiveDueThreadsOfChannelUnderLock(webhook.ChannelId, ref now);
+        if (threadId is { } thread && !_channels[webhook.ChannelId].ThreadIds.Contains(thread))
         {
-            return _channels[found.Value.ChannelId].ThreadIds.Contains(thread)
-                ? throw new NotSupportedException("The fake does not implement the messages of a webhook in a thread (thread_id) yet.")
-                : new StateFailure(StateFailureKind.UnknownChannel, thread);
+            return new StateFailure(StateFailureKind.UnknownChannel, thread);
         }
 
-        if (messageId is not { } id || !_messages.TryGetValue(id, out var message) || message.Webhook?.WebhookId != webhookId)
+        if (
+            messageId is not { } id
+            || !_messages.TryGetValue(id, out var message)
+            || message.Webhook?.WebhookId != webhookId
+            || (_channels[message.ChannelId] is { Thread: not null } place ? place.Id != threadId : threadId is not null)
+        )
         {
             return new StateFailure(StateFailureKind.UnknownMessage, messageId ?? 0);
         }
 
-        ArchiveDueThreadsOfChannelUnderLock(message.ChannelId, ref now);
         return message;
     }
 
