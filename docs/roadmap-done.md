@@ -315,6 +315,7 @@ Implémentation :
 - [x] M5-01C — Fait (merge M5-01C, commits `44d9db40`, `9ee0685d` ; APPROVE) — Déplacer `GatewayClientFactory.CreateRestConfiguration` vers `Rest/` (reste de M5-01B) — rest-implementer — M5-01B
 - [x] M5-01D — Fait (merge M5-01C, commits `1069719b`, `8375cb9f`, `09ffe719` ; APPROVE ; DOC-GW-02 et DOC-GW-03 joints) — Fin de M5-01C : `GatewayClientFactory` passe par `RestClientFactory.CreateConfiguration` ; `gateway.md`, `rest-pipeline.md` — gateway-implementer — M5-01C
 - [x] M4-REST-01G-A — Fait (merge M5-01C, commits `f28570e4`, `e1d69347` ; APPROVE) — `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`) : `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` : « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; `assertions.md` — rest-implementer — M4-REST-01G
+- [x] DOC-THREAD-01 — Fait (merge DOC-THREAD-01, commits `5bd2b60f`, `7894c59e`, `0c4f6c85`, `b0b25e01` ; APPROVE, MINOR traités ; copies exécutées dans `ThreadRecipesGuideTests`) — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 
 ## M5 — Hosting
 
