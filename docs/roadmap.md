@@ -82,7 +82,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [~] (architect, lot M5-DOC-01) M5-DOC-01 — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
-- [~] (test-engineer) M5-04 — Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
+- [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
 - [ ] PAR-INT-HTTP-03 — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
 - [ ] M5-ERGO-01 — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05
