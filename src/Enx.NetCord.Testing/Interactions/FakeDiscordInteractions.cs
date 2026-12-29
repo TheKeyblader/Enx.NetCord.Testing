@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
+using Enx.NetCord.Testing.Interactions.Http;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
@@ -412,6 +414,110 @@ public sealed class FakeDiscordInteractions
         return result;
     }
 
+    /// <summary>Sends the signed PING Discord sends to verify an Interactions Endpoint URL; only PONG is an accepted response.</summary>
+    /// <remarks>
+    /// It is a check of the endpoint, not the gesture of a user: it names no user, channel or guild of the fake. NetCord.Hosting.AspNetCore answers
+    /// it by itself. Any other callback type is refused, in <see cref="InteractionResult.RejectedCallbacks"/>. The request, the wait and the
+    /// failures are those of <see cref="InteractionRequest.PostAsync"/>. The docs of Discord only show the <c>type</c> of this payload: its
+    /// other fields are an assumption.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var pong = await discord.Interactions.PingAsync(http, "/interactions", cancellationToken: ct);
+    /// Assert.Equal(InteractionCallbackType.Pong, pong.Callback!.Type);
+    ///
+    /// var options = new HttpInteractionOptions { Signature = HttpInteractionSignature.Invalid };
+    /// var forged = await discord.Interactions.PingAsync(http, "/interactions", options, ct);
+    /// Assert.Equal(HttpStatusCode.Unauthorized, forged.EndpointStatusCode);
+    /// </code>
+    /// </example>
+    /// <param name="client">The client that reaches the bot; the fake neither configures nor disposes it.</param>
+    /// <param name="requestUri">The URI of the interactions endpoint, relative to the base address of <paramref name="client"/> or absolute.</param>
+    /// <param name="options">What the signature headers carry, or <see langword="null"/> for a valid signature.</param>
+    /// <param name="cancellationToken">Abandons the request; pass the test's token, the fake has no timeout of its own.</param>
+    /// <returns>The outcome of the interaction once the response is settled, with <see cref="InteractionResult.EndpointStatusCode"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="requestUri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="requestUri"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The signature of <paramref name="options"/> is not a defined value.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The endpoint answered a validly signed request with a non-success status, or never answered while the bot waited on a token route.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="Exception">The request failed: the exception of <paramref name="client"/> is rethrown unchanged.</exception>
+    public Task<InteractionResult> PingAsync(
+        HttpClient client,
+        [StringSyntax(StringSyntaxAttribute.Uri)] string requestUri,
+        HttpInteractionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrEmpty(requestUri);
+        return DeliverAsync(
+            client,
+            requestUri,
+            options,
+            () =>
+            {
+                var ping = _fake.State.CreatePingInteraction();
+                return (ping.Id, InteractionWire.SerializePing(ping, _fake.ApplicationId));
+            },
+            cancellationToken
+        );
+    }
+
+    /// <summary>Runs the HTTP path of ADR 0010, § 3, for a request.</summary>
+    internal Task<InteractionResult> PostAsync(
+        InteractionRequest request,
+        HttpClient client,
+        string requestUri,
+        HttpInteractionOptions? options,
+        CancellationToken cancellationToken
+    ) =>
+        DeliverAsync(
+            client,
+            requestUri,
+            options,
+            () =>
+            {
+                var (creation, payload) = Materialize(request, InteractionDelivery.Http);
+                return (creation.Interaction.Id, payload);
+            },
+            cancellationToken
+        );
+
+    /// <summary>
+    /// The path shared by <see cref="InteractionRequest.PostAsync"/> and <see cref="PingAsync"/>: everything that can fail without the interaction
+    /// is checked before it is created, then its delivery is always settled (<see cref="HttpInteractionSender"/>).
+    /// </summary>
+    private async Task<InteractionResult> DeliverAsync(
+        HttpClient client,
+        string requestUri,
+        HttpInteractionOptions? options,
+        Func<(ulong InteractionId, byte[] Payload)> create,
+        CancellationToken cancellationToken
+    )
+    {
+        var signature = options?.Signature ?? HttpInteractionSignature.Valid;
+        if (!Enum.IsDefined(signature))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), signature, "The interaction signature is not a defined value.");
+        }
+
+        _fake.ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var owned = OwnedClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, requestUri);
+        var (interactionId, payload) = create();
+        await new HttpInteractionSender(_fake)
+            .SendAsync(client, request, interactionId, payload, signature, cancellationToken)
+            .ConfigureAwait(false);
+        _fake.ThrowIfDisposed();
+        return TakeResult(interactionId, owned);
+    }
+
     /// <summary>
     /// Rethrows what the handlers of the connected clients threw while handling an interaction (ADR 0009, amendment 09D): nothing without any, the
     /// exception itself, with its stack trace, when there is one, otherwise all of them, by session then in the order they were kept.
@@ -533,7 +639,10 @@ public sealed class FakeDiscordInteractions
             ? Array.AsReadOnly(values.Select(ToChoice).ToArray())
             : null;
         var rejected = Array.AsReadOnly(outcome.RefusedAttempts.Select(ToRejected).ToArray());
-        return new InteractionResult(interactionId, callback, response, followups, modal, choices, rejected, requests);
+        return new InteractionResult(interactionId, callback, response, followups, modal, choices, rejected, requests)
+        {
+            EndpointStatusCode = outcome.EndpointStatusCode,
+        };
     }
 
     /// <summary>Returns a fresh detached snapshot of an interaction created by this fake.</summary>
@@ -715,7 +824,7 @@ public sealed class FakeDiscordInteractions
         );
 
     /// <summary>
-    /// Fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the client the fake lent to interactions; called once by
+    /// Releases the bot's requests held by an HTTP delivery, fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the client the fake lent to interactions; called once by
     /// <see cref="FakeDiscord.DisposeAsync"/>, after the fake is marked disposed.
     /// </summary>
     internal void Close()
@@ -727,6 +836,8 @@ public sealed class FakeDiscordInteractions
             client = _client;
             _client = null;
         }
+
+        _fake.State.CloseInteractionDeliveries();
 
         // The source is never disposed: a wait still linking to it after the disposal must see it canceled, not throw on a disposed source.
         _disposal.Cancel();
