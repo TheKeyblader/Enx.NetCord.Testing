@@ -290,6 +290,9 @@ Implémentation :
 - [x] M4-REST-03C-A — Fait (`8f9ca0f8`, merge M5-00) — `docs/architecture.md`, partie REST : ajouter M4-REST-03C aux lots de permissions livrés ; fils : 01A livré ; Hosting : M5-00 livré ; à joindre au prochain lot d'architecte — architect — M4-REST-03C
 - [x] M4-REST-01B — Fait (merge M4-REST-01B, commits `a90d9991`, `96fdda6f`, `16904ec8`, `79854eba` ; APPROVE, MINOR/NIT traités ; hypothèses UR-205, UR-221) — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [x] MP-THREAD-01 — Fait (merge MP-THREAD-01, commits `cd0f5e04` à `4d792151`, `2fe20e84`, `a429cbf7`, `30948f2b`, `70ae45bf` ; APPROVE en seconde revue, MINOR traités) — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
+- [x] MP-TEXT-01 — Fait (merge MP-TEXT-01, commits `dd71d037`, `a8babf15`, `a071480e` ; APPROVE, MINOR traités ; plans UR-194 `023571c5`, UR-209 `051d0516`, UR-210 `e2ba4446`, UR-212 `785f0a64`, UR-213 `effb91e8`) — Sonde : neuf consignes affichent une référence brute (`{channel0f}`…) au lieu d'un nom (UR-194, UR-209, UR-210, UR-212, UR-213), et le rappel « mauvais salon » de `HumanStepRunner` aussi ; vider la liste d'exceptions d'`InstructionTests` — discord-prober — MP-THREAD-01
+- [x] M4-REST-01C — Fait (merge M4-REST-01C, commits `29dc4190` à `82dd7f0c`, `e42718c9`, `0e386772`, `ce4958b6` ; APPROVE en seconde revue, MINOR traités ; hypothèses UR-206, UR-223 ; UR-224) — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
+- [x] M1-REST-05D — Fait (merge M4-REST-01C, commit `333fdb9c` ; APPROVE) — `PinMessage` : allouer l'ID du message système avant de marquer le pin et de publier ses faits (à joindre à M4-REST-01C) — rest-implementer — M4-REST-01B
 
 ## M5 — Hosting
 
@@ -298,6 +301,7 @@ Implémentation :
 - [x] M5-02A — Fait (merge M5-02A, commits `ab86b951`, `ff964990` ; APPROVE, MINOR traité ; UR-217) — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
 - [x] M5-01A — Fait (merge M5-01A, commits `105e95c1`, `68455d8c` ; APPROVE, MINOR traités ; UR-218) — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [x] M5-01 — Fait (merge M5-01, commits `bd18a42c`, `9b91b288`, `fbecbded`, `46b93636`, `59378710` ; APPROVE en seconde revue, MINOR traité ; UR-219) — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
+- [x] PAR-SEAM-05 — Fait (merge PAR-SEAM-05, commits `40a437b4`, `2f4872bb` ; APPROVE, MINOR traités) — Seams Hosting surveillés dans `sources.md` (`ITokenFactory`, marqueur `IOptions<IDiscordOptions>`, propriétés des trois options) — parity-auditor — M5-01
 
 ## M6 — Qualité, docs, release
 

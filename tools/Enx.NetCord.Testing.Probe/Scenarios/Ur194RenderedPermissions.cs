@@ -82,13 +82,14 @@ internal sealed class Ur194RenderedPermissions : IProbeScenario
             .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
             .CaptureIfMatched("user.id", out var timedSecond)
             .Expect(Expect.Status(200).Or("the bot may not time it out", Expect.Status(403).Code(50013)));
-        // The instruction names the capture of 1.a: without a timeout set, the gesture is not asked.
+        // Without a timeout set by 1.a, the gesture is not asked.
         scenario
             .Step("1.b", "you use the command on the member in timeout")
             .Human(
-                $"in the channel probe-ur194-… of $G1, use the slash command {command} and pick as member $Second, whom 1.a timed out ({timedSecond}); it will fail on screen: that is expected",
+                $"in the channel probe-ur194-… of $G1, use the slash command {command} and pick as member $Second, whom 1.a timed out; it will fail on screen: that is expected",
                 HumanCompletion.Command(command).In(channel).On(bot)
             )
+            .Needs(timedSecond)
             .Observe("app permissions", "app_permissions")
             .ExpectDispatches(bot, window =>
                 window

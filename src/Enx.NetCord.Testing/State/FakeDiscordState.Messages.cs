@@ -71,6 +71,11 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.CannotReplyWithoutReadingHistory"/>). Without <c>SEND_TTS_MESSAGES</c> the message is created with
     /// <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
     /// </para>
+    /// <para>
+    /// In a thread, a locked one refuses the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), and a message reopens an archived one, with a <see cref="ThreadUpdated"/> before the
+    /// arrival of its author and the message (ADR 0020, § 5).
+    /// </para>
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -80,7 +85,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, input.ChannelId);
+            DateTimeOffset? instant = null;
+            var access = ResolveOperationChannelUnderLock(caller, input.ChannelId, ref instant);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -89,6 +95,12 @@ internal sealed partial class FakeDiscordState
             if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.SendMessage) is { } cannotSend)
             {
                 return cannotSend;
+            }
+
+            // An archived thread is unarchived by the message below, unless it is also locked for the caller.
+            if (CheckThreadNotLockedUnderLock(caller, channel) is { } locked)
+            {
+                return locked;
             }
 
             if (!ChannelTraits.Of(channel.Kind).IsMessageable)
@@ -129,7 +141,7 @@ internal sealed partial class FakeDiscordState
 
             // Its author joins a thread: the bot may enter a private one by writing in it.
             using var view = TrackBotViewUnderLock(channel.Thread is null ? null : channel.GuildId);
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             if (
                 input is { EnforceNonce: true, Nonce: { } nonce }
                 && _nonces.TryGetValue((author.Id, nonce), out var prior)
@@ -247,6 +259,7 @@ internal sealed partial class FakeDiscordState
                 referenced?.Webhook is null ? referenced?.AuthorId : null,
                 MayMentionEveryoneUnderLock(caller, channel)
             );
+            UnarchiveForNewMessageUnderLock(channel, now);
             if (message.PinnedAt is { } pinnedAt)
             {
                 channel.LastPinTimestamp = pinnedAt;
@@ -313,7 +326,7 @@ internal sealed partial class FakeDiscordState
         MessageReferenceInput request
     )
     {
-        var access = _access.ResolveChannel(caller, request.ChannelId ?? 0);
+        var access = ResolveOperationChannelUnderLock(caller, request.ChannelId ?? 0);
         if (!access.TryGetValue(out var source))
         {
             return access.Failure;
@@ -459,7 +472,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -511,13 +524,19 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            DateTimeOffset? instant = null;
+            if (!TryGetMessage(caller, channelId, messageId, ref instant, out var channel, out var message, out var failure))
             {
                 return failure;
             }
 
+            if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
             message.Content = content;
-            message.EditedTimestamp = ReadClock();
+            message.EditedTimestamp = instant ?? ReadClock();
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
             return snapshot;
@@ -537,6 +556,8 @@ internal sealed partial class FakeDiscordState
     /// An empty <see cref="EditMessageInput.StickerIds"/> removes the stickers; a non-empty one is accepted without effect when it is the list
     /// the message has (same IDs, same order) and otherwise fails with <see cref="StateFailureKind.CannotEditStickers"/>, after the author check
     /// (UR-180). Sending the field at all is an author-only edit.
+    /// An archived thread takes no edit (<see cref="StateFailureKind.ThreadArchived"/>), nor a locked one from the bot without
+    /// <c>MANAGE_THREADS</c> (<see cref="StateFailureKind.ThreadLocked"/>).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
     {
@@ -544,9 +565,15 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (!TryGetMessage(caller, input.ChannelId, input.MessageId, out var channel, out var message, out var failure))
+            DateTimeOffset? instant = null;
+            if (!TryGetMessage(caller, input.ChannelId, input.MessageId, ref instant, out var channel, out var message, out var failure))
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             var removesStickers = input.StickerIds is { Count: 0 };
@@ -636,7 +663,7 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             if (input.ChangeContent)
             {
                 message.Content = input.Content ?? string.Empty;
@@ -735,7 +762,8 @@ internal sealed partial class FakeDiscordState
     /// Deletes a message and returns what it was. Its ID is never reused in this fake. Refusals, in order: channel (<c>10003</c>/<c>50001</c>),
     /// message (<c>10008</c>), another party's message without <c>MANAGE_MESSAGES</c> in a guild (<c>50013</c>) or in a DM (<c>50003</c>),
     /// then a non-deletable system message (<see cref="StateFailureKind.CannotExecuteOnSystemMessage"/>, <c>50021</c>; see
-    /// <see cref="IsDeletableMessageType"/>).
+    /// <see cref="IsDeletableMessageType"/>). A thread both archived and locked refuses the bot without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), after the message; no deletion reopens an archived thread.
     /// </summary>
     internal StateResult<MessageSnapshot> DeleteMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
@@ -744,6 +772,11 @@ internal sealed partial class FakeDiscordState
             if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             // In a guild another author's message takes MANAGE_MESSAGES (message.mdx, Delete Message); in a DM nobody may delete the
@@ -783,7 +816,8 @@ internal sealed partial class FakeDiscordState
     /// channel are ignored, as Discord does: a category, forum or media channel, which holds none, accepts the request and
     /// deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that cannot
     /// be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter
-    /// message of a thread, UR-023; the other types are extrapolated).
+    /// message of a thread, UR-023; the other types are extrapolated). A thread both archived and locked refuses the whole request to the bot
+    /// without <c>MANAGE_THREADS</c> (<see cref="StateFailureKind.ThreadLocked"/>).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)
@@ -792,7 +826,8 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            DateTimeOffset? instant = null;
+            var access = ResolveOperationChannelUnderLock(caller, channelId, ref instant);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -808,7 +843,12 @@ internal sealed partial class FakeDiscordState
                 return refused;
             }
 
-            var now = ReadClock();
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
+            var now = instant ?? ReadClock();
             foreach (var id in messageIds)
             {
                 if (now - Snowflake.CreatedAt(id) > BulkDeleteMaxAge)
@@ -1102,8 +1142,24 @@ internal sealed partial class FakeDiscordState
         RequiredPermissions required = default
     )
     {
+        DateTimeOffset? now = null;
+        return TryGetMessage(caller, channelId, messageId, ref now, out channel, out message, out failure, required);
+    }
+
+    /// <summary>The lookup for an operation that also writes with the instant of its resolution (<c>ResolveOperationChannelUnderLock</c>).</summary>
+    private bool TryGetMessage(
+        StateCaller caller,
+        ulong channelId,
+        ulong messageId,
+        ref DateTimeOffset? now,
+        out ChannelEntity channel,
+        out MessageEntity message,
+        out StateFailure failure,
+        RequiredPermissions required = default
+    )
+    {
         message = null!;
-        var access = _access.ResolveChannel(caller, channelId);
+        var access = ResolveOperationChannelUnderLock(caller, channelId, ref now);
         if (!access.TryGetValue(out channel!))
         {
             failure = access.Failure;

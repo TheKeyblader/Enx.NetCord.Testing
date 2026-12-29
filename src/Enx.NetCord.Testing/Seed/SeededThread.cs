@@ -23,7 +23,7 @@ public sealed class SeededThread
     /// <summary>Creates a message by the specified user in this thread and returns the message ID.</summary>
     /// <remarks>
     /// As <see cref="SeededTextChannel.Message"/>. The author joins the thread when they are a member of the guild who is not in it and the
-    /// thread has fewer than 1000 members.
+    /// thread has fewer than 1000 members. A message reopens an archived thread, locked or not, and leaves its lock as it is.
     /// </remarks>
     /// <param name="content">The message content.</param>
     /// <param name="authorId">The ID of a user of this fake.</param>
@@ -60,6 +60,28 @@ public sealed class SeededThread
     /// </exception>
     public void RemoveMember(ulong userId) => SeedThreads.RemoveMember(_fake, Id, userId);
 
+    /// <summary>Archives the thread now, as a moderator would, or as Discord does after inactivity.</summary>
+    /// <remarks>
+    /// The call sets both the archival and the lock. The archive timestamp is the clock of the fake cut to the second, at least one second
+    /// after the previous archival of a thread of the parent. A thread that was already due is archived by the fake before the gesture, which
+    /// then has nothing left to change and throws, unless it changes the lock. No REST request is recorded.
+    /// </remarks>
+    /// <param name="locked">The lock of the thread afterwards: when locked, only a member with <c>MANAGE_THREADS</c> reopens it.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The thread no longer exists, or it is already archived with this lock. The gesture writes nothing.
+    /// </exception>
+    public void Archive(bool locked = false) => SeedThreads.SetArchival(_fake, Id, archived: true, locked);
+
+    /// <summary>Reopens an archived thread. Called without argument, it also unlocks a thread that is active and locked.</summary>
+    /// <remarks>The call sets both the archival and the lock, and counts as activity. No REST request is recorded.</remarks>
+    /// <param name="locked">The lock of the thread afterwards; <see langword="true"/> also locks a thread that is active.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The thread no longer exists, or it is already active with this lock. The gesture writes nothing.
+    /// </exception>
+    public void Unarchive(bool locked = false) => SeedThreads.SetArchival(_fake, Id, archived: false, locked);
+
     /// <summary>Makes a user react to a message of this thread, as <see cref="SeededTextChannel.Reaction"/>.</summary>
     /// <param name="messageId">The ID of a message of this thread; the starter message of the thread takes no reaction.</param>
     /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>.</param>
@@ -68,7 +90,7 @@ public sealed class SeededThread
     /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The state refused the reaction, as for a text channel.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the reaction, as for a text channel, or the thread is archived.</exception>
     public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
         SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
 
@@ -77,7 +99,7 @@ public sealed class SeededThread
     /// <param name="messageId">The ID of a message of this thread.</param>
     /// <param name="userId">The ID of a user of this fake.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The state refused the pin, as for a text channel.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the pin, as for a text channel, or the thread is archived.</exception>
     public void Pin(ulong messageId, ulong userId) => SeedGuard.PinMessage(_fake, Id, messageId, userId);
 
     /// <summary>Makes a user start typing in this thread, as <see cref="SeededTextChannel.Typing"/>.</summary>
@@ -91,7 +113,7 @@ public sealed class SeededThread
     /// <param name="content">The new content.</param>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The state refused the edit, as for a text channel. Nothing is written.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the edit, as for a text channel, or the thread is archived. Nothing is written.</exception>
     public void EditMessage(ulong messageId, string content) => SeedGuard.EditMessage(_fake, Id, messageId, content);
 
     /// <summary>Deletes a message of this thread, as <see cref="SeededTextChannel.DeleteMessage"/>.</summary>

@@ -201,7 +201,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -233,7 +233,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;

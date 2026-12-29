@@ -87,7 +87,9 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
   Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
-  `GatewaySessionShape.ShapingIntents` tout intent qui le change (la clé ne garde que ceux-là).
+  `GatewaySessionShape.ShapingIntents` tout intent qui le change (la clé ne garde que ceux-là). Un event qu'une session reçoit
+  sans l'intent parce qu'il concerne le bot, mais qui nomme d'autres membres, demande les deux : `ConcernsCurrentUser` **et**
+  `Shaped`, qui ne laisse que le bot sans l'intent (modèle : `ThreadDispatches.MembersUpdateOf`).
 - **Contenu de message** (`MESSAGE_CONTENT`) : un `d` qui porte un message passe par
   `MessageContentAccess.WithoutIntent(message, botId)` ; s'il rend la même instance, le `d` est commun, sinon
   `Shaped` choisit d'après `shape.Intents` (modèle : `MessageDispatches.Of`). Ne recopie pas les exceptions
@@ -271,6 +273,11 @@ Pièges et conventions de test :
 - **Webhook créé, modifié ou supprimé** : un `WEBHOOKS_UPDATE` sous `GatewayIntents.GuildWebhooks`, inclus dans les intents par
   défaut de NetCord (deux pour un déplacement) ; un test qui compte `SequenceNumber` en tient compte. Pour un event que le fake
   ne produit pas, `GUILD_INTEGRATIONS_UPDATE` sert d'exemple aux tests de `Dispatch`.
+- **Fil** : `channel.Thread(…)` dispatche `THREAD_CREATE` sous `GUILDS`, le `THREAD_MEMBERS_UPDATE` de son créateur sous
+  `GuildUsers` seulement, puis le `MESSAGE_CREATE` du message système ; l'entrée du bot, un `THREAD_CREATE` de plus. Un test
+  qui compte `SequenceNumber` en tient compte. Un fil privé dont le bot n'est pas membre ne dispatche rien (`gateway.md`,
+  « Fils »). L'archivage est paresseux : après `clock.Advance(…)`, lire le fil (`GetChannelAsync`) **avant** `FlushAsync`,
+  sinon aucun `THREAD_UPDATE` ne part. Modèle : `ThreadDispatchTests` (`FramesOfAsync`).
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.

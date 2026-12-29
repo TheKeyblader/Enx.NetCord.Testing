@@ -254,14 +254,15 @@ public sealed class GestureDependencyTests
         Assert.Contains("sent only with a value for {dndIn}, {rejoinedIn}", PlanRenderer.Render(Presences), StringComparison.Ordinal);
     }
 
+    // A step left to the user has nothing for the runner to hold back.
     [Fact]
-    public void Builder_NeedsOnAGesture_IsAPlanError()
+    public void Builder_NeedsOnAStepLeftToTheUser_IsAPlanError()
     {
         var error = Assert.Throws<ScenarioException>(() =>
             GatewayFixture.Plan(s =>
             {
                 s.Step("1", "create").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").Capture("id", out var id);
-                s.Step("2", "gesture").Human($"do it", HumanCompletion.Enter()).Needs(id);
+                s.Step("2", "by hand").NotAutomated("no route does it").Needs(id);
             })
         );
 

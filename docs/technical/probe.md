@@ -476,10 +476,11 @@ en dépend la cite :
 
 - à fenêtre de dispatchs : dans son `Scope(...)` (un `Scope` non résolu donne `inconclusive`, même
   pour un `Connect` ; une référence non résolue dans un `Where` donnerait un `mismatch`) ;
-- `Rest`, voie brute et `Wait` : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : ni la requête,
-  ni l'échange, ni l'attente n'ont lieu, et l'étape est `inconclusive`, tant qu'une référence n'a pas de
-  valeur. Une étape `Human`, elle, n'est pas demandée si son instruction ou son fait de fin cite une
-  référence sans valeur (UR-194 1.b cite la capture de 1.a).
+- `Rest`, voie brute, `Wait` et `Human` : **`Needs(...)`** (`ProbeStep.Needs`, écrit par `plan`) : ni la
+  requête, ni l'échange, ni l'attente, ni le geste n'ont lieu, et l'étape est `inconclusive`, tant qu'une
+  référence n'a pas de valeur. Une étape `Human` n'est pas demandée non plus si son instruction ou son
+  fait de fin cite une référence sans valeur (`HumanStepRunner`) : `Needs` sert à la valeur qu'aucun des
+  deux ne cite (UR-194 1.b et la capture de 1.a).
   Contrairement à `Precondition()`, seule cette étape est retenue : les gestes de remise en état
   restent demandés.
 
@@ -1400,8 +1401,8 @@ reçu), pas qu'elles sont sans effet : les dispatchs sautés avant l'op 11 sont 
 journal). 4.f ne répond à UR-136 que pour un `IDENTIFY` sans op 9 préalable.
 
 **Dépendances.** 4.g, 4.h, 4.m et 4.l dépendent de la session que 4.f ouvre : si A ne l'obtient
-pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` ne
-vaut que pour les étapes REST, `Precondition` arrêterait tout le reste du scénario) ; l'analyse
+pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` tient à
+une valeur capturée, pas à un verdict ; `Precondition` arrêterait tout le reste du scénario) ; l'analyse
 écarte, quel que soit leur verdict : 4.j si 4.b n'est pas `match`, 4.h et 4.m si 4.g ne l'est pas,
 4.l si 4.i ne l'est pas. Si 4.h reçoit « late INVALID_SESSION », écarter aussi 4.m, sur la même
 connexion. 7.d reprend la session de 7.c :
@@ -2011,11 +2012,12 @@ sont refusées : il ne dit que quitter ou rejoindre ne désarchive pas un fil qu
 1.0b, UR-205 6.b, UR-207 1.0b.
 
 **Consignes.** Seules les ressources de `setup` ont un nom à l'écran (`RunState.Name`) : un fil ou un
-salon créé par une étape est écrit en toutes lettres (`probe-ur205-private-…`), sa `Ref` restant dans
-la complétion, qui retient le geste si elle n'est pas capturée. `InstructionTests` refuse toute autre
-`Ref` dans une consigne du catalogue, hors la liste connue d'UR-194, UR-209, UR-210, UR-212 et
-UR-213 (les reformuler changerait leur `plan_hash`). Le rappel « that was in another channel » de
-`HumanStepRunner` montre encore l'étiquette d'un fil capturé.
+salon créé par une étape est écrit en toutes lettres, `…` à la place du `<run>`
+(`probe-ur205-private-…`), sa `Ref` restant dans la complétion (ou dans un `Needs`), qui retient le
+geste si elle n'est pas capturée. `InstructionTests` refuse toute autre `Ref` dans une consigne du
+catalogue. Le rappel « that was in another channel » de `HumanStepRunner` nomme le salon attendu
+quand l'utilisateur le connaît (`RunState.KnownName` : nom d'une ressource de `setup` ou alias de la
+configuration), et dit sinon « where the instruction says », sans étiquette ni ID.
 
 **Au journal.** UR-208 3.r juge `owner_id` contre l'ID du webhook sur la réponse reçue, mais le
 journal l'écrit `third-party#n` (un webhook n'est pas un compte connu) : l'analyse lit le verdict

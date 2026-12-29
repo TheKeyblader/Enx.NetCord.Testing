@@ -144,6 +144,12 @@ public sealed class RouteScopeArchitectureTests
         ["PUT /channels/{channel_id}/thread-members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
         // MANAGE_THREADS or the creator of a private thread: judged by the operation.
         ["DELETE /channels/{channel_id}/thread-members/{user_id}"] = RoutePermissions.None,
+        // The list leaves out the threads the bot does not see (hypothesis).
+        ["GET /guilds/{guild_id}/threads/active"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/threads/archived/public"] = RequiredPermissions.All(global::NetCord.Permissions.ReadMessageHistory),
+        ["GET /channels/{channel_id}/threads/archived/private"] = RequiredPermissions.All(
+            global::NetCord.Permissions.ReadMessageHistory | global::NetCord.Permissions.ManageThreads
+        ),
         // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
         ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
         ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),

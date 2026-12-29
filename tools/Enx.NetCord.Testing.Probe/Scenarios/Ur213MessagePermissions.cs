@@ -277,7 +277,7 @@ internal sealed class Ur213MessagePermissions : IProbeScenario
         scenario
             .Step("4.a", "you write a message in the channel of the edits")
             .Human(
-                $"in {muted}, write the message: probe (anything short, without any mention)",
+                $"in the channel probe-ur213-edits-…, write the message: probe (anything short, without any mention)",
                 HumanCompletion
                     .Event(Dispatch.Named("MESSAGE_CREATE").Where("channel_id", Json.Is(muted)).Where("author.id", Json.Is(operatorUser)))
                     .On(bot)

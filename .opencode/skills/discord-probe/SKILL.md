@@ -474,6 +474,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   la lecture est quand même `match`. La retenir par `Needs` sur une relecture dont la valeur n'est capturée que si elle
   montre l'état voulu (`CaptureIfMatched`), ou par une `Precondition` placée en fin de scénario (elle bloque **toute**
   la suite). De même un attendu de refus ne vaut que si la permission retirée est relue.
+- **Une consigne nomme ce que l'utilisateur voit** : par `Ref`, seulement une ressource de `setup` ou un
+  alias configuré (`InstructionTests`). Un salon ou un fil créé par une étape s'écrit en toutes lettres
+  (`probe-urNNN-…`) ; sa `Ref` reste dans la complétion, ou, si la complétion ne la cite pas, dans un
+  `.Needs(…)` du geste, qui le retient tant qu'elle n'a pas de valeur.
 - **Geste dont le point juge la valeur attendue** (`data.id` de la commande choisie) : ne pas finir le
   geste sur cette valeur (`HumanCompletion.Command`), sinon une mauvaise valeur devient une expiration.
   Finir sur le fait le plus large (`HumanCompletion.Event(Dispatch.Named("INTERACTION_CREATE")…).In(salon)`)

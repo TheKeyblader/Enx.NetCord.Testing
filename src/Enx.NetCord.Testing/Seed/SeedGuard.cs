@@ -1097,6 +1097,8 @@ internal static class SeedGuard
                 $"Channel {failure.ResourceId} already has {FakeDiscordState.MaxChannelOverwrites} permission overwrites.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
+            StateFailureKind.ThreadArchived =>
+                $"Thread {failure.ResourceId} is archived: reopen it first, with a message or with SeededThread.Unarchive.",
             StateFailureKind.EmptyMessage =>
                 $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment, a component or a sticker.",
             StateFailureKind.InvalidChannelParent =>

@@ -579,6 +579,10 @@ internal sealed partial class FakeDiscordState
             // 07C, § 1): a woken waiter waits for this lock, so its next picture shows the whole commit.
             SignalInteractionsObservedUnderLock();
 
+            // Before the response writes in a due thread, or returns a message that shows one.
+            DateTimeOffset? instant = now;
+            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
+
             var snapshot = interaction.Snapshot;
             var elapsed = now - snapshot.CreatedAt;
             if (input.Token is { } token && !string.Equals(token, snapshot.Token, StringComparison.Ordinal))
@@ -632,6 +636,7 @@ internal sealed partial class FakeDiscordState
     /// Takes a detached picture of what an interaction produced, in one step: its accepted response, the original response in its current
     /// state (ephemeral included, as the invoking user sees it; <see langword="null"/> once it left with its channel), the modal, the choices
     /// and every refused initial response. For the interaction controls and tests, never for a handler of <c>Rest/</c>.
+    /// Not a pure read: in a guild, the due threads are archived first, and may publish <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
@@ -657,6 +662,10 @@ internal sealed partial class FakeDiscordState
             {
                 return null;
             }
+
+            // The messages of the picture may show a thread.
+            DateTimeOffset? now = null;
+            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
 
             MessageSnapshot? response = null;
             if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
@@ -719,20 +728,27 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Whether a committed change is about a message of an interaction (an original response or a followup): a waiter of the interactions must
     /// then re-read it. Covers the facts that change what a snapshot shows of a message: created, edited (a pin included), deleted (alone or
-    /// in bulk) and its reactions. Call only under the lock, from <see cref="Publish"/>.
+    /// in bulk) and its reactions, and the changes of the thread started from it, which has its ID and shows on it. Call only under the lock,
+    /// from <see cref="Publish"/>.
     /// </summary>
     private bool ConcernsInteractionMessageUnderLock(StateChange change) =>
         _interactionMessageIds.Count > 0
         && change switch
         {
-            MessageCreated created => _interactionMessageIds.Contains(created.Message.Id),
+            MessageCreated created => _interactionMessageIds.Contains(created.Message.Id)
+                || _interactionMessageIds.Contains(created.Message.ChannelId), // Counted by the thread started from one.
             MessageEdited edited => _interactionMessageIds.Contains(edited.Message.Id),
-            MessageDeleted deleted => _interactionMessageIds.Contains(deleted.MessageId),
-            MessagesBulkDeleted bulk => bulk.MessageIds.Any(_interactionMessageIds.Contains),
+            MessageDeleted deleted => _interactionMessageIds.Contains(deleted.MessageId)
+                || _interactionMessageIds.Contains(deleted.ChannelId),
+            MessagesBulkDeleted bulk => bulk.MessageIds.Any(_interactionMessageIds.Contains)
+                || _interactionMessageIds.Contains(bulk.ChannelId),
             ReactionAdded reaction => _interactionMessageIds.Contains(reaction.MessageId),
             ReactionRemoved reaction => _interactionMessageIds.Contains(reaction.MessageId),
             ReactionsCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
             ReactionEmojiCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
+            ThreadUpdated updated => _interactionMessageIds.Contains(updated.Thread.Id),
+            ThreadMembersUpdated members => _interactionMessageIds.Contains(members.Thread.Id),
+            ThreadDeleted removed => _interactionMessageIds.Contains(removed.Thread.Id),
             _ => false,
         };
 
@@ -1239,10 +1255,19 @@ internal sealed partial class FakeDiscordState
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
-    private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId) =>
-        _channels.TryGetValue(channelId, out var channel)
-            ? (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null)
-            : throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
+    // An interaction in a guild first archives the threads that are due, like any operation there: its channel, the channels of its options
+    // and the messages it resolves may show one.
+    private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
+    {
+        if (!_channels.TryGetValue(channelId, out var channel))
+        {
+            throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
+        }
+
+        DateTimeOffset? now = null;
+        ArchiveDueThreadsOfChannelUnderLock(channelId, ref now);
+        return (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null);
+    }
 
     /// <summary>
     /// The guild installation a channel has now: its guild while the application is installed there, with or without its bot user (ADR 0004,
@@ -1437,8 +1462,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Projects the guild of an interaction as the bot's Gateway cache knows it (M2-10): the <see cref="GuildProjection"/> a
-    /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. Read-only; the direct path calls
+    /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. The direct path calls
     /// it at execution, once the interaction is created, never under the lock of that commit (NetCord's cache is not tied to the payload).
+    /// Not a pure read: like every projection it first archives the threads of the guild that are due, and may publish
+    /// <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="guildId">The guild of the interaction.</param>
     /// <returns>The complete guild, or <see langword="null"/> when the guild is gone or the bot is no longer one of its members.</returns>
@@ -1446,9 +1473,14 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            return _botId is { } botId && _guilds.TryGetValue(guildId, out var guild) && _members.ContainsKey((guildId, botId))
-                ? ProjectGuildUnderLock(guild, botId)
-                : null;
+            if (_botId is not { } botId || !_guilds.TryGetValue(guildId, out var guild) || !_members.ContainsKey((guildId, botId)))
+            {
+                return null;
+            }
+
+            DateTimeOffset? now = null;
+            ArchiveDueThreadsUnderLock(guild, ref now);
+            return ProjectGuildUnderLock(guild, botId);
         }
     }
 

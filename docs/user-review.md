@@ -2728,7 +2728,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Un membre du fil quitte la guilde.
   6. Ajouter le bot à un fil privé depuis un autre compte.
   7. Le bot rejoint un fil ; lui retirer `VIEW_CHANNEL` sur le parent ; un modérateur le retire du fil.
-- **Résultat attendu** : 1 ⇒ le bot devient membre, avec un `THREAD_MEMBERS_UPDATE` ; 2 ⇒ 204 à chaque fois, un event par changement réel, puis un message de type 1 et un de type 2 (auteur le bot, `mentions` le membre), `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE`, `message_count` augmenté ; 3 ⇒ 204, le fil reste archivé ; 4 ⇒ 404 `10007`, puis 404 `10013` ; 5 ⇒ aucun `THREAD_MEMBERS_UPDATE` ; 6 ⇒ `THREAD_CREATE` sans `newly_created`, puis `THREAD_MEMBERS_UPDATE` ; 7 ⇒ aucun event à la perte d'accès, puis un `THREAD_MEMBERS_UPDATE` avec le bot dans `removed_member_ids` (documenté).
+  8. À la main, avec les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` : ajouter un membre en ligne à un fil, le retirer ; lire les deux `THREAD_MEMBERS_UPDATE` bruts.
+- **Résultat attendu** : 1 ⇒ le bot devient membre, avec un `THREAD_MEMBERS_UPDATE` ; 2 ⇒ 204 à chaque fois, un event par changement réel, puis un message de type 1 et un de type 2 (auteur le bot, `mentions` le membre), `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE`, `message_count` augmenté ; 3 ⇒ 204, le fil reste archivé ; 4 ⇒ 404 `10007`, puis 404 `10013` ; 5 ⇒ aucun `THREAD_MEMBERS_UPDATE` ; 6 ⇒ `THREAD_CREATE` sans `newly_created`, puis `THREAD_MEMBERS_UPDATE` ; 7 ⇒ aucun event à la perte d'accès, puis un `THREAD_MEMBERS_UPDATE` avec le bot dans `removed_member_ids` (documenté) ; 8 ⇒ `presence: null` à l'ajout, et la liste vide (`added_members` ou `removed_member_ids`) absente.
 - **Si différent** : « Fils » de [`state.md`](technical/state.md) et de [`gateway.md`](technical/gateway.md).
 - **Réponse** : _(à remplir)_
 
@@ -2780,7 +2781,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-209 — Permissions d'un salon : ce que le bot peut y accorder (`test-manuel`, complète UR-192 et UR-193)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-209`, `a39fb839`)
+- **Statut** : Ouvert (scénario prêt : `run UR-209`, `051d0516`)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 5 ; hypothèses HO1 à HO5 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT /channels/{channel_id}/permissions/{overwrite_id}`, `PATCH /channels/{channel_id}` ; `50013` ; M4-REST-05C
 - **Hypothèse** : seuls les bits ajoutés à ce que l'overwrite porte déjà sont jugés ; le bot peut accorder ce qu'il a dans la guilde **ou** dans la catégorie parente ; un overwrite du salon qui lui donne `MANAGE_ROLES` lève toute limite (documenté), que cet overwrite vise le bot, un de ses rôles ou `@everyone` (supposé).
@@ -2796,7 +2797,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-212 — Permissions d'un salon : cas limites (`test-manuel`, complète UR-209)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-212`, `b7f7fd41`)
+- **Statut** : Ouvert (scénario prêt : `run UR-212`, `785f0a64`)
 - **Origine** : M4-REST-05C (`1ab7401` à `2106df7`) ; hypothèses HO6 à HO10 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, `POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /guilds/{guild_id}/members/{user_id}` ; `50003`, `50013`
 - **Procédure** :
@@ -2814,7 +2815,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-210 — Mentions sans `MENTION_EVERYONE`, op 4 et events réservés (`test-manuel`)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-210`, `0864d69f` ; mentions (1, 2, 3.b à 3.f) à la main)
+- **Statut** : Ouvert (scénario prêt : `run UR-210`, `e2ba4446` ; mentions (1, 2, 3.b à 3.f) à la main)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 2 et § 7 ; HM1 à HM4, HG1 à HG4
 - **Concerne** : routes de messages, exécution d'un webhook, réponses d'interaction ; `op 4`, `GUILD_BAN_*`, `INVITE_*` ; M1-REST-03C, PAR-PERM-02, PAR-PERM-04, M4-REST-05E
 - **Hypothèse / décision** : sans `MENTION_EVERYONE`, le message part sans erreur, mais ne mentionne ni `@everyone` ni un rôle non mentionnable. La permission est celle du bot, du bot créateur pour un webhook entrant, et l'`app_permissions` pour une interaction (ce dernier cas ne vient que du changelog de 2022).
@@ -2842,7 +2843,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-213 — Permissions des messages : refus selon le contenu (`test-manuel`, complète UR-210)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-213`, `683ec601`)
+- **Statut** : Ouvert (scénario prêt : `run UR-213`, `effb91e8`)
 - **Origine** : M1-REST-03C (`c1de33b`) ; hypothèses HM5 à HM9 de [`rest-validation.md`](technical/rest-validation.md), « Permissions des messages »
 - **Concerne** : routes `/channels/{channel_id}/messages` ; `50013`, `160002`, `50173` ; `MessagePermissionTests`
 - **Procédure**, avec un bot sans `ADMINISTRATOR`, la permission visée étant refusée par un overwrite du salon :
