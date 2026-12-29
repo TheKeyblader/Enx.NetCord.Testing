@@ -1389,12 +1389,18 @@ internal sealed partial class StepBuilder
 
     /// <summary>
     /// Keeps the <c>position</c> of <paramref name="role"/> in the roles the response lists (<c>GET /guilds/{guild}/roles</c>), for
-    /// <see cref="Json.AtLeast"/> and <see cref="Json.AtMost"/>.
+    /// <see cref="Json.AtLeast"/> and <see cref="Json.AtMost"/>. With <paramref name="onlyIfMatched"/>, nothing is kept from a
+    /// response that is not the main expectation of the step.
     /// </summary>
-    public StepBuilder CaptureRolePosition(Ref role, out Ref position, [CallerArgumentExpression(nameof(position))] string? name = null)
+    public StepBuilder CaptureRolePosition(
+        Ref role,
+        out Ref position,
+        bool onlyIfMatched = false,
+        [CallerArgumentExpression(nameof(position))] string? name = null
+    )
     {
         position = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
-        _captures.Add(new CaptureSpec("$", position, null) { PositionOf = role });
+        _captures.Add(new CaptureSpec("$", position, null, OnlyIfMatched: onlyIfMatched) { PositionOf = role });
         return this;
     }
 

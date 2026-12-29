@@ -4,9 +4,9 @@ namespace Enx.NetCord.Testing.Probe.Journal;
 
 /// <summary>
 /// Secrets recognized by where they sit, not by their value, because they can be too short for the registry of
-/// <see cref="Redactor"/>: the <c>vanity_url_code</c> of a guild, and the code of an invite of less than
-/// <see cref="Redactor.MinimumSecretLength"/> characters (longer ones are registered and numbered). Applied to what is written or
-/// quoted only: the expectations judge the answer itself.
+/// <see cref="Redactor"/>: the <c>vanity_url_code</c> of a guild, the code of an invite of less than
+/// <see cref="Redactor.MinimumSecretLength"/> characters (longer ones are registered and numbered), and both values of an audit log
+/// change of either. Applied to what is written or quoted only: the expectations judge the answer itself.
 /// </summary>
 internal static class PathMasks
 {
@@ -26,6 +26,14 @@ internal static class PathMasks
         {
             case JsonObject obj:
                 masked |= Replace(obj, "vanity_url_code", VanityCode, static _ => true);
+                // A change in an audit log entry names what it changed beside its values. Any length: nothing registered them.
+                if (Text(obj["key"]) is { } key && key is "vanity_url_code" or "code")
+                {
+                    var placeholder = key == "code" ? Invite : VanityCode;
+                    masked |= Replace(obj, "old_value", placeholder, static _ => true);
+                    masked |= Replace(obj, "new_value", placeholder, static _ => true);
+                }
+
                 // An invite lets whoever reads its code into the guild. The code of an error is a number, not a string.
                 if (obj.ContainsKey("channel") || obj.ContainsKey("channel_id") || obj.ContainsKey("guild"))
                 {

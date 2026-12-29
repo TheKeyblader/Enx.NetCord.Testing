@@ -182,7 +182,8 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Human(
                 $"in the same role of the bot of $G1: turn Manage Server back OFF and click Save Changes",
                 RoleUpdate(botRole, "role.permissions", Json.Withholds(ManageGuild)).On(bot)
-            );
+            )
+            .Needs(manages);
         scenario
             .Step("4.f", "read the roles: MANAGE_GUILD is gone")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
@@ -275,7 +276,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
         scenario
             .Step("2.h", "you drag the role probe-ur216-above above the role of the bot")
             .Human(
-                $"in $G1, Server Settings > Roles: drag the role probe-ur216-above-… ABOVE the role of the bot and click Save Changes (you will drag it back in a moment)",
+                $"in $G1, Server Settings > Roles: drag the role probe-ur216-above-… ABOVE the role of the bot and click Save Changes (you will drag it back in a moment; if it is done and nothing happens, type skip: the next step reads it)",
                 RoleUpdate(above, "role.position", Json.AtLeast(botBefore)).On(bot)
             )
             .Needs(botBefore)
@@ -285,7 +286,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
             .Needs(botRole)
             .CaptureIfMatched("[0].id", out var higher)
-            .CaptureRolePosition(botRole, out var botUnder)
+            .CaptureRolePosition(botRole, out var botUnder, onlyIfMatched: true)
             .Expect(Expect.Status(200).WithBody("$", Json.RoleAbove(above, botRole)));
         WithRoles(scenario, "2.j", "a role above the bot", open, above, Missing(), higher);
         scenario
@@ -347,7 +348,8 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Human(
                 $"in the role of the bot of $G1: turn Manage Roles back ON and click Save Changes",
                 RoleUpdate(botRole, "role.permissions", Json.Grants(ManageRoles)).On(bot)
-            );
+            )
+            .Needs(without);
         scenario
             .Step("2.back", "rename a role of the run: the bot has MANAGE_ROLES again")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{lower}")

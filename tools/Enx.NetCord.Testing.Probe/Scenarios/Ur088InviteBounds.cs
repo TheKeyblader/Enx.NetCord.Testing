@@ -42,7 +42,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             "8.k"
         );
         scenario.Deviation(
-            "8: a partial rerun (--steps) takes 8 whole (0,8), never 8.c or 8.h without 8.a or 8.f, which read what is put back"
+            "8: 8.c and 8.h are sent only once 8.a and 8.f, which read what is put back, are as expected (an unset setting does not hold them); a partial rerun (--steps) takes 8 whole (0,8)"
         );
         scenario.Deviation(
             "4 and 7 read invites of temporary channels only; 5 targets a voice channel, and the text channel for the last case"
@@ -316,6 +316,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Step("8.a", "read the system channel of the guild, to put it back")
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
             .Capture("system_channel_id", out var originalSystem)
+            .CaptureIfMatched("id", out var systemRead)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"system_channel_id": {{originalSystem}} }""")
             .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)))
             .Observe("system_channel_id", "system_channel_id");
@@ -330,6 +331,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Step("8.c", "make it the system channel")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}")
             .Json($$"""{"system_channel_id": {{system}} }""")
+            .Needs(systemRead)
             .CaptureIfMatched("system_channel_id", out var designated)
             .Expect(Expect.Status(200).WithBody("system_channel_id", Json.Is(system)));
         Invite(scenario, "8.d", system, out var onSystem);
@@ -353,6 +355,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Step("8.f", "read the AFK channel of the guild, to put it back")
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
             .Capture("afk_channel_id", out var originalAfk)
+            .CaptureIfMatched("id", out var afkRead)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"afk_channel_id": {{originalAfk}} }""")
             .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)))
             .Observe("afk_channel_id", "afk_channel_id");
@@ -367,6 +370,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Step("8.h", "make it the AFK channel")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}")
             .Json($$"""{"afk_channel_id": {{afk}} }""")
+            .Needs(afkRead)
             .CaptureIfMatched("afk_channel_id", out var idle)
             .Expect(Expect.Status(200).WithBody("afk_channel_id", Json.Is(afk)));
         Invite(scenario, "8.i", afk, out var onAfk);

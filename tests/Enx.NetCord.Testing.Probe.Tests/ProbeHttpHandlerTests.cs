@@ -122,6 +122,20 @@ public sealed class ProbeHttpHandlerTests
         Assert.Equal("<redacted:vanity-code>", entry["response_body"]!["guild"]!["vanity_url_code"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task SendAsync_AuditLogChangeOfACode_IsMasked()
+    {
+        var body =
+            """{"audit_log_entries":[{"changes":[{"key":"code","new_value":"abc1234"},{"key":"vanity_url_code","old_value":"my-server"}]}]}""";
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.OK, body));
+
+        var response = await rig.SendAsync(Get("/guilds/1/audit-logs"));
+
+        Assert.Equal(body, response.BodyText);
+        Assert.DoesNotContain("abc1234", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("my-server", rig.Journal.Text, StringComparison.Ordinal);
+    }
+
     // The code of an error is a number, and an unset vanity code stays null: neither is rewritten.
     [Fact]
     public async Task SendAsync_AnErrorAndANullVanityCode_AreWrittenAsTheyCame()

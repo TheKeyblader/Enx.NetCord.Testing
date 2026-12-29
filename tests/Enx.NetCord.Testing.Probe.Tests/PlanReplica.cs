@@ -22,6 +22,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
     /// <summary>The answer to give to a step instead of its main expectation, by step number.</summary>
     public Dictionary<string, ProbeRestResponse> Overrides { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>What to change in the answer built for a step, by step number: the IDs it holds are those of the run.</summary>
+    public Dictionary<string, Action<JsonNode>> Rewrites { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The value every captured secret gets, instead of a new long one each time.</summary>
     public string? SecretValue { get; set; }
 
@@ -299,6 +302,7 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             NameTheAuthor(request, root!);
         }
 
+        Rewrites.GetValueOrDefault(step.Number)?.Invoke(root!);
         return Replies.Json(expectation.Status, root!.ToJsonString());
     }
 

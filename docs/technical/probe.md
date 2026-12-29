@@ -296,7 +296,10 @@ de NetCord sont ignorés.
 - le `code` de moins de 8 caractères d'un objet d'invitation (mêmes clés que ci-dessus) et le
   segment d'un chemin `/invites/{code}` (champ `path`) : `<redacted:invite>`, sans numéro, la
   réutilisation se lisant alors par `created_at`. `CaptureSecret("code", "invite")` garde un tel
-  code sans l'inscrire.
+  code sans l'inscrire ;
+- `old_value` et `new_value` d'un changement d'entrée d'audit dont `key` vaut `code` ou
+  `vanity_url_code` (`GET …/audit-logs`, `GUILD_AUDIT_LOG_ENTRY_CREATE`), quelle que soit leur
+  longueur : `<redacted:invite>` ou `<redacted:vanity-code>`.
 
 Appliqués à ce qui est écrit ou cité : `BodySanitizer.Body` (avant troncature), `JournalWriter`
 (toute entrée, donc le résumé) et `Shown` du runner et de la session Gateway (relevés, valeurs
@@ -760,7 +763,10 @@ propre du bot est à la position `n` ou au-dessus.
 d'un `GET …/roles` garde la `position` de ce rôle ; ce n'est ni une cible autorisée ni une
 ressource au journal. Elle sert à la fin d'un geste qui glisse un rôle : au-dessus, le rôle glissé
 prend au moins la position qu'avait celui du bot (`AtLeast`) ; redescendu, au plus celle que le
-bot a alors (`AtMost`). Un renommage ou un autre changement du rôle ne finit pas le geste.
+bot a alors (`AtMost`). Un renommage ou un autre changement du rôle ne finit pas le geste. Avec
+`onlyIfMatched` (2.i), rien n'est gardé d'une réponse autre que l'attendu principal : le geste qui
+dépend de cette position n'est pas demandé ; 2.f garde la sienne dans tous les cas, 2.h ne tenant
+pas au masque du rôle temporaire.
 
 **Objet indexé par ID** (`data.resolved.channels`). `Json.Entry(ref, chemin, valeur)` s'applique au
 chemin de l'objet : il lit l'entrée dont la clé est l'ID de `ref`, puis y juge `valeur` au `chemin`
@@ -1433,8 +1439,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
 | UR-213 | 7 (`NotAutomated`) ; 4.b hors geste passé (1 geste) | aucun connu, jamais observé : les attendus sont HM5 à HM9. 6 ne vaut que si `@everyone` de `$G1` n'a jamais été modifié |
 | UR-214 | aucun `NotAutomated` ; hors geste passé (5 gestes) ; 2.v et 2.t si les gestes de 2.act ne sont pas relus (2.p) ou si le masquage ne l'est pas (1.c1, 2.o) ; 2.t sans le témoin 0.m ; 5.v2 si 5.v ne lit pas l'état vocal (404 ou 403, tous deux nommés) ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`FakeDiscordState.BotView.cs`, `state.md`, « Ce que la Gateway dit au bot ») |
-| UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
-| UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.n, 2.o, 2.r et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
+| UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé ; 8.c sans 8.a `match`, 8.h sans 8.f `match` | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
+| UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1953,8 +1959,9 @@ création attendue est un refus.
   sont à noter avant le run ; les valeurs lues et relevées en 8.a et 8.f sont rendues par le
   nettoyage seul. Processus tué : les remettre à la main, `sweep` ne rend aucun réglage de guilde.
   Réglage vide au départ : l'étape de lecture est `inconclusive`, il n'y a rien à rendre. Un run
-  partiel prend 8 en entier (`--steps 0,8`) : 8.c n'exige pas 8.a par `Needs`, qu'un réglage vide
-  retiendrait. 8.k ne part que si le `VOICE_STATE_UPDATE` d'`$Operator` a prouvé le geste.
+  partiel prend 8 en entier (`--steps 0,8`). 8.c et 8.h exigent que 8.a et 8.f soient `match`
+  (capture `id` par `CaptureIfMatched`, puis `Needs`) : une lecture ratée ou écartée les retient,
+  un réglage vide non. 8.k ne part que si le `VOICE_STATE_UPDATE` d'`$Operator` a prouvé le geste.
 
 **UR-216.** Bot `GUILDS`, à un seul rôle, sans `ADMINISTRATOR`, `MANAGE_GUILD` ni
 `PRIORITY_SPEAKER` (précondition 0.b).
@@ -1968,7 +1975,10 @@ création attendue est un refus.
   salon, la seconde le salon).
 - **Preuves.** 3.d exige `VIEW_AUDIT_LOG` lu en 3.c2, 4.d `MANAGE_GUILD` lu en 4.c. Chaque geste
   sur un rôle finit sur l'état demandé : bits donnés ou retirés (`Grants`, `Withholds`), masque
-  exact du rôle temporaire (2.e), position (2.h, 2.k).
+  exact du rôle temporaire (2.e), position (2.h, 2.k). La consigne de 2.h dit de taper `skip` si
+  le geste est fait et que rien ne se passe : 2.i le lit. 4.e et 2.on ne sont demandés que si 4.c
+  et 2.m ont lu le changement à défaire (un geste fait puis passé compris), 2.k que si 2.i est
+  `match`.
 - **Ce que l'utilisateur change.** `MANAGE_SERVER` (4.b, 4.e), Priority Speaker d'un rôle (2.e),
   la position d'un rôle au-dessus de celui du bot (2.h, 2.k), `MANAGE_ROLES` du bot (2.off, 2.on)
   et un overwrite *Manage Permissions* (2.p). Les trois changements à défaire restent listés

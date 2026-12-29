@@ -30,6 +30,31 @@ public sealed class PathMaskTests
         Assert.Contains("<redacted:", journal.Text, StringComparison.Ordinal);
     }
 
+    // A change of an audit log entry: whatever its length, the code is one of its two values.
+    [Fact]
+    public void Frame_AnAuditLogChangeOfACode_WritesNeitherValue()
+    {
+        var journal = new MemoryJournal();
+        var frame = GatewayFrame.Parse(
+            Wire.Dispatch(
+                "GUILD_AUDIT_LOG_ENTRY_CREATE",
+                3,
+                """
+                {"changes":[{"key":"code","old_value":"abc1234","new_value":"abcdefgh12"},
+                {"key":"vanity_url_code","old_value":"old-server","new_value":"new-server"},
+                {"key":"name","new_value":"kept"}]}
+                """
+            )
+        );
+
+        GatewayJournal.Frame(journal.Writer, "1", null, "bot", 1, 0, "netcord", "in", frame);
+
+        Assert.All(["abc1234", "abcdefgh12", "old-server", "new-server"], secret =>
+            Assert.DoesNotContain(secret, journal.Text, StringComparison.Ordinal)
+        );
+        Assert.Contains("kept", journal.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Plan_Ur088Step8_IsDestructive_AndReadsWhatItReplaces()
     {

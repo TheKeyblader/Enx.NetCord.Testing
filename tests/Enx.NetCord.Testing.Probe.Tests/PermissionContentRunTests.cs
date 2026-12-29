@@ -154,8 +154,8 @@ public sealed class PermissionContentRunTests
 
     // UR-216: a skipped gesture leaves the guard unproved, and what rests on it is not sent.
     [Theory]
-    [InlineData("4.b", "4.c", "4.d")]
-    [InlineData("2.off", "2.m", "2.n,2.o,2.r")]
+    [InlineData("4.b", "4.c", "4.d,4.e")]
+    [InlineData("2.off", "2.m", "2.n,2.o,2.r,2.p,2.on")]
     [InlineData("2.e", "2.f", "2.g")]
     [InlineData("2.h", "2.i", "2.j")]
     public async Task Run_Ur216_AGestureSkipped_WhatRestsOnItIsNotSent(string gesture, string guard, string dependents)
@@ -164,6 +164,63 @@ public sealed class PermissionContentRunTests
 
         Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
         Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+        Assert.Empty(run.Asked.Intersect(dependents.Split(',')));
+    }
+
+    // Done, then typed skip: the read finds the change, so what undoes it is still asked.
+    [Theory]
+    [InlineData("4.b", "4.e")]
+    [InlineData("2.off", "2.on")]
+    [InlineData("2.h", "2.k")]
+    public async Task Run_Ur216_AGestureDoneThenSkipped_ItsUndoIsStillAsked(string gesture, string undo)
+    {
+        var run = await PlayAsync("UR-216", gesture);
+
+        Assert.Contains(undo, run.Asked);
+    }
+
+    // The role is not above the bot's: the position read then is no mark to drag it below, and 2.l judges what is left to undo.
+    [Fact]
+    public async Task Run_Ur216_NotAbove_TheDragBackIsNotAskedAndTheReadAfterItJudges()
+    {
+        var run = await PlayAsync("UR-216", arrange: replica => replica.Rewrites["2.i"] = replica.Rewrites["2.l"] = Upside);
+
+        Assert.DoesNotContain("2.k", run.Asked);
+        Assert.Equal("mismatch", run.RestVerdict("2.i"));
+        Assert.Equal("mismatch", run.RestVerdict("2.l"));
+        Assert.Contains(run.Listed, gesture => gesture.StartsWith("drag the role probe-ur216-above", StringComparison.Ordinal));
+
+        static void Upside(JsonNode roles)
+        {
+            foreach (var role in roles.AsArray())
+            {
+                role!["position"] = 11 - role["position"]!.GetValue<int>();
+            }
+        }
+    }
+
+    // UR-088: a designation of $G1 is not replaced unless it was read; an unset one is not a failed read.
+    [Theory]
+    [InlineData("8.a", "8.c")]
+    [InlineData("8.f", "8.h")]
+    public async Task Run_Ur088_ASettingNotRead_IsNotReplaced(string read, string replace)
+    {
+        var run = await PlayAsync("UR-088", arrange: replica => replica.Overrides[read] = Refused());
+
+        Assert.Equal("inconclusive", run.Verdicts[replace]);
+        Assert.DoesNotContain(replace, run.Sent);
+    }
+
+    [Theory]
+    [InlineData("8.a", "system_channel_id", "8.c")]
+    [InlineData("8.f", "afk_channel_id", "8.h")]
+    public async Task Run_Ur088_AnUnsetSetting_DoesNotHoldItsReplacement(string read, string setting, string replace)
+    {
+        var run = await PlayAsync("UR-088", arrange: replica =>
+            replica.Overrides[read] = Replies.Json(200, $$$"""{"id":"{{{Ids.G1}}}","{{{setting}}}":null}""")
+        );
+
+        Assert.Contains(replace, run.Sent);
     }
 
     // UR-088: the AFK channel is deleted to disconnect you only once you are in it.
