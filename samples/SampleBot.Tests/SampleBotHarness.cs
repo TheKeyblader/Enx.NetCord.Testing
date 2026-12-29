@@ -11,8 +11,12 @@ namespace SampleBot.Tests;
 
 /// <summary>
 /// A fake Discord with one guild, its owner, two members, a moderator, a channel, and the sample bot registered against it:
-/// the setup every test of this project shares, written once so each test reads as a single scenario.
+/// the setup every module test of this project shares, written once so each test reads as a single scenario.
 /// </summary>
+/// <remarks>
+/// This is the way to test modules alone: no host, and the exceptions of a module reach the test. To test the bot as
+/// <c>Program.cs</c> runs it, see <see cref="HostTests"/>.
+/// </remarks>
 public sealed class SampleBotHarness : IAsyncDisposable
 {
     private readonly SeededTextChannel _general;
