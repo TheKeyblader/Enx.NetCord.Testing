@@ -76,8 +76,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
-- [~] (interactions-implementer) M5-ERGO-01P — Amendement 12E, préparation : projection vers `RestMessage` et relais d'attente de `FakeDiscordInteractions` vers deux types internes de `Recording/`, sans changement de comportement — interactions-implementer — M5-ERGO-01
-- [ ] M5-ERGO-01A — Amendement 12E : lecture d'état et signal, `discord.Messages`, `ChannelMessages`, `WaitForAsync`, parité `harness:channel-messages` ; joindre : `assertions.md`, la lecture peut aussi publier la fin d'un sondage échu (`MESSAGE_UPDATE`, puis type 46) — rest-implementer — M5-ERGO-01P, M4-REST-06A
+- [~] (interactions-implementer ; en relecture) M5-ERGO-01P — Amendement 12E, préparation : projection vers `RestMessage` et relais d'attente de `FakeDiscordInteractions` vers deux types internes de `Recording/`, sans changement de comportement — interactions-implementer — M5-ERGO-01
+- [ ] M5-ERGO-01A — Amendement 12E : lecture d'état et signal, `discord.Messages`, `ChannelMessages`, `WaitForAsync`, parité `harness:channel-messages` ; joindre : `assertions.md`, la lecture peut aussi publier la fin d'un sondage échu (`MESSAGE_UPDATE`, puis type 46) ; tableau « Lots » (01P livré, `RestMessageProjection` et `SignalWait`, « Seule la préparation (01P) est livrée », paragraphe « 01P peut être fondue » à supprimer) ; `rest-pipeline.md`, trois mentions de `FakeDiscordInteractions.ToRestMessage` — rest-implementer — M5-ERGO-01P, M4-REST-06A
 - [ ] M5-ERGO-01B — Amendement 12E : `ChannelMessagesAssertions`, message d'échec ; même branche que 01A — rest-implementer — M5-ERGO-01A
 - [ ] M5-ERGO-01C — `HostTests` et `TextCommandTests.AssertReplied` par `discord.Messages` — test-engineer — M5-ERGO-01B
 - [ ] M5-ERGO-01D — Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend — docs-writer — M5-ERGO-01C
