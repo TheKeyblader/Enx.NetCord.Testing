@@ -35,14 +35,12 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M4 — Couverture REST étendue
 
-- [~] (interactions-implementer, lot M4-REST-01F ; APPROVE, corrections en cours) M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
 - [ ] MP-RUN-19 — Lancer hors d'OpenCode : `run UR-204`, `run UR-215` (sans geste), `run UR-205` (4 gestes ; couvre UR-221 en partie), puis avec *Community* sur `$G1` : `run UR-207`, `run UR-208` (sans geste), `run UR-206` (1 geste) ; bot à un seul rôle et sans *Administrator* pour UR-204 et UR-206 ; permissions exactes dans [`probe.md`](technical/probe.md), « Fils » ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-THREAD-01
 - [ ] MP-RUN-20 — Lancer hors d'OpenCode : `run UR-214` (5 gestes), `run UR-088` (1 geste, ~6 min ; **noter d'abord le salon système et le salon AFK de `$G1`**), `run UR-216` (8 gestes ; à lancer seule, elle change les droits du bot) ; après un arrêt brutal, remettre les réglages listés, puis `sweep` deux fois ; prérequis dans `plan` et [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-PERM-02
 - [ ] MP-THREAD-02 — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 - [ ] M5-01C — Déplacer `GatewayClientFactory.CreateRestConfiguration` vers `Rest/` (reste de M5-01B) — rest-implementer — M5-01B
 - [ ] M4-REST-01I — Édition d'un message : allouer les ID de médias avant toute écriture (un générateur qui échoue laisse le message à moitié modifié ; défaut antérieur à 01F) — interactions-implementer — M4-REST-01F
 - [ ] DOC-ARCH-01 — `architecture.md` : fils livrés (01B à 01G, `THREAD_LIST_SYNC`, webhooks et interactions dans un fil) ; ligne `hosting.md` de `docs/technical/README.md` — architect — M4-REST-01F
-- [~] (interactions-implementer ; APPROVE, corrections en cours) M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
 - [ ] M4-REST-01G-A — `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`) : `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE` : « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; `assertions.md` — rest-implementer — M4-REST-01G
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
 - [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
@@ -85,7 +83,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 - [ ] M5-DOC-01 — (joindre : ADR 0010, encore proposée, § 3 et « Limites assumées » : le blocage d'un endpoint qui attend une route à jeton ne vaut que si son corps n'est pas entier, relecture M5-02 ; `interactions.md` et `hosting.md` dans l'index technique) `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
 - [ ] M5-04 — Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
-- [~] (interactions-implementer, lot M4-REST-01F ; APPROVE, corrections en cours) PAR-INT-HTTP-02 — Remplacer `[Parity("field:member")]` (`ComputedPermissionsTests`), sans ligne, par `field:guild-context` ; tableau « Parité » de `hosting.md` : `harness:direct-http-transport` ✅ — interactions-implementer — PAR-INT-HTTP
 - [ ] PAR-INT-HTTP-03 — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
 - [ ] M5-ERGO-01 — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05

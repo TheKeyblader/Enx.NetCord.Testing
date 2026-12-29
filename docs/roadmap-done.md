@@ -307,6 +307,8 @@ Implémentation :
 - [x] DOC-SKILL-01 — Fait (merge M4-T-02, commits `a6d1d8ce`, `06d7af57`, `8e6e46ef` ; APPROVE, MINOR traités) — Skill `dotnet-test-conventions` : dossier `Gateway/` du projet de conformité — test-engineer — M4-T-02
 - [x] M4-REST-01G — Fait (merge M4-REST-01G, commits `b2acf56f`, `9c65f4f1`, `8281e090`, `d4b84fbd` ; APPROVE, MINOR traités ; `THREAD_LIST_SYNC` 🟡 ; UR-228) — (joindre : `docs/parity/gateway.md`, ligne `THREAD_CREATE`, posts de forum livrés par 01D ; M5-01C ; M5-02B) (joindre : juger la vue d'un fil dans `IsWithheldFromBotUnderLock` puis supprimer `ThreadDispatches.IsUntold` ; fil public d'un parent non vu, dont les `THREAD_*` partent encore ; fil privé vu par `MANAGE_THREADS` ou administrateur, tu à tort ; fil privé rejoint dont le parent n'est plus vu, idem ; inverser `KnownGaps_OfTheView_UntilTheStateJudgesIt` et `ThreadFacts_AreTranslatedAndLeaveTheViewOfChannelsAlone` ; **à livrer avant toute publication** ; `THREAD_*` dans `PermissionNote`) ADR 0020 : fils non vus (sauf le retrait du bot), `THREAD_LIST_SYNC` — gateway-implementer — M4-REST-01E, M4-REST-05E
 - [x] M4-ADR-21 — Fait, conception (merge M4-ADR-21, commits `e42cf582`, `278eac01`, `07e26376`, `55858d7d` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; code en M4-REST-06A à 06C ; UR-232, UR-233) — ADR des sondages : état, votes, fin, seed d'un vote, events — architect — M1-REST-03
+- [x] M4-REST-01F — Fait (merge M4-REST-01F, commits `da5cd53e`, `1d6e4757`, `f1b49b6b`, `c94a65bb`, `cf2a17c1`, `201a0032` ; APPROVE, MINOR traités ; UR-208, UR-231) — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
+- [x] M4-REST-01H — Fait (merge M4-REST-01F, commit `1d6e4757` ; APPROVE) — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
 
 ## M5 — Hosting
 
@@ -321,6 +323,7 @@ Implémentation :
 - [x] PAR-INT-HTTP — Fait (merge PAR-INT-HTTP, commits `baeabe2c`, `60bebf57` ; APPROVE, MINOR traités) — Revoir les lignes d'`interactions.md` dont la voie HTTP était le seul manque, et le renvoi « comme `interaction:3/button` » des menus — parity-auditor — M5-02
 - [x] M5-03 — Fait (merge M5-03, commits `683a8448`, `84ba93b7`, `e8accf1f` ; APPROVE, MINOR traités ; `hosting.md` et `services.md` avec M4-REST-01F ; UR-227) — (joindre si M5-02 ne l'a pas fait : ligne PAR-SEAM-05 du tableau « Lots » de `hosting.md` à retirer) Sample : host complet testé (gateway + HTTP) ; faire tourner `samples/SampleBot.Tests` sur le host réel du bot (`Program.cs`), pour ne plus enregistrer les modules deux fois (`SampleBotHarness`, relecture M2-T-01) — test-engineer — M5-02
 - [x] M5-02B — Fait (merge M4-REST-01G, commit `9c65f4f1` ; APPROVE) — `gateway.md`, « Barrières » : une requête à une route à jeton retenue pendant une livraison HTTP n'est pas vue par `FlushAsync`, qui n'en dépend pas (`hosting.md`, « Livraison en cours ») — gateway-implementer, à joindre à M4-REST-01G — M5-02
+- [x] PAR-INT-HTTP-02 — Fait (merge M4-REST-01F, commit `1d6e4757` ; APPROVE) — Remplacer `[Parity("field:member")]` (`ComputedPermissionsTests`), sans ligne, par `field:guild-context` ; tableau « Parité » de `hosting.md` : `harness:direct-http-transport` ✅ — interactions-implementer — PAR-INT-HTTP
 
 ## M6 — Qualité, docs, release
 
