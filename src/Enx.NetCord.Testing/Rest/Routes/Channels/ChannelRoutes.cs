@@ -105,7 +105,11 @@ internal static class ChannelRoutes
                 patch.DefaultForumLayout,
                 patch.ChangeIcon,
                 patch.IconHash,
-                patch.Overwrites
+                patch.Overwrites,
+                patch.AvailableTags,
+                patch.ChangeDefaultReactionEmoji,
+                patch.DefaultReactionEmoji,
+                patch.Flags
             )
         );
         return updated.TryGetValue(out var result) ? Render(request, result) : DiscordError.FromStateFailure(updated.Failure);

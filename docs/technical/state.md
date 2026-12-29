@@ -201,21 +201,22 @@ Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 0
 payload, voies, routes et `InteractionResult` : [`interactions.md`](interactions.md), qui décrit aussi
 l'ordre des refus de la réponse initiale et des routes à jeton ; ce fichier ne répète que le modèle.
 Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/MessageComponents.cs`,
-`State/ModalSubmissions.cs`, `FakeDiscordState.Interactions.cs`, `FakeDiscordState.ComponentInteractions.cs`,
-`FakeDiscordState.InteractionWebhooks.cs`.
+`State/ModalSubmissions.cs`, `State/HttpInteractionDelivery.cs`, `FakeDiscordState.Interactions.cs`,
+`FakeDiscordState.ComponentInteractions.cs`, `FakeDiscordState.InteractionWebhooks.cs`,
+`FakeDiscordState.HttpInteractions.cs`.
 
 ### Entité
 
 - **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction` (commande
   slash ou autocomplétion), `CreateUserCommandInteraction`, `CreateMessageCommandInteraction`,
-  `CreateComponentInteraction` ou `CreateModalSubmitInteraction`, indexée
+  `CreateComponentInteraction`, `CreateModalSubmitInteraction` ou `CreatePingInteraction` (« Livraison HTTP »), indexée
   **par ID** (`_interactions`) **et par jeton** (`_interactionIdsByToken`, comparaison ordinale), **jamais
   purgée** : un jeton expiré doit rester reconnu pour répondre `50027`, et une interaction dont le salon
   est parti reste lisible.
 - Champs : `Snapshot` (immuable, voir plus bas), `Options` (les feuilles, IDs de pièces jointes
   attribués), `Attachments`, `Callback` (la réponse initiale acceptée, `null` tant que l'interaction
   n'est pas acquittée), `ResponseMessageId`, `FollowupIds`, `Modal` (callback 9), `Choices` (callback
-  8), `RefusedAttempts`, `HandlerFaults`.
+  8), `RefusedAttempts`, `HandlerFaults`, `HttpDelivery` (`null` hors de la voie `Http` ; « Livraison HTTP »).
   - `ResponseMessageId` : le message d'un callback 4 ou 5 ; le message du composant pour 6 et 7.
   - `FollowupIds` : dans l'ordre de création. Un ID reste quand son message disparaît (seul ou avec son
     salon) et ne désigne alors plus rien ; la photographie ne liste que les followups encore présents.
@@ -226,7 +227,7 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
   envoyée) et `MaySendTts` (« Permissions de mention »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
   pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
   commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
-  invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
+  invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 1 (`PING`, `ChannelId` 0), 2 (commande), 3 (composant), 4
   (autocomplétion) ou 5 (soumission de modal) ; `CommandType` 1 (slash), 2 (`USER`), 3 (`MESSAGE`), ou 0
   avec `CommandId` 0 et `CommandName` vide pour un composant ou un modal. Le jeton n'est dans aucun type
   public.
@@ -483,6 +484,27 @@ connecté pendant qu'il traitait cette interaction, et le numéro de la session 
 le refus (`UnknownWebhook`, `InvalidToken` pour un jeton jamais émis ou expiré, `NotAcknowledged`) ou
 l'interaction. Ordre, table et réponses : [`interactions.md`](interactions.md), « Routes à jeton ».
 
+### Livraison HTTP
+
+Décision : [ADR 0010](../adr/0010-hosting-integration.md), § 3. Une interaction de voie `InteractionDelivery.Http` a une
+`HttpInteractionDelivery`, lue et écrite sous le verrou : `InProgress` (vrai de la création au règlement), `Released` (le
+signal des requêtes retenues, `RunContinuationsAsynchronously`), `HeldRequests` (la trace, `METHOD /template`, jamais
+réduite) et `EndpointStatusCode`. Règles et diagnostic : [`hosting.md`](hosting.md), « Livraison en cours ».
+
+| Opération | Effet |
+| --- | --- |
+| `CreatePingInteraction()` | interaction de type 1, sans salon, guilde ni commande ; `UserId` = `DiscordSystemUserId`, qui n'est pas un utilisateur de l'état ; **aucun fait** |
+| `HoldInteractionTokenRequest(webhookId, token, operation)` | rend `Released` et inscrit la requête quand le refus serait `NotAcknowledged` et la livraison en cours ; `null` sinon. La livraison est lue **avant** l'horloge : les autres voies ne font pas de lecture de plus |
+| `RespondToInteraction` | une réponse acceptée complète `Released`, sans finir la livraison |
+| `RecordInteractionEndpointStatus(id, status)` | garde le statut, que `GetInteractionOutcome` rend |
+| `SettleInteractionDelivery(id)` | fin de la livraison ; rend la trace ; sans effet la seconde fois |
+| `CloseInteractionDeliveries()` | à la fermeture du fake : règle toutes les livraisons, plus rien n'est retenu ensuite |
+| `GetHeldInteractionRequests(id, out changed)` | la trace et le signal de réveil, pour les tests |
+
+Chacune, sauf la création et la dernière, lève le signal de réveil. Aucune attente n'a lieu sous le verrou. Seule
+`HoldInteractionTokenRequest` est permise à `Rest/` (`RestIsolationTests`). Comme les refus gardés, le statut et la trace
+sont des observations : ni fait, ni règle.
+
 ### Signal de réveil
 
 Décision : amendement 07C. Un seul `TaskCompletionSource` par fake (`_interactionsObserved`), créé par
@@ -665,7 +687,7 @@ seulement si le type en relève : `Voice` (`VoiceSettings`) pour la famille voix
 | `Name` | toutes | — | 1 à 100 points de code pour un salon de guilde |
 | `Position` | guilde | suivant du groupe de tri (plus bas) | ≥ 0 |
 | `ParentId` | guilde ; toujours `null` pour une catégorie | `null` | — |
-| `Flags` | toutes | `0` ; jamais écrit pour l'instant | — |
+| `Flags` | toutes | `0` ; écrit par `UpdateChannel` sur un forum ou un media, et `PINNED` sur un post (« Forums ») | forum : `REQUIRE_TAG` ; media : aussi `HIDE_MEDIA_DOWNLOAD_OPTIONS` |
 | `Topic` | texte, forum | `null` | 1024 ; 4096 en forum |
 | `Nsfw` | texte, voix, forum | `false` | — |
 | `RateLimitPerUser` | texte, annonces, voix, forum | `0` | 0 à 21600 |
@@ -676,19 +698,22 @@ seulement si le type en relève : `Voice` (`VoiceSettings`) pour la famille voix
 | `Voice.UserLimit` | voix | `0` | 0 à 99 ; 0 à 10000 en stage |
 | `Voice.RtcRegion`, `Voice.VideoQualityMode` | voix | `null`, non défini | — ; 1 ou 2 |
 | `Forum.DefaultSortOrder`, `Forum.DefaultForumLayout` | forum (layout : type 15) | `null`, `0` | 0 à 1 ; 0 à 2 |
+| `Forum.AvailableTags` | forum | liste vide | 20 tags, noms uniques |
+| `Forum.DefaultReactionEmoji` | forum | `null` | un `emoji_id` de la guilde ou un `emoji_name` |
 
 - Un réglage sans objet pour le type n'est **pas stocké** : `CreateGuildChannel` l'écarte,
   `UpdateChannel` l'ignore (le validateur REST l'a validé avec le schéma commun).
-- Reportés à M4-REST-01 : `available_tags`, `default_reaction_emoji`, `default_tag_setting` et
-  `flags` sont validés par REST puis ignorés. `permission_overwrites` et `lock_permissions` sont
-  appliqués (« Overwrites », plus bas).
+- `default_tag_setting` est validé par REST puis ignoré : ni stocké ni rendu. `available_tags` et
+  `default_reaction_emoji` sont stockés sur un forum ou un media (« Forums »), `flags` n'est écrit que par
+  `UpdateChannel`. `permission_overwrites` et `lock_permissions` sont appliqués (« Overwrites », plus bas).
 - `ChannelEntity.Kind` ne change que par la conversion texte ↔ annonces, qui reste dans la famille
   texte : aucun bloc n'apparaît ni ne disparaît.
 
 Entrées (`State/Inputs.cs`) : `CreateGuildChannelInput` (`Position` nul = position par défaut) et
 `UpdateChannelInput`, où `null` veut dire « inchangé », sauf pour les champs à trois états, qui ne
 s'appliquent que si leur indicateur est levé : `ChangeTopic`, `ChangeParent` (`ParentId` nul =
-sortir de la catégorie), `ChangeRtcRegion`, `ChangeDefaultSortOrder`, `ChangeIcon` (group DM).
+sortir de la catégorie), `ChangeRtcRegion`, `ChangeDefaultSortOrder`, `ChangeDefaultReactionEmoji`, `ChangeIcon`
+(group DM).
 
 ## Opérations
 
@@ -710,7 +735,10 @@ Seule opération qui crée un salon de guilde ; le seed (`SeedChannels.Create`) 
 4. parent, par `CheckParent` (invariants plus bas) ;
 5. nom hors de 1 à 100 points de code : `InvalidChannelName` ;
 6. `topic` plus long que `TopicMaxLength` du type : `InvalidChannelTopic` ;
-7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
+7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit` ;
+8. famille forum : les tags, un par un (`DuplicateTagName`, `UnknownForumEmoji` ; les ID envoyés sont ignorés), puis
+   l'emoji de réaction (`UnknownForumEmoji`) ;
+9. overwrites envoyés (« Overwrites », plus bas).
 
 `InvalidChannelTopic`, `ChannelBitrateTooHigh` et `InvalidChannelUserLimit` portent la borne du type
 dans `Limit`. Puis l'ID est alloué (ou l'ID explicite retenu), le salon ajouté, et un `ChannelCreated` publié.
@@ -731,7 +759,10 @@ Salon de guilde, ordre des refus :
 5. `topic` trop long : `InvalidChannelTopic` (par REST, le validateur l'a déjà refusé) ; puis `topic`
    non vide sur un salon vocal : `ChannelTopicNotAllowed` (observé avec une seule valeur, UR-010 ;
    que tout texte soit refusé est une hypothèse) ;
-6. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
+6. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit` ;
+7. famille forum : les tags, un par un (`DuplicateTagName`, `UnknownTag`, `UnknownForumEmoji`), puis l'emoji de
+   réaction (`UnknownForumEmoji`) ;
+8. overwrites envoyés (« Overwrites », plus bas).
 
 La conversion s'applique d'abord : les autres champs sont jugés et écrits contre le nouveau type.
 Elle garde `RateLimitPerUser` (observé, UR-010). Toute mise à jour acceptée d'un salon de guilde
@@ -904,22 +935,23 @@ Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables
 
 ## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A, 01B, 01C)** : le modèle, la création dans un salon
-texte ou d'annonces, la lecture, la modification et la suppression, les messages d'un fil, ses membres, l'archivage, le
-verrou, les listes, les permissions et le seed. Les sous-sections marquées 01D et 01F restent **à implémenter** : chaque
-lot récrit ici ce qu'il livre, au présent. Refus REST, messages
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A à 01D)** : le modèle, la création dans un salon
+texte ou d'annonces, les forums et media (tags, drapeaux, posts, `PINNED`), la lecture, la modification et la suppression,
+les messages d'un fil, ses membres, l'archivage, le verrou, les listes, les permissions et le seed. La sous-section marquée
+01F reste **à implémenter** : le lot la récrit ici, au présent. Refus REST, messages
 et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
-**Ordre des lots.** 01D suit 01C. 01E (`Gateway/**`) peut courir avec 01D ; 01F (`FakeDiscordState.Webhooks.cs`,
-`Rest/Routes/Webhooks/`, `Interactions/`) avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et
-`GuildProjection.Threads` remplit `GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
+**Ordre des lots.** 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`) suit 01D et peut
+courir avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
+`GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
 
 Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Threads.cs` (création),
 `FakeDiscordState.ThreadMembers.cs` (membres), `FakeDiscordState.ThreadUpdates.cs` (modification),
-`FakeDiscordState.ThreadArchival.cs` (archivage et verrou) et `FakeDiscordState.ThreadLists.cs` (listes).
+`FakeDiscordState.ThreadArchival.cs` (archivage et verrou), `FakeDiscordState.ThreadLists.cs` (listes) et
+`FakeDiscordState.Forums.cs` (posts, tags, pin).
 
 - **`ChannelKind`** : `AnnouncementThread = 10`, `PublicThread = 11`, `PrivateThread = 12`. **`ChannelFamily.Thread`**.
 
@@ -934,12 +966,14 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
   `StartedFromMessage` (le fil a un message de départ projeté), `Members` (`SortedDictionary` `UserId` →
   `ThreadMembership(JoinedAt, Flags)`). `ParentId` est le salon parent. `LastActivityAt` est aussi remis à l'instant par
   un désarchivage et un changement de durée. Le `PINNED` (`1 << 1`) des `Flags` du salon exempte de l'archivage et est
-  retiré par un archivage ; rien ne le pose avant 01D. Le parent porte `LastThreadArchiveTimestamp`
-  (`NextArchiveTime`). 01D ajoute `AppliedTagIds` (posts).
+  retiré par un archivage ; seul le `PATCH` d'un post le pose. Le parent porte `LastThreadArchiveTimestamp`
+  (`NextArchiveTime`). `AppliedTagIds` (`ImmutableArray<ulong>?`) est **non nul si et seulement si** le fil est un post,
+  vide compris : c'est ce qui distingue un post d'un autre fil.
 - **Compteurs** : aucun n'est stocké. `ChannelEntity.MessageIds` est un `ChannelMessageIds` (les IDs des messages du
   salon, hors éphémères) qui compte aussi tout ID qui y est entré : `MessageCount` est son `Count`,
   `TotalMessageSent` son `EverAdded`. Aucune opération d'envoi ou de suppression n'a donc à les tenir, et le message de
-  départ, qui n'y entre pas, n'est jamais compté. 01D doit retirer des deux le premier message d'un post (T10).
+  départ, qui n'y entre pas, n'est jamais compté. L'instantané retire des deux le premier message d'un post, présent ou
+  déjà supprimé (`ChannelEntity.ToSnapshot`, T10).
 - **Rangement.** Le fil est dans `_channels`, comme tout salon. `GuildEntity.ThreadIds` (`SortedSet`) et
   `ChannelEntity.ThreadIds` du parent le référencent ; `GuildEntity.ChannelIds` **ne contient jamais un fil**
   (`ThreadStateTests`). `StateProjection.Channels` les contient ; `GuildProjection.Threads` en porte une partie (voir
@@ -966,8 +1000,9 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
   changent pas.
 - **`StateFailureKind`** des fils : `ThreadAlreadyCreated` (160004), `InvalidThreadType` (`Choices` : les types permis
   dans ce parent), `InvalidMessageType` (50068), `MaxThreadMembers` (30033), `ThreadArchived` (50083) et `ThreadLocked`
-  (160005). 01D ajoute les siens : `UnknownTag` (10087), `TagRequired` (40067), `DuplicateTagName` (40061),
-  `MaxPinnedThreads` (30047). `UnknownMember` sert au membre de fil absent.
+  (160005) ; ceux des forums : `UnknownTag` (10087), `TagRequired` (40067), `NoTagForNonModerators` (40066), `DuplicateTagName` (40061),
+  `MaxPinnedThreads` (30047), `UnknownForumEmoji` (400 `10014`) et `MaxForumTags` (seed seulement : une requête est refusée
+  sur son corps). `UnknownMember` sert au membre de fil absent.
 
 ### Fil vu et permissions
 
@@ -993,13 +1028,13 @@ permission manquante y porte le nom `SEND_MESSAGES_IN_THREADS` (`LackedInChannel
   `MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES` et `EMBED_LINKS` dépendent donc, dans un fil, de
   `SEND_MESSAGES_IN_THREADS` et non de `SEND_MESSAGES` (T33). Une liaison qui déclare `SEND_MESSAGES` n'a rien à changer.
 
-### Création (forums : 01D)
+### Création
 
-`CreateThread(caller, CreateThreadInput)`, seule opération qui crée un fil : les deux routes et le seed l'appellent, et
-`thread_name` d'un webhook l'appellera (01F). Ordre des refus :
+`CreateThread(caller, CreateThreadInput)` crée un fil d'un salon texte ou d'annonces ; `CreatePost` (« Forums ») crée un
+post. Les routes et le seed les appellent. Ordre des refus de `CreateThread` :
 
 1. parent : `UnknownChannel`, `MissingAccess` ;
-2. famille du parent autre que `Text` : `CannotExecuteOnChannelType` (01D ouvre `Forum` aux posts) ;
+2. famille du parent autre que `Text` : `CannotExecuteOnChannelType` ;
 3. appelant `Bot` : `CREATE_PRIVATE_THREADS` pour le type 12, `CREATE_PUBLIC_THREADS` sinon : `MissingPermissions`. La
    liaison `POST /channels/{channel_id}/threads` est unique et déclare `RoutePermissions.None` : ce refus suit donc le
    corps (T34) ;
@@ -1016,8 +1051,7 @@ propriétaire comme premier membre, et :
 
 - fil d'un message : `HAS_THREAD` (`1 << 5`) sur le message ; si le message n'est pas `LastMessageId` du parent, un
   message de type 18 dans le parent, ID neuf (T3) ;
-- fil public sans message : un message de type 18 dans le parent, **ID du fil**, `HAS_THREAD` (T3) ;
-- post (01D) : le premier message, type 0, **ID du fil**, dans le fil ; `LastMessageId` du forum devient cet ID.
+- fil public sans message : un message de type 18 dans le parent, **ID du fil**, `HAS_THREAD` (T3).
 
 Le message 18 a pour auteur le propriétaire, pour contenu le nom du fil et une référence `(guild_id, channel_id du fil)`
 sans `message_id` (`MessageReferenceValue.MessageId` est nullable pour lui). Faits, dans l'ordre : `ThreadCreated`,
@@ -1053,7 +1087,7 @@ l'opération, après l'accès, la permission et l'existence du message, avant to
 | réponse et followup d'interaction, message de webhook | envoi **sans** membre ajouté (T9, ADR 0020, § 3) : ces opérations n'appellent pas `JoinAsAuthorUnderLock` ; elles ne désarchivent pas encore (01F) | — |
 | modification, pin, retrait de pin | fil archivé : `ThreadArchived`, pour tout appelant (T15 ; le retrait de pin est une extrapolation) ; verrouillé sans `MANAGE_THREADS` : `ThreadLocked` | `CheckThreadMessagesWritableUnderLock` |
 | ajout de réaction | fil archivé : `ThreadArchived` ; le verrou ne le refuse pas | `CheckThreadNotArchived` |
-| suppression, lot de suppression, retraits de réactions | refusés au seul fil **archivé et verrouillé**, bot sans `MANAGE_THREADS` : `ThreadLocked`, le lot en entier (`threads.mdx`, « Locked Threads » ; code : T30). `MessageCount` baisse, `TotalMessageSent` non ; le premier message d'un post n'est pas compté (T10, 01D) | `CheckThreadMessagesRemovableUnderLock` |
+| suppression, lot de suppression, retraits de réactions | refusés au seul fil **archivé et verrouillé**, bot sans `MANAGE_THREADS` : `ThreadLocked`, le lot en entier (`threads.mdx`, « Locked Threads » ; code : T30). `MessageCount` baisse, `TotalMessageSent` non ; le premier message d'un post n'est pas compté (T10) | `CheckThreadMessagesRemovableUnderLock` |
 | saisie | permise dans un fil archivé, qui le reste (T15) | — |
 
 Faits d'un envoi, dans l'ordre : `ThreadUpdated` (désarchivage), `ThreadMembersUpdated` (auteur arrivé), `MessageCreated`
@@ -1177,19 +1211,38 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   guilde et du parent) et `ThreadDeleted(Number, Thread)`. Le message d'origine garde `HAS_THREAD`, sans fait (T21).
 - `DeleteChannel` d'un parent : `RemoveThreadsOfChannelUnderLock`, après les invitations et avant le retrait du parent,
   retire chacun de ses fils par ID croissant, **sans fait** (T21).
-- Message d'origine supprimé : rien pour le fil. Premier message d'un post supprimé : le post reste (T25, 01D).
+- Message d'origine supprimé : rien pour le fil. Premier message d'un post supprimé : le post reste (T25).
 
-### Forums (01D)
+### Forums
 
-- `ForumSettings` gagne `AvailableTags` (liste ordonnée de `ForumTag(Id, Name, Moderated, EmojiId, EmojiName)`, 20 au
-  plus) et `DefaultReactionEmoji` ; `Flags` du salon porte `REQUIRE_TAG` (`1 << 4`). `CreateGuildChannel` et
-  `UpdateChannel` cessent de les écarter. Le `PATCH` remplace la liste : une entrée dont l'ID est connu garde son ID,
-  une entrée sans ID en reçoit un (`ResolveNewId`), un ID inconnu est `UnknownTag` ; deux noms égaux,
-  `DuplicateTagName` ; un tag retiré sort de `AppliedTagIds` des fils du forum, sans fait pour eux (T24).
-- Tags d'un post ou d'un `PATCH` de fil : chaque ID est un tag du forum (`UnknownTag`) ; sous `REQUIRE_TAG`, un au moins
-  (`TagRequired`) ; un tag `Moderated` ajouté par un bot sans `MANAGE_THREADS` : `MissingPermissions` (T25). `Fixture`
-  n'est soumis qu'au premier contrôle ; un webhook, aux deux premiers (T27).
-- `PINNED` : un seul fil épinglé par forum (`MaxPinnedThreads`), fils hors forum : bit ignoré (T26).
+Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un forum.
+
+- **Réglages** (`ForumSettings`) : `AvailableTags` (liste ordonnée de `ForumTag(Id, Name, Moderated, EmojiId,
+  EmojiName)`, `MaxForumTags` = 20) et `DefaultReactionEmoji` (`ForumEmoji`). Les `Flags` du salon portent `REQUIRE_TAG`
+  (`1 << 4`) et, pour un media, `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`) ; seul `UpdateChannel` les écrit
+  (`ForumFlagsMask`).
+- `CreateGuildChannel` et `UpdateChannel` jugent les tags (`CheckForumTagsUnderLock` : `DuplicateTagName`, `UnknownTag`
+  pour un ID inconnu ou répété, `UnknownForumEmoji`, sauf l'emoji supprimé qu'un tag conservé porte déjà, UR-225) et
+  l'emoji de réaction **avant** les overwrites et toute écriture, puis allouent les ID
+  (`AllocateForumTagsUnderLock`) avant la première écriture. Le `PATCH` remplace la liste : une entrée dont l'ID est connu
+  le garde. Un tag retiré sort de `AppliedTagIds` des posts du forum, archivés compris, sans fait pour eux (T24). La
+  création ignore les ID envoyés.
+- **`CreatePost(caller, CreatePostInput)`** (`CreateThreadInput`, `CreateMessageInput`, `AppliedTagIds`) rend un
+  `PostSnapshot(Thread, Message)`. Ordre des refus : accès ; famille `Forum` ; `SEND_MESSAGES` du bot
+  (`CREATE_PUBLIC_THREADS` ignoré) ; nom ; auteur (utilisateur puis membre) ; tags dédoublonnés ; permissions du contenu,
+  lues dans le **forum** ; stickers. Tous les ID sont alloués avant la première écriture. En un commit : un fil public dont
+  le premier message (type 0) a l'**ID du fil** (`BuildMessageUnderLock`, `StoreMessageUnderLock`, partagés avec
+  `CreateMessage`), l'auteur comme propriétaire et membre, `LastMessageId` du forum = cet ID. Durée et slowmode par défaut
+  du forum (T7). Faits : `ThreadCreated`, `ThreadMembersUpdated` (`IsCreation`), `MessageCreated`, puis `ThreadUpdated`
+  si le post naît archivé ou verrouillé (seed).
+- **Tags d'un post** (`CheckPostTagsUnderLock`, création et `PATCH`) : chaque ID est un tag du forum (`UnknownTag`) ; sous
+  `REQUIRE_TAG`, un au moins (sauf `Fixture` : `NoTagForNonModerators` si tous les tags sont `Moderated` et que le bot
+  n'a pas `MANAGE_THREADS`, hypothèse UR-225, sinon `TagRequired`) ; un tag `Moderated` ajouté ou retiré demande
+  `MANAGE_THREADS` au bot (documenté, `channel.mdx` ; le code `50013` du refus est à confirmer, T25, UR-225).
+- **`PINNED`** (`UpdateThread`, posts seulement) : un seul post épinglé par forum (`CheckPostPinUnderLock`,
+  `MaxPinnedThreads`) ; la passe d'archivage l'épargne ; archiver le retire. **Désépingler remet `LastActivityAt` à
+  l'instant** : sans cela, un post inactif depuis longtemps serait échu avant d'être désépinglé, et son
+  `archive_timestamp` dépendrait du moment de la lecture (T26, hypothèse, UR-225).
 
 ### Webhooks et interactions (01F)
 
@@ -1199,11 +1252,11 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   Webhook » ; `WebhookMessageProperties.AppliedTags`), sans membre ni `ThreadMembersUpdated` (T27).
   `GetWebhookMessage`, `EditWebhookMessage` et `DeleteWebhookMessage` prennent le fil : un message d'un fil n'est
   trouvé qu'avec son `thread_id`, un message du salon qu'en son absence (`UnknownMessage`, T27).
-- **Voie du webhook dans `CreateThread`.** Ni `StateCaller.Bot` (une route à jeton ne juge aucune permission), ni
-  `StateCaller.Fixture` (qui sauterait `REQUIRE_TAG` sans le dire). `CreateThread` et `ExecuteWebhook` partagent un cœur
-  sous verrou, `CreatePostUnderLock(input, PostAuthor)`, où `PostAuthor` nomme qui crée et ce qui se juge :
+- **Voie du webhook dans `CreatePost`.** Ni `StateCaller.Bot` (une route à jeton ne juge aucune permission), ni
+  `StateCaller.Fixture` (qui sauterait `REQUIRE_TAG` sans le dire). `CreatePost` et `ExecuteWebhook` devront partager un
+  cœur sous verrou qui nomme qui crée et ce qui se juge (`CreatePost` ne prend aujourd'hui qu'un `StateCaller`) :
 
-  | `PostAuthor` | Permissions (`SEND_MESSAGES`, tag `Moderated`) | `REQUIRE_TAG` | Tags du forum (`UnknownTag`) | Propriétaire, membre |
+  | Auteur | Permissions (`SEND_MESSAGES`, tag `Moderated`) | `REQUIRE_TAG` | Tags du forum (`UnknownTag`) | Propriétaire, membre |
   | --- | --- | --- | --- | --- |
   | `Bot` | jugées | jugé | jugé | le bot, membre |
   | `Fixture` (seed) | non | non | jugé | l'auteur donné, membre |
@@ -1213,12 +1266,12 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   membre ajouté ; si le fil a été archivé entre-temps, il est désarchivé (T28). Détail du payload :
   [`interactions.md`](interactions.md), par ce lot.
 
-### Seed (forums : 01D à implémenter)
+### Seed
 
-Livré : `SeededTextChannel.Thread`, `PrivateThread` et `ThreadFromMessage` rendent un `SeededThread`, qui porte les
-gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `Reaction`, `RemoveReaction`, `Pin`,
-`Typing`), ceux des membres (`AddMember`, `RemoveMember`) et l'archivage (`Archive`, `Unarchive`).
-`Seed/SeedThreads.cs` les sert, et servira `SeededForumChannel` (01D) :
+`SeededTextChannel.Thread`, `PrivateThread`, `ThreadFromMessage` et `SeededForumChannel.Post` rendent un `SeededThread`,
+qui porte les gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `Reaction`,
+`RemoveReaction`, `Pin`, `Typing`), ceux des membres (`AddMember`, `RemoveMember`) et l'archivage (`Archive`,
+`Unarchive`). `SeededForumChannel.Tag` ajoute un tag. `Seed/SeedThreads.cs` les sert :
 
 1. `name` nul : `ArgumentNullException` ; hors de 1 à 100 points de code : `ArgumentOutOfRangeException` ; ID explicite
    nul : `ArgumentOutOfRangeException` ;
@@ -1226,13 +1279,14 @@ gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `
    21600 : `ArgumentOutOfRangeException` ; `Invitable` faux hors d'un fil privé : `ArgumentException`.
    `AutoArchiveDuration` et `Slowmode` sont des `int?` : `null` prend la valeur par défaut du parent (T7), `0` est un
    slowmode nul demandé ;
-3. `CreateThread` en `Fixture` ; un refus devient `InvalidOperationException`, avec un message propre aux fils.
+3. `CreateThread` ou `CreatePost` en `Fixture` ; un refus devient `InvalidOperationException`, avec un message propre aux
+   fils.
 
 - L'auteur d'un `Message` seedé, et celui du message système d'un `Pin`, deviennent membres comme par REST ; `Reaction`,
   `Typing` et `EditMessage` n'ajoutent personne.
 - `Archived` ou `Locked` à la création (`CreateThreadInput`) : le fil est créé puis archivé ou verrouillé dans le même
-  commit ; son `ThreadUpdated` suit tous les faits de la création. `AppliedTagIds` hors d'un post (01D) :
-  `ArgumentException`.
+  commit ; son `ThreadUpdated` suit tous les faits de la création. `AppliedTagIds` hors d'un post, ou plus de cinq tags
+  distincts : `ArgumentException`.
 - `Archive(locked)` et `Unarchive(locked)` **fixent les deux métadonnées** : `Archived` par le nom du geste, `Locked` par
   le paramètre, faux par défaut. `Unarchive(locked: true)` rouvre donc un fil en le gardant verrouillé, et verrouille un
   fil actif ; `Archive()` sur un fil archivé et verrouillé le déverrouille. `InvalidOperationException` quand rien ne
@@ -1244,8 +1298,9 @@ gestes de message d'un salon texte (`Message`, `EditMessage`, `DeleteMessage`, `
   utilisateur hors de la guilde ou un 1 001ᵉ membre ; rien n'est écrit.
 - `Message` dans un fil archivé le désarchive, comme l'envoi d'un utilisateur, et garde son verrou ; `EditMessage`,
   `Pin` et `Reaction` y lèvent (`ThreadArchived`). Le verrou ne refuse rien à `Fixture`.
-- `Tag` : nom de 1 à 20 points de code (T24), 21ᵉ tag et nom déjà pris : `InvalidOperationException` ; publie le
-  `ChannelUpdated` du forum. `Post` : contenu de 1 à 2000 points de code, auteur membre de la guilde.
+- `Tag` (`AddForumTag`) : nom de 1 à 20 points de code (T24), 21ᵉ tag et nom déjà pris : `InvalidOperationException` ;
+  publie le `ChannelUpdated` du forum. `Post` : contenu de 1 à 2000 points de code, auteur membre de la guilde, sans
+  `REQUIRE_TAG`.
 - Le propriétaire d'un fil et tout membre ajouté sont des membres de la guilde, bot compris.
 
 ## Salons privés
@@ -4058,7 +4113,7 @@ Aucun ne change une décision.
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
 | M4-REST-03D | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` (« Invitations par le seed ») |
 | PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
-| M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01G (01E livré) : [`gateway.md`](gateway.md) |
+| M4-REST-01F, 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E livrés) : 01F webhooks et interactions ; 01G : [`gateway.md`](gateway.md) |
 
 ## Tests
 

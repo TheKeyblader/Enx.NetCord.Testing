@@ -29,42 +29,58 @@ internal static class WebhookRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of(ExecuteKey, Execute, WebhookValidators.ValidateExecute, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of(
-            "GET " + OriginalTemplate,
-            GetMessage,
-            WebhookValidators.ValidateMessageRoute,
-            interactionAttacher: AttachToInteraction
-        ),
-        RouteBinding.Of("PATCH " + OriginalTemplate, EditMessage, WebhookValidators.ValidateEdit, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of(
-            "DELETE " + OriginalTemplate,
-            DeleteMessage,
-            WebhookValidators.ValidateMessageRoute,
-            interactionAttacher: AttachToInteraction
-        ),
-        RouteBinding.Of(
-            "GET " + MessageTemplate,
-            GetMessage,
-            WebhookValidators.ValidateMessageRoute,
-            interactionAttacher: AttachToInteraction
-        ),
-        RouteBinding.Of("PATCH " + MessageTemplate, EditMessage, WebhookValidators.ValidateEdit, interactionAttacher: AttachToInteraction),
-        RouteBinding.Of(
-            "DELETE " + MessageTemplate,
-            DeleteMessage,
-            WebhookValidators.ValidateMessageRoute,
-            interactionAttacher: AttachToInteraction
-        ),
+        Bind(ExecuteKey, Execute, WebhookValidators.ValidateExecute),
+        Bind("GET " + OriginalTemplate, GetMessage, WebhookValidators.ValidateMessageRoute),
+        Bind("PATCH " + OriginalTemplate, EditMessage, WebhookValidators.ValidateEdit),
+        Bind("DELETE " + OriginalTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute),
+        Bind("GET " + MessageTemplate, GetMessage, WebhookValidators.ValidateMessageRoute),
+        Bind("PATCH " + MessageTemplate, EditMessage, WebhookValidators.ValidateEdit),
+        Bind("DELETE " + MessageTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute),
     ];
+
+    /// <summary>
+    /// Binds a token route: its attempts are attached to their interaction, and one that comes while the HTTP response of the bot is still on
+    /// its way waits for it (ADR 0010, § 3).
+    /// </summary>
+    /// <param name="key">The operation key, also the name of a held request in the diagnostics.</param>
+    /// <param name="handler">The handler.</param>
+    /// <param name="validator">The structural validator: a malformed request is refused before it could be held.</param>
+    /// <returns>The binding.</returns>
+    private static RouteBinding Bind(string key, Func<FakeRestRequest, RestResult> handler, RestRequestValidator validator) =>
+        new(
+            key,
+            (request, cancellationToken) =>
+                TryReadWebhookId(request, out var webhookId)
+                && request.State.HoldInteractionTokenRequest(webhookId, request.RouteParameters["webhook_token"], key) is { } released
+                    ? HandleOnceReleasedAsync(released, request, handler, cancellationToken)
+                    : ValueTask.FromResult(handler(request)),
+            validator,
+            InteractionAttacher: AttachToInteraction
+        );
+
+    // Outside any lock. Canceling the request of the bot ends its wait. The handler then judges everything again, with a clock read again: a
+    // delivery settled without a response gives the ordinary 10015.
+    private static async ValueTask<RestResult> HandleOnceReleasedAsync(
+        Task released,
+        FakeRestRequest request,
+        Func<FakeRestRequest, RestResult> handler,
+        CancellationToken cancellationToken
+    )
+    {
+        await released.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return handler(request);
+    }
 
     // Every answered attempt that names an interaction token of this fake belongs to its interaction (M2-03B; ADR 0007, § 4), refusals included
     // (validation, 50027 for an expired token, 10015 before the initial response, 10008…). Read from the raw route parameters: the attacher runs
     // even when the validator refused the body, and the journal entry masks the token afterwards.
     private static ulong? AttachToInteraction(FakeRestRequest request) =>
-        ulong.TryParse(request.RouteParameters["webhook_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var webhookId)
+        TryReadWebhookId(request, out var webhookId)
             ? request.State.FindWebhookRouteInteraction(webhookId, request.RouteParameters["webhook_token"])
             : null;
+
+    private static bool TryReadWebhookId(FakeRestRequest request, out ulong webhookId) =>
+        ulong.TryParse(request.RouteParameters["webhook_id"], NumberStyles.None, CultureInfo.InvariantCulture, out webhookId);
 
     // A followup: "wait is always true" (receiving-and-responding.mdx:477), so the message is returned whatever the query says. An incoming
     // webhook returns it only when asked to (or with a file), otherwise 204.

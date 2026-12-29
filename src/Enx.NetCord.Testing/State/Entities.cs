@@ -175,9 +175,11 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
                     thread.StartedFromMessage
                 )
                 {
-                    MessageCount = MessageIds.Count,
-                    TotalMessageSent = MessageIds.EverAdded,
+                    // The first message of a post has the ID of the thread and is not counted (hypothesis T10); it was sent, deleted or not.
+                    MessageCount = MessageIds.Count - (thread.AppliedTagIds is not null && MessageIds.Contains(Id) ? 1 : 0),
+                    TotalMessageSent = MessageIds.EverAdded - (thread.AppliedTagIds is null ? 0 : 1),
                     MemberCount = thread.Members.Count,
+                    AppliedTagIds = thread.AppliedTagIds is { } tags ? new EquatableArray<ulong>(tags) : null,
                 }
                 : null,
         };

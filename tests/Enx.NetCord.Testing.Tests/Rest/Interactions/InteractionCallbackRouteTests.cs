@@ -3,6 +3,9 @@ using System.Net;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.State;
+using Enx.NetCord.Testing.Tests.Interactions.Http;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Time.Testing;
 using NetCord;
 using NetCord.Rest;
@@ -501,25 +504,35 @@ public sealed class InteractionCallbackRouteTests
         Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (8,)."), (error.Code, error.Message));
     }
 
-    // M2-T-04: the fake never creates a ping (PING is the HTTP endpoint's check, M5-02), so no request reaches the route for one; the error the
-    // route would answer is fixed through the refusal table it uses, with the callback types the state allows a ping. This test does not go
-    // through NetCord: its Parity tag justifies no status; redo it through the HTTP path (M5-02).
+    // M2-T-04: only PingAsync creates a ping (M5-02), so the endpoint that received it answers through the callback route, then with a PONG.
     [Fact]
+    [Parity(CallbackRoute)]
     [Parity("50035")]
-    public void ToError_CallbackTypeNotAllowedForAPing_ListsTheSingleType1()
+    [Parity("callback:1")]
+    [Parity("rule:callback-type")]
+    public async Task SendInteractionResponseAsync_MessageForAPing_Throws50035ListingTheSingleType1()
     {
-        var error = InteractionCallbackRefusals.ToError(
-            InteractionCallbackRefusal.CallbackTypeNotAllowed,
-            FakeDiscordState.AllowedCallbackTypes(InteractionKind.Ping)
-        );
+        await using var discord = FakeDiscord.Create();
+        RestException? refused = null;
+        await using var app = await HttpBotTestSupport.StartHandwrittenAsync(discord, async (context, rest) =>
+        {
+            var body = await HttpBotTestSupport.ReadBodyAsync(context);
+            var ping = (PingInteraction)HttpInteractionFactory.Create(body, (_, _, _, _, _) => throw new NotSupportedException(), rest);
+            refused = await Assert.ThrowsAsync<RestException>(() =>
+                rest.SendInteractionResponseAsync(ping.Id, ping.Token, InteractionCallback.Message("hi"), cancellationToken: Ct)
+            );
+            await rest.SendInteractionResponseAsync(ping.Id, ping.Token, InteractionCallback.Pong, cancellationToken: Ct);
+            context.Response.StatusCode = StatusCodes.Status202Accepted;
+        });
+        using var http = app.GetTestClient();
 
-        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
-        using var json = JsonDocument.Parse(error.ToJson());
-        var type = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors")[0];
-        Assert.Equal(
-            ("BASE_TYPE_CHOICES", "Value must be one of (1,)."),
-            (type.GetProperty("code").GetString(), type.GetProperty("message").GetString())
-        );
+        var result = await discord.Interactions.PingAsync(http, HttpBotTestSupport.EndpointUri, cancellationToken: Ct);
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (refused!.StatusCode, refused.Error!.Code));
+        var error = Assert.Single(FieldErrors(refused, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (1,)."), (error.Code, error.Message));
+        Assert.Equal((InteractionCallbackType.Pong, InteractionCallbackEntry.Rest), (result.Callback!.Type, result.Callback.Entry));
+        Assert.Equal(50035, Assert.Single(result.RejectedCallbacks).ErrorCode);
     }
 
     [Fact]

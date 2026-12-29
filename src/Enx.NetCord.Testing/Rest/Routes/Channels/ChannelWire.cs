@@ -102,8 +102,20 @@ internal static class ChannelWire
             Nsfw = channel.Nsfw,
             DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
             DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser ?? 0,
-            AvailableTags = [],
-            DefaultReactionEmoji = null,
+            AvailableTags =
+            [
+                .. forum.AvailableTags.Select(tag => new ForumTagResponse
+                {
+                    Id = Id(tag.Id),
+                    Name = tag.Name,
+                    Moderated = tag.Moderated,
+                    EmojiId = OptionalId(tag.EmojiId),
+                    EmojiName = tag.EmojiName,
+                }),
+            ],
+            DefaultReactionEmoji = forum.DefaultReactionEmoji is { } emoji
+                ? new ForumReactionEmojiResponse { EmojiId = OptionalId(emoji.EmojiId), EmojiName = emoji.EmojiName }
+                : null,
             DefaultSortOrder = forum.DefaultSortOrder,
             DefaultForumLayout = channel.Kind == ChannelKind.GuildForum ? forum.DefaultForumLayout : null,
         };
