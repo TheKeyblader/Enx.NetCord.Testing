@@ -382,6 +382,27 @@ internal sealed class DiscordError
     public static DiscordError CannotEditPollMessage() => new(HttpStatusCode.BadRequest, 520003, "Cannot edit a poll message");
 
     /// <summary>
+    /// 400 <c>50035</c> on <c>poll</c> (<c>data.poll</c> for a callback): an ephemeral message has no poll. The refusal is reported by third
+    /// parties only; its field code and text are made up (hypothesis P5, UR-233).
+    /// </summary>
+    /// <param name="inData">Whether the message is the <c>data</c> of an interaction callback, which prefixes the path.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError EphemeralPoll(bool inData = false)
+    {
+        var errors = new FormErrors();
+        AddEphemeralPoll(inData ? errors.Scope("data") : errors);
+        return InvalidFormBody(errors);
+    }
+
+    /// <summary>Adds the error of <see cref="EphemeralPoll"/>: for a body that sends both the poll and the <c>EPHEMERAL</c> flag. The only writer of its code.</summary>
+    /// <param name="errors">The collector, scoped to the message.</param>
+    public static void AddEphemeralPoll(FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        errors.Add("poll", "POLL_EPHEMERAL_NOT_ALLOWED", "Polls cannot be sent in ephemeral messages.");
+    }
+
+    /// <summary>
     /// 400 with code 520006: only a poll can be ended. The code and message are documented; the status is a hypothesis (UR-233).
     /// </summary>
     /// <returns>The error.</returns>
@@ -590,7 +611,7 @@ internal sealed class DiscordError
     /// <summary>
     /// 400 <c>50035</c> on <c>components</c> (<c>data.components</c> for a callback): an edit sends a top level the stored message does not allow, a sixth
     /// action row or a component that is not an action row on a message that is not Components V2, more than 40 components on one that is; and, for a
-    /// message that is Components V2 after the edit, one error per legacy field it keeps (<c>content</c>, <c>embeds</c>, <c>poll</c>,
+    /// message that is Components V2 after the edit, one error per legacy field it has (<c>content</c>, <c>embeds</c>, <c>sticker_ids</c>, an added <c>poll</c>,
     /// <see cref="ComponentsRefusal.LegacyFields"/>, written at the field itself rather than under <c>components</c>). The codes and messages are those of
     /// phase 1 (<see cref="ComponentValidation"/>, hypotheses: UR-098).
     /// </summary>

@@ -136,8 +136,8 @@ internal static partial class ComponentValidation
     /// <summary>
     /// Checks that a message created as Components V2 carries none of the legacy fields: <c>content</c>, <c>embeds</c>, <c>sticker_ids</c> and <c>poll</c>
     /// "will fail with a 400 BAD REQUEST response" (<c>message.mdx</c>, Create Message, <c>flags</c>). An edit is judged by the state with the stored
-    /// message (<see cref="MessageComponents.CheckEdited"/>), so only the <c>sticker_ids</c> the request sends, which no edit stores, are read for
-    /// it.
+    /// message (<see cref="MessageComponents.CheckEdited"/>), so only two things it sends are judged here: the <c>sticker_ids</c> of an edit through
+    /// the channel, which no edit stores, and the <c>poll</c> of an edit through a token, even one that would ignore it.
     /// </summary>
     /// <param name="errors">The collector, scoped to the object that holds the fields (<c>data</c> for a callback).</param>
     /// <param name="mode">The mode <see cref="ModeOf"/> gave; nothing is checked unless it is <see cref="ComponentMode.V2"/>.</param>

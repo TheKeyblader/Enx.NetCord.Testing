@@ -695,8 +695,7 @@ internal sealed partial class FakeDiscordState
                     input.Components,
                     contentAfterEdit,
                     embedsAfterEdit,
-                    stickersAfterEdit > 0,
-                    message.Poll is not null
+                    stickersAfterEdit > 0
                 ) is
                 { } refusal
             )

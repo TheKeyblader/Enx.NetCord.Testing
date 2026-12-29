@@ -95,7 +95,7 @@ internal static class WebhookResourceValidators
 
     /// <summary>
     /// Reads the fields of <c>Execute Webhook</c> an incoming webhook adds to the message: <c>username</c>, <c>avatar_url</c>,
-    /// <c>thread_name</c>, <c>applied_tags</c> (5 IDs at most; ignored without a <c>thread_name</c>, hypothesis) and the <c>poll</c>.
+    /// <c>thread_name</c> and <c>applied_tags</c> (5 IDs at most; ignored without a <c>thread_name</c>, hypothesis).
     /// </summary>
     /// <param name="root">The message object.</param>
     /// <param name="message">The message part already read.</param>
@@ -139,8 +139,7 @@ internal static class WebhookResourceValidators
         }
 
         var tags = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, FakeDiscordState.MaxAppliedTags, false, errors);
-        var poll = PollValidation.ReadPoll(root, errors);
-        return new ExecuteWebhookInput(message, username, avatarHash, poll, threadName, threadId, EquatableArray<ulong>.From(tags ?? []));
+        return new ExecuteWebhookInput(message, username, avatarHash, threadName, threadId, EquatableArray<ulong>.From(tags ?? []));
     }
 
     private static RestValidation ValidateChange(FakeRestRequest request, bool withToken)

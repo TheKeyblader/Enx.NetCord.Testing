@@ -368,7 +368,7 @@ internal sealed partial class FakeDiscordState
             Tts = sent.Tts && (permissions & (ulong)Permissions.SendTtsMessages) != 0,
             Flags = (sent.Flags ?? 0) & WebhookMessageFlags,
             Components = CompleteComponents(sent.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
-            Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
+            Poll = sent.Poll is { } poll ? CreatePoll(poll, now) : null,
             Webhook = new MessageWebhookValue(webhook.ApplicationId, author),
         };
         if (sent.Embeds is { } embeds)
@@ -448,8 +448,7 @@ internal sealed partial class FakeDiscordState
                     input.Components,
                     input.ChangeContent ? input.Content ?? string.Empty : message.Content,
                     input.Embeds?.Count ?? message.Embeds.Count,
-                    message.Stickers.Length > 0,
-                    message.Poll is not null
+                    message.Stickers.Length > 0
                 ) is
                 { } refusal
             )

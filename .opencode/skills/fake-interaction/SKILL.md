@@ -291,7 +291,15 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
 - Règles Discord à respecter par tout nouveau type : un seul callback initial (`40060`), followup
   ou édition avant callback (`10015`), jeton expiré à 15 min via `TimeProvider` (`50027`), type de
   callback permis par `AllowedCallbackTypes` (`50035`), modal seulement depuis commande/composant,
-  édition (callback 7, jeton, salon) qui viderait le message (`50006`, composants comptés ; jamais pour un message à sondage ou à stickers).
+  édition (callback 7, jeton, salon) qui viderait le message (`50006`, composants comptés ; jamais pour un message à stickers).
+- **Sondage** (M4-REST-06C, ADR 0021) : tout chemin qui **modifie** un message refuse d'abord `message.Poll is not null`
+  (`520003`), juste après l'avoir trouvé, avant l'état du fil et le reste ; un acquittement (6) n'est pas une modification.
+  Tout chemin qui **crée** un message lit le `poll` par `PollValidation.ReadPoll`, le refuse sur un éphémère (dans la
+  lecture si le corps a le drapeau, dans l'état après `ResponseFlags` sinon ; `DiscordError.EphemeralPoll`) et le crée par
+  `CreatePoll(poll, now)` ; `StoreMessageUnderLock` l'indexe, un message déjà stocké demande `TrackPollUnderLock`. Une édition n'en ajoute un
+  que par `AddsPoll` (réponse d'un 5 encore en chargement). Pièges de test : `MessageOptions` de NetCord n'a pas de `Poll`
+  (JSON brut par `MessagesTestSupport.SendRawAsync`, ou premier followup) ; `PollTestContext` donne guilde, horloge et
+  `Expire()` ; `State.FindOpenPolls()` lit l'index sans lancer la passe. Détail : `interactions.md`, « Sondages ».
 - Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les octets
   de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne). Tests de
   route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` (les routes à jeton y aussi, par les

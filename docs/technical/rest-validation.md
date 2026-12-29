@@ -204,16 +204,17 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
 | absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds`, des stickers ou un `poll` que le message garde après l'édition (le `poll` : par un jeton d'interaction ou un callback 7 seulement, les autres chemins rendant `520003`) : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds`, des stickers que le message garde après l'édition, ou le `poll` qu'elle ajoute à une réponse différée : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
 
 La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
 connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
 `ComponentValidation`. Le contrôle des champs hérités s'ajoute au même appel (`MessageComponents.CheckEdited`) : ce que le message
-**a après** l'édition (contenu, nombre d'embeds, sondage stocké) est lu dans l'état, jamais dans la requête seule.
+**a après** l'édition (contenu, nombre d'embeds) est lu dans l'état, jamais dans la requête seule.
 
 Les routes concernées : `PATCH …/messages/{message_id}` (`EditMessage`, `StateFailureKind.InvalidMessageComponents`,
-`DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`) et
-`PATCH …/messages/@original` ou `{message_id}` d'un jeton (`InteractionWebhookRefusal.InvalidComponents`). Les erreurs sont
+`DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`),
+`PATCH …/messages/@original` ou `{message_id}` d'un jeton et le premier followup qui complète un callback 5
+(`InteractionWebhookRefusal.InvalidComponents`). Les erreurs sont
 **les mêmes** que celles de la phase 1 pour le mode que le message a en fait, par une seule fonction
 (`ComponentValidation.AddTopLevelRefusal`, `DiscordError.InvalidMessageComponents`) : `components` `BASE_TYPE_MAX_LENGTH`
 « Must be 5 or fewer in length. » (ou 40), `components.N.type` `UNION_TYPE_CHOICES` « Value of field "type" must be one of
@@ -300,8 +301,9 @@ IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ 
 | Route | Où | Champs jugés |
 | --- | --- | --- |
 | `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet, `shared_client_theme` objet (route de salon seulement) |
-| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` du message |
+| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton, premier followup qui complète un callback 5 | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` ajouté à une réponse différée |
 | `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (une édition n'en ajoute aucun) quand le corps pose le drapeau |
+| `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 1 | `poll` objet, quand le corps pose le drapeau |
 
 Rang à l'édition d'un message de salon : le `50035` de phase 1 passe avant tout refus d'état. Un corps qui pose le drapeau avec un
 `sticker_ids` non vide est donc refusé à `sticker_ids`, que la liste soit celle du message ou non, avant `50005` et `50080`. Puis l'état
@@ -310,9 +312,9 @@ juge `50005`, `50080` (« Messages : stickers »), les pièces à conserver et e
 
 Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` (ou `null`, à
 l'édition) sont vides : l'édition qui pose le drapeau et les remet à zéro est acceptée. Le callback 7 et les éditions par jeton n'ont pas de
-`sticker_ids` : un message à stickers n'y devient jamais V2. Un message à sondage ne peut jamais devenir V2 : la route de salon et le jeton
-d'un webhook entrant rendent `520003` à toute modification (« Sondages »), et par une interaction le sondage ne s'efface pas. Les pièces jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la
-doc, à confirmer.
+`sticker_ids` : un message à stickers n'y devient jamais V2. Un message à sondage ne peut jamais devenir V2 : toute modification rend
+`520003` (« Sondages »). Les pièces jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») :
+divergence de la doc, à confirmer.
 Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
 
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
@@ -977,7 +979,7 @@ confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relève
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
 | `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `thread_id` avec `thread_name` ⇒ `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; sans `thread_id`, forum ou media sans `thread_name` ⇒ `220001`, autre salon avec `thread_name` ⇒ `220003` ; tags d'un post : `10087`, `40067`. Un fil archivé n'est pas un refus : l'envoi le désarchive |
-| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; message absent, ou `thread_id` qui n'est pas son salon (absent pour un message d'un fil) ⇒ `10008` ; puis, à l'édition, fil archivé ⇒ `50083`, pièce inconnue, composants, `50006`. La suppression passe dans un fil archivé |
+| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; message absent, ou `thread_id` qui n'est pas son salon (absent pour un message d'un fil) ⇒ `10008` ; puis, à l'édition, message à sondage ⇒ `520003`, fil archivé ⇒ `50083`, pièce inconnue, composants, `50006`. La suppression passe dans un fil archivé |
 
 - **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
   « clyde » ni « discord », casse ignorée : `USERNAME_INVALID_CONTAINS` « Username cannot contain "x" ». La règle est
@@ -985,9 +987,8 @@ confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relève
   pseudo ne sont pas contrôlées.
 - **Champs d'une exécution** (`ReadExecution`) : `avatar_url` ≤ 2048, URL absolue `http` ou `https`
   (`URL_TYPE_INVALID_URL` « Not a well formed URL. »), vide ignorée ; `thread_name` 1-100 ; `applied_tags` ≤ 5 ; `poll`
-  par `PollValidation`, seule à le juger (`ReadMessage` n'en note alors que la présence, pour la règle du message vide :
-  un `poll` qui n'est pas un objet n'est signalé qu'une fois). `attachments`, `embeds`, `allowed_mentions`, `components`,
-  `flags` suivent les lecteurs des messages.
+  lu par `ReadMessage` (`PollValidation.ReadPoll`), comme pour un followup. `attachments`, `embeds`, `allowed_mentions`,
+  `components`, `flags` suivent les lecteurs des messages.
 - **`channel_id: null`** au `PATCH` (nullable dans la spec) : comme absent, rien ne bouge.
 - **Une seule clé, deux lecteurs.** `WebhookValidators.ValidateExecute` demande à l'état
   `IsApplicationWebhook(webhook_id)`, seul fait qu'il lit, immuable : pour l'application (followup), `username`,
@@ -1191,7 +1192,7 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | --- | --- | --- |
 | 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` | UR-104 |
 | `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
-| un `poll` envoyé à l'édition d'un message sans sondage est ignoré ; un message à sondage ne se modifie pas (`520003`, « Sondages ») | `poll.mdx` | UR-104, UR-233 |
+| un `poll` envoyé à l'édition d'un message sans sondage est ignoré, sauf quand l'édition par jeton complète une réponse différée ; un message à sondage ne se modifie pas (`520003`, « Sondages ») | `poll.mdx` | UR-104, UR-233 |
 | forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
 | forward illisible : statut 403 de `160014`, jugé après l'accès au salon source, l'existence du message et son type | statut et ordre non documentés | UR-128 |
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
@@ -1647,8 +1648,8 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Livrés : la lecture du `poll` d'une création (« Messages :
 sondage, forward, limites d'envoi », `PollValidation.ReadPoll`), `SEND_POLLS` (« Permissions des messages »), les deux
 routes, les trois erreurs et le refus de modification par la route de salon et le jeton d'un webhook entrant
-(M4-REST-06A). **À implémenter** : les lignes marquées 06C (interactions-implementer, qui décrit ses refus dans
-[`interactions.md`](interactions.md)). Modèle, opérations et faits : [`state.md`](state.md), « Sondages ».
+(M4-REST-06A). Côté interactions : [`interactions.md`](interactions.md), « Sondages ». Modèle, opérations et faits :
+[`state.md`](state.md), « Sondages ».
 
 ### Routes
 
@@ -1690,9 +1691,9 @@ Ordre des refus de l'état (P2) :
 4. 403 `50005`, puis les permissions, puis le reste, inchangés.
 
 Un message à sondage dans un fil archivé et verrouillé répond donc `520003`. Même refus, à la même place, par
-`PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook entrant. **À implémenter (06C ; P3)** :
-le même par le callback 7 et par les deux `PATCH` à jeton d'une interaction. Un `poll` envoyé à l'édition d'un message **sans** sondage
-reste ignoré (P4), sauf par `PATCH …/@original` d'une réponse différée, qui le crée (06C).
+`PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook entrant. Le même (P3) par le callback 7 et
+par les deux `PATCH` à jeton d'une interaction. Un `poll` envoyé à l'édition d'un message **sans** sondage reste ignoré (P4), sauf
+quand l'édition par jeton complète une réponse différée (`@original` ou son `{message_id}`), ce qui le crée.
 
 **Les docs se contredisent** (P1). `poll.mdx` : « After creation, the poll message cannot be edited », avec le code
 `520003`. Mais la note de `flags` de `message.mdx`, « Edit Message », dit que pour poser `IS_COMPONENTS_V2` les champs
@@ -1704,11 +1705,11 @@ l'ADR 0021 est à amender.
 
 ### Création : ce qui s'ajoute
 
-- **Éphémère** (06C) : un `poll` dans un message éphémère ⇒ 400 `50035` au champ (`data.poll` pour le callback 4, `poll`
+- **Éphémère** : un `poll` dans un message éphémère ⇒ 400 `50035` au champ (`data.poll` pour le callback 4, `poll`
   pour un followup et pour `PATCH …/@original`), code de champ `POLL_EPHEMERAL_NOT_ALLOWED`, « Polls cannot be sent in
-  ephemeral messages. ». En phase 1 quand le corps porte le drapeau `EPHEMERAL` ; dans l'opération d'état quand
-  l'éphémère vient du callback 5 (premier followup, `@original`). **Code de champ et texte inventés** : seul le refus
-  est rapporté, par des tiers (P5).
+  ephemeral messages. ». En phase 1 quand le corps d'un callback 4 ou d'un followup porte le drapeau `EPHEMERAL` ; dans
+  l'opération d'état quand l'éphémère vient du callback 5 (premier followup, `@original`) ou de `ForcesEphemeral`.
+  **Code de champ et texte inventés** : seul le refus est rapporté, par des tiers (P5).
 - **Combinaisons** : rien d'autre n'est refusé à côté d'un `poll` (P6) ; `IS_COMPONENTS_V2` l'est déjà (« Champs hérités
   d'un message V2 »).
 - **Post de forum** (`POST /channels/{channel_id}/threads`, livré par M4-REST-01D) : le `poll` de `message` est lu par
@@ -2063,4 +2064,3 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-| M4-REST-06A, 06C | sondages ([ADR 0021](../adr/0021-polls.md)), « Sondages » : les deux routes `…/polls/…`, `520001`, `520003`, `520006`, refus d'un éphémère ; récrit la ligne UR-104 sur l'édition (« Hypothèses de ce lot ») et le `poll` de « Champs hérités d'un message V2 » |

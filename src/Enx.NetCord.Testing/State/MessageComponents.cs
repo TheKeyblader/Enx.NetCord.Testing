@@ -229,15 +229,15 @@ internal static class MessageComponents
     /// <summary>
     /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
     /// (<see cref="CheckTopLevel"/>), and, for a message that is Components V2 once edited, the legacy fields it still has: Discord answers
-    /// <c>400</c> unless <c>content</c>, <c>embeds</c>, <c>sticker_ids</c> and <c>poll</c> are reset to empty (<c>message.mdx</c>, Edit Message,
-    /// <c>flags</c>).
+    /// <c>400</c> unless <c>content</c>, <c>embeds</c> and <c>sticker_ids</c> are reset to empty (<c>message.mdx</c>, Edit Message, <c>flags</c>).
+    /// A message with a poll never gets here: every edit of it was refused before (ADR 0021, § 3).
     /// </summary>
     /// <param name="flagsAfter">The flags of the message after the edit (<c>EditedFlags</c>).</param>
     /// <param name="sentComponents">The normalized components the edit sends, or <see langword="null"/> when it sends none.</param>
     /// <param name="contentAfter">The content of the message after the edit.</param>
     /// <param name="embedCountAfter">The number of embeds of the message after the edit.</param>
     /// <param name="hasStickers">Whether the message has a sticker after the edit.</param>
-    /// <param name="hasPoll">Whether the message has a poll (an edit cannot remove it).</param>
+    /// <param name="addsPoll">Whether the edit adds a poll: only what completes a deferred interaction response does.</param>
     /// <returns>The refusal, or <see langword="null"/> when the edit is allowed.</returns>
     internal static ComponentsRefusal? CheckEdited(
         int flagsAfter,
@@ -245,7 +245,7 @@ internal static class MessageComponents
         string contentAfter,
         int embedCountAfter,
         bool hasStickers,
-        bool hasPoll
+        bool addsPoll = false
     )
     {
         var topLevel = sentComponents is { } components ? CheckTopLevel(flagsAfter, components) : null;
@@ -268,7 +268,7 @@ internal static class MessageComponents
                 legacy.Add("sticker_ids");
             }
 
-            if (hasPoll)
+            if (addsPoll)
             {
                 legacy.Add("poll");
             }
