@@ -323,6 +323,8 @@ Implémentation :
 - [x] M4-REST-06B — Fait (merge M4-REST-06B, commits `79a13e71`, `cca84c3f`, `4426d80e` ; APPROVE, MINOR traités ; UR-233) — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
 - [x] M1-STATE-CLOCK-01 — Fait (merge M5-ERGO-01A, commit `fcf3b158` ; APPROVE) — Message explicite quand le `TimeProvider` lit une date d'avant 2015 (`new FakeTimeProvider()` démarre en 2000) : nommer `TimeProvider`, la date lue et la borne ; aujourd'hui « outside the 42-bit snowflake timestamp range » — rest-implementer — M4-REST-06A
 - [x] M4-REST-06D — Fait (merge M5-ERGO-01A, commit `d636fd1b` ; APPROVE) — `PermissionNote` et `assertions.md` : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (salon non vu) — rest-implementer — M4-REST-06B, M5-ERGO-01B
+- [x] M4-REST-06C — Fait (merge M4-REST-06C, commits `1a2b6455`, `3e058280`, `9f55e997` ; APPROVE en deux passes, MINOR traités ; UR-233) — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
+- [x] DOC-POLL-02 — Fait (merge M4-REST-06C, commits `3414c2f6`, `cd256ddc`, `9f55e997` ; APPROVE) — Retouches hors du périmètre de 06C : `rest-validation.md` (« Sondages », « Champs hérités », « Champs d'une exécution », tableau `IS_COMPONENTS_V2`, « À implémenter »), doc de `CheckLegacyFields`, commentaire de `PollStateTests.cs` — rest-implementer — M4-REST-06C
 
 ## M5 — Hosting
 
