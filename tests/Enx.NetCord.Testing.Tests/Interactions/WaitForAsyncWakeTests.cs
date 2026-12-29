@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// </summary>
 /// <remarks>
 /// Two relays stand between a change and the waiter: the signal of the state (or of the journal) and the relay of the wait
-/// (<c>WaitForSignalAsync</c>), each created with <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/>. Either option alone resumes
+/// (<c>SignalWait</c>), each created with <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/>. Either option alone resumes
 /// the waiter on the pool, so these tests fail only when both are lost; <c>Architecture/AsynchronousContinuationsTests</c> checks each creation.
 /// Without both, the condition runs inside the bot's call, and a waiter that reads the state before the change is written (the signal is raised
 /// first) arms the next signal and misses the change: an accepted modal over HTTP, which publishes no message, is then never seen.

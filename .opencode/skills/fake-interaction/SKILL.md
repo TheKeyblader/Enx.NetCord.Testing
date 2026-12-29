@@ -217,7 +217,7 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - Toute **source hors état** arme son signal **avant** de lire ce qu'il garde. Le journal REST
     (M2-03B) en est une : `TakeResult` arme `RestJournal.ArmAttachedSignal()`, lit
     `DiscordRecording.AttachedTo(id)`, **puis** l'état. Une source de plus = un `out Task` de plus à
-    `TakeResult` et une continuation de plus dans `WaitForSignalAsync`, posée sous le jeton `detach`
+    `TakeResult` et une continuation de plus dans `SignalWait.WaitAsync` (`Recording/`), posée sous le jeton `detach`
     (lié au jeton de l'attente, annulé par l'attente dès sa reprise) : chaque continuation est retirée
     de son signal à la reprise **et** à l'abandon, sinon un signal muet en accumule une par tour.
   - **Rattachement au journal** : toute route qui agit pour une interaction (callback, routes à jeton,
@@ -233,7 +233,7 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     `ConfigureAwaitOptions.ForceYielding` (qui ne cède que sur une tâche déjà terminée) n'y
     changent rien : la suite de l'attente tournerait **dans** `DisposeAsync` ou le `Cancel()` du
     test. Toute attente du fake sur un signal ou un jeton passe donc par un relais
-    `TaskCompletionSource(RunContinuationsAsynchronously)` (`FakeDiscordInteractions.WaitForSignalAsync`,
+    `TaskCompletionSource(RunContinuationsAsynchronously)` (`SignalWait.WaitAsync`, à réutiliser, jamais à recopier ;
     signal par `ContinueWith`, jeton par `UnsafeRegister`). Sans ce relais, un `Cancel()` du
     fake (ex. `_disposal` dans `Close()`) exécuterait du code de waiter dans `DisposeAsync`.
   - **Tout `TaskCompletionSource` de `src/`** (signal, relais, attente de la Gateway ou du pipeline) est
