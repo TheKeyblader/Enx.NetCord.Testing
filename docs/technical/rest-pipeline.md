@@ -180,9 +180,8 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
   une guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
   (`Guild`, `Dm`, `GroupDm`, `Thread`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
   sur un fil, `ValidateChannelPatch` délègue à `ThreadValidators.ValidatePatch` et le handler appelle `UpdateThread`.
-  `IsForumLike` (forum ou media, qui ne se convertissent pas) choisit la borne de `topic` ; à la création d'un post,
-  `ValidateCreate` ne lit pas le corps et le handler lève `NotSupportedException` (jusqu'à M4-REST-01D). Les deux
-  levées viennent du handler, donc après `Intercept` : un effet injecté répond d'abord.
+  `IsForumLike` (forum ou media, qui ne se convertissent pas) choisit la borne de `topic` et, à la création d'un fil,
+  le corps d'un post (`ThreadValidators.ValidateCreate`, `ThreadRoutes.CreatePost`).
 - **Pour le validateur et le handler.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?,
   IsForumLike)`). Le validateur d'une portée `BeforeValidation` lit `request.Scope` et ne relit pas le paramètre
   de chemin. Celui d'une portée `AfterValidation` s'exécute avant la résolution : il lit

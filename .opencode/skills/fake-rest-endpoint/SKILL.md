@@ -720,6 +720,10 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   messages et callback d'interaction sont des **paramètres explicites** (`rejectParseWithList`,
   `checkTitleLength`) : une route de webhook choisit sa valeur par la règle de Discord, pas par copie. Test :
   `Rest/Validation/MessageFormReadersTests.cs`.
+- **Message imbriqué dans un corps** (post de forum) : un objet qui est « un message envoyé » se lit par
+  `MessageValidators.ReadNewMessage(element, channelId, files, errors.Scope("message"), ofPost: true)`, qui rend aussi
+  s'il est vide (`50006`, une fois la forme valide). Côté état, le message d'une autre ressource se construit et se range
+  par `BuildMessageUnderLock` et `StoreMessageUnderLock`, jamais par un second `new MessageEntity`.
 - **Refus d'état qui vise un élément d'un tableau du corps** (pièce à conserver inconnue) : le validateur garde la
   position envoyée avec la valeur (`RetainedAttachment(Id, Index)`), l'état rend `StateFailure(..., Index: i)` ou
   l'indice sur son issue (`AttachmentIndex`), et une fabrique de `DiscordError` compose le chemin
