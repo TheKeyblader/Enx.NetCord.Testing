@@ -13,7 +13,7 @@ using static Enx.NetCord.Testing.Tests.Rest.PermissionTestSupport;
 namespace Enx.NetCord.Testing.Tests.Interactions;
 
 /// <summary>
-/// Interactions and archived threads (ADR 0020, § 9; hypotheses T9 and T28, to confirm: UR-208, UR-221): none is invoked in an archived
+/// Interactions and archived threads (ADR 0020, § 9; hypotheses T9 and T28, to confirm: UR-221, UR-231): none is invoked in an archived
 /// thread, and a thread archived since takes the messages of the interaction, which unarchive it, but no edit.
 /// </summary>
 public sealed class ThreadInteractionTests
@@ -183,9 +183,11 @@ public sealed class ThreadInteractionTests
     [Theory]
     [Parity("rule:followups")]
     [Parity(FollowupRoute)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendFollowup_ThreadArchivedSince_UnarchivesItBeforeTheMessage(bool completesADefer)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SendFollowup_ThreadArchivedSince_UnarchivesItBeforeTheMessage(bool completesADefer, bool locked)
     {
         await using var f = Seed();
         using var subscription = f.Discord.State.SubscribeGateway();
@@ -195,7 +197,7 @@ public sealed class ThreadInteractionTests
             async i =>
             {
                 await RespondAsync(i, completesADefer ? InteractionCallback.DeferredMessage() : InteractionCallback.Message("pong"));
-                f.Thread.Archive();
+                f.Thread.Archive(locked);
                 Drain(subscription);
                 await i.SendFollowupMessageAsync("late", cancellationToken: Ct);
                 changes = Drain(subscription);
@@ -208,7 +210,7 @@ public sealed class ThreadInteractionTests
             c => Assert.True(Assert.IsType<ThreadUpdated>(c).Unarchived),
             c => Assert.Equal(completesADefer ? typeof(MessageEdited) : typeof(MessageCreated), c.GetType())
         );
-        Assert.False(f.State.Archived);
+        Assert.Equal((false, locked), (f.State.Archived, f.State.Locked));
         Assert.Equal("late", completesADefer ? result.Response!.Content : Assert.Single(result.Followups).Content);
     }
 

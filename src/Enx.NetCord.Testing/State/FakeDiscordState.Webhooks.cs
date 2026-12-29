@@ -243,7 +243,8 @@ internal sealed partial class FakeDiscordState
     /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> that is not a thread of the webhook's channel
     /// (<see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
     /// (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
-    /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>), and the tags of a new post (<see cref="StateFailureKind.UnknownTag"/>,
+    /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>), and for a new post its name
+    /// (<see cref="StateFailureKind.InvalidChannelName"/>), then its tags (<see cref="StateFailureKind.UnknownTag"/>,
     /// <see cref="StateFailureKind.TagRequired"/>).
     /// <para>
     /// With <c>thread_id</c> the message goes to the thread, which it unarchives, even locked (hypothesis T27, UR-208): <see cref="ThreadUpdated"/>

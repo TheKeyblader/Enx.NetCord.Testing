@@ -12,7 +12,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Interactions;
 
 /// <summary>
 /// An incoming webhook in the threads of its channel (ADR 0020, § 9): <c>thread_id</c>, and <c>thread_name</c> with <c>applied_tags</c> in a
-/// forum or media channel. The hypotheses are T27, to confirm (UR-208).
+/// forum or media channel. The hypotheses are T27, to confirm (UR-208; UR-231 in an archived thread).
 /// </summary>
 public sealed class WebhookThreadTests
 {
