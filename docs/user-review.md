@@ -2645,6 +2645,31 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-223 — Fils : archivage, cas limites (`test-manuel`, complète UR-206)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à UR-206 dans un lot suivant)
+- **Origine** : M4-REST-01C (`29dc4190`, `031ad6e8`) ; ADR 0020 § 5
+- **Concerne** : `PATCH` d'un fil, pins, saisie, `…/thread-members`, listes de fils archivés ; `50083`, `160005`, `50035`
+- **Hypothèse / décision** : retirer un pin est refusé comme épingler ; le verrou refuse l'ajout d'un membre, pas l'arrivée, le départ ni le retrait ; l'auteur du message de renommage n'entre pas dans le fil.
+- **Procédure** :
+  1. Fil archivé : retirer un pin, puis `POST …/typing`.
+  2. Fil verrouillé, bot sans `MANAGE_THREADS` : ajouter un membre ; puis rejoindre, quitter, retirer un membre.
+  3. Renommer un fil dont le bot n'est pas membre ; relire ses membres.
+  4. Salon de plus de 50 fils archivés : liste publique sans `limit`.
+  5. Au moins 3 fils privés archivés : `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord avec `BatchSize = 2`.
+- **Résultat attendu (fake)** : 1 ⇒ 400 `50083`, puis 204 et le fil reste archivé ; 2 ⇒ 403 `160005`, puis 204 (le retrait exige `MANAGE_THREADS` ou le créateur) ; 3 ⇒ le bot n'y est pas ; 4 ⇒ 50 fils et `has_more: true` ; 5 ⇒ `50035` à la deuxième page, car NetCord appelle la liste privée avec un ID comme curseur (à signaler à NetCord si confirmé).
+- **Si différent** : `State/FakeDiscordState.Thread{Archival,Updates,Lists}.cs`.
+- **Réponse** : _(à remplir)_
+
+### UR-224 — Fils : `thread.Archive()` sur un fil déjà échu lève une exception (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-01C (`cc40025e`) ; ADR 0020
+- **Concerne** : seed, `SeededThread.Archive`
+- **Hypothèse / décision** : après avoir avancé l'horloge au-delà de la durée d'archivage, le fil s'est déjà archivé seul ; `Archive()` lève alors `InvalidOperationException`, comme pour tout fil déjà archivé.
+- **Alternatives** : ne rien faire dans ce cas, plus souple mais qui masque un geste sans effet.
+- **Réponse** : _(à remplir)_
+
 ### UR-222 — NetCord : `GetGuildThreadUsersAsync` peut boucler sans fin (`info`)
 
 - **Statut** : Ouvert
