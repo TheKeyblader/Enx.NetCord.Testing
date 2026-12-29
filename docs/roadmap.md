@@ -40,7 +40,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (discord-prober) MP-THREAD-02 — Scénarios de sonde d'UR-223, d'UR-225, d'UR-226, d'UR-228 et d'UR-231 (archivage, cas limites) — discord-prober — M4-REST-01C, MP-THREAD-01
 - [ ] M4-REST-01I — Édition d'un message : allouer les ID de médias avant toute écriture (un générateur qui échoue laisse le message à moitié modifié ; défaut antérieur à 01F) — interactions-implementer — M4-REST-01F
 - [ ] MP-ADR-15H — (facultatif, à décider avec l'utilisateur) Amendement de l'ADR 0015 : la sonde pourrait ajouter et retirer `$Second` dans un fil créé par la run ; automatiserait UR-205 2 et 3 et une partie d'UR-221 — architect — MP-THREAD-01
-- [~] (docs-writer ; APPROVE, corrections en cours) DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
 - [ ] M4-ADR-04R — (facultatif) Seed public d'un webhook, créé par un tiers par exemple : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-02
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
