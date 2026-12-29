@@ -123,6 +123,33 @@ public sealed class ThreadBotViewTests
         Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => theirs.Message("seen", alice)));
     }
 
+    [Fact]
+    [Parity("channel-visibility")]
+    [Parity("MESSAGE_CREATE")]
+    [Parity("PUT /channels/{channel_id}/thread-members/@me")]
+    [Parity("DELETE /channels/{channel_id}/thread-members/@me")]
+    public async Task Content_OfAPrivateThread_IsToldOnceTheBotEntersAndNoLongerOnceItLeaves()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var thread = general.PrivateThread("staff", alice);
+        using var rest = discord.CreateRestClient();
+        using var client = await StartAsync(discord);
+
+        Assert.Empty(await DispatchesOfAsync(discord, () => thread.Message("before", alice)));
+        thread.AddMember(discord.ApplicationId);
+        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("inside", alice)));
+
+        await rest.LeaveGuildThreadAsync(thread.Id, cancellationToken: Ct);
+        Assert.Empty(await DispatchesOfAsync(discord, () => thread.Message("after", alice)));
+
+        // A seeded message of the bot brings it back in, and is told to it.
+        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("back", discord.ApplicationId)));
+        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => thread.Message("still", alice)));
+    }
+
     // The deletion of a channel opens a tracked commit of the view; a hidden channel elsewhere makes it compare what the bot sees.
     [Fact]
     [Parity("channel-visibility")]

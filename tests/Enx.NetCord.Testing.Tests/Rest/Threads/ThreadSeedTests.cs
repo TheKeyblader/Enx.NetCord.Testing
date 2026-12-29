@@ -95,8 +95,8 @@ public sealed class ThreadSeedTests
         Assert.Equal("👍", Assert.Single(message.Reactions).Emoji.Name);
         Assert.DoesNotContain(await f.MessagesAsync(thread.Id), m => m.Id == removed);
 
-        // Alice wrote without joining: only the owner is a member.
-        Assert.Equal(1, (await f.GetThreadAsync(thread.Id)).UserCount);
+        // Alice owns the thread; Bob joined it as the author of the system message of their pin, not by reacting or typing.
+        Assert.Equal(2, (await f.GetThreadAsync(thread.Id)).UserCount);
     }
 
     [Fact]

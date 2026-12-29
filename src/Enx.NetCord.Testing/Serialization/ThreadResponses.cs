@@ -115,4 +115,9 @@ internal sealed class ThreadMemberResponse
     /// <summary>Gets the thread settings of the user; <c>0</c>.</summary>
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
+
+    /// <summary>Gets the membership of the guild; written under <c>with_member=true</c> only.</summary>
+    [JsonPropertyName("member")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuildMemberResponse? Member { get; init; }
 }

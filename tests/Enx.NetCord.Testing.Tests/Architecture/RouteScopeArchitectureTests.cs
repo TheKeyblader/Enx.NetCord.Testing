@@ -135,6 +135,15 @@ public sealed class RouteScopeArchitectureTests
         ),
         // The permission depends on the thread the body asks for: judged by the operation (ADR 0020, § 2).
         ["POST /channels/{channel_id}/threads"] = RoutePermissions.None,
+        // Seeing the thread is enough to join, leave and read its members (hypothesis, docs/technical/rest-validation.md, "Fils").
+        ["PUT /channels/{channel_id}/thread-members/@me"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}/thread-members/@me"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/thread-members/{user_id}"] = RoutePermissions.None,
+        ["GET /channels/{channel_id}/thread-members"] = RoutePermissions.None,
+        // Read as SEND_MESSAGES_IN_THREADS in a thread (topics/threads.mdx).
+        ["PUT /channels/{channel_id}/thread-members/{user_id}"] = RequiredPermissions.All(global::NetCord.Permissions.SendMessages),
+        // MANAGE_THREADS or the creator of a private thread: judged by the operation.
+        ["DELETE /channels/{channel_id}/thread-members/{user_id}"] = RoutePermissions.None,
         // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
         ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
         ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),

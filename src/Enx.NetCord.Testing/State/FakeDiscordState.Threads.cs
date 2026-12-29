@@ -132,7 +132,8 @@ internal sealed partial class FakeDiscordState
                     StartedFromMessage = origin is not null,
                 },
             };
-            thread.Thread.Members.Add(owner.Id, new ThreadMembership(now));
+            var membership = new ThreadMembership(now);
+            thread.Thread.Members.Add(owner.Id, membership);
             _channels.Add(id, thread);
             guild.ThreadIds.Add(id);
             parent.ThreadIds.Add(id);
@@ -170,12 +171,7 @@ internal sealed partial class FakeDiscordState
                 new ThreadMembersUpdated(
                     NextChangeNumber(),
                     snapshot,
-                    [
-                        new ThreadMemberAddition(
-                            new ThreadMemberSnapshot(id, owner.Id, now, 0),
-                            new MemberDetails(ownerMember.ToSnapshot(), owner.ToSnapshot())
-                        ),
-                    ],
+                    [ThreadMemberDetailsUnderLock(thread, owner.Id, membership)],
                     [],
                     IsCreation: true
                 )
