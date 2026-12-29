@@ -2645,6 +2645,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-226 — Composant fichier dont la pièce n'existe pas (`test-manuel`)
+
+- **Statut** : Ouvert (automatisable par la sonde, sans geste)
+- **Origine** : PAR-INT-HTTP (relecture), suite d'UR-107 ; M2-06
+- **Concerne** : `component:13`
+- **Hypothèse** : un composant fichier (type 13) dont `attachment://nom` ne désigne aucune pièce du message est accepté ; `name` et `size` sont rendus `null`.
+- **Procédure** : envoyer un message V2 dont un composant fichier désigne `attachment://absent.txt`, sans pièce jointe, puis avec une pièce d'un autre nom.
+- **Résultat attendu (fake)** : 200 les deux fois, `name` et `size` à `null`, `url` inchangée. Un refus `50035` est plausible : relever le chemin et le code.
+- **Si différent** : `Rest/ComponentValidation.cs` et le rendu du composant.
+- **Réponse** : _(à remplir)_
+
 ### UR-225 — Forums : cas limites (`test-manuel`, complète UR-207)
 
 - **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
