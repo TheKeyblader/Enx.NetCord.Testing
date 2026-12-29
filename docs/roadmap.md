@@ -54,7 +54,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-ADR-04H — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
 - [ ] MP-UR088 — Scénarios de sonde d'UR-088 et UR-216 (invitations et leurs permissions) — discord-prober — M4-REST-03C
 - [ ] M4-REST-03C-A — `docs/architecture.md`, partie REST : ajouter M4-REST-03C aux lots de permissions livrés ; à joindre au prochain lot d'architecte — architect — M4-REST-03C
-- [~] (rest-implementer ; APPROVE, corrections en cours) M4-REST-03C — Invitations après UR-088 et M4-REST-05 : permissions `CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`, `MANAGE_ROLES` (`role_ids`) ; alignement sur la réponse d'UR-088 — rest-implementer — M4-REST-05A
 - [ ] PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [~] (discord-prober) MP-PERM-01 — Scénarios de sonde d'UR-209, UR-210, UR-212 et UR-213 (HO1 à HO10, HM5 à HM9, HM1 à HM4, HG1 à HG4) — discord-prober — PAR-PERM-03, MP-UR192
