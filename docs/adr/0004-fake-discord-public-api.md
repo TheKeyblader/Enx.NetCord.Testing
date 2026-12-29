@@ -5,7 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
   M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K, M2-13C, M1-ADR-04M,
-  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q
+  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q, M1-SEED-DM-01, M4-ADR-04H
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -31,6 +31,8 @@
   - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Accepté**, 2026-12-22)
   - [04P — Permissions d'un rôle par le seed](#amendement-04p--permissions-dun-rôle-par-le-seed) (**Proposé**, 2026-12-28)
   - [04Q — Stickers d'un message seedé](#amendement-04q--stickers-dun-message-seedé) (**Proposé**, 2026-12-28)
+  - [04S — Utilisateur qui refuse les DM du bot](#amendement-04s--utilisateur-qui-refuse-les-dm-du-bot) (**Proposé**, 2026-12-29)
+  - [04H — Invitations par le seed](#amendement-04h--invitations-par-le-seed) (**Proposé**, 2026-12-29)
 
 ## Contexte
 
@@ -1647,3 +1649,172 @@ async Task SeedMessage_WithAStickerOfAnotherUser_ReachesTheBotAsStickerItems()
   REST, où l'auteur est le bot. Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md),
   « Stickers d'un message seedé — à implémenter (M1-06G) ». Tâche : M1-06G (rest-implementer). Points utilisateur à attribuer
   (forme de l'API, sticker d'un tiers hors de la guilde du salon) ; UR-179 et UR-180 valent aussi pour le seed.
+
+---
+
+## Amendement 04S — Utilisateur qui refuse les DM du bot
+
+- **Statut** : Proposé
+- **Date** : 2026-12-29
+- **Tâche** : M1-SEED-DM-01, agent `architect` (implémentation : M1-06K ; lettres 04H et 04R réservées par M4-ADR-04H et M4-ADR-04R)
+
+### Contexte
+
+`50007` « Cannot send messages to this user » est le refus que tout bot qui écrit en privé doit prévoir (bienvenue, sanction,
+rappel). Le fake ne le rend qu'à l'ouverture d'un DM avec un **bot** (400, observé : UR-003) ; aucune route de messages ne le
+produit, et un test ne l'obtient que par `Rest.Intercept`, sans état derrière. Les docs ne donnent que le code, et un voisin,
+`50278` « … due to having no mutual guilds » (`topics/opcodes-and-status-codes.mdx`, `discord-api-docs` @ `391bea74`). Chez
+Discord, le réglage est par serveur, et s'y ajoutent le blocage et l'absence de serveur commun : le bot n'en voit que le refus.
+
+### Options
+
+Forme : **A** une option à la création, donc un `SeededUserOptions` à créer **et** `SeededMemberOptions`, deux portes pour un
+réglage qui n'est pas celui d'une adhésion ; **B** un geste du seed ; **C** les deux. Portée : **P1** l'utilisateur ; **P2** la
+guilde, le bot écrivant dès qu'une guilde commune le permet : c'est le réglage de Discord, mais un utilisateur sans guilde commune
+deviendrait injoignable par défaut, ce que les tests existants ne supposent pas. Lieu du refus : **L1** l'ouverture du DM, comme
+pour un bot ; **L2** l'envoi.
+
+### Décision
+
+**B, P1 et L2.**
+
+- **`Seed.SetAcceptsDirectMessages(userId, accepts)`** dit si un utilisateur accepte les messages privés du bot. Par défaut, tout
+  utilisateur les accepte. Répéter la valeur ne change rien. Ni fait, ni event (Discord n'en a pas), ni ID alloué, ni entrée de
+  `Recorded.Requests`.
+- **Qui** : tout utilisateur du fake, membre d'une guilde ou non ; le réglage ne suit aucune adhésion et le fake ne déduit rien
+  des guildes communes. Le bot : `ArgumentException`. Utilisateur inconnu : `InvalidOperationException`.
+- **L'ouverture réussit.** `POST /users/@me/channels` rend le DM d'un utilisateur qui refuse, créé ou retrouvé (hypothèse : des
+  tiers le rapportent, rien ne l'écrit) ; un bot destinataire reste refusé dès l'ouverture (observé). `Seed.DMChannel` de même.
+- **L'envoi est refusé.** `POST /channels/{channel_id}/messages` du bot dans ce DM (message, réponse, forward) ⇒ **403** `50007`,
+  rien d'écrit, aucun ID consommé. Le statut est une hypothèse ; le refus suit la forme du corps (`50035`), hypothèse aussi.
+- **Rien d'autre n'est refusé** (hypothèses) : lire le salon et ses messages, modifier ou supprimer les siens, réagir, épingler,
+  signaler la saisie. Les écritures par le **jeton d'une interaction** (callback, followup, édition) passent : l'utilisateur l'a
+  lancée, et le jeton fait foi (ADR 0019, § 2). Un group DM et un salon de guilde ne sont pas concernés.
+- **DM déjà ouvert** : il reste, avec ses messages. Le refus se juge à chaque envoi, sur la valeur du moment : accepter de
+  nouveau rétablit l'envoi dans le même salon.
+- **Le seed n'est pas jugé** (`Fixture`) : `dm.Message("hi", alice)` reste permis, l'utilisateur écrit au bot, qui le reçoit ; un
+  message seedé du bot décrit le passé.
+- **Hors du seed et rejeté** : A et C (une option s'ajoutera sans rupture si un `SeededUserOptions` naît pour autre chose), P2,
+  L1 ; `50278`, dont aucune source ne dit quand Discord le préfère à `50007` ; le blocage du bot par l'utilisateur et ses effets
+  propres (réactions) ; un réglage par guilde.
+
+### API publique proposée
+
+```csharp
+// DiscordSeed
+/// <summary>Sets whether a user accepts direct messages from the bot; every user does until this is called.</summary>
+/// <remarks>The DM channel still opens and stays readable: only the messages the bot sends in it are refused, with 403 and code 50007.
+/// Answers to an interaction the user started there are not. No Gateway event, no REST request recorded.</remarks>
+/// <exception cref="ArgumentException">The user is the bot.</exception>
+/// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+public void SetAcceptsDirectMessages(ulong userId, bool accepts);
+```
+
+```csharp
+async Task SendMessage_ToAUserWhoRefusesDirectMessages_Returns50007()
+{
+    await using var discord = FakeDiscord.Create();
+    var alice = discord.Seed.Guild("Test").Member("alice");
+    discord.Seed.SetAcceptsDirectMessages(alice, false);
+    using var rest = discord.CreateRestClient();
+
+    var dm = await rest.GetDMChannelAsync(alice);                  // opening the DM still works
+    var refused = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(dm.Id, "welcome"));
+    Assert.Equal((HttpStatusCode.Forbidden, 50007), (refused.StatusCode, refused.Error!.Code));
+    Assert.Empty(await rest.GetMessagesAsync(dm.Id).ToListAsync()); // nothing was written, and the channel is still readable
+
+    discord.Seed.SetAcceptsDirectMessages(alice, true);
+    await rest.SendMessageAsync(dm.Id, "welcome");                 // the same channel, open again
+}
+```
+
+### Conséquences
+
+- Une méthode publique, aucun type, aucun fait. État : un booléen par utilisateur et un refus de plus dans l'envoi d'un message.
+  Parité : `50007` d'`errors.md` (403 produit par une route), notes de `POST /channels/{channel_id}/messages` et de
+  `POST /users/@me/channels` (« option de seed » livrée) ; elles restent 🟡 tant que le lieu et le statut du refus ne sont pas
+  observés. Consignes : [`state.md`](../technical/state.md), « DM refusés par un utilisateur — à implémenter (M1-06K) », et
+  [`rest-validation.md`](../technical/rest-validation.md), « Permissions des messages ». Tâche : M1-06K (rest-implementer).
+  Points utilisateur à attribuer : forme de l'API ; test manuel du lieu, du statut et de l'ordre du refus.
+
+---
+
+## Amendement 04H — Invitations par le seed
+
+- **Statut** : Proposé
+- **Date** : 2026-12-29
+- **Tâche** : M4-ADR-04H, agent `architect` (lettre réservée depuis 04I ; implémentation : M4-REST-03D, 03E)
+
+### Contexte
+
+M4-REST-03, 03C et M3-03F ont livré les invitations, mais l'inviteur est toujours le bot et `uses` reste à 0 : aucune route ne
+laisse un bot en accepter une. Or un bot s'en sert surtout pour savoir **par laquelle** un membre est entré (il compare `uses` à
+chaque `GUILD_MEMBER_ADD`) et pour suivre celles que d'autres créent et révoquent. Sources, `discord-api-docs` @ `391bea74` :
+`resources/invite.mdx` (« Invite Metadata »), `events/gateway-events.mdx` (« Invites ») ; rien sur une invitation épuisée.
+
+### Décision
+
+- **`channel.Invite(inviterId, options)`** crée une invitation vers un salon texte, d'annonces, vocal, stage, forum ou media et
+  rend son **code**. Toujours une invitation nouvelle, au code tiré du générateur d'IDs comme par la route, jamais choisi par le
+  test. L'inviteur est un utilisateur du fake, le bot compris ; il n'a pas à être membre.
+- **`SeededInviteOptions`** : `MaxAge` (défaut de la route, 24 heures ; `TimeSpan.Zero`, jamais), `MaxUses` (0, illimité),
+  `Uses`, `Temporary` (rendu, sans effet) et `CreatedAt` (défaut : l'horloge), dans les bornes de la route. `CreatedAt` n'est
+  pas comparé à l'horloge : un instant futur est accepté, la durée de vie court depuis lui. Refusées : une invitation née
+  épuisée (`Uses` atteint un `MaxUses` non nul) ou déjà échue.
+- **Entrer par une invitation** : `SeededMemberOptions.InviteCode`, sur les deux `guild.Member`. `uses` augmente de un dans le
+  commit de l'adhésion. Invitation absente, échue ou d'une autre guilde : rien n'est créé. Le bot n'entre pas ainsi. L'adhésion
+  ne garde pas l'invitation : `GUILD_MEMBER_ADD` ne la dit pas, et `source_invite_code` de `members-search` reste `null`.
+- **Épuisement** : l'utilisation qui atteint `max_uses` supprime l'invitation, avec `INVITE_DELETE` **avant** `GUILD_MEMBER_ADD`
+  (hypothèses, rapports de tiers). **Expiration** : la règle de l'état, inchangée, sans event ; le test avance l'horloge.
+- **`guild.DeleteInvite(code)`** : la révocation par un modérateur, opération de la route ; `INVITE_DELETE`.
+- **`INVITE_CREATE.uses` vaut toujours 0** (documenté : « always will be 0 »), même pour une invitation seedée déjà utilisée ; le
+  vrai compteur se lit par REST. Les conditions de permission des deux events (ADR 0019, § 7) ne changent pas.
+- **Règles communes**, celles de 04F : ni permission ni hiérarchie, refus d'état en `InvalidOperationException` sans rien écrire,
+  rien dans `Recorded.Requests`, guilde sans le bot acceptée.
+- **Rejetés** : `guild.Invite(channelId, …)` (ce qui appartient à un salon se crée sur sa poignée) ; un geste `SetInviteUses`,
+  compteur qui bouge sans que personne n'entre ; `guild.Join(code, …)`, seconde voie de création d'un membre (04M) ; aucune
+  révocation par un tiers. **Hors du seed** : cible vocale, `role_ids` et utilisateurs ciblés (M4-REST-03B), invitation sans
+  inviteur, lien personnalisé, expulsion d'un membre temporaire, source d'adhésion d'un membre.
+
+```csharp
+// SeededTextChannel (text, announcement), SeededVoiceChannel (voice, stage), SeededForumChannel (forum, media)
+/// <summary>Creates a new invite to this channel, as a member allowed to would, and returns its code.</summary>
+public string Invite(ulong inviterId, SeededInviteOptions? options = null);
+/// <summary>Optional settings of a seeded invite; <see langword="null"/> means the defaults of the route: 24 hours, unlimited uses.</summary>
+public sealed class SeededInviteOptions
+{
+    public TimeSpan? MaxAge { get; init; }            // whole seconds; null for 24 hours, TimeSpan.Zero for never
+    public int MaxUses { get; init; }                 // 0 for unlimited, 100 at most
+    public int Uses { get; init; }                    // uses so far, below a nonzero MaxUses
+    public bool Temporary { get; init; }              // returned as it is, never enforced
+    public DateTimeOffset? CreatedAt { get; init; }   // null for the fake's clock; the lifetime counts from it
+}
+// SeededMemberOptions — a live invite of the guild the member joins through: one more use, and its last use deletes it
+public string? InviteCode { get; init; }
+// SeededGuild
+/// <summary>Deletes a live invite of this guild, as a moderator would; the Gateway sends INVITE_DELETE.</summary>
+public void DeleteInvite(string code);
+
+async Task MemberJoins_ThroughAnInvite_TheBotFindsWhichOneWasUsed()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
+    var lasting = general.Invite(alice, new() { MaxAge = TimeSpan.Zero, Uses = 41 });
+    var single = general.Invite(alice, new() { MaxUses = 1 });
+    using var rest = discord.CreateRestClient();
+    guild.Member("bob", options: new() { InviteCode = lasting });
+    guild.Member("carol", options: new() { InviteCode = single }); // its last use deletes it
+    var uses = (await rest.GetGuildInvitesAsync(guild.Id)).ToDictionary(invite => invite.Code, invite => invite.Uses);
+    Assert.Equal(42, uses[lasting]);                               // bob came through it: one more use
+    Assert.False(uses.ContainsKey(single));
+}
+```
+
+### Conséquences
+
+- Un type public, une méthode sur trois poignées, une propriété de `SeededMemberOptions`, une méthode de `SeededGuild` ; aucun
+  fait nouveau. Parité : notes des routes d'invitations (`uses` réel), d'`INVITE_CREATE`, d'`INVITE_DELETE` et de
+  `GUILD_MEMBER_ADD`, sans promotion. Consignes : [`state.md`](../technical/state.md), « Invitations par le seed — à implémenter
+  (M4-REST-03D, 03E) ». Tâches : M4-REST-03D (rest-implementer : état et seed), puis M4-REST-03E (gateway-implementer : `uses`
+  à 0 dans `INVITE_CREATE`). Points utilisateur à attribuer : forme de l'API ; test manuel de l'épuisement (event, rang).

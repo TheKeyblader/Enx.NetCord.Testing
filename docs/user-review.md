@@ -2645,6 +2645,43 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; rien n'est encore implémenté
+- **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
+- **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
+- **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.
+- **Réponse** : _(à remplir)_
+
+### UR-230 — DM refusés, invitation épuisée, emoji externe (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : lot ADR-SEED ; complète UR-088
+- **Concerne** : `50007`, `50278` ; `INVITE_DELETE`, `GUILD_MEMBER_ADD` ; `USE_EXTERNAL_EMOJIS`
+- **Procédure** :
+  1. Un compte ferme ses DM pour la seule guilde commune : ouvrir le DM, envoyer un message valide, puis un corps invalide ; modifier un ancien message, réagir, saisir ; répondre à une commande lancée dans ce DM. Refaire avec un compte sans guilde commune.
+  2. Un compte entre par une invitation à une seule utilisation (bot avec `MANAGE_CHANNELS`, intents `GUILD_INVITES` et `GUILD_MEMBERS`) ; puis par une invitation illimitée.
+  3. Bot sans `USE_EXTERNAL_EMOJIS` : emoji d'une autre de ses guildes dans `content`, un embed, un bouton, un Text Display, par envoi, édition, webhook du bot et réponse d'interaction ; puis un emoji d'application et un ID inexistant.
+- **Résultat attendu (fake prévu)** : 1 ⇒ ouverture 200, envoi 403 `50007`, `50035` d'abord pour le corps invalide, le reste accepté ; 2 ⇒ `INVITE_DELETE` avant `GUILD_MEMBER_ADD`, invitation absente des listes ; `uses` augmente de un pour l'illimitée ; 3 ⇒ 200 et `:nom:` dans `content` et le Text Display ; relever le reste.
+- **Si différent** : amendements 04S, 04H et 19B, et leurs consignes de `docs/technical/state.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-228 — Fils : retour de l'accès et `THREAD_LIST_SYNC` (`test-manuel`, complète UR-205 et UR-214)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01G (`b2acf56f`) ; ADR 0020
+- **Concerne** : `THREAD_LIST_SYNC`, `channel-visibility`, `THREAD_MEMBERS_UPDATE`
+- **Hypothèse / décision** : l'event part à chaque gain d'accès, même sans fil actif ; gagner `MANAGE_THREADS` dans un salon déjà vu compte comme un gain d'accès ; le bot ajouté à un fil dont il ne voit pas le parent n'en est pas prévenu.
+- **Procédure** (bot non administrateur) :
+  1. Lui rendre `VIEW_CHANNEL` sur un salon qui a un fil public et un fil privé dont il est membre ; relever l'ordre des events et le `d` brut.
+  2. Recommencer sur un salon sans aucun fil.
+  3. Lui donner `MANAGE_THREADS` dans un salon déjà vu qui a un fil privé dont il n'est pas membre.
+  4. Lui retirer `VIEW_CHANNEL` sur le parent, puis le faire ajouter au fil par un modérateur.
+- **Résultat attendu (fake)** : 1 ⇒ `CHANNEL_UPDATE` puis un seul `THREAD_LIST_SYNC`, dont `members` ne contient que l'adhésion du bot ; 2 ⇒ le même event, `threads` vide ; 3 ⇒ un `THREAD_LIST_SYNC` avec le fil privé ; 4 ⇒ aucun event.
+- **Si différent** : `State/FakeDiscordState.BotView.cs` et `Gateway/Dispatch/ThreadDispatches.cs`.
+- **Réponse** : _(à remplir)_
+
 ### UR-227 — Exemple : deux façons de tester, modules déclarés deux fois (`décision`)
 
 - **Statut** : Ouvert
