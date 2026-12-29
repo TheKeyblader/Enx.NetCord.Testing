@@ -783,7 +783,7 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Theory]
-    [InlineData("us-east", 500000, "max_members is 500000 (current fake, before PAR-REST-04B)")]
+    [InlineData("us-east", 500000, "max_members is 500000 (the fake before PAR-REST-04B)")]
     [InlineData("deprecated", 500000, "region deprecated (the fake before PAR-REST-04A)")]
     public async Task Ur016_TheSyntheticFields_ExpectWhatWasObserved_AndNameTheFake(string region, int maxMembers, string label)
     {

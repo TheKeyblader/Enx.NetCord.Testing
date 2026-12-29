@@ -37,6 +37,7 @@ public sealed class PermissionContentScenarioTests
     [InlineData("UR-210")]
     [InlineData("UR-212")]
     [InlineData("UR-213")]
+    [InlineData("UR-214")]
     public void Plan_PermissionPoint_WritesNoLiteralId(string id)
     {
         var text = PlanRenderer.Render(PlanOf(id));
@@ -60,6 +61,7 @@ public sealed class PermissionContentScenarioTests
     [InlineData("UR-210")]
     [InlineData("UR-212")]
     [InlineData("UR-213")]
+    [InlineData("UR-214")]
     public void Plan_PermissionPoint_DeletesEveryChannelItCreates(string id)
     {
         var created = PlanOf(id)
@@ -68,6 +70,46 @@ public sealed class PermissionContentScenarioTests
             .Where(step => step.Request!.Route.Template.StartsWith("/guilds/", StringComparison.Ordinal));
 
         Assert.All(created, step => Assert.NotNull(step.Cleanup));
+    }
+
+    // UR-214: a bot that does not see a channel can neither edit its overwrites nor delete it, so it must be able to get the view
+    // back without them: by removing a role it gave itself.
+    [Fact]
+    public void Plan_Ur214_HidesOnlyThroughRolesOfTheRun()
+    {
+        var plan = PlanOf("UR-214");
+        var roles = plan.Setup.Where(item => item.Create.Route.Template.EndsWith("/roles", StringComparison.Ordinal)).ToList();
+        var temporary = roles.Select(item => item.Reference.Label).ToList();
+        var requests = plan.Steps.Where(step => step.Request is not null).Select(step => step.Request!).ToList();
+
+        // No role of the run is given any permission, and no request edits a role or the permissions of a member.
+        Assert.Equal(3, temporary.Count);
+        Assert.DoesNotContain(requests, request => request.Method == HttpMethod.Patch && !request.Route.Template.StartsWith("/webhooks/"));
+        var overwrites = requests.Where(request => request.Route.Template.Contains("/permissions/", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, overwrites.Count);
+        Assert.All(overwrites, request =>
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Contains(temporary, label => request.Route.Render().EndsWith("/permissions/" + label, StringComparison.Ordinal));
+        });
+        var denied = requests
+            .Where(request => request.Body?.RenderForPlan().Contains("permission_overwrites", StringComparison.Ordinal) == true)
+            .ToList();
+        Assert.Equal(2, denied.Count);
+        Assert.All(denied, request =>
+            Assert.Contains(temporary, label =>
+                request.Body!.RenderForPlan().Replace(" ", string.Empty).Contains($"\"id\":\"{label}\"", StringComparison.Ordinal)
+            )
+        );
+
+        // Every role the bot gives itself is registered to be taken back.
+        var given = plan.Steps.Where(step =>
+            step.Request is { } request
+            && request.Method == HttpMethod.Put
+            && request.Route.Template.Contains("/members/", StringComparison.Ordinal)
+        );
+        Assert.Equal(3, given.Count());
+        Assert.All(given, step => Assert.Equal(HttpMethod.Delete, step.Cleanup!.Method));
     }
 
     [Fact]

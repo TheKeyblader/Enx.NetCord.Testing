@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Configuration;
 
@@ -137,6 +138,38 @@ internal sealed partial class TargetPolicy
         {
             CheckMentions(route, payload, exemption);
         }
+    }
+
+    /// <summary>
+    /// What may be read of a 2xx answer to a list of invites (<c>GET /guilds/{id}/invites</c>, <c>GET /channels/{id}/invites</c>): the
+    /// invites of the channels the run created, and nothing of those that were there before, not even how many. <see langword="null"/>
+    /// for any other request. An answer that is not a list is replaced by an empty one.
+    /// </summary>
+    public string? OwnInvites(HttpMethod method, string path, string responseBody)
+    {
+        if (method != HttpMethod.Get || MessageRoutes.Segments(path) is not ["guilds" or "channels", _, "invites"])
+        {
+            return null;
+        }
+
+        var own = new JsonArray();
+        try
+        {
+            foreach (var invite in (JsonNode.Parse(responseBody) as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                var channel = (invite["channel"] as JsonObject)?["id"] ?? invite["channel_id"];
+                if (channel is JsonValue value && value.TryGetValue<string>(out var id) && _createdChannels.Contains(id))
+                {
+                    own.Add(invite.DeepClone());
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Unreadable: nothing of it is kept.
+        }
+
+        return own.ToJsonString();
     }
 
     /// <summary>Keeps what a 2xx response says about what the guard must refuse, or may allow, afterwards.</summary>

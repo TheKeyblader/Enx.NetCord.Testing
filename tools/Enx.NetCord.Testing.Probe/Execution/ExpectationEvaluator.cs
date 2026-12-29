@@ -155,6 +155,7 @@ internal static class ExpectationEvaluator
                 && held.Any(e => e is JsonValue v && v.TryGetValue<string>(out var s) && s == wanted),
             JsonExpectation.Words words => value is JsonArray listed && HasWords(listed, words),
             JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
+            JsonExpectation.RoleWith role => HoldsAll(value as JsonArray, resolve(role.Role), role.Permissions),
             JsonExpectation.ExactPermissions exact => ElementOf(value as JsonArray, resolve(exact.Id))?["permissions"] is JsonValue bits
                 && bits.TryGetValue<string>(out var mask)
                 && mask == exact.Value.ToString(CultureInfo.InvariantCulture),
@@ -162,6 +163,12 @@ internal static class ExpectationEvaluator
                 && PositionOf(value as JsonArray, resolve(above.Lower)) is { } lower
                 && higher > lower,
             JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
+            JsonExpectation.PermissionBits wanted => Mask(value) is { } held
+                && (held & wanted.Permissions) == (wanted.Held ? wanted.Permissions : 0),
+            JsonExpectation.Against against => value is JsonValue v
+                && v.TryGetValue<long>(out var number)
+                && long.TryParse(resolve(against.Bound), NumberStyles.None, CultureInfo.InvariantCulture, out var bound)
+                && (against.AtLeast ? number >= bound : number <= bound),
             JsonExpectation.Entry entry => value is JsonObject keyed
                 && resolve(entry.Key) is { } key
                 && keyed.TryGetPropertyValue(key, out var held)
@@ -236,13 +243,24 @@ internal static class ExpectationEvaluator
 
     // A proof: false unless the role is found and its permissions can be read.
     private static bool HoldsNone(JsonArray? roles, string? id, ulong permissions) =>
+        PermissionsOf(roles, id) is { } held && (held & permissions).IsZero;
+
+    private static bool HoldsAll(JsonArray? roles, string? id, ulong permissions) =>
+        PermissionsOf(roles, id) is { } held && (held & permissions) == permissions;
+
+    private static System.Numerics.BigInteger? PermissionsOf(JsonArray? roles, string? id) =>
         id is not null
         && roles?.OfType<JsonObject>().FirstOrDefault(r => r["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id)
             is { } role
-        && role["permissions"] is JsonValue text
+            ? Mask(role["permissions"])
+            : null;
+
+    private static System.Numerics.BigInteger? Mask(JsonNode? permissions) =>
+        permissions is JsonValue text
         && text.TryGetValue<string>(out var bits)
         && System.Numerics.BigInteger.TryParse(bits, NumberStyles.None, CultureInfo.InvariantCulture, out var held)
-        && (held & permissions).IsZero;
+            ? held
+            : null;
 
     // A proof too: false unless the role Discord tags with the bot is found, high enough.
     private static bool BotIsAt(JsonArray? roles, string? bot, long position) =>
