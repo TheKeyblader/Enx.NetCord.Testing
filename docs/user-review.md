@@ -2802,6 +2802,21 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : « Permissions des messages » de [`rest-validation.md`](technical/rest-validation.md) et `MessagePermissionTests` ; pour 6, les permissions par défaut du seed.
 - **Réponse** : _(à remplir)_
 
+### UR-216 — Permissions des invitations (`test-manuel`, complète UR-088)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-UR088)
+- **Origine** : M4-REST-03C (`9675c0f`) ; hypothèses HI1 à HI4 de [`rest-validation.md`](technical/rest-validation.md), « Permissions »
+- **Concerne** : `POST` et `GET /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `DELETE /invites/{code}` ; `50013` ; `InvitePermissionTests`
+- **Hypothèse / décision** : refus `50013`, avant le corps et le type de salon. HI1 : `MANAGE_ROLES` pour `role_ids` se juge dans la guilde, pas par un overwrite ; une liste vide n'exige rien. HI2 : « higher permissions » désigne la hiérarchie des rôles, pas leurs bits ; `@everyone` et les ID inconnus sont ignorés. HI3 : `DELETE` avec le seul `MANAGE_CHANNELS` d'un salon non vu répond `50013`, non `50001`. HI4 : la liste de la guilde inclut les salons non vus.
+- **Procédure**, avec un bot sans `ADMINISTRATOR` :
+  1. Sans `CREATE_INSTANT_INVITE` : `POST` avec `max_uses: 1000`, puis sur une catégorie.
+  2. Avec `CREATE_INSTANT_INVITE`, `POST` avec `role_ids` : sans `MANAGE_ROLES`, puis donné par overwrite seulement, puis par rôle ; dans ce dernier cas, essayer un rôle au-dessus du bot, un rôle plus bas qui porte des permissions que le bot n'a pas, `@everyone`, un ID inconnu.
+  3. Avec `VIEW_AUDIT_LOG` seul : `GET` de la liste de la guilde ; relever les champs et la présence des salons cachés au bot.
+  4. Refuser `VIEW_CHANNEL` sur un salon qui porte une invitation : `DELETE` avec `MANAGE_CHANNELS`, puis avec `MANAGE_GUILD`.
+- **Résultat attendu (fake)** : 1 ⇒ `50013` les deux fois ; 2 ⇒ `50013` sans `MANAGE_ROLES`, avec l'overwrite seul et pour le rôle au-dessus ; 200 pour les autres ; 3 ⇒ pas de métadonnées, salons cachés listés ; 4 ⇒ `50013`, puis 200.
+- **Si différent** : `State/FakeDiscordState.Invites.cs`, ses tests et les notes de parité.
+- **Réponse** : _(à remplir)_
+
 ### UR-214 — Salons que le bot ne voit pas : ce que la Gateway envoie (`test-manuel`)
 
 - **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-02)
