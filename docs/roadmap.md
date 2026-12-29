@@ -36,7 +36,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M4 — Couverture REST étendue
 
-- [~] (rest-implementer) M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
+- [~] (rest-implementer ; livré, intégration de `main` en cours, puis relecture) M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
 - [ ] M2-11E — Commandes invoquées dans un fil : `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES` (à joindre à M4-REST-01F) — interactions-implementer — M2-11C, M4-REST-01A
 - [ ] M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
@@ -44,7 +44,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-01E — ADR 0020 : traduction des quatre faits en `THREAD_*`, `GUILD_CREATE.threads`, forme de `THREAD_MEMBERS_UPDATE` ; rien dans `State/` (peut courir avec 01D) — gateway-implementer — M4-REST-01C
 - [ ] M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
 - [ ] M4-REST-01G — ADR 0020 : fils non vus (sauf le retrait du bot), `THREAD_LIST_SYNC` — gateway-implementer — M4-REST-01E, M4-REST-05E
-- [ ] MP-THREAD-01 — Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
+- [ ] MP-THREAD-01 — (UR-215 compris) Scénarios de sonde d'UR-204 à UR-208 (fils) — discord-prober — M4-REST-01A
 - [ ] DOC-THREAD-01 — Recette « fils et forums » des guides — docs-writer — M4-REST-01D
 - [ ] M4-T-02 — Conformité de l'objet fil et de ses events — test-engineer — M4-REST-01E
 - [ ] PAR-REST-13 — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20

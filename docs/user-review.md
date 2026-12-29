@@ -2629,6 +2629,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Une mention n'ajoute personne au fil ; pas de plafond de fils actifs ; la liste des membres n'est pas restreinte par l'intent privilégié ; `position` d'un message n'est pas modélisé.
 - **Réponse** : _(à remplir)_
 
+### UR-215 — Fils : refus et message de départ (`test-manuel`, complète UR-204)
+
+- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Origine** : M4-REST-01A (`db1cdb9`)
+- **Concerne** : overwrites, invitations, webhooks et création de fil sur un fil ; réponse et transfert du message de départ ; lot de positions ; `50024`, `50035`, `50021`
+- **Hypothèse / décision** : un fil est refusé partout où un salon de guilde est exigé ; le message de départ se comporte comme un message système.
+- **Procédure** :
+  1. Sur un fil : `PUT …/permissions/{id}`, `POST …/invites`, `POST …/webhooks`, `POST …/threads`.
+  2. Répondre au message de départ, puis le transférer.
+  3. `PATCH /guilds/{guild_id}/channels` avec l'ID du fil et une `position`.
+- **Résultat attendu (fake)** : 1 ⇒ 400 `50024` aux quatre ; 2 ⇒ 400 `50035`, puis 400 `50021` ; 3 ⇒ 204, l'ID est ignoré.
+- **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
+- **Réponse** : _(à remplir)_
+
 ### UR-204 — Fils : création (`test-manuel`)
 
 - **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
