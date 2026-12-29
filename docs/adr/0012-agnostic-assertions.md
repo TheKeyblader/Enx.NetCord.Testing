@@ -565,13 +565,13 @@ qui se suspend a répondu : `FlushAsync` ne l'attend pas, et `WaitForCommandAsyn
    utilisateur verrait dans le salon. Un message modifié y a son contenu courant, un message supprimé n'y est plus ; la
    tentative reste au journal (§ 2). *Rejeté :* typer le journal (le corps de NetCord ne se relit pas en un type, la réponse d'un
    webhook sans `wait` n'a pas de message) ; lire par `CreateRestClient()` (journal chargé, permissions et intents du bot).
-2. **`RestMessage`**, construit comme ceux d'`InteractionResult` (ADR 0007, § 4) : message cité (`ReferencedMessage`), embeds,
-   pièces jointes, composants et `WebhookId` s'y lisent. Lecture d'observateur : contenu entier quels que soient les intents,
-   aucune permission, ni requête au journal ni dispatch. *Rejeté :* un type de message propre au cœur (miroir de NetCord).
-3. **`All` et `Sent`.** `All` : tous les messages du salon, de tous, messages système compris, du plus ancien au plus récent.
-   `Sent` : ceux que le bot a **écrits**, mêmes instances : l'auteur est le bot ou un webhook de son application, le type 0,
-   19, 20 ou 23 (ni avis d'épinglage ni autre message système). Tout salon qui porte des messages convient : texte, annonces,
-   vocal, fil (un post de forum est son fil), DM, group DM. Un éphémère n'est dans aucun salon : il reste à `InteractionResult`.
+2. **`RestMessage`**, construit comme ceux d'`InteractionResult` (ADR 0007, § 4) : message cité, embeds, pièces jointes,
+   composants et `WebhookId` s'y lisent. Lecture d'observateur : contenu entier quels que soient les intents, ni permission ni
+   requête au journal, ni dispatch hors ceux d'une échéance qu'elle constate (fil à archiver). *Rejeté :* un miroir de NetCord.
+3. **`All` et `Sent`.** `All` : tous les messages du salon, de tous, messages système compris. `Sent` : ceux que le bot a
+   **écrits** : auteur le bot ou un webhook de son application, type 0, 19, 20 ou 23 (aucun message système), sans le drapeau
+   `LOADING` : une réponse différée en attente n'est pas encore un message (12B, point 3). Tout salon à messages convient :
+   texte, annonces, vocal, fil (un post de forum est son fil), DM, group DM. Un éphémère n'est dans aucun salon.
 4. **Assertions** : `ChannelMessagesAssertions`, aux règles du § 6 : le trio du § 2 sur `Sent`, prédicat facultatif sur
    `RestMessage` (12B, point 2). *Rejeté :* un récepteur `discord.Messages` (12B, point 1) ; des paramètres `content`, `replyTo`
    (§ 3) ; `ShouldHaveEdited`, `ShouldHaveDeleted` (des tentatives : `ShouldHaveRequested`) ; des assertions sur `All` (LINQ).
@@ -597,7 +597,7 @@ public sealed class ChannelMessages                    // the messages a channel
 {
     public ulong ChannelId { get; }
     public IReadOnlyList<RestMessage> All { get; }     // everyone's, system messages included, oldest first
-    public IReadOnlyList<RestMessage> Sent { get; }    // those the bot wrote, itself or through a webhook of its application
+    public IReadOnlyList<RestMessage> Sent { get; }    // those the bot wrote (itself or a webhook of its application), none still loading
 }
 public static class ChannelMessagesAssertions          // asserts on what the bot wrote in a channel; nothing waits here
 {
