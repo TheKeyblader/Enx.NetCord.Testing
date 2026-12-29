@@ -58,6 +58,14 @@ internal static partial class ContractExceptions
             Task: "M1-T-07",
             EnumValue: 16
         ),
+        new(
+            Schema: "CreatedThreadResponse",
+            Property: "message",
+            Justification: "The documented response of Start Thread in Forum or Media Channel is a channel 'with a nested message object', which NetCord requires, but the pinned spec schema of the only success response of this route declares no 'message'.",
+            Reference: "developers/resources/channel.mdx:694",
+            Operation: "POST /channels/{channel_id}/threads",
+            Task: "M4-T-01D"
+        ),
     ];
 
     /// <summary>
