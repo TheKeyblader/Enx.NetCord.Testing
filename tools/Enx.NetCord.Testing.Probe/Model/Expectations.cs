@@ -124,6 +124,9 @@ internal abstract record JsonExpectation
                 $"a number with {(bits.Set ? "one" : "none")} of the bits {bits.Mask.ToString(System.Globalization.CultureInfo.InvariantCulture)} set",
             IsReference reference => reference.Reference.Label,
             Holds holds => $"a list that holds {holds.Reference.Label}",
+            // A mask of fifteen digits would read as an ID in the plan.
+            RoleWithout role when role.Permissions >= 100_000_000_000_000 =>
+                $"the role {role.Role.Label} without the permission bits {new PermissionMask(role.Permissions).Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             ExactPermissions exact =>
                 $"a list whose element of id {exact.Id.Label} holds exactly the permissions 0x{exact.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",

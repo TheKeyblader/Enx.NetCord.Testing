@@ -379,8 +379,9 @@ public sealed class PlanTests
             .Where(m => m.Name == "AppendFormatted")
             .Select(m => m.GetParameters().Single().ParameterType);
 
-        // A reference, or the mention of one: both are snowflakes of the run.
-        Assert.Equal([typeof(Ref), typeof(FromNow), typeof(CapturedArray), typeof(UserMention)], overloads);
+        // A reference, or the mention of one: both are snowflakes of the run. A date, a captured array and a permission mask are no
+        // secret either.
+        Assert.Equal([typeof(Ref), typeof(FromNow), typeof(CapturedArray), typeof(UserMention), typeof(PermissionMask)], overloads);
         Assert.Contains(
             typeof(SecretRef),
             typeof(ProbeRoute).GetMethods().Where(m => m.Name == "AppendFormatted").Select(m => m.GetParameters().Single().ParameterType)
