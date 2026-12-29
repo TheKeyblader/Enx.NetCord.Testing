@@ -511,9 +511,20 @@ public sealed class FakeDiscordInteractions
         var owned = OwnedClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, requestUri);
         var (interactionId, payload) = create();
-        await new HttpInteractionSender(_fake)
-            .SendAsync(client, request, interactionId, payload, signature, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            await new HttpInteractionSender(_fake)
+                .SendAsync(client, request, interactionId, payload, signature, _disposal.Token, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Whatever the disposal made the exchange fail with, such as the 10015 of a released request the endpoint did not handle. The
+            // caller's own token comes first, as in WaitForAsync.
+            _fake.ThrowIfDisposed();
+            throw;
+        }
+
         _fake.ThrowIfDisposed();
         return TakeResult(interactionId, owned);
     }

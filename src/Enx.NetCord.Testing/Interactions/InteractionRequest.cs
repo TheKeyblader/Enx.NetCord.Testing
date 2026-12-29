@@ -193,6 +193,11 @@ public abstract class InteractionRequest
     /// <see cref="InteractionResult.InteractionId"/>.
     /// </para>
     /// <para>
+    /// Exception, under <c>TestServer</c>: an endpoint written by hand that ends an empty response with <c>Response.CompleteAsync()</c>, then goes
+    /// on. <c>TestServer</c> does not show that end, so the method only returns with the handler. Return from the endpoint instead, or set
+    /// <c>Response.ContentLength</c> to 0 and call <c>Response.Body.FlushAsync()</c> before <c>CompleteAsync()</c>.
+    /// </para>
+    /// <para>
     /// Until the response is settled, the bot's requests to the token routes of this unanswered interaction (followups, original response) wait
     /// for it: an endpoint must complete its HTTP response before it awaits one. NetCord.Hosting.AspNetCore always does; an endpoint written by
     /// hand must write its whole body and call <c>Response.CompleteAsync()</c>, or return. A handler that awaits a token route before it has
@@ -228,7 +233,7 @@ public abstract class InteractionRequest
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="Exception">
     /// The request failed: the exception of <paramref name="client"/> is rethrown unchanged. <c>TestServer</c> also throws those the application
-    /// did not handle.
+    /// did not handle; one thrown right after the response is a race, seen here only when it comes before the response is read.
     /// </exception>
     public Task<InteractionResult> PostAsync(
         HttpClient client,

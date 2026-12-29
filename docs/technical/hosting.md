@@ -72,8 +72,8 @@ tests restent, comme gardes de dérive.
 | --- | --- | --- | --- |
 | H1 | `IHostedLifecycleService` : `StartingAsync` de tous les services, puis tous les `StartAsync`, puis `StartedAsync` ; une exception de l'un sort de `host.StartAsync()` (seule : telle quelle ; plusieurs, avec `ServicesStartConcurrently` : `AggregateException`) ; le jeton passé aux services est annulé à `HostOptions.StartupTimeout` | vérifié (`Microsoft.Extensions.Hosting/src/Internal/Host.cs`, `StartAsync`) | gardé par `HostGuardTests` (aucun service démarré quand la garde lève) et `HostLifetimeTests` (4014, annulation, `StartupTimeout`) |
 | H2 | `TestServer` transmet `Content-Length` d'un `ByteArrayContent` | vérifié (`Hosting/TestHost/src/ClientHandler.cs` : lit `Content.Headers.ContentLength`, recopie les en-têtes du contenu) | `HttpInteractionTests`, contre l'endpoint de NetCord, qui le lit |
-| H3 | `TestServer` publie la réponse à la première écriture du corps ou à `CompleteAsync`, avant la fin du handler, et **réveille le client sur un autre fil** (`TaskCompletionSource` à `RunContinuationsAsynchronously`) | vérifié (`Hosting/TestHost/src/HttpContextBuilder.cs`) ; c'est la course que règle « Livraison en cours » | `HttpInteractionHoldTests` |
-| H3b | `TestServer` **ne termine pas le corps** à `CompleteAsync` : son `ResponseBodyPipeWriter.Complete()` ne fait rien, le flux ne finit qu'avec la requête. Et une annulation ne fait que signaler `RequestAborted` à l'application : tant qu'elle n'a rien écrit, `HttpClient.SendAsync` ne rend pas la main | vérifié (`ResponseBodyPipeWriter.cs`, `HttpContextBuilder.ClientInitiatedAbort`), puis constaté : lire jusqu'à la fin du flux bloquait tout module qui fait `defer` puis followup ; voir « Fin de la réponse » | `HttpInteractionHoldTests`, `InteractionResponseBodyTests` |
+| H3 | `TestServer` publie la réponse à la première écriture (ou au premier vidage) du corps, avant la fin du handler, et **réveille le client sur un autre fil** (`TaskCompletionSource` à `RunContinuationsAsynchronously`) | vérifié (`Hosting/TestHost/src/HttpContextBuilder.cs`) ; c'est la course que règle « Livraison en cours » | `HttpInteractionHoldTests` |
+| H3b | `TestServer` **ne termine pas le corps** à `CompleteAsync`, et n'y publie pas une réponse encore vide : son `ResponseBodyPipeWriter.Complete()` ne fait rien, le flux ne finit qu'avec la requête. Et une annulation ne fait que signaler `RequestAborted` à l'application : tant qu'elle n'a rien écrit, `HttpClient.SendAsync` ne rend pas la main | vérifié (`ResponseBodyPipeWriter.cs`, `HttpContextBuilder.ClientInitiatedAbort`), puis constaté : lire jusqu'à la fin du flux bloquait tout module qui fait `defer` puis followup ; voir « Fin de la réponse » | `HttpInteractionHoldTests`, `InteractionResponseBodyTests` |
 | H4 | `X-Signature-Timestamp` : secondes Unix en décimal | hypothèse (non documenté) | UR-220 |
 | H5 | `User-Agent: Discord-Interactions/1.0 (+https://discord.com)` | hypothèse (non documenté) | UR-220 |
 | H6 | Payload du `PING` : `id`, `application_id`, `type`, `token`, `version`, `user` (utilisateur système de Discord), `entitlements: []`, `authorizing_integration_owners: {}`, `app_permissions`, `attachment_size_limit` | hypothèse ; `overview.mdx` ne montre que `type` | UR-220 |
@@ -296,7 +296,7 @@ Generic Host : le bot n'y est jamais prêt, l'issue ne dépend donc pas de l'ins
 | `Interactions/Http/HttpInteractionSender.cs` | signature, envoi, règlement, diagnostic (étapes 3 à 9) |
 | `Interactions/Http/InteractionResponseBody.cs` | fin de la réponse du bot |
 | `State/FakeDiscordState.HttpInteractions.cs`, `State/HttpInteractionDelivery.cs` | `PING`, retenue, statut, règlement ([`state.md`](state.md), « Livraison HTTP ») |
-| `Rest/Routes/Webhooks/WebhookRoutes.cs` | `HandleOnceReleasedAsync` : l'attente des routes à jeton |
+| `Rest/Routes/Webhooks/WebhookRoutes.cs` | `Bind` : lie une route à jeton et retient sa requête ; `HandleOnceReleasedAsync` : l'attente |
 
 `InteractionRequest.PostAsync` et `FakeDiscordInteractions.PingAsync` mènent au même chemin interne, dans l'ordre :
 
@@ -349,11 +349,21 @@ corps. Un corps non lu (hors 2xx, signature non valide) n'attend rien.
 
 - **Le reste de la requête est drainé en arrière-plan** (`DrainAsync`), puis la réponse libérée. La libérer plus tôt
   annulerait `HttpContext.RequestAborted` sous un handler encore en cours, ce que ne fait pas un client qui a reçu sa
-  réponse. Une exception de l'application après sa réponse n'est donc pas relancée, comme en production.
-- **Abandon.** Le jeton du test et `HttpClient.Timeout` bornent l'envoi **et** la lecture, par un jeton lié et
-  `WaitAsync` : `PostAsync` rend la main même si `TestServer` attend toujours l'application (H3b). Le minuteur est celui
+  réponse. Une exception de l'application une fois la réponse lue n'est donc pas relancée, comme en production.
+- **Exception juste après la réponse : une course.** `TestServer` interrompt alors le flux : `PostAsync` réussit si la
+  réponse était déjà lue, lève l'exception sinon. Un test n'affirme ni l'un ni l'autre. Le cas ne concerne qu'un endpoint
+  écrit à la main ou un middleware : NetCord.Hosting journalise l'exception d'un handler sans la relancer.
+- **Réponse vide terminée par `CompleteAsync()`**, dans un endpoint écrit à la main qui poursuit : `TestServer` ne la
+  publie pas (H3b), donc `PostAsync` n'en revient qu'à la fin du handler. Remède : rendre la main, ou poser
+  `Response.ContentLength = 0` **et** appeler `Response.Body.FlushAsync()` avant `CompleteAsync()` ; la longueur seule ne
+  suffit pas, rien n'étant publié sans écriture ni vidage.
+- **Abandon.** Le jeton du test, la fermeture du fake (`_disposal`) et `HttpClient.Timeout` bornent l'envoi **et** la
+  lecture, par un jeton lié et `WaitAsync` : `PostAsync` rend la main même si `TestServer` attend toujours l'application (H3b). Le minuteur est celui
   du client du test ; le fake n'en a pas. Sorties : `OperationCanceledException` au jeton du test, ou
-  `TaskCanceledException` qui contient une `TimeoutException`, comme `HttpClient`.
+  `TaskCanceledException` qui contient une `TimeoutException`, comme `HttpClient`. La fermeture du fake finit toujours
+  `PostAsync` par `ObjectDisposedException`, quoi que l'échange ait levé (un `10015` de fermeture que l'endpoint laisse
+  sortir, par exemple), sauf si le jeton du test est annulé, qui prime comme dans `WaitForAsync` ; elle annule
+  l'échange depuis le pool, donc `DisposeAsync` n'exécute ni l'application ni la suite du test.
 
 ### Livraison en cours : retenue des routes à jeton
 
@@ -371,10 +381,10 @@ sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avan
   `NotAcknowledged` alors que son interaction est en livraison. Donc jamais : un jeton inconnu ou expiré (`50027`),
   une interaction déjà répondue (par l'entrée inline ou par la route de callback), une requête refusée par sa forme
   (la validation précède le handler), la route de callback `POST /interactions/{id}/{token}/callback`.
-- **Où.** Dans `WebhookRoutes.HandleOnceReleasedAsync`, pour un webhook qui est l'application :
+- **Où.** Dans la liaison que construit `WebhookRoutes.Bind`, pour un webhook qui est l'application :
   `HoldInteractionTokenRequest` rend le signal ou `null` sous le verrou, en inscrivant l'appel dans la trace ;
   **l'inscription lève le signal de réveil des attentes** (`SignalInteractionsObservedUnderLock`), pour qu'un test, ou
-  un diagnostic, voie l'appel retenu sans sonder. Le handler attend le signal **hors du verrou**
+  un diagnostic, voie l'appel retenu sans sonder. `HandleOnceReleasedAsync` attend le signal **hors du verrou**
   (`WaitAsync(cancellationToken)` : l'annulation de l'appel REST met fin à son attente et sort en
   `OperationCanceledException`, sa trace reste), puis appelle l'opération d'état ordinaire, qui rejuge tout avec une horloge relue. Les liaisons concernées se construisent
   avec un `RestRouteHandler` asynchrone (`new RouteBinding(…)`) : ni `RouteBinding.cs` ni `RestPipeline.cs` ne
@@ -416,7 +426,7 @@ sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avan
 `HttpBotTestSupport` démarre un host sur `TestServer`, branché par `AddFakeDiscord` : modules, handler unique
 (`IHttpInteractionHandler`) ou endpoint écrit à la main. Aucun port, aucun délai réel dont l'issue dépende.
 
-**`HttpInteractionTests`**, la voie : slash, multipart, composant, modal et autocomplétion en inline (`Callback.Entry`
+**`HttpInteractionTests`**, la voie : slash, commandes utilisateur et message, multipart, composant, modal et autocomplétion en inline (`Callback.Entry`
 `Inline`, rien dans `Recorded`, `Interaction.Guild` `null`) ; réponse par REST puis 200, 202 ou 204 sans corps (`Entry`
 `Rest`) ; aucune réponse ; en-têtes de la requête (H2, H4, H5) et signature identique pour deux fakes semblables ; `PING`
 ⇒ `Pong`, son payload (H6), endpoint qui répond autre chose ⇒ refus ; `Invalid` et `Missing` ⇒ 401, rien d'appliqué, et
@@ -449,7 +459,10 @@ par la route de callback est dans `Rest/Interactions/InteractionCallbackRouteTes
   montre l'appel retenu (sans délai réel) ⇒ `OperationCanceledException` au message ci-dessus, et le handler a reçu
   `10015`. Variantes : endpoint écrit à la main qui attend un followup au milieu de son corps, même message ; appel
   REST du bot annulé avant le jeton du test, le message le nomme encore (trace) ; envoi qui échoue autrement ⇒
-  `InvalidOperationException` ; `DisposeAsync` du fake pendant la retenue ⇒ rien ne reste bloqué.
+  `InvalidOperationException`.
+- **Fermeture du fake** : `ObjectDisposedException` avec un appel retenu, sans appel retenu (l'application n'est pas
+  exécutée par `DisposeAsync`), et quand l'endpoint laisse sortir l'échec de l'appel libéré.
+- **Réponse vide** vidée avec sa longueur : `PostAsync` revient avant la fin du handler.
 - **`HttpClient.Timeout`** : seul minuteur réel (1 ms), celui du client du test ; le handler ne répond jamais, l'issue ne
   dépend pas de l'instant où il se déclenche.
 
@@ -496,5 +509,8 @@ par la route de callback est dans `Rest/Interactions/InteractionCallbackRouteTes
   `TestServer`, rien ne distingue les deux (H3b), et le followup aboutit, alors qu'un vrai serveur garderait la réponse
   ouverte. Un corps incomplet, lui, mène au diagnostic de « Handler qui attend… ». Le répondeur de
   NetCord.Hosting.AspNetCore termine toujours la réponse.
+- **Délai de 3 s jugé à la lecture.** L'entrée inline compare l'horloge du fake quand `PostAsync` a lu la réponse, pas quand
+  le bot l'a écrite. Un handler qui répond **puis** avance l'horloge de 3 s ou plus peut donc recevoir un `10062` à tort.
+  Avancer l'horloge depuis le test, après le retour de `PostAsync`.
 - **`verify_key`** : quand `GET /applications/@me` sera lié, il rendra `discord.PublicKey`.
 - **`Program.cs` à instructions de premier niveau** d'un host non web : non intercepté (§ 1).

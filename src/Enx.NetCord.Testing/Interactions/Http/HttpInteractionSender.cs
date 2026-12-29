@@ -28,6 +28,7 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
     /// <param name="interactionId">The interaction, created with <see cref="State.InteractionDelivery.Http"/>.</param>
     /// <param name="payload">The bytes of the interaction.</param>
     /// <param name="signature">What the signature headers carry.</param>
+    /// <param name="disposal">Canceled by the disposal of the fake: it ends the exchange, and the caller reports it.</param>
     /// <param name="cancellationToken">The token of the test.</param>
     /// <exception cref="InvalidOperationException">
     /// The endpoint refused a validly signed interaction, or never answered while the bot waited on a token route.
@@ -39,6 +40,7 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
         ulong interactionId,
         byte[] payload,
         HttpInteractionSignature signature,
+        CancellationToken disposal,
         CancellationToken cancellationToken
     )
     {
@@ -76,7 +78,7 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
         {
             try
             {
-                return await ExchangeAsync(client, request, signature, cancellationToken).ConfigureAwait(false);
+                return await ExchangeAsync(client, request, signature, disposal, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
@@ -99,12 +101,16 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
         HttpClient client,
         HttpRequestMessage request,
         HttpInteractionSignature signature,
+        CancellationToken disposal,
         CancellationToken cancellationToken
     )
     {
         // The timeout of the client of the test, for the whole exchange: HttpClient only applies it to the headers here.
         using var abandon = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         abandon.CancelAfter(client.Timeout);
+
+        // Through the pool: neither the application (RequestAborted) nor the test awaiting the exchange runs inside the disposal of the fake.
+        using var relay = disposal.UnsafeRegister(static source => _ = ((CancellationTokenSource)source!).CancelAsync(), abandon);
         var sending = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, abandon.Token);
         try
         {
@@ -135,7 +141,7 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
                 throw new OperationCanceledException(failure.Message, failure, cancellationToken);
             }
 
-            if (abandon.IsCancellationRequested)
+            if (abandon.IsCancellationRequested && !disposal.IsCancellationRequested)
             {
                 var message = string.Create(
                     CultureInfo.InvariantCulture,
@@ -175,7 +181,8 @@ internal sealed class HttpInteractionSender(FakeDiscord fake)
             }
             catch (Exception)
             {
-                // The application failed after its response, already delivered: as in production, only its own log knows.
+                // The application failed once its response was read: as in production, only its own log knows. A failure right after the
+                // response is a race: TestServer aborts the stream, so the exchange fails with it when it comes before the end of the read.
             }
         }
     }

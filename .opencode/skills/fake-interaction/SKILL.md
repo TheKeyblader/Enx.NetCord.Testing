@@ -316,7 +316,7 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     `Requests` ;
   - un appel retenu s'attend par `HttpBotTestSupport.WaitForHeldAsync`, jamais par un délai ; `.WaitAsync(Guard, Ct)` borne ce
     qu'une régression bloquerait ;
-  - une nouvelle route à jeton passe par `WebhookRoutes.HandleOnceReleasedAsync` ;
+  - une nouvelle route à jeton se lie par `WebhookRoutes.Bind`, qui la retient pendant une livraison ;
   - deux fakes à l'ID d'application par défaut ont la même clé : en donner un autre pour tester une clé étrangère.
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)

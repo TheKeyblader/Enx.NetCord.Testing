@@ -17,8 +17,7 @@
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
 > journal), et l'installation par l'utilisateur (`WithUserInstall()`, M2-13B), salons privés sans le bot compris
-> (M2-13G), et la voie HTTP signée (`PostAsync`, `PingAsync`, M5-02 : [`hosting.md`](hosting.md), « Voie HTTP »). Le
-> reste est marqué « à implémenter (ID) ».
+> (M2-13G), et la voie HTTP signée (`PostAsync`, `PingAsync`, M5-02 : [`hosting.md`](hosting.md), « Voie HTTP »).
 
 ## Types et fichiers
 
@@ -894,7 +893,7 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
   portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
 - Un jeton ne lit que les messages de son interaction.
 
-**Retenue pendant une livraison HTTP** (M5-02). Avant l'opération d'état, `WebhookRoutes.HandleOnceReleasedAsync` appelle
+**Retenue pendant une livraison HTTP** (M5-02). Avant l'opération d'état, la liaison que construit `WebhookRoutes.Bind` appelle
 `HoldInteractionTokenRequest` : si le refus serait `NotAcknowledged` (ordre 3) et que l'interaction est livrée par
 `PostAsync` ou `PingAsync` sans que la réponse de l'endpoint soit réglée, la requête attend, hors du verrou, une réponse
 initiale acceptée ou ce règlement, puis l'opération ordinaire juge tout de nouveau, horloge relue. Elle n'entre dans le

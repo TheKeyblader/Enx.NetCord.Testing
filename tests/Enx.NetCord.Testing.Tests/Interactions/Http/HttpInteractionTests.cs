@@ -56,7 +56,9 @@ public sealed class HttpInteractionTests
 
     [Fact]
     [Parity("hosting:http-interactions")]
-    [Parity("interaction:3")]
+    [Parity("interaction:2/user")]
+    [Parity("interaction:2/message")]
+    [Parity("interaction:3/button")]
     [Parity("interaction:4")]
     [Parity("interaction:5")]
     public async Task PostAsync_EveryFamily_IsReadByNetCordAndAnsweredInline()
@@ -75,6 +77,10 @@ public sealed class HttpInteractionTests
                             [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
                         )
                     )
+                ),
+                UserCommandInteraction user => interaction.SendResponseAsync(InteractionCallback.Message(user.Data.TargetUser.Username)),
+                MessageCommandInteraction message => interaction.SendResponseAsync(
+                    InteractionCallback.Message($"{message.Data.TargetMessage.Id}")
                 ),
                 ModalInteraction { Data.CustomId: "form" } => interaction.SendResponseAsync(InteractionCallback.Message("Thanks")),
                 _ => interaction.SendResponseAsync(
@@ -109,7 +115,16 @@ public sealed class HttpInteractionTests
             .PostAsync(http, EndpointUri, cancellationToken: Ct);
         Assert.Equal("Horn", Assert.Single(typed.AutocompleteChoices!).Name);
 
-        InteractionResult[] results = [panel, opened, submitted, typed];
+        var onUser = await discord
+            .Interactions.UserCommand("Who", alice, general.Id, alice)
+            .PostAsync(http, EndpointUri, cancellationToken: Ct);
+        Assert.Equal("alice", onUser.Response!.Content);
+        var onMessage = await discord
+            .Interactions.MessageCommand("Which", alice, panel.Response.Id)
+            .PostAsync(http, EndpointUri, cancellationToken: Ct);
+        Assert.Equal($"{panel.Response.Id}", onMessage.Response!.Content);
+
+        InteractionResult[] results = [panel, opened, submitted, typed, onUser, onMessage];
         Assert.All(results, result => Assert.Equal(InteractionCallbackEntry.Inline, result.Callback!.Entry));
         Assert.Empty(discord.Recorded.Requests);
     }

@@ -395,6 +395,86 @@ public sealed class HttpInteractionHoldTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => posting.WaitAsync(Guard, Ct));
     }
 
+    // Nothing is held: only the disposal can end the exchange. It does not run the application, whose RequestAborted callback blocks here.
+    [Fact]
+    [Parity("hosting:http-interactions")]
+    public async Task DisposeAsync_HandlerThatNeverAnswers_EndsPostAsyncWithoutRunningTheApplication()
+    {
+        var discord = FakeDiscord.Create();
+        var (_, general, alice) = HostingTestSupport.Seed(discord);
+        using var disposed = new ManualResetEventSlim();
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aborted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = await StartHandwrittenAsync(discord, async (context, _) =>
+        {
+            context.RequestAborted.Register(() => aborted.TrySetResult(disposed.Wait(Guard)));
+            received.TrySetResult();
+            await end.Task;
+        });
+        using var http = app.GetTestClient();
+
+        var posting = discord.Interactions.SlashCommand("ping", alice, general.Id).PostAsync(http, EndpointUri, cancellationToken: Ct);
+        await received.Task.WaitAsync(Guard, Ct);
+        await discord.DisposeAsync();
+        disposed.Set();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => posting.WaitAsync(Guard, Ct));
+        Assert.True(await aborted.Task.WaitAsync(Guard, Ct));
+        end.TrySetResult();
+    }
+
+    [Fact]
+    [Parity("hosting:http-interactions")]
+    public async Task DisposeAsync_EndpointThatLetsTheReleasedRequestFail_EndsPostAsyncAsDisposed()
+    {
+        var discord = FakeDiscord.Create();
+        var (_, general, alice) = HostingTestSupport.Seed(discord);
+        var received = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = await StartHandwrittenAsync(discord, async (context, rest) =>
+        {
+            var i = (Interaction)
+                HttpInteractionFactory.Create(await ReadBodyAsync(context), (_, _, _, _, _) => throw new NotSupportedException(), rest);
+            received.TrySetResult(i.Id);
+            await i.SendFollowupMessageAsync("too early", cancellationToken: Ct);
+        });
+        using var http = app.GetTestClient();
+
+        var posting = discord.Interactions.SlashCommand("ping", alice, general.Id).PostAsync(http, EndpointUri, cancellationToken: Ct);
+        await WaitForHeldAsync(discord, await received.Task.WaitAsync(Guard, Ct));
+        await discord.DisposeAsync();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => posting.WaitAsync(Guard, Ct));
+    }
+
+    // CompleteAsync does not publish an empty response under TestServer (docs/technical/hosting.md, H3b): a flush does, and its length ends it.
+    [Fact]
+    [Parity("hosting:http-interactions")]
+    public async Task PostAsync_EmptyResponseFlushedWithItsLength_ReturnsBeforeTheEndOfTheHandler()
+    {
+        await using var discord = FakeDiscord.Create();
+        var (_, general, alice) = HostingTestSupport.Seed(discord);
+        var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var app = await StartHandwrittenAsync(discord, async (context, _) =>
+        {
+            context.Response.StatusCode = 202;
+            context.Response.ContentLength = 0;
+            await context.Response.Body.FlushAsync(Ct);
+            await context.Response.CompleteAsync();
+            await goOn.Task;
+        });
+        using var http = app.GetTestClient();
+
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .PostAsync(http, EndpointUri, cancellationToken: Ct)
+            .WaitAsync(Guard, Ct);
+        goOn.TrySetResult();
+
+        Assert.Equal(System.Net.HttpStatusCode.Accepted, result.EndpointStatusCode);
+        result.ShouldNotHaveResponded();
+    }
+
     // The other paths are never held: their inline response is applied before the handler goes on, and a request before it is refused at once.
     [Theory]
     [Parity("harness:direct-http-transport")]
