@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **113** · ⬜ **80** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **119** · ⬜ **74** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -132,12 +132,12 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/channels/{channel_id}/thread-members` | list_thread_members | `GetGuildThreadUsersAsync` | ⬜ | ⬜ | |
-| DELETE | `/channels/{channel_id}/thread-members/@me` | leave_thread | `LeaveGuildThreadAsync` | ⬜ | ⬜ | |
-| PUT | `/channels/{channel_id}/thread-members/@me` | join_thread | `JoinGuildThreadAsync` | ⬜ | ⬜ | |
-| DELETE | `/channels/{channel_id}/thread-members/{user_id}` | delete_thread_member | `DeleteGuildThreadUserAsync` | ⬜ | ⬜ | |
-| GET | `/channels/{channel_id}/thread-members/{user_id}` | get_thread_member | `GetGuildThreadUserAsync` | ⬜ | ⬜ | |
-| PUT | `/channels/{channel_id}/thread-members/{user_id}` | add_thread_member | `AddGuildThreadUserAsync` | ⬜ | ⬜ | |
+| GET | `/channels/{channel_id}/thread-members` | list_thread_members | `GetGuildThreadUsersAsync` | 🟡 | ✅ | M4-REST-01B (ADR 0020) : par ID d'utilisateur croissant, `after`, `limit` 1-100 (100 par défaut), `member` sous `with_member=true`. `10003`, `50001`, `50024` (pas un fil), `50035`. **Manque** : `presence`, restriction à l'intent privilégié `GUILD_MEMBERS`. **À confirmer (UR-205)** : ordre, défaut, pagination sans `with_member` |
+| DELETE | `/channels/{channel_id}/thread-members/@me` | leave_thread | `LeaveGuildThreadAsync` | 🟡 | ✅ | M4-REST-01B : 204, membre ou non ; aucune permission ; sans message système. `10003`, `50001`, `50024`. **Manque** : `THREAD_MEMBERS_UPDATE` (M4-REST-01E), fil verrouillé ou archivé (M4-REST-01C). **À confirmer (UR-205)** |
+| PUT | `/channels/{channel_id}/thread-members/@me` | join_thread | `JoinGuildThreadAsync` | 🟡 | ✅ | M4-REST-01B : 204, déjà membre compris ; aucune permission au-delà de voir le fil ; sans message système. `10003`, `50001` (fil privé non vu), `50024`, `30033`. **Manque** : `THREAD_MEMBERS_UPDATE` (M4-REST-01E), fil verrouillé ou archivé (M4-REST-01C). **À confirmer (UR-205)** |
+| DELETE | `/channels/{channel_id}/thread-members/{user_id}` | delete_thread_member | `DeleteGuildThreadUserAsync` | 🟡 | ✅ | M4-REST-01B : `MANAGE_THREADS` ou bot créateur d'un fil privé (`50013`) ; 204, absent ou inconnu compris ; un retrait réel d'un autre que le bot crée un message de type 2. `10003`, `50001`, `50024`. **Manque** : `THREAD_MEMBERS_UPDATE` (M4-REST-01E), fil verrouillé (M4-REST-01C), `X-Audit-Log-Reason`. **À confirmer (UR-205)** |
+| GET | `/channels/{channel_id}/thread-members/{user_id}` | get_thread_member | `GetGuildThreadUserAsync` | 🟡 | ✅ | M4-REST-01B : `member` sous `with_member=true` ; non membre du fil, inconnu compris : `10007`. `10003`, `50001`, `50024`, `50035`. **Manque** : `presence`. **À confirmer (UR-205)** |
+| PUT | `/channels/{channel_id}/thread-members/{user_id}` | add_thread_member | `AddGuildThreadUserAsync` | 🟡 | ✅ | M4-REST-01B : `SEND_MESSAGES_IN_THREADS` (`50013`), puis `10013`, `10007` (hors de la guilde), puis fil privé non `invitable` sans être créateur ni avoir `MANAGE_THREADS` (`50013`), `30033` ; 204, déjà membre compris ; un ajout réel d'un autre que le bot crée un message de type 1. **Manque** : `THREAD_MEMBERS_UPDATE` et `THREAD_CREATE` au bot ajouté (M4-REST-01E), fil verrouillé (M4-REST-01C), `X-Audit-Log-Reason` ; une mention n'ajoute personne (envoi d'un message). **À confirmer (UR-205)** : ordre des refus, messages système |
 
 ## /channels/{id}/threads
 
