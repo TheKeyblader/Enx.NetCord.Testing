@@ -8,7 +8,10 @@ namespace Enx.NetCord.Testing.State;
 /// (<see cref="BotJoinedGuild"/>, <see cref="GuildCreated.Projection"/>). Taken under the state lock, in one go.
 /// </summary>
 /// <param name="Details">The guild, its roles in creation order (<c>@everyone</c> first) and its member count, the bot and the owner included.</param>
-/// <param name="Channels">The guild channels, by ascending ID (the order of <c>GET /guilds/{guild_id}/channels</c>).</param>
+/// <param name="Channels">
+/// The guild channels, by ascending ID (the order of <c>GET /guilds/{guild_id}/channels</c>); a channel the bot does not see is in its
+/// obfuscated form (ADR 0019, § 7), which the REST list omits.
+/// </param>
 /// <param name="Members">Every member with its user, in membership order; the Gateway decides which of them a session receives.</param>
 /// <param name="BotMember">The bot's membership with its user; its <c>joined_at</c> is the guild's <c>joined_at</c>.</param>
 /// <param name="VoiceStates">The members in a voice or stage channel, by ascending user ID.</param>

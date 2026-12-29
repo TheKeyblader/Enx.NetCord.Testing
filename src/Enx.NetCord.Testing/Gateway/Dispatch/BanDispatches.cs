@@ -5,9 +5,9 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
 /// The ban dispatches (<c>gateway-events.mdx</c>, « Guild Ban Add / Remove »), under <c>GUILD_MODERATION</c>: <c>guild_id</c> and the user. The
-/// docs send them only to a bot with <c>BAN_MEMBERS</c> or <c>VIEW_AUDIT_LOG</c>; the fake computes no permission (M4-REST-05), so the bot
-/// always receives them. A ban of a member comes after its <c>GUILD_MEMBER_REMOVE</c> and before the purge (<c>MESSAGE_DELETE</c>,
-/// <c>MESSAGE_DELETE_BULK</c>), in the order of the facts (hypothesis, UR-027); a re-ban sends nothing.
+/// docs send them only to a bot with <c>BAN_MEMBERS</c> or <c>VIEW_AUDIT_LOG</c>: without one of them the state does not queue the fact
+/// (ADR 0019, § 7), so nothing is judged here. A ban of a member comes after its <c>GUILD_MEMBER_REMOVE</c> and before the purge
+/// (<c>MESSAGE_DELETE</c>, <c>MESSAGE_DELETE_BULK</c>), in the order of the facts (hypothesis, UR-027); a re-ban sends nothing.
 /// </summary>
 internal static class BanDispatches
 {

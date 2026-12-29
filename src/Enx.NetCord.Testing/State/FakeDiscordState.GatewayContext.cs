@@ -47,8 +47,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Whether a fact happened in a private channel the bot is not part of and is not one the bot is told about anyway (ADR 0014,
     /// amendment 14B, § 2): such a fact is committed and numbered, but not queued for the Gateway. The bot is told about its interactions
-    /// (<see cref="InteractionCreated"/>) and about ephemeral messages. A new fact tied to a channel belongs here, unless a private channel can
-    /// never have it (an invite: <see cref="ResolveInvitableChannel"/> refuses the channel). Call only under the lock.
+    /// (<see cref="InteractionCreated"/>) and about ephemeral messages. A new fact about the channel itself belongs here, a new fact of what
+    /// happens in a channel in <see cref="ContentChannelOf"/>, unless a private channel can never have it (an invite:
+    /// <see cref="ResolveInvitableChannel"/> refuses the channel). Call only under the lock.
     /// </summary>
     private bool IsBotAbsentChannelFactUnderLock(StateChange change) =>
         change switch
@@ -58,17 +59,28 @@ internal sealed partial class FakeDiscordState
             ChannelUpdated updated => updated.Channel.BotAbsent,
             ChannelDeleted deleted => deleted.Channel.BotAbsent,
             ChannelRecipientRemoved removed => removed.Channel.BotAbsent,
-            MessageCreated created => (created.Message.Flags & EphemeralFlag) == 0 && IsBotAbsentUnderLock(created.Message.ChannelId),
-            MessageEdited edited => (edited.Message.Flags & EphemeralFlag) == 0 && IsBotAbsentUnderLock(edited.Message.ChannelId),
-            MessageDeleted deleted => !deleted.IsEphemeral && IsBotAbsentUnderLock(deleted.ChannelId),
-            MessagesBulkDeleted bulk => IsBotAbsentUnderLock(bulk.ChannelId),
-            ReactionAdded added => IsBotAbsentUnderLock(added.ChannelId),
-            ReactionRemoved removed => IsBotAbsentUnderLock(removed.ChannelId),
-            ReactionsCleared cleared => IsBotAbsentUnderLock(cleared.ChannelId),
-            ReactionEmojiCleared cleared => IsBotAbsentUnderLock(cleared.ChannelId),
-            ChannelPinsUpdated pins => IsBotAbsentUnderLock(pins.ChannelId),
-            TypingStarted typing => IsBotAbsentUnderLock(typing.ChannelId),
-            _ => false,
+            _ => ContentChannelOf(change) is { } channelId && IsBotAbsentUnderLock(channelId),
+        };
+
+    /// <summary>
+    /// The channel whose content a fact tells: messages, reactions, pins, typing. Only a bot that is part of the private channel, or sees the
+    /// guild channel (<see cref="IsUnseenByBotUnderLock"/>), is told about it. <see langword="null"/> for any other fact, and for an ephemeral
+    /// message: it is addressed to its interaction, whatever the bot sees of the channel.
+    /// </summary>
+    private static ulong? ContentChannelOf(StateChange change) =>
+        change switch
+        {
+            MessageCreated created => (created.Message.Flags & EphemeralFlag) == 0 ? created.Message.ChannelId : null,
+            MessageEdited edited => (edited.Message.Flags & EphemeralFlag) == 0 ? edited.Message.ChannelId : null,
+            MessageDeleted deleted => deleted.IsEphemeral ? null : deleted.ChannelId,
+            MessagesBulkDeleted bulk => bulk.ChannelId,
+            ReactionAdded added => added.ChannelId,
+            ReactionRemoved removed => removed.ChannelId,
+            ReactionsCleared cleared => cleared.ChannelId,
+            ReactionEmojiCleared cleared => cleared.ChannelId,
+            ChannelPinsUpdated pins => pins.ChannelId,
+            TypingStarted typing => typing.ChannelId,
+            _ => null,
         };
 
     private bool IsBotAbsentUnderLock(ulong channelId) => _channels.TryGetValue(channelId, out var channel) && channel.BotAbsent;
