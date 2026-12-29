@@ -92,6 +92,15 @@ internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : St
 /// </summary>
 internal sealed record ThreadCreated(long Number, ChannelSnapshot Thread) : StateChange(Number);
 
+/// <summary>
+/// A thread changed: an accepted <c>PATCH</c>, its archival for inactivity, or a message that unarchived it. A message sent or deleted changes
+/// its counters without this fact.
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Thread">The thread after the change, with the bot's membership of it.</param>
+/// <param name="Unarchived">Whether the change took the thread out of the archive.</param>
+internal sealed record ThreadUpdated(long Number, ChannelSnapshot Thread, bool Unarchived) : StateChange(Number);
+
 /// <summary>Members joined or left a thread; the snapshot is the thread after the change.</summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Thread">The thread.</param>

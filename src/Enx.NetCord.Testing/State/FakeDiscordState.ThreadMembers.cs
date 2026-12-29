@@ -89,7 +89,8 @@ internal sealed partial class FakeDiscordState
     /// Makes the bot add a member of the guild to a thread (<c>PUT …/thread-members/{user_id}</c>). Refusals, in order: the thread;
     /// for the bot <c>SEND_MESSAGES</c>, read as <c>SEND_MESSAGES_IN_THREADS</c> in a thread
     /// (<see cref="StateFailureKind.MissingPermissions"/>); the user (<see cref="StateFailureKind.UnknownUser"/>,
-    /// <see cref="StateFailureKind.UnknownMember"/>); for the bot, a private thread that is not <c>invitable</c> takes its creator or
+    /// <see cref="StateFailureKind.UnknownMember"/>); for the bot, a locked thread takes <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), then a private thread that is not <c>invitable</c> takes its creator or
     /// <c>MANAGE_THREADS</c>; then <see cref="StateFailureKind.MaxThreadMembers"/>. Adding a member of the thread succeeds and writes
     /// nothing. Adding someone else writes a system message of type 1 in the thread, after <see cref="ThreadMembersUpdated"/>; the bot
     /// that adds itself only joins.
@@ -119,7 +120,11 @@ internal sealed partial class FakeDiscordState
                 return unknown;
             }
 
-            // A locked thread also refuses the bot without MANAGE_THREADS here; nothing locks a thread yet (ADR 0020, § 5).
+            if (CheckThreadNotLockedUnderLock(caller, thread) is { } locked)
+            {
+                return locked;
+            }
+
             if (
                 thread.Kind == ChannelKind.PrivateThread
                 && !thread.Thread!.Invitable
@@ -250,10 +255,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The access to the channel, then that it is a thread. Call only under the lock.
+    // The access to the channel (its due threads archived first), then that it is a thread. Call only under the lock.
     private StateResult<ChannelEntity> ResolveThreadUnderLock(StateCaller caller, ulong threadId)
     {
-        var access = _access.ResolveChannel(caller, threadId);
+        var access = ResolveOperationChannelUnderLock(caller, threadId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

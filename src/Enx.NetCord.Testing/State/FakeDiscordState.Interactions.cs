@@ -1231,10 +1231,23 @@ internal sealed partial class FakeDiscordState
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
-    private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId) =>
-        _channels.TryGetValue(channelId, out var channel)
-            ? (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null)
-            : throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
+    // An interaction in a thread first archives the threads of the guild that are due, like any operation on a thread.
+    private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
+    {
+        if (!_channels.TryGetValue(channelId, out var channel))
+        {
+            throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
+        }
+
+        var guild = channel.GuildId is { } guildId ? _guilds[guildId] : null;
+        if (channel.Thread is not null)
+        {
+            DateTimeOffset? now = null;
+            ArchiveDueThreadsUnderLock(guild!, ref now);
+        }
+
+        return (channel, guild);
+    }
 
     /// <summary>
     /// The guild installation a channel has now: its guild while the application is installed there, with or without its bot user (ADR 0004,
@@ -1429,8 +1442,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Projects the guild of an interaction as the bot's Gateway cache knows it (M2-10): the <see cref="GuildProjection"/> a
-    /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. Read-only; the direct path calls
+    /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. The direct path calls
     /// it at execution, once the interaction is created, never under the lock of that commit (NetCord's cache is not tied to the payload).
+    /// Not a pure read: like every projection it first archives the threads of the guild that are due, and may publish
+    /// <see cref="ThreadUpdated"/> facts.
     /// </summary>
     /// <param name="guildId">The guild of the interaction.</param>
     /// <returns>The complete guild, or <see langword="null"/> when the guild is gone or the bot is no longer one of its members.</returns>
@@ -1438,9 +1453,14 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            return _botId is { } botId && _guilds.TryGetValue(guildId, out var guild) && _members.ContainsKey((guildId, botId))
-                ? ProjectGuildUnderLock(guild, botId)
-                : null;
+            if (_botId is not { } botId || !_guilds.TryGetValue(guildId, out var guild) || !_members.ContainsKey((guildId, botId)))
+            {
+                return null;
+            }
+
+            DateTimeOffset? now = null;
+            ArchiveDueThreadsUnderLock(guild, ref now);
+            return ProjectGuildUnderLock(guild, botId);
         }
     }
 

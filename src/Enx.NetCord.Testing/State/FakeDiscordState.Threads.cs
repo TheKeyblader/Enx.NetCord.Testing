@@ -40,7 +40,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, input.ParentId);
+            var access = ResolveOperationChannelUnderLock(caller, input.ParentId);
             if (!access.TryGetValue(out var parent))
             {
                 return access.Failure;

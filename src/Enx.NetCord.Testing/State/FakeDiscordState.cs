@@ -73,7 +73,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Subscribes the Gateway: installs an unbounded FIFO channel under the lock and returns it with the
-    /// projection taken under the same lock. Only one subscriber may exist at a time.
+    /// projection taken under the same lock. Only one subscriber may exist at a time. The projection writes: the threads of the bot's guilds
+    /// that are due are archived first.
     /// </summary>
     internal ChangeSubscription SubscribeGateway()
     {
@@ -104,7 +105,10 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Takes a detached projection of the state and its last change number (for a new session).</summary>
+    /// <summary>
+    /// Takes a detached projection of the state and its last change number (for a new session). Not a pure read: the threads of the bot's
+    /// guilds that are due are archived first.
+    /// </summary>
     internal StateProjection TakeProjection()
     {
         lock (_gate)
@@ -113,8 +117,20 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private StateProjection ProjectUnderLock() =>
-        new(
+    // The due threads of the bot's guilds are archived before the last change number is read: a new session is then not told of an archival
+    // its projection already shows.
+    private StateProjection ProjectUnderLock()
+    {
+        if (_botId is { } joined)
+        {
+            DateTimeOffset? now = null;
+            foreach (var guild in _guilds.Values.Where(g => _members.ContainsKey((g.Id, joined))).OrderBy(g => g.Ordinal))
+            {
+                ArchiveDueThreadsUnderLock(guild, ref now);
+            }
+        }
+
+        return new(
             _lastChangeNumber,
             _botId is { } botId ? new BotIdentitySnapshot(_users[botId].ToSnapshot(), _applications[botId].ToSnapshot()) : null,
             [.. _users.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
@@ -134,6 +150,7 @@ internal sealed partial class FakeDiscordState
                 ]
                 : [],
         };
+    }
 
     /// <summary>Allocates the next change number. Call only under the lock, once the mutation is applied.</summary>
     private long NextChangeNumber() => ++_lastChangeNumber;
@@ -532,7 +549,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             return access.TryGetValue(out var channel) ? SnapshotOfChannelUnderLock(channel) : access.Failure;
         }
     }
@@ -761,7 +778,16 @@ internal sealed partial class FakeDiscordState
                 return checkedFixture.Failure;
             }
 
-            var member = StoreMemberUnderLock(guild, user.Id, membership, ReadClock());
+            var now = ReadClock();
+            if (user.Id == _botId)
+            {
+                // Before the guild is one of the bot's: GUILD_CREATE then shows the due threads already archived, and no THREAD_UPDATE
+                // precedes it.
+                DateTimeOffset? instant = now;
+                ArchiveDueThreadsUnderLock(guild, ref instant);
+            }
+
+            var member = StoreMemberUnderLock(guild, user.Id, membership, now);
 
             var snapshot = member.ToSnapshot();
             Publish(new MemberAdded(NextChangeNumber(), snapshot, user.ToSnapshot()));

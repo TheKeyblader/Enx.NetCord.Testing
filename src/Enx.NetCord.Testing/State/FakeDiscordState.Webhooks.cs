@@ -438,7 +438,7 @@ internal sealed partial class FakeDiscordState
     // MANAGE_WEBHOOKS there, judged after the access and before the type; a private channel has no permission.
     private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
     {
-        var access = _access.ResolveChannel(caller, channelId);
+        var access = ResolveOperationChannelUnderLock(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

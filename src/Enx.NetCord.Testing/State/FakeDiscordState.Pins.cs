@@ -32,11 +32,26 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            DateTimeOffset? instant = null;
             if (
-                !TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure, RoutePermissions.PinMessage)
+                !TryGetMessage(
+                    caller,
+                    channelId,
+                    messageId,
+                    ref instant,
+                    out var channel,
+                    out var message,
+                    out var failure,
+                    RoutePermissions.PinMessage
+                )
             )
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             if (message.Type is not (0 or ReplyMessageType))
@@ -69,7 +84,7 @@ internal sealed partial class FakeDiscordState
 
             // The pinner joins a thread as the author of the system message: the bot may enter a private one by pinning in it.
             using var view = TrackBotViewUnderLock(channel.Thread is null ? null : channel.GuildId);
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             // Drawn before the first write: a generator which fails leaves the message unpinned and publishes nothing.
             var systemId = ResolveNewId(null, now);
             var pinnedAt = NextPinTime(channel, now);
@@ -129,6 +144,11 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
             if (message.PinnedAt is null)
             {
                 PublishMessageEdited(channel, message);
@@ -179,7 +199,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;

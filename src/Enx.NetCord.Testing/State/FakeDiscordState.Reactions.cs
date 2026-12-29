@@ -63,6 +63,12 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            // A locked thread that is still active takes reactions; an archived one does not.
+            if (CheckThreadNotArchived(channel) is { } archived)
+            {
+                return archived;
+            }
+
             if (!_users.ContainsKey(userId))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, userId);
@@ -181,6 +187,11 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
             var reaction = FindReaction(message, named);
             if (reaction is null || !(burst ? reaction.BurstUserIds : reaction.NormalUserIds).Remove(userId))
             {
@@ -280,6 +291,11 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
             if (message.Reactions.Count == 0)
             {
                 return false;
@@ -320,6 +336,11 @@ internal sealed partial class FakeDiscordState
             )
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             if (FindReaction(message, named) is not { } reaction)
