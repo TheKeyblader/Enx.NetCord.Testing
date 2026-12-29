@@ -2430,7 +2430,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-ADR-19, ADR 0019 § 3 et § 7
 - **Concerne** : `DefaultEveryonePermissions` ; `gateway.md` `CHANNEL_*`, `GUILD_CREATE`
-- **Hypothèse / décision** : (1) `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` : `1071698660929` devient `1126971605503553`, même avec `botPermissions: 0`. (2) Jusqu'à M4-REST-05E, la Gateway montre en clair des salons que le REST refuse au bot.
+- **Hypothèse / décision** : (1) `@everyone` d'une guilde seedée reçoit `USE_EXTERNAL_APPS` : `1071698660929` devient `1126971605503553`, même avec `botPermissions: 0`. (2) L'obfuscation Gateway est venue dans un lot à part, M4-REST-05E (livré, UR-214) ; plus rien à décider sur ce point.
 - **Alternatives** : (1) attendre le relevé d'une guilde neuve (UR-194, 4), ce qui bloque M2-13E ; (2) livrer l'obfuscation avec les lots REST.
 - **Réponse** : _(à remplir)_
 
