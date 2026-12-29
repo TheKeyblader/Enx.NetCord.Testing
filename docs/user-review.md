@@ -2752,7 +2752,13 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** :
   1. Bot sans `MENTION_EVERYONE` : envoyer `@everyone` et un rôle non mentionnable ; puis éditer un message pour les y ajouter.
   2. Même contenu par un webhook créé par le bot, puis par un webhook créé par un utilisateur.
-  3. Même bot : réponse d'interaction avec `allowed_mentions.parse: ["everyone"]`.
+  3. Même bot, réponses d'interaction : `@everyone` et un rôle non mentionnable, `tts: true`, `allowed_mentions.parse: ["everyone","roles"]` ; relever aussi `app_permissions` et `tts` :
+     a. sans `MENTION_EVERYONE` ni `SEND_TTS_MESSAGES` : réponse, followup, édition d'`@original` ;
+     b. bouton (callback 7) sur un panneau posté quand le bot avait la permission ;
+     c. permission accordée entre l'interaction et un followup ;
+     d. DM du bot, puis group DM ;
+     e. application installée par l'utilisateur seulement, invocateur avec puis sans `MENTION_EVERYONE` ;
+     f. application installée sans utilisateur bot, `@everyone` ayant les deux permissions.
   4. Op 4 vers un salon vocal plein, sans puis avec `MOVE_MEMBERS` ; op 4 sans `CONNECT`.
   5. Bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` pendant qu'un tiers bannit ; sans `MANAGE_CHANNELS` pendant qu'un tiers crée une invitation.
   6. `PATCH` d'un membre vers un salon vocal plein, bot avec `MOVE_MEMBERS` et `CONNECT`.
