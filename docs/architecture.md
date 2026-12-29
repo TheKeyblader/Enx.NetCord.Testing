@@ -68,7 +68,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   tiers, `Seed.SetPresence` ; 04P, proposé, livré par M1-06H : permissions, couleur, `hoist` et `mentionable` d'un
   rôle par `SeededRoleOptions` à la création, `guild.SetRolePermissions` ensuite, `@everyone` compris ; 04Q, proposé,
   livré par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
-  le bot, tout sticker du fake pour un tiers),
+  le bot, tout sticker du fake pour un tiers ; 04S, proposé, à implémenter par M1-06K : `Seed.SetAcceptsDirectMessages`,
+  utilisateur qui refuse les DM du bot, 403 `50007` à l'envoi et non à l'ouverture ; 04H, proposé, à implémenter par
+  M4-REST-03D et 03E : invitations, `Invite` sur les poignées de salon, adhésion par `SeededMemberOptions.InviteCode`, qui compte une
+  utilisation et supprime l'invitation épuisée, `guild.DeleteInvite`),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
@@ -132,7 +135,9 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A à 05D : un calcul unique dans l'état,
   appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles,
   overwrites de salon ; livré par M1-REST-03C, PAR-PERM-02 et 04 : mentions et `tts` réduits sans erreur aux
-  permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; livré par M4-REST-03C :
+  permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; amendement 19B, proposé, à
+  implémenter par PAR-PERM-06A et 06B : de même, l'emoji d'une autre guilde écrit dans un message est réduit à `:nom:` sans
+  `USE_EXTERNAL_EMOJIS` ; livré par M4-REST-03C :
   permissions des invitations ; 05E, dernier lot du § 8 : voir « Gateway »).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
