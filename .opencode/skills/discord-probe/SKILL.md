@@ -350,6 +350,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `probe_urNNN…`. `sweep` ne supprime que ces noms (`SweepCommand.IsOfARun`) : un « probe » de
   l'utilisateur n'est pas à lui. `SweepNameTests` le vérifie, pour les salons, rôles, commandes, emojis et
   stickers, sur tout le catalogue.
+- **Fils** : pas de `Cleanup` sur un fil, et `sweep` ne les liste pas ; on le crée sous un salon ou un
+  forum de la run, avec qui il part. `PUT`/`DELETE …/thread-members/{user_id}` hors `@me` est refusé
+  par la garde : `NotAutomated`. Détail : `probe.md`, « Fils (MP-THREAD-01) ».
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de
   `SecretRef`) ; `ProbeJson.FromLiteral(unJsonObject.ToJsonString())` pour un corps construit ou trop
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans
