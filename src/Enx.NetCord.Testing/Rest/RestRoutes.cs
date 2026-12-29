@@ -13,6 +13,7 @@ using Enx.NetCord.Testing.Rest.Routes.Reactions;
 using Enx.NetCord.Testing.Rest.Routes.Recipients;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Stickers;
+using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Typing;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Rest.Routes.Webhooks;
@@ -34,6 +35,7 @@ internal static class RestRoutes
         .. EmojiRoutes.Bindings,
         .. StickerRoutes.Bindings,
         .. MessageRoutes.Bindings,
+        .. ThreadRoutes.Bindings,
         .. ReactionRoutes.Bindings,
         .. MemberRoutes.Bindings,
         .. RoleRoutes.Bindings,

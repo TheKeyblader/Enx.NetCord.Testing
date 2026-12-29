@@ -14,6 +14,7 @@ namespace Enx.NetCord.Testing.Serialization;
 [JsonSerializable(typeof(VoiceChannelResponse))]
 [JsonSerializable(typeof(CategoryChannelResponse))]
 [JsonSerializable(typeof(ForumChannelResponse))]
+[JsonSerializable(typeof(ThreadResponse))]
 [JsonSerializable(typeof(GuildResponse))]
 [JsonSerializable(typeof(GuildPreviewResponse))]
 [JsonSerializable(typeof(List<EmojiResponse>))]

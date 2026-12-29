@@ -533,7 +533,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var access = _access.ResolveChannel(caller, channelId);
-            return access.TryGetValue(out var channel) ? channel.ToSnapshot() : access.Failure;
+            return access.TryGetValue(out var channel) ? SnapshotOfChannelUnderLock(channel) : access.Failure;
         }
     }
 

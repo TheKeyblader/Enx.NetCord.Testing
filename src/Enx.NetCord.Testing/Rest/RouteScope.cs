@@ -36,7 +36,8 @@ internal sealed record RouteScope
         string parameter,
         GuildAccessProfile profile,
         RouteScopeOrder order,
-        RequiredPermissions permissions
+        RequiredPermissions permissions,
+        RequiredPermissions? threadPermissions = null
     )
     {
         Kind = kind;
@@ -44,6 +45,7 @@ internal sealed record RouteScope
         Profile = profile;
         Order = order;
         Permissions = permissions;
+        ThreadPermissions = threadPermissions;
     }
 
     /// <summary>Gets what the scope addresses.</summary>
@@ -65,16 +67,34 @@ internal sealed record RouteScope
     public RequiredPermissions Permissions { get; }
 
     /// <summary>
+    /// Gets what a channel scope requires instead of <see cref="Permissions"/> when the channel is a thread (ADR 0020, § 4);
+    /// <see langword="null"/> when a thread takes the same.
+    /// </summary>
+    public RequiredPermissions? ThreadPermissions { get; }
+
+    /// <summary>
     /// A channel scope: unknown is <c>10003</c>, a channel of a guild without the bot, or that the bot cannot access, is <c>50001</c>. It is
     /// always resolved before the validation, which needs the request schema of the channel (ADR 0005, amendment 05I, § 6).
     /// </summary>
     /// <param name="permissions">What the route requires in the channel (<see cref="Permissions"/>).</param>
     /// <param name="parameter">The name of the path parameter.</param>
+    /// <param name="threadPermissions">What it requires instead in a thread (<see cref="ThreadPermissions"/>).</param>
     /// <returns>The scope.</returns>
-    public static RouteScope Channel(RequiredPermissions permissions, string parameter = "channel_id")
+    public static RouteScope Channel(
+        RequiredPermissions permissions,
+        string parameter = "channel_id",
+        RequiredPermissions? threadPermissions = null
+    )
     {
         ArgumentException.ThrowIfNullOrEmpty(parameter);
-        return new(RouteScopeKind.Channel, parameter, GuildAccessProfile.Denied, RouteScopeOrder.BeforeValidation, permissions);
+        return new(
+            RouteScopeKind.Channel,
+            parameter,
+            GuildAccessProfile.Denied,
+            RouteScopeOrder.BeforeValidation,
+            permissions,
+            threadPermissions
+        );
     }
 
     /// <summary>A guild scope with the profile of the operation (ADR 0004, amendment 04B, § 2).</summary>

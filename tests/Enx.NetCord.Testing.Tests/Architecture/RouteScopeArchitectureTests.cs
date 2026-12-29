@@ -130,12 +130,25 @@ public sealed class RouteScopeArchitectureTests
         ["PATCH /guilds/{guild_id}/channels"] = RoutePermissions.None,
         ["PUT /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
         ["DELETE /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["POST /channels/{channel_id}/messages/{message_id}/threads"] = RequiredPermissions.All(
+            global::NetCord.Permissions.CreatePublicThreads
+        ),
+        // The permission depends on the thread the body asks for: judged by the operation (ADR 0020, § 2).
+        ["POST /channels/{channel_id}/threads"] = RoutePermissions.None,
         // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
         ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
         ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),
         ["GET /guilds/{guild_id}/invites"] = RequiredPermissions.Any(
             global::NetCord.Permissions.ManageGuild | global::NetCord.Permissions.ViewAuditLog
         ),
+    };
+
+    /// <summary>What a route requires instead when its channel is a thread (ADR 0020, § 4); every other route requires the same.</summary>
+    private static readonly Dictionary<string, RequiredPermissions> DeclaredThreadPermissions = new(StringComparer.Ordinal)
+    {
+        // The rights depend on the fields sent and on who created the thread: judged by the operation.
+        ["PATCH /channels/{channel_id}"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageThreads),
     };
 
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
@@ -217,6 +230,19 @@ public sealed class RouteScopeArchitectureTests
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void Bindings_WithAScope_DeclareWhatAThreadRequiresInstead()
+    {
+        var declared = RestRoutes
+            .Bindings.Where(binding => binding.Scope?.ThreadPermissions is not null)
+            .ToDictionary(binding => binding.Key, binding => binding.Scope!.ThreadPermissions!.Value, StringComparer.Ordinal);
+
+        Assert.Equal(
+            DeclaredThreadPermissions.OrderBy(pair => pair.Key, StringComparer.Ordinal),
+            declared.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        );
     }
 
     [Fact]

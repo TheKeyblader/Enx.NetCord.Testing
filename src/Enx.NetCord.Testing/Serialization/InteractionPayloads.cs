@@ -150,7 +150,7 @@ internal sealed class InteractionChannelPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GuildId { get; init; }
 
-    /// <summary>Gets the sorting position, omitted for a DM.</summary>
+    /// <summary>Gets the sorting position, omitted for a DM and a thread, which have none.</summary>
     [JsonPropertyName("position")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Position { get; init; }
@@ -169,7 +169,7 @@ internal sealed class InteractionChannelPayload
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the parent category, omitted when the channel has none.</summary>
+    /// <summary>Gets the parent category, or the parent channel of a thread; omitted when the channel has none.</summary>
     [JsonPropertyName("parent_id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ParentId { get; init; }
@@ -198,6 +198,14 @@ internal sealed class InteractionChannelPayload
     [JsonPropertyName("topic")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Topic { get; init; }
+
+    /// <summary>
+    /// Gets the metadata of a thread, omitted for every other channel (<c>receiving-and-responding.mdx</c>, resolved data, note **). The other
+    /// fields of a thread (<c>owner_id</c>, <c>message_count</c>, <c>member_count</c>…) are not in the partial form.
+    /// </summary>
+    [JsonPropertyName("thread_metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThreadMetadataResponse? ThreadMetadata { get; init; }
 
     /// <summary>
     /// Gets the recipients of the private channel an interaction is invoked in (every user of it, never the bot); omitted for a guild channel and for every

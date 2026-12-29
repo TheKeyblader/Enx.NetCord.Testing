@@ -45,6 +45,65 @@ public sealed class SeededTextChannel
     /// <exception cref="InvalidOperationException">The channel no longer exists, or it has no overwrite for <paramref name="targetId"/>.</exception>
     public void RemovePermissionOverwrite(ulong targetId) => SeedGuard.RemovePermissionOverwrite(_fake, Id, targetId);
 
+    /// <summary>Creates a public thread that is not started from a message (type 11, or 10 in an announcement channel).</summary>
+    /// <remarks>
+    /// The owner joins the thread. The state publishes the same changes as <c>POST /channels/{channel_id}/threads</c>, with no REST
+    /// request: the thread, its owner as member, and the "thread created" system message of the channel, which has the ID of the thread.
+    /// </remarks>
+    /// <param name="name">The name of the thread, 1 to 100 characters.</param>
+    /// <param name="ownerId">The ID of a member of the guild, the creator of the thread.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings, or <see langword="null"/> for the defaults of the channel.</param>
+    /// <returns>The thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> or an option is out of bounds.</exception>
+    /// <exception cref="ArgumentException"><see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/> for a public thread.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel no longer exists, the owner is not a member of its guild, or the ID was already assigned. Nothing is written.
+    /// </exception>
+    public SeededThread Thread(string name, ulong ownerId, ulong? id = null, SeededThreadOptions? options = null) =>
+        SeedThreads.Create(_fake, new CreateThreadInput(Id, name, ownerId, Id: id, Public: true), options);
+
+    /// <summary>Creates a private thread (type 12). Text channels only.</summary>
+    /// <remarks>Like <see cref="Thread"/>, but no system message is created in the channel.</remarks>
+    /// <param name="name">The name of the thread, 1 to 100 characters.</param>
+    /// <param name="ownerId">The ID of a member of the guild, the creator of the thread.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings, or <see langword="null"/> for the defaults of the channel.</param>
+    /// <returns>The thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> or an option is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel no longer exists or is an announcement channel, the owner is not a member of its guild, or the ID was already assigned.
+    /// Nothing is written.
+    /// </exception>
+    public SeededThread PrivateThread(string name, ulong ownerId, ulong? id = null, SeededThreadOptions? options = null) =>
+        SeedThreads.Create(_fake, new CreateThreadInput(Id, name, ownerId, Type: (int)ChannelKind.PrivateThread, Id: id), options);
+
+    /// <summary>Starts a thread from a message of this channel; the thread takes the ID of the message.</summary>
+    /// <remarks>
+    /// The message is marked as having a thread, and the owner joins the thread. A "thread created" system message is created in the
+    /// channel when the message is no longer its last one. In the thread, the oldest message is the starter message, which shows the message
+    /// it was started from.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <param name="name">The name of the thread, 1 to 100 characters.</param>
+    /// <param name="ownerId">The ID of a member of the guild, the creator of the thread.</param>
+    /// <param name="options">The settings, or <see langword="null"/> for the defaults of the channel.</param>
+    /// <returns>The thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="name"/> or an option is out of bounds.</exception>
+    /// <exception cref="ArgumentException"><see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel no longer exists, the message is not one of its messages, is a system message or already had a thread, or the owner is
+    /// not a member of the guild. Nothing is written.
+    /// </exception>
+    public SeededThread ThreadFromMessage(ulong messageId, string name, ulong ownerId, SeededThreadOptions? options = null) =>
+        SeedThreads.Create(_fake, new CreateThreadInput(Id, name, ownerId, MessageId: messageId), options);
+
     /// <summary>Creates a message by the specified user and returns the message ID.</summary>
     /// <remarks>
     /// With an explicit <paramref name="id"/> the message timestamp is the millisecond encoded in that ID, so a test can

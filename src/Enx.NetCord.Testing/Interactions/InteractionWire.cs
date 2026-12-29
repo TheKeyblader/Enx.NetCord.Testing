@@ -4,6 +4,7 @@ using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
+using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -276,7 +277,8 @@ internal static class InteractionWire
     /// list the fields of a resolved channel, without <c>recipients</c> nor the group DM ones (<c>icon</c>, <c>owner_id</c>,
     /// <c>application_id</c>, <c>managed</c>), so they are omitted there. A private channel, DM or group DM, has neither <c>permissions</c> nor
     /// <c>app_permissions</c>; a guild channel has <c>app_permissions</c>, the bot user's, only when the bot user is a member of the guild
-    /// (<paramref name="appPermissions"/> is otherwise <see langword="null"/>).
+    /// (<paramref name="appPermissions"/> is otherwise <see langword="null"/>). A thread, invoked in or resolved, adds <c>thread_metadata</c>
+    /// only, and has no <c>position</c>.
     /// </summary>
     private static InteractionChannelPayload ToChannel(
         ChannelSnapshot channel,
@@ -312,7 +314,7 @@ internal static class InteractionWire
             Type = (int)channel.Kind,
             Name = channel.Name,
             GuildId = Id(channel.GuildId.Value),
-            Position = channel.Position,
+            Position = traits.SortGroup == ChannelSortGroup.None ? null : channel.Position,
             Permissions = Id(permissions),
             AppPermissions = appPermissions is { } bits ? Id(bits) : null,
             Flags = channel.Flags,
@@ -322,6 +324,7 @@ internal static class InteractionWire
             LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
             RateLimitPerUser = traits.HasSlowmode ? channel.RateLimitPerUser : null,
             Topic = traits.TopicMaxLength > 0 ? channel.Topic : null,
+            ThreadMetadata = channel.Thread is null ? null : ThreadWire.ToThread(channel).ThreadMetadata,
         };
     }
 

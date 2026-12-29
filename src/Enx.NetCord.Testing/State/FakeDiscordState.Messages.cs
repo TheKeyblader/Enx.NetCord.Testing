@@ -179,6 +179,10 @@ internal sealed partial class FakeDiscordState
 
                     reference = new MessageReferenceValue(referenced.Id, channel.Id, channel.GuildId);
                 }
+                else if (sameChannel && IsStarterMessage(channel, requested.MessageId))
+                {
+                    return new StateFailure(StateFailureKind.CannotReplyToSystemMessage, requested.MessageId);
+                }
                 else if (requested.FailIfNotExists)
                 {
                     return new StateFailure(StateFailureKind.UnknownMessageReference, requested.MessageId);
@@ -253,6 +257,7 @@ internal sealed partial class FakeDiscordState
                 channel.LastMessageId = id;
             }
 
+            channel.Thread?.LastActivityAt = now;
             if (input is { EnforceNonce: true, Nonce: { } enforcedNonce })
             {
                 _nonces[(author.Id, enforcedNonce)] = (id, now);
@@ -313,7 +318,10 @@ internal sealed partial class FakeDiscordState
 
         if (!_messages.TryGetValue(request.MessageId, out var original) || original.ChannelId != source.Id)
         {
-            return new StateFailure(StateFailureKind.UnknownMessageReference, request.MessageId);
+            var kind = IsStarterMessage(source, request.MessageId)
+                ? StateFailureKind.CannotExecuteOnSystemMessage
+                : StateFailureKind.UnknownMessageReference;
+            return new StateFailure(kind, request.MessageId);
         }
 
         if (!IsUserMessageType(original.Type) || original.Poll is not null)
@@ -339,7 +347,8 @@ internal sealed partial class FakeDiscordState
                 [.. original.Attachments],
                 Snowflake.CreatedAt(original.Id),
                 original.EditedTimestamp,
-                original.Flags & ~HasSnapshotFlag,
+                // A snapshot has no thread of its own, so HAS_THREAD does not follow (hypothesis).
+                original.Flags & ~(HasSnapshotFlag | HasThreadFlag),
                 [.. original.MentionUserIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())],
                 [.. original.MentionRoleIds],
                 original.Components,
@@ -414,7 +423,9 @@ internal sealed partial class FakeDiscordState
                 )
             )
             {
-                return failure;
+                return failure.Kind == StateFailureKind.CannotExecuteOnSystemMessage && IsStarterMessage(channel, messageId)
+                    ? StarterMessageUnderLock(channel)
+                    : failure;
             }
 
             return Snapshot(message, channel.GuildId);
@@ -457,28 +468,33 @@ internal sealed partial class FakeDiscordState
             }
 
             // A category or a forum holds no message and lists [] (observed, UR-011, steps 9.h and 9.i; extrapolated to the media channel).
+            // A thread started from a message also lists its starter message, which has the ID of the thread and is not stored.
+            var starter = channel.Thread is { StartedFromMessage: true };
+            var index = starter ? channel.MessageIds.With(channel.Id) : channel.MessageIds.All;
             IEnumerable<ulong> ids;
             if (around is { } aroundId)
             {
-                List<ulong> older =
-                    aroundId == 0 ? [] : channel.MessageIds.GetViewBetween(0, aroundId - 1).Reverse().Take(limit / 2).ToList();
-                var newer = channel.MessageIds.GetViewBetween(aroundId, ulong.MaxValue).Take(limit - older.Count);
+                List<ulong> older = aroundId == 0 ? [] : index.GetViewBetween(0, aroundId - 1).Reverse().Take(limit / 2).ToList();
+                var newer = index.GetViewBetween(aroundId, ulong.MaxValue).Take(limit - older.Count);
                 ids = newer.Reverse().Concat(older);
             }
             else if (after is { } afterId)
             {
-                ids = afterId == ulong.MaxValue ? [] : channel.MessageIds.GetViewBetween(afterId + 1, ulong.MaxValue).Take(limit).Reverse();
+                ids = afterId == ulong.MaxValue ? [] : index.GetViewBetween(afterId + 1, ulong.MaxValue).Take(limit).Reverse();
             }
             else if (before is { } beforeId)
             {
-                ids = beforeId == 0 ? [] : channel.MessageIds.GetViewBetween(0, beforeId - 1).Reverse().Take(limit);
+                ids = beforeId == 0 ? [] : index.GetViewBetween(0, beforeId - 1).Reverse().Take(limit);
             }
             else
             {
-                ids = channel.MessageIds.Reverse().Take(limit);
+                ids = index.Reverse().Take(limit);
             }
 
-            return ids.Select(id => Snapshot(_messages[id], channel.GuildId)).ToImmutableArray();
+            return ids.Select(id =>
+                    starter && id == channel.Id ? StarterMessageUnderLock(channel) : Snapshot(_messages[id], channel.GuildId)
+                )
+                .ToImmutableArray();
         }
     }
 
@@ -885,13 +901,16 @@ internal sealed partial class FakeDiscordState
     private MessageSnapshot Snapshot(MessageEntity message, ulong? guildId) =>
         message.ToSnapshot(
             guildId,
-            message.Reference is { } reference
+            message.Reference is { MessageId: { } referencedId } reference
             && reference.IsResolvedFor(message.Type)
-            && _messages.TryGetValue(reference.MessageId, out var referenced)
+            && _messages.TryGetValue(referencedId, out var referenced)
                 ? referenced.ToSnapshot(guildId, viewerId: _botId)
                 : null,
             _botId
-        );
+        ) with
+        {
+            Thread = ThreadOfMessageUnderLock(message),
+        };
 
     // The components to store: a custom emoji gets its name and animated (MessageComponents.CompleteEmojis), and the media items of
     // Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components that need neither, or none, are stored as
@@ -1096,7 +1115,11 @@ internal sealed partial class FakeDiscordState
 
         if (!_messages.TryGetValue(messageId, out message!) || message.ChannelId != channelId)
         {
-            failure = new StateFailure(StateFailureKind.UnknownMessage, messageId);
+            // The starter message of a thread is projected, never stored: it can be read (GetMessage, ListReactionUsers) and nothing else.
+            var kind = IsStarterMessage(channel, messageId)
+                ? StateFailureKind.CannotExecuteOnSystemMessage
+                : StateFailureKind.UnknownMessage;
+            failure = new StateFailure(kind, messageId);
             return false;
         }
 

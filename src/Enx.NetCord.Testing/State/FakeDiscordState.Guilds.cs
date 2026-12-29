@@ -396,8 +396,9 @@ internal sealed partial class FakeDiscordState
 
             return changed;
 
+            // A thread has no position: its ID is ignored like an unknown one.
             ChannelEntity? FindGuildChannel(ulong channelId) =>
-                _channels.TryGetValue(channelId, out var channel) && channel.GuildId == guild.Id ? channel : null;
+                _channels.TryGetValue(channelId, out var channel) && channel.GuildId == guild.Id && channel.Thread is null ? channel : null;
         }
     }
 

@@ -235,6 +235,8 @@ internal sealed partial class FakeDiscordState
                 {
                     channel.LastMessageId = id;
                 }
+
+                channel.Thread?.LastActivityAt = now;
             }
 
             interaction.FollowupIds.Add(id);

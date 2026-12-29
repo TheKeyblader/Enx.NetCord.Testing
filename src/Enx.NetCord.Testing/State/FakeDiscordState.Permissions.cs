@@ -90,9 +90,16 @@ internal sealed partial class FakeDiscordState
     private ulong InstalledApplicationPermissionsUnderLock(GuildEntity guild, ChannelEntity channel)
     {
         var everyone = _roles[guild.Id].Permissions;
-        var bits = (everyone & AdministratorPermission) != 0 ? AllPermissions : ApplyEveryoneOverwrite(everyone, guild, channel);
+        var bits =
+            (everyone & AdministratorPermission) != 0
+                ? AllPermissions
+                : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel));
         return bits & ResponsePermissions;
     }
+
+    // The channel whose overwrites apply: a thread has none of its own, those of its parent apply to it (ADR 0020, § 4).
+    private ChannelEntity OverwrittenChannelUnderLock(ChannelEntity channel) =>
+        channel.Thread is null ? channel : _channels[channel.ParentId!.Value];
 
     /// <summary>
     /// The computed permissions of a member in a guild: every permission for the stored owner or an administrator, otherwise the OR of
@@ -113,7 +120,8 @@ internal sealed partial class FakeDiscordState
     /// The computed permissions of a member in a channel of the guild (<c>permissions.mdx</c>, "Permission Overwrites"): every permission
     /// for the stored owner or an administrator; otherwise the permissions of the roles, then the overwrites of the channel (that of
     /// <c>@everyone</c>, the union of those of the member's roles, that of the member, each denying before allowing), cut to what a timeout
-    /// leaves. The list of the category is never read (ADR 0019, § 5). Call only under the lock.
+    /// leaves. The list of the category is never read (ADR 0019, § 5). A thread has the value of its parent channel, unchanged: this is the
+    /// value shown. Call only under the lock.
     /// </summary>
     private ulong ChannelPermissionsUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member)
     {
@@ -126,7 +134,8 @@ internal sealed partial class FakeDiscordState
         ulong roleAllow = 0;
         ulong roleDeny = 0;
         PermissionOverwriteValue? own = null;
-        foreach (var overwrite in channel.Overwrites)
+        var overwritten = OverwrittenChannelUnderLock(channel);
+        foreach (var overwrite in overwritten.Overwrites)
         {
             if (!AppliesTo(overwrite, guild, member))
             {
@@ -144,7 +153,7 @@ internal sealed partial class FakeDiscordState
             }
         }
 
-        bits = ApplyEveryoneOverwrite(bits, guild, channel);
+        bits = ApplyEveryoneOverwrite(bits, guild, overwritten);
         bits = (bits & ~roleDeny) | roleAllow;
         if (own is { } mine)
         {
@@ -179,7 +188,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// The permissions applied to a member: the computed ones of the channel (of the guild when <paramref name="channel"/> is
-    /// <see langword="null"/>), then, in a channel, the implicit permissions. Call only under the lock.
+    /// <see langword="null"/>), then, in a channel, the implicit permissions. In a thread, <c>SEND_MESSAGES</c> first takes the value of
+    /// <c>SEND_MESSAGES_IN_THREADS</c> (<c>threads.mdx</c>, "Permissions"), so whoever asks for it in a thread asks for the right one. Call
+    /// only under the lock.
     /// </summary>
     private ulong EffectivePermissionsUnderLock(GuildEntity guild, ChannelEntity? channel, MemberEntity member)
     {
@@ -199,22 +210,33 @@ internal sealed partial class FakeDiscordState
             return ViewChannelPermission;
         }
 
+        if (channel.Thread is not null)
+        {
+            bits =
+                (bits & (ulong)Permissions.SendMessagesInThreads) != 0
+                    ? bits | (ulong)Permissions.SendMessages
+                    : bits & ~(ulong)Permissions.SendMessages;
+        }
+
         return (bits & (ulong)Permissions.SendMessages) == 0 ? bits & ~PermissionsImpliedBySendMessages : bits;
     }
 
     /// <summary>
     /// Whether a member sees a channel (<c>permissions.mdx</c>, "Channel Visibility"): with <c>VIEW_CHANNEL</c>, connected to it, or, for a
-    /// category, seeing one of its channels. Call only under the lock.
+    /// category, seeing one of its channels. A thread is seen with its parent; a private one also takes being in it or
+    /// <c>MANAGE_THREADS</c>. Call only under the lock.
     /// </summary>
     private bool IsViewedUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
-        (ChannelPermissionsUnderLock(guild, channel, member) & ViewChannelPermission) != 0
-        || IsConnectedUnderLock(member, channel)
-        || (
-            ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Category
-            && guild.ChannelIds.Any(id =>
-                _channels[id] is var child && child.ParentId == channel.Id && IsViewedUnderLock(guild, child, member)
-            )
-        );
+        channel.Thread is not null
+            ? IsThreadViewedUnderLock(guild, channel, member)
+            : (ChannelPermissionsUnderLock(guild, channel, member) & ViewChannelPermission) != 0
+                || IsConnectedUnderLock(member, channel)
+                || (
+                    ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Category
+                    && guild.ChannelIds.Any(id =>
+                        _channels[id] is var child && child.ParentId == channel.Id && IsViewedUnderLock(guild, child, member)
+                    )
+                );
 
     /// <summary>
     /// Whether the bot may reach a channel of a guild it is a member of: it sees it and, for a voice or stage channel, holds <c>CONNECT</c> or

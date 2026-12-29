@@ -974,7 +974,7 @@ confirmer (UR-186) là où aucune source ne les établit.
 | `PATCH /webhooks/{webhook_id}` | ID, seul ; puis `name`, `avatar`, `channel_id` | `10015` ; `50001` ; `50013` ; salon visé : `10003` (inconnu), `50001`, `50013`, `50003`, `50024`, `10003` (d'une autre guilde), `30007` |
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
-| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media ⇒ `NotSupportedException` (aucun fil avant M4-REST-01) |
+| `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; `220003` ; `220001` ; `thread_name` en forum ou media, ou `thread_id` d'un fil du salon ⇒ `NotSupportedException` (M4-REST-01F) |
 | `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` ⇒ `10003` ; `10008` ; puis, à l'édition, pièce inconnue, composants, `50006` |
 
 - **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
@@ -1405,12 +1405,13 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
 | salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
-## Fils — à implémenter (M4-REST-01A à 01D, 01F)
+## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). Rien n'est livré ; chaque lot récrit ici ce qu'il livre.
-Modèle, opérations et faits : [`state.md`](state.md), « Fils — à implémenter ». Fichiers attendus :
-`Rest/Routes/Threads/` (`ThreadRoutes`, `ThreadValidators`, `ThreadWire`) ; le `PATCH` et le `DELETE` d'un fil restent
-dans `Routes/Channels/`.
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A)** : la création en texte et en annonces, depuis
+un message ou non, `GET` et `DELETE` d'un fil, les refus des messages qui ne supposent ni archivage ni verrou. Les
+lignes 01B, 01C, 01D et 01F restent **à implémenter** ; chaque lot récrit ici ce qu'il livre.
+Modèle, opérations et faits : [`state.md`](state.md), « Fils ». Code : `Rest/Routes/Threads/` (`ThreadRoutes`,
+`ThreadValidators`, `ThreadWire`) ; le `PATCH` et le `DELETE` d'un fil restent dans `Routes/Channels/`.
 
 ### Routes, corps et permissions
 
@@ -1424,15 +1425,20 @@ une seule liaison pour trois fils (public, privé, post) dans des salons de mêm
 `RoutePermissions.None`, et `CreateThread` juge la permission. Son `50013` **suit donc le corps**, quand celui d'une
 permission déclarée le précède (H1) : T34.
 
-**Permission par schéma (01A).** Ni 05A ni 05C ne l'ont : `RouteScope.Channel` gagne `threadPermissions`
-(`RequiredPermissions?`, par défaut la valeur de `permissions`), ce que la route exige quand le salon résolu est de
-schéma `Thread` ; `ResolveChannelScope` choisit selon le schéma, après l'accès. Deux liaisons s'en servent, après 05C,
-qui leur donne `MANAGE_CHANNELS` : `DELETE /channels/{channel_id}` (fil : `MANAGE_THREADS`) et `PATCH
-/channels/{channel_id}` (fil : `None`, jugé champ par champ). Entre 01A et 01C, le `PATCH` d'un fil lève
-`NotSupportedException`, comme `thread_name` avant 01F.
+**Permission par schéma.** `RouteScope.Channel` a `threadPermissions` (`RequiredPermissions?`, par défaut la valeur de
+`permissions`), ce que la route exige quand le salon résolu est de schéma `Thread` ; `ResolveChannelScope` choisit selon
+le salon, après l'accès. Deux liaisons s'en servent : `DELETE /channels/{channel_id}` (fil : `MANAGE_THREADS`) et `PATCH
+/channels/{channel_id}` (fil : `None`, jugé champ par champ par 01C). Jusqu'à 01C, le handler du `PATCH`
+lève `NotSupportedException` pour un fil ; jusqu'à 01D, celui de la création la lève pour un parent forum ou media, sans
+lire le corps. Les deux lèvent après `Intercept`.
 
 **`null` vaut absent** pour tout champ du `PATCH` d'un fil et tout champ facultatif des trois corps de création (la spec
 les dit tous nullables) : un `null` ne change rien, ne demande aucune permission et prend la valeur par défaut.
+
+**Corps d'une création (phase 1).** `name` absent : `BASE_TYPE_REQUIRED` ; hors de 1 à 100 : `BASE_TYPE_BAD_LENGTH`.
+`auto_archive_duration` hors des quatre valeurs et `type` hors de l'énumération des salons : `ENUM_TYPE_COERCE`, comme
+toute énumération (« Lecture d'une énumération »). `rate_limit_per_user` hors de 0 à 21600 : `NUMBER_TYPE_MIN`/`MAX`. Un
+`type` de l'énumération que le parent ne prend pas est jugé par l'état : `BASE_TYPE_CHOICES` sur `type`.
 
 | Lot | Route | Corps et query (phase 1) | Déclarée | Dans l'opération |
 | --- | --- | --- | --- | --- |
@@ -1447,7 +1453,7 @@ les dit tous nullables) : un `null` ne change rien, ne demande aucune permission
 | 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013` ; 204, membre ou non (T12) ; un retrait réel crée un message de type 2 dans le fil (T31) |
 | 01B | `GET …/thread-members/{user_id}` | `with_member` booléen | — | non membre du fil : 404 `10007` (T12) |
 | 01B | `GET …/thread-members` | `with_member` ; `after` Snowflake ; `limit` 1-100 | — | par ID d'utilisateur croissant ; `limit` par défaut 100 (T14) |
-| 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | `None` (`threadPermissions`, déclaré dès 01A) | ci-dessous |
+| 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | `None` (`threadPermissions`, déjà déclaré) | ci-dessous |
 | 01C | `GET /guilds/{guild_id}/threads/active` | — | — | `{threads, members}` ; fils actifs vus, ID décroissant |
 | 01C | `GET …/threads/archived/public` | `before` date ISO 8601 (`TryReadDateTime` ; sans fuseau : UTC, c'est ce qu'écrit NetCord) ; `limit` 2-100 (spec) | `READ_MESSAGE_HISTORY` | `50024` hors texte, annonces, forum, media ; `{threads, members, has_more}` ; `archive_timestamp` décroissant, unique par parent et à la seconde (T23, T35) |
 | 01C | `GET …/threads/archived/private` | les mêmes | `READ_MESSAGE_HISTORY` et `MANAGE_THREADS` | les mêmes |
@@ -1539,6 +1545,10 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T33 | dans un fil, les permissions implicites d'un envoi (`MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES`, `EMBED_LINKS`) dépendent de `SEND_MESSAGES_IN_THREADS`, pas de `SEND_MESSAGES` (`permissions.mdx` ne parle que des salons texte) ; les valeurs **rendues** (`app_permissions`, `member.permissions`) sont celles du parent, inchangées |
 | T34 | `POST /channels/{channel_id}/threads` sans la permission du fil demandé (`CREATE_PUBLIC_THREADS`, `CREATE_PRIVATE_THREADS`, `SEND_MESSAGES` pour un post) ⇒ 403 `50013` **après** la validation du corps : la liaison est unique et ne déclare rien. Le rang réel, corps ou permission d'abord, n'est pas documenté |
 | T35 | `archive_timestamp` d'un archivage : tronqué à la seconde et strictement croissant par parent (au moins une seconde après le précédent ; il peut donc dépasser l'horloge, comme `pinned_at`, UR-018). Décision du fake, pour que la pagination de NetCord (`before` écrit à la seconde, sans fuseau) ne perde aucun fil ; Discord garde les millisecondes |
+| T36 | un fil est refusé partout où un salon de guilde est exigé (overwrites, invitations, webhooks, création de fil, état vocal) ⇒ 400 `50024` ; le lot de positions ignore son ID (UR-215) |
+| T37 | une réponse au message de départ ⇒ 400 `50035`, comme à un message système ; son transfert ⇒ 400 `50021` (UR-215) |
+| T38 | l'instantané d'un transfert ne garde pas `HAS_THREAD` du message d'origine (UR-215, étape 5) |
+| T39 | une permission de commande de type salon qui nomme un fil est refusée par le seed : un fil suit celles de son parent (documenté), et les docs ne disent rien d'une entrée qui le nomme (UR-215, étape 4) |
 
 ## Emojis et stickers
 
@@ -1900,6 +1910,5 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
-| M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-| M4-REST-01A à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » (routes, corps, permissions, `PATCH` d'un fil, hypothèses T1 à T35) ; ces lots remplacent la ligne M4-REST-01 ci-dessus, que 01A retire |
+| M4-REST-01B à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A livré) : membres, `PATCH` d'un fil et son schéma `Thread`, listes, tags de forum, webhooks et interactions |

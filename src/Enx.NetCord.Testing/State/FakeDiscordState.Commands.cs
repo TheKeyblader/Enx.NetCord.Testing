@@ -454,6 +454,7 @@ internal sealed partial class FakeDiscordState
     /// (<c>SeededGuild.SetCommandPermissions</c>) is the way a test arranges them. Every overwrite must name something of the guild: a role of the guild
     /// (the guild ID is <c>@everyone</c>), a user of the fake, or a channel of the guild (the guild ID minus one stands for all channels); the first
     /// that does not is refused with <see cref="StateFailureKind.UnknownRole"/>, <see cref="StateFailureKind.UnknownUser"/> or <see cref="StateFailureKind.UnknownChannel"/>.
+    /// A thread, which follows the overwrites of its parent channel, is refused with <see cref="StateFailureKind.CannotExecuteOnChannelType"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="applicationId">The application ID.</param>
@@ -589,7 +590,16 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.UnknownRole, entry.Id);
                 case 2 when !_users.ContainsKey(entry.Id):
                     return new StateFailure(StateFailureKind.UnknownUser, entry.Id);
-                case 3 when entry.Id != guildId - 1 && !(_channels.TryGetValue(entry.Id, out var channel) && channel.GuildId == guildId):
+                // A thread follows the entries of its parent channel: one naming it would never be read (hypothesis).
+                // guildId - 1 stands for all channels, even should a channel or a thread have that ID.
+                case 3 when entry.Id != guildId - 1 && _channels.TryGetValue(entry.Id, out var named) && named.GuildId == guildId:
+                    if (named.Thread is not null)
+                    {
+                        return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, entry.Id);
+                    }
+
+                    break;
+                case 3 when entry.Id != guildId - 1:
                     return new StateFailure(StateFailureKind.UnknownChannel, entry.Id);
             }
         }

@@ -87,6 +87,31 @@ internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : St
 }
 
 /// <summary>
+/// A thread was created (ADR 0020); the snapshot is the thread once its owner joined. A thread has its own facts, never
+/// <see cref="ChannelCreated"/> and the like, which announce channels.
+/// </summary>
+internal sealed record ThreadCreated(long Number, ChannelSnapshot Thread) : StateChange(Number);
+
+/// <summary>Members joined or left a thread; the snapshot is the thread after the change.</summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Thread">The thread.</param>
+/// <param name="Added">The members that joined, with their guild membership and user.</param>
+/// <param name="RemovedIds">The IDs of the users that left.</param>
+/// <param name="IsCreation">Whether the members joined by the creation of the thread.</param>
+internal sealed record ThreadMembersUpdated(
+    long Number,
+    ChannelSnapshot Thread,
+    ImmutableArray<ThreadMemberAddition> Added,
+    ImmutableArray<ulong> RemovedIds,
+    bool IsCreation
+) : StateChange(Number);
+
+/// <summary>
+/// A thread was deleted; the snapshot is the thread as it was. The threads a deleted channel takes with it have no fact of their own.
+/// </summary>
+internal sealed record ThreadDeleted(long Number, ChannelSnapshot Thread) : StateChange(Number);
+
+/// <summary>
 /// A user other than the bot left or was removed from a group DM (ADR 0014, § 5); the channel is the one after the removal. Discord documents
 /// no event for it: the Gateway sends nothing.
 /// </summary>

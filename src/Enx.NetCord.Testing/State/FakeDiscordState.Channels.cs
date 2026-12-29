@@ -71,7 +71,7 @@ internal sealed partial class FakeDiscordState
                 );
             }
 
-            if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
+            if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family is ChannelFamily.Private or ChannelFamily.Thread)
             {
                 // A type of the guild channel list that the fake does not model (14, observed): 400 50024, without an errors tree
                 // (UR-004, second run, 12.b). The structural validator already refused the types outside that list (BASE_TYPE_CHOICES).
@@ -552,12 +552,23 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageChannels) is { } missing)
+            var required = channel.Thread is null ? RoutePermissions.ManageChannels : RoutePermissions.ManageThreads;
+            if (CheckChannelPermissionsUnderLock(caller, channel, required) is { } missing)
             {
                 return missing;
             }
 
-            var snapshot = channel.ToSnapshot();
+            var snapshot = SnapshotOfChannelUnderLock(channel);
+
+            // A thread has its own fact, and nothing points to it: no invite, no guild setting, no voice state. The message it was started
+            // from keeps HAS_THREAD.
+            if (channel.Thread is not null)
+            {
+                RemoveChannelUnderLock(channel);
+                Publish(new ThreadDeleted(NextChangeNumber(), snapshot));
+                return snapshot;
+            }
+
             if (channel.GuildId is not { } guildId)
             {
                 // A group DM is left for good (ADR 0014, § 4); a 1:1 DM is only closed.
@@ -584,6 +595,7 @@ internal sealed partial class FakeDiscordState
             }
 
             DeleteInvitesOfChannelUnderLock(channelId);
+            RemoveThreadsOfChannelUnderLock(channel);
             RemoveChannelUnderLock(channel);
 
             // A guild setting never points to a channel that is gone: the reference is cleared in the same commit, and the guild is
@@ -604,7 +616,7 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, and its webhooks, in the
     /// same commit (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild
-    /// channel, a category, a group DM the bot leaves, and later a thread or a deleted guild, channel by channel) goes through it, so that
+    /// channel, a category, a thread, a group DM the bot leaves, and later a deleted guild, channel by channel) goes through it, so that
     /// every message, in either dictionary, always has its channel in the state. The function publishes no fact, for the channel or for a
     /// message: the caller publishes what it needs (a <see cref="ChannelDeleted"/> for a deleted channel or a group DM left), and Discord
     /// sends no event per message. A guild channel may have invites, which never outlive it and are announced: its caller deletes them
@@ -644,6 +656,12 @@ internal sealed partial class FakeDiscordState
         if (channel.GuildId is { } guildId && _guilds.TryGetValue(guildId, out var guild))
         {
             guild.ChannelIds.Remove(channel.Id);
+            guild.ThreadIds.Remove(channel.Id);
+        }
+
+        if (channel.Thread is not null && _channels.TryGetValue(channel.ParentId!.Value, out var parent))
+        {
+            parent.ThreadIds.Remove(channel.Id);
         }
 
         // The responses of the interactions of this channel left with it: their waiters re-read them (ADR 0007, amendment 07B, § 3).

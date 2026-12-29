@@ -470,7 +470,11 @@ internal sealed partial class FakeDiscordState
         var bits = owners.GuildInstall is null
             ? userPermissions
             : BotChannelPermissionsUnderLock(guild, channel)
-                ?? ((everyone & AdministratorPermission) != 0 ? AllPermissions : ApplyEveryoneOverwrite(everyone, guild, channel));
+                ?? (
+                    (everyone & AdministratorPermission) != 0
+                        ? AllPermissions
+                        : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel))
+                );
         return (bits & (ulong)Permissions.SendTtsMessages) != 0;
     }
 
@@ -933,6 +937,8 @@ internal sealed partial class FakeDiscordState
             {
                 channel.LastMessageId = id;
             }
+
+            channel.Thread?.LastActivityAt = now;
         }
 
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);

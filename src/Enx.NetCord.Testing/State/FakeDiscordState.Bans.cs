@@ -327,8 +327,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Finds the messages a user sent in the channels of a guild since <paramref name="since"/> (the instant encoded in the message ID,
-    /// inclusive), by channel ID then ascending message ID, without deleting them. Channels with none are left out. Call only under the lock.
+    /// Finds the messages a user sent in the channels and threads of a guild since <paramref name="since"/> (the instant encoded in the message
+    /// ID, inclusive), by channel ID then ascending message ID, without deleting them. Channels with none are left out. Call only under the
+    /// lock.
     /// </summary>
     private List<(ChannelEntity Channel, ImmutableArray<ulong> MessageIds)> FindRecentMessagesOf(
         GuildEntity guild,
@@ -337,7 +338,7 @@ internal sealed partial class FakeDiscordState
     )
     {
         var found = new List<(ChannelEntity, ImmutableArray<ulong>)>();
-        foreach (var channelId in guild.ChannelIds.Order())
+        foreach (var channelId in guild.ChannelIds.Concat(guild.ThreadIds).Order())
         {
             var channel = _channels[channelId];
             var ids = channel

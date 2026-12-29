@@ -297,6 +297,18 @@ internal enum StateFailureKind
 
     /// <summary>The channel already has 1000 permission overwrites: 400 <c>30060</c> (the status is a hypothesis).</summary>
     MaxChannelOverwrites,
+
+    /// <summary>A thread was already created from the message, even if it was deleted since (ADR 0020): 400 <c>160004</c>.</summary>
+    ThreadAlreadyCreated,
+
+    /// <summary>
+    /// The requested thread type is not one the parent channel takes: 400 <c>50035</c> <c>BASE_TYPE_CHOICES</c> on <c>type</c>, with the values
+    /// in <see cref="StateFailure.Choices"/> (hypothesis).
+    /// </summary>
+    InvalidThreadType,
+
+    /// <summary>A thread cannot be started from a message of this type: 400 <c>50068</c> (the status and the types are hypotheses).</summary>
+    InvalidMessageType,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -310,7 +322,8 @@ internal enum StateFailureKind
 /// </param>
 /// <param name="Choices">
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel
-/// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
+/// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> and
+/// <see cref="StateFailureKind.InvalidThreadType"/> carry it.
 /// </param>
 /// <param name="Components">The refused top level of a component array, for <see cref="StateFailureKind.InvalidMessageComponents"/> only; <see langword="null"/> otherwise.</param>
 /// <param name="Name">The name another resource already has, for <see cref="StateFailureKind.DuplicateEmojiName"/> only; <see langword="null"/> otherwise.</param>

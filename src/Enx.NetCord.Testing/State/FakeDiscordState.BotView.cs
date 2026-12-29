@@ -40,8 +40,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether the bot is a member of the guild of a channel and does not see it. <see langword="false"/> outside a guild and without a
-    /// membership, where there is no permission to compute: the Gateway already drops the facts of a guild the bot is not in. The one place to
-    /// extend for a kind of channel whose view is not that of a guild channel (threads, M4-REST-01G). Call only under the lock.
+    /// membership, where there is no permission to compute: the Gateway already drops the facts of a guild the bot is not in. A thread is
+    /// seen with its parent, and a private one takes being in it or <c>MANAGE_THREADS</c> (<see cref="IsViewedUnderLock"/>). Call only under
+    /// the lock.
     /// </summary>
     private bool IsUnseenByBotUnderLock(ChannelEntity channel) =>
         channel.GuildId is { } guildId

@@ -1,0 +1,147 @@
+using Enx.NetCord.Testing.State;
+using Xunit;
+using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
+
+namespace Enx.NetCord.Testing.Tests.State;
+
+/// <summary>The invariants and the facts of the threads of the state (ADR 0020, § 1 and § 8).</summary>
+public sealed class ThreadStateTests
+{
+    [Fact]
+    public void CreateThread_IsKeptOutOfTheChannelListAndItsLimits()
+    {
+        var state = NewState();
+        var (guild, channel, user) = Seed(state);
+
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true));
+
+        var projection = state.TakeProjection();
+        Assert.Contains(projection.Channels, c => c.Id == thread.Id);
+        Assert.Equal(ChannelKind.PublicThread, state.FindChannel(thread.Id)!.Kind);
+        Assert.DoesNotContain(state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value, c => c.Id == thread.Id);
+    }
+
+    [Fact]
+    public void CreateThread_PublicThread_PublishesTheThreadItsMemberThenTheSystemMessage()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true));
+
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.Equal(thread, Assert.IsType<ThreadCreated>(c).Thread),
+            c =>
+            {
+                var members = Assert.IsType<ThreadMembersUpdated>(c);
+                Assert.True(members.IsCreation);
+                Assert.Equal(user.Id, Assert.Single(members.Added).Thread.UserId);
+                Assert.Empty(members.RemovedIds);
+            },
+            c => Assert.Equal((thread.Id, 18), (Assert.IsType<MessageCreated>(c).Message.Id, Assert.IsType<MessageCreated>(c).Message.Type))
+        );
+    }
+
+    [Fact]
+    public void CreateThread_FromAnOlderMessage_PublishesTheEditOfTheMessageBeforeTheSystemMessage()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        var origin = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "a")).Value;
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "b")).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, MessageId: origin.Id));
+
+        Assert.Equal(origin.Id, thread.Id);
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.IsType<ThreadCreated>(c),
+            c => Assert.IsType<ThreadMembersUpdated>(c),
+            c => Assert.Equal((origin.Id, thread.Id), (Assert.IsType<MessageEdited>(c).Message.Id, thread.Id)),
+            c => Assert.Equal(18, Assert.IsType<MessageCreated>(c).Message.Type)
+        );
+    }
+
+    [Fact]
+    public void CreateThread_PrivateThread_PublishesNoMessage()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        Create(state, new CreateThreadInput(channel.Id, "topic", user.Id));
+
+        Assert.Collection(Drain(subscription), c => Assert.IsType<ThreadCreated>(c), c => Assert.IsType<ThreadMembersUpdated>(c));
+    }
+
+    [Fact]
+    public void DeleteChannel_Thread_PublishesThreadDeletedAlone()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true));
+        using var subscription = state.SubscribeGateway();
+
+        state.DeleteChannel(StateCaller.Fixture, thread.Id).ValueOrThrow();
+
+        Assert.Equal(thread.Id, Assert.IsType<ThreadDeleted>(Assert.Single(Drain(subscription))).Thread.Id);
+        Assert.Null(state.FindChannel(thread.Id));
+    }
+
+    [Fact]
+    public void DeleteChannel_ParentOfAThread_PublishesNothingForTheThread()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true));
+        using var subscription = state.SubscribeGateway();
+
+        state.DeleteChannel(StateCaller.Fixture, channel.Id).ValueOrThrow();
+
+        Assert.IsType<ChannelDeleted>(Assert.Single(Drain(subscription)));
+        Assert.Null(state.FindChannel(thread.Id));
+        Assert.DoesNotContain(state.TakeProjection().Channels, c => c.Id == thread.Id);
+    }
+
+    [Fact]
+    public void CreateThread_Refused_WritesNothing()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        var unknownOwner = state.CreateThread(StateCaller.Fixture, new CreateThreadInput(channel.Id, "t", 999, Public: true));
+        var unknownMessage = state.CreateThread(StateCaller.Fixture, new CreateThreadInput(channel.Id, "t", user.Id, MessageId: 999));
+
+        Assert.Equal(StateFailureKind.UnknownUser, unknownOwner.Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownMessage, unknownMessage.Failure.Kind);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    public void CreateThread_FromAnOlderMessage_GeneratorFails_LeavesTheMessageWithoutThread()
+    {
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(ids: new ScriptedGenerator(now => failing ? throw new InvalidOperationException("no more") : ids.Next(now)));
+        var (_, channel, user) = Seed(state);
+        var origin = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "a")).Value;
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "b")).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+        var input = new CreateThreadInput(channel.Id, "topic", user.Id, MessageId: origin.Id);
+        failing = true;
+
+        Assert.Throws<InvalidOperationException>(() => Create(state, input));
+
+        Assert.Empty(Drain(subscription));
+        Assert.Null(state.FindChannel(origin.Id));
+        failing = false;
+        Assert.Equal(origin.Id, Create(state, input).Id);
+    }
+
+    private static ChannelSnapshot Create(FakeDiscordState state, CreateThreadInput input) =>
+        state.CreateThread(StateCaller.Fixture, input).Value;
+}

@@ -241,7 +241,7 @@ internal sealed partial class FakeDiscordState
     }
 
     // Resolves a channel for an invite operation: access, the permission of the route, then the type (a private channel has no invites,
-    // 50003, and neither has a category, 50024, hypothesis).
+    // 50003, and neither has a category, 50024, hypothesis, or a thread, 50024, ADR 0020).
     private StateResult<ChannelEntity> ResolveInvitableChannel(StateCaller caller, ulong channelId, RequiredPermissions required)
     {
         var access = _access.ResolveChannel(caller, channelId);
@@ -258,7 +258,7 @@ internal sealed partial class FakeDiscordState
         return ChannelTraits.Of(channel.Kind).Family switch
         {
             ChannelFamily.Private => new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id),
-            ChannelFamily.Category => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
+            ChannelFamily.Category or ChannelFamily.Thread => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
             _ => channel,
         };
     }
