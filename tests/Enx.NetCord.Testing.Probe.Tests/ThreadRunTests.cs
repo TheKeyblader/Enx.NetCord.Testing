@@ -13,6 +13,8 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed class ThreadRunTests
 {
+    private const string RemoveTheTimeout = "remove the timeout of the bot in $G1; if the run stopped during the timeout, then run sweep";
+
     [Theory]
     [InlineData("UR-204")]
     [InlineData("UR-205")]
@@ -283,7 +285,7 @@ public sealed class ThreadRunTests
     [Theory]
     [InlineData("UR-228", "4.act", "", "4.s")]
     [InlineData("UR-228", "5.1", "", "5.1r")]
-    [InlineData("UR-228", "5.5", "", "5.6,5.8")]
+    [InlineData("UR-228", "5.5", "", "5.6,5.8r")]
     [InlineData("UR-231", "1.h", "1.b,1.f,1.l,2,2.b,2.r,1,1.r", "1")]
     [InlineData("UR-231", "5.h", "5", "5")]
     public async Task Run_AGestureSkipped_ExactlyWhatRestsOnItIsNotSent(string id, string skipped, string held, string unjudged)
@@ -300,7 +302,7 @@ public sealed class ThreadRunTests
     [Theory]
     // After the first round, 5.8 still proves that the bot writes: nothing is left to undo. After the second, nothing does.
     [InlineData("5.1r", "5.2,5.3,5.4", false)]
-    [InlineData("5.6", "5.8,5.9,5.10,5", true)]
+    [InlineData("5.6", "5.8,5.8r,5.9,5.10,5", true)]
     public async Task Run_Ur228_TheBotIsNotTimedOut_ExactlyWhatRestsOnItIsNotSent(string proof, string held, bool listed)
     {
         var whole = await ThreadRun.PlayAsync("UR-228");
@@ -308,7 +310,7 @@ public sealed class ThreadRunTests
         var run = await ThreadRun.PlayAsync("UR-228", arrange: replica => replica.Overrides[proof] = Replies.Json(200, "{}"));
 
         Assert.Equal(held.Split(','), whole.Done.Except(run.Done));
-        Assert.Equal(listed ? ["remove the timeout of the bot in $G1"] : [], run.Pending);
+        Assert.Equal(listed ? [RemoveTheTimeout] : [], run.Pending);
     }
 
     // A timeout longer than the one asked: the write is refused, nothing is said of an expiry and the gesture stays listed.
@@ -316,15 +318,38 @@ public sealed class ThreadRunTests
     public async Task Run_Ur228_TheBotStillCannotWrite_TheTimeoutStaysToBeRemoved()
     {
         var whole = await ThreadRun.PlayAsync("UR-228");
-        Assert.DoesNotContain("remove the timeout of the bot in $G1", whole.Pending);
+        Assert.Empty(whole.Pending);
 
         var run = await ThreadRun.PlayAsync("UR-228", arrange: replica =>
             replica.Overrides["5.8"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
         );
 
         Assert.Equal("mismatch", run.RestVerdict("5.8"));
-        Assert.Equal(["5.9", "5.10", "5"], whole.Done.Except(run.Done));
-        Assert.Contains("remove the timeout of the bot in $G1", run.Pending);
+        Assert.Equal(["5.8r", "5.9", "5.10", "5"], whole.Done.Except(run.Done));
+        Assert.Equal([RemoveTheTimeout], run.Pending);
+    }
+
+    // The write alone says the timeout is over: what the Gateway sent meanwhile is judged apart, and keeps nothing listed.
+    [Fact]
+    public async Task Run_Ur228_AThreadListSyncAtTheExpiry_IsSaidAndNothingIsLeftToUndo()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", late: _ =>
+            [("5.8r", Dispatch.Named("THREAD_LIST_SYNC").Where("guild_id", Json.Is(Ids.G1)))]
+        );
+
+        Assert.Equal("match", run.RestVerdict("5.8"));
+        Assert.Equal("mismatch", run.WindowVerdict("5.8r"));
+        Assert.Empty(run.Pending);
+    }
+
+    // Without the gesture 5.5 the window judges nothing, and the message of the bot still proves that it may write.
+    [Fact]
+    public async Task Run_Ur228_TheSecondGestureSkipped_AnAcceptedMessageLeavesNothingToUndo()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", "5.5");
+
+        Assert.Equal("inconclusive", run.WindowVerdict("5.8r"));
+        Assert.Empty(run.Pending);
     }
 
     // The bot is not in the thread of the gesture: a membership of $Operator there is one the Gateway should not send.

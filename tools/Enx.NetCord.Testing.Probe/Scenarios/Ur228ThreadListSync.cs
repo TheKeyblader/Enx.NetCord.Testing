@@ -253,7 +253,10 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
             guild,
             $$"""{"name": "probe-ur228-expired-<run>", "type": 0}"""
         );
-        var timeout = scenario.UndoByHand("remove the timeout of the bot in $G1", first: true);
+        var timeout = scenario.UndoByHand(
+            "remove the timeout of the bot in $G1; if the run stopped during the timeout, then run sweep",
+            first: true
+        );
         LiftedEarly(scenario, bot, guild, operatorUser, lifted, timeout);
         Expired(scenario, bot, guild, operatorUser, expired, timeout);
     }
@@ -347,15 +350,21 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
             );
         // Unconditional: it also outlasts a timeout of 5.1 that was not lifted, and the cleanup needs it to be over.
         scenario.Step("5.7", "wait for the timeout to expire").Wait(Expiry, "the 5 minutes of the timeout, and one more");
-        // Only a write proves the expiry: a read of the member passes during a timeout too.
+        // Only a write proves the expiry: a read of the member passes during a timeout too. No window here: a dispatch that
+        // must not come would keep a timeout that is over in the list to undo.
         scenario
-            .Step("5.8", "the bot writes again: the timeout is over, and nothing was said of the thread since the gesture")
+            .Step("5.8", "the bot writes again: the timeout is over")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
             .Needs(timedOut)
             .Json($$"""{"content": "probe ur228 after <run>"}""")
             .CaptureIfMatched("id", out var writes, "writesAgain")
             .Expect(Expect.Status(200))
-            .Undoes(timeout)
+            .Undoes(timeout);
+        scenario
+            .Step("5.8r", "nothing was said of the thread since the gesture, during the timeout or at its expiry")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{scenario.Bot}")
+            .Needs(writes)
+            .Expect(Expect.Status(200))
             .ExpectDispatchesSince("5.5", bot, window =>
                 window
                     .Scope(guild)
