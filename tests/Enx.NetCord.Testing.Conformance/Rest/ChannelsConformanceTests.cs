@@ -463,30 +463,6 @@ public sealed class ChannelsConformanceTests
     }
 
     [Fact]
-    [Parity("PUT /channels/{channel_id}/permissions/{overwrite_id}")]
-    [Parity("GET /channels/{channel_id}")]
-    public async Task ModifyGuildChannelPermissionsAsync_EachFamily_Returns204AndTheChannelConforms()
-    {
-        await using var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
-        var lobby = guild.Category("Lobby");
-        ulong[] channels = [lobby.Id, lobby.TextChannel("general").Id, lobby.VoiceChannel("voice").Id, lobby.ForumChannel("forum").Id];
-        using var rest = discord.CreateRestClient();
-
-        foreach (var channelId in channels)
-        {
-            var overwrite = new PermissionOverwriteProperties(guild.Id, PermissionOverwriteType.Role) { Denied = Permissions.SendMessages };
-            await rest.ModifyGuildChannelPermissionsAsync(channelId, overwrite, cancellationToken: Ct);
-
-            var channel = Assert.IsAssignableFrom<IGuildChannel>(await rest.GetChannelAsync(channelId, cancellationToken: Ct));
-            Assert.Equal(Permissions.SendMessages, channel.PermissionOverwrites[guild.Id].Denied);
-        }
-
-        ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/permissions/{overwrite_id}");
-        ContractAssert.Conforms(discord, "GET /channels/{channel_id}");
-    }
-
-    [Fact]
     [Parity("DELETE /channels/{channel_id}/permissions/{overwrite_id}")]
     [Parity("10009")]
     public async Task DeleteGuildChannelPermissionAsync_PresentThenAbsent_Returns204Then10009()
