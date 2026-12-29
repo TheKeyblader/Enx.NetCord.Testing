@@ -37,7 +37,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M4 — Couverture REST étendue
 
 - [ ] M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
-- [~] (rest-implementer ; corrigé, complément interactions puis seconde relecture) M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
+- [~] (rest-implementer ; en seconde relecture) M4-REST-01A — ADR 0020 : modèle, deux créations en texte et annonces, `HAS_THREAD`, message système 18, message de départ, messages et compteurs, purge d'un ban, suppression, déclaration de permission par schéma (`threadPermissions`) et `MANAGE_THREADS` du `DELETE`, fil vu et `SEND_MESSAGES_IN_THREADS`, seed de base — rest-implementer — M4-ADR-20, M4-REST-05A, 05B, 05C, 05D, M1-REST-03C
 - [ ] M2-11E — Commandes invoquées dans un fil : `SEND_MESSAGES_IN_THREADS` au lieu de `SEND_MESSAGES` (à joindre à M4-REST-01F) — interactions-implementer — M2-11C, M4-REST-01A
 - [ ] M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
 - [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
