@@ -16,6 +16,7 @@ public sealed class ThreadRunTests
     [InlineData("UR-204")]
     [InlineData("UR-205")]
     [InlineData("UR-206")]
+    [InlineData("UR-207")]
     [InlineData("UR-215")]
     public async Task Run_EveryAnswerAsExpected_EveryRequestAndWindowMatches(string id)
     {
@@ -80,14 +81,11 @@ public sealed class ThreadRunTests
     [InlineData("3.1h", "3.e,3.f,3.g,3.h")]
     public async Task Run_Ur206_TheDenialFails_WhatRestsOnItIsNotSent(string denial, string dependents)
     {
-        var run = await ThreadRun.PlayAsync(
-            "UR-206",
-            arrange: replica =>
-            {
-                replica.Overrides[denial] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
-                replica.Overrides[denial + "r"] = Replies.Json(200, """{"permission_overwrites":[]}""");
-            }
-        );
+        var run = await ThreadRun.PlayAsync("UR-206", arrange: replica =>
+        {
+            replica.Overrides[denial] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
+            replica.Overrides[denial + "r"] = Replies.Json(200, """{"permission_overwrites":[]}""");
+        });
 
         Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
         Assert.Contains("6", run.Sent);
@@ -98,6 +96,7 @@ public sealed class ThreadRunTests
     [InlineData("UR-204", 2)]
     [InlineData("UR-205", 1)]
     [InlineData("UR-206", 5)]
+    [InlineData("UR-207", 3)]
     [InlineData("UR-215", 1)]
     public async Task Run_TheCleanup_DeletesTheChannelsOfTheRun_NotTheirThreads(string id, int channels)
     {

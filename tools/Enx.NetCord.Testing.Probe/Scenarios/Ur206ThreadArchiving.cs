@@ -134,14 +134,12 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Rest(HttpMethod.Post, $"/channels/{thread}/messages")
             .Json($$"""{"content": "probe ur206 unarchives"}""")
             .Expect(Expect.Status(200).Or("refused: thread is archived", ThreadArchived()))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(update, member, created)
-                        .Or("another order", other => other.AnyOrder(update, member, created))
-                        .Or("no THREAD_MEMBER_UPDATE", other => other.InOrder(update, created).Never("THREAD_MEMBER_UPDATE"))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(update, member, created)
+                    .Or("another order", other => other.AnyOrder(update, member, created))
+                    .Or("no THREAD_MEMBER_UPDATE", other => other.InOrder(update, created).Never("THREAD_MEMBER_UPDATE"))
             );
         ReadThread(scenario, "2.r", "read the thread: unarchived", thread, archived: false);
     }
@@ -162,16 +160,13 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         Patch(scenario, "4.c", "rename the active thread", thread, $$"""{"name": "probe-ur206-b-<run>"}""")
             .Needs(active)
             .Expect(Expect.Status(200))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread)), Created(thread, 4))
-                        .Or(
-                            "no message of type 4",
-                            other => other.InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread))).Never("MESSAGE_CREATE")
-                        )
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread)), Created(thread, 4))
+                    .Or("no message of type 4", other =>
+                        other.InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread))).Never("MESSAGE_CREATE")
+                    )
             );
     }
 
@@ -182,17 +177,11 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         var bulk1 = Message(scenario, "3.0b", "a first message of a batch", thread, "ur206 b");
         var bulk2 = Message(scenario, "3.0c", "a second message of the batch", thread, "ur206 c");
         var reacted = Message(scenario, "3.0d", "a message to react to", thread, "ur206 d");
-        scenario
-            .Step("3.0e", "react to it")
-            .Rest(HttpMethod.Put, Reaction(thread, reacted, Thumb))
-            .Expect(Expect.Status(204));
+        scenario.Step("3.0e", "react to it").Rest(HttpMethod.Put, Reaction(thread, reacted, Thumb)).Expect(Expect.Status(204));
         Patch(scenario, "3.0f", "archive and lock the thread", thread, $$"""{"archived": true, "locked": true}""")
             .CaptureIfMatched("id", out var locked)
             .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("thread_metadata.archived", Json.Is(true))
-                    .WithBody("thread_metadata.locked", Json.Is(true))
+                Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)).WithBody("thread_metadata.locked", Json.Is(true))
             );
         var denied = Deny(scenario, "3.0g", "deny the bot MANAGE_THREADS in the channel", channel, limited);
 
@@ -241,13 +230,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
     }
 
     // Step 5: the fields of a thread without Manage Threads, by the creator of the thread and by another.
-    private static void WithoutManageThreads(
-        ScenarioBuilder scenario,
-        GatewayHandle bot,
-        Ref guild,
-        Ref operatorUser,
-        Ref limited
-    )
+    private static void WithoutManageThreads(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref operatorUser, Ref limited)
     {
         var mask = new PermissionMask(UrThreads.ManageThreads);
         scenario
@@ -288,12 +271,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         Field(scenario, "5.c", "witness: locking its own post takes Manage Threads", own, $$"""{"locked": true}""");
         Field(scenario, "5.a", "flags of its own post", own, $$"""{"flags": 2}""");
         Patch(scenario, "5.b", "applied_tags of its own post", own, $$$"""{"applied_tags": [{{{tag}}}]}""")
-            .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("applied_tags[0]", Json.Is(tag))
-                    .Or("missing permissions", Expect.Status(403).Code(50013))
-            )
+            .Expect(Expect.Status(200).WithBody("applied_tags[0]", Json.Is(tag)).Or("missing permissions", Expect.Status(403).Code(50013)))
             .Observe("error message", "message");
         Field(scenario, "5.d", "flags of the post of the webhook", theirs, $$"""{"flags": 2}""");
         Field(scenario, "5.e", "applied_tags of the post of the webhook", theirs, $$$"""{"applied_tags": [{{{tag}}}]}""");
