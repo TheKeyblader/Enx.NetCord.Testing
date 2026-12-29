@@ -39,6 +39,9 @@ internal readonly record struct GatewayFrameTarget(string? EventName, GatewayOpc
 /// </remarks>
 internal static class GatewayFrameAssertionMessage
 {
+    private const string UnseenThreadNote =
+        "The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS.";
+
     /// <summary>Builds the message of a failed assertion.</summary>
     /// <param name="target">What the assertion looks for.</param>
     /// <param name="expectation">What the assertion expected.</param>
@@ -246,7 +249,8 @@ internal static class GatewayFrameAssertionMessage
         );
     }
 
-    // The events FakeDiscordState withholds from a bot for lack of a permission (ADR 0019, § 7); null for the others and for a client's frames.
+    // The events FakeDiscordState withholds from a bot for lack of a permission or of the view (ADR 0019, § 7; ADR 0020, § 8); null for the
+    // others and for a client's frames. THREAD_LIST_SYNC is not one: it is published on a gain of access, never withheld.
     private static string? PermissionNote(string? eventName) =>
         eventName switch
         {
@@ -260,6 +264,10 @@ internal static class GatewayFrameAssertionMessage
             or "MESSAGE_REACTION_REMOVE_EMOJI"
             or "CHANNEL_PINS_UPDATE"
             or "TYPING_START" => "The bot may not see the channel: the content of a guild channel it cannot view is not sent to it.",
+            "THREAD_CREATE" or "THREAD_UPDATE" or "THREAD_DELETE" => UnseenThreadNote,
+            "THREAD_MEMBER_UPDATE" => UnseenThreadNote + " It is sent only when a thread the bot is in is unarchived.",
+            "THREAD_MEMBERS_UPDATE" => UnseenThreadNote
+                + " About members other than the bot, it also needs the GUILD_MEMBERS intent (GatewayIntents.GuildUsers).",
             "GUILD_BAN_ADD" or "GUILD_BAN_REMOVE" =>
                 "The bot may lack a permission: this event needs BAN_MEMBERS or VIEW_AUDIT_LOG in the guild.",
             "INVITE_CREATE" or "INVITE_DELETE" =>
