@@ -1443,6 +1443,10 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `*Wire` : le propriétaire est `GuildEntity.OwnerId` (voir « Création »). Toute projection d'une guilde passe
   par `SnapshotOf(guild)`, sous le verrou ; `GuildDetails(Guild, Roles, MemberCount)` réunit la guilde, ses
   rôles (par ordre de création, `@everyone` d'abord) et le nombre de membres en une prise de verrou.
+- **Champs synthétiques** (constantes de `GuildWire`, que l'état ne porte pas : le fake ne modélise aucun palier de
+  boost) : `region` `"us-east"`, `max_members` 25000000 (les deux observés sur une guilde sans boost, UR-016, étape
+  3 ; une valeur propre à la guilde n'est pas exclue), `max_video_channel_users` 25 (observé de même),
+  `max_stage_video_channel_users` 50, `premium_tier` 0.
 - **Champs à trois états (absent / `null` / valeur).** `Change<T>(IsSet, Value)` : `default` = non envoyé,
   `Change<T>.To(null)` = effacer (pour un `ulong?`, `Change<ulong?>`). Les entrées de guilde, de rôle, de
   membre et de commande l'utilisent ; les entrées de salon portent plutôt un indicateur `ChangeX` à côté de la

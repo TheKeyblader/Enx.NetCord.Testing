@@ -15,8 +15,10 @@ internal static class GuildWire
     // The deprecated `region` field: the value observed on a real guild (UR-016). The fake does not model it per guild.
     private const string DeprecatedRegion = "us-east";
 
-    // Limits of a guild without boosts (the fake models no premium tier).
-    private const int MaxMembers = 500000;
+    // The member limit observed on a real guild without boosts (UR-016).
+    private const int MaxMembers = 25_000_000;
+
+    // Video limits of a guild without boosts (the fake models no premium tier).
     private const int MaxStageVideoChannelUsers = 50;
     private const int MaxVideoChannelUsers = 25;
 
