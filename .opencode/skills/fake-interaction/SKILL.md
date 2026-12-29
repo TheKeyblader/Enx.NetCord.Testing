@@ -187,11 +187,12 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   par une réponse : `AllowedMentions = AllowedMentionsProperties.All`. Détail : `state.md`, « Texte lu pour les
   mentions », « Mentions par défaut » et « Mentions d'une édition ».
 - **Permissions d'écriture** (PAR-PERM-04) : toute écriture d'un message par une interaction passe à `ApplyMentions`,
-  `RebuildEditedMentions` ou `ApplyInteractionEditUnderLock` la valeur `AppMay(interaction.Snapshot, Permissions.MentionEveryone)`
-  de l'interaction **qui écrit**, jamais `true` ni une permission recalculée ; un `tts` créé suit de même `SendTtsMessages`. Filtre,
-  jamais un refus. Piège de test : le bot seedé est administrateur ; pour un filtre, `Seed.Guild(…, botPermissions: 0)`, un
-  `@everyone` réduit et `SetPermissionOverwrite(discord.ApplicationId, …)` (`InteractionWritePermissionTests`). En salon privé et sans
-  le bot, `tts` est toujours faux. Détail : `interactions.md`, « Permissions d'écriture ».
+  `RebuildEditedMentions` ou `ApplyInteractionEditUnderLock` la valeur `MayMentionEveryone(interaction.Snapshot)`
+  de l'interaction **qui écrit**, jamais `true` ni une permission recalculée ; un `tts` créé suit `Snapshot.MaySendTts`, jamais
+  l'`app_permissions` envoyée, dont le masque `ResponsePermissions` efface ce bit. Filtre, jamais un refus. Piège de test : le bot seedé est administrateur ; pour un filtre, `Seed.Guild(…, botPermissions: 0)`, un
+  `@everyone` réduit et `SetPermissionOverwrite(discord.ApplicationId, …)` (`InteractionWritePermissionTests`). Sans
+  le bot, c'est `@everyone` (application installée) ou l'invocateur (installation utilisateur) qu'il faut régler ; un salon privé garde
+  tout. Détail : `interactions.md`, « Permissions d'écriture ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

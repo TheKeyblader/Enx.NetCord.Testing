@@ -8,8 +8,9 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 
 /// <summary>
 /// What an interaction may not write (PAR-PERM-04, ADR 0019, § 2): without <c>MENTION_EVERYONE</c> in the <c>app_permissions</c> it was sent
-/// with, <c>@everyone</c>, <c>@here</c> and the roles that are not mentionable mention nobody; without <c>SEND_TTS_MESSAGES</c>, <c>tts</c> is
-/// false. The message is written all the same. Hypotheses: <c>interactions.md</c>, « Permissions d'écriture », to confirm (UR-210, step 3).
+/// with, <c>@everyone</c>, <c>@here</c> and the roles that are not mentionable mention nobody; when whoever these permissions come from has no
+/// <c>SEND_TTS_MESSAGES</c>, <c>tts</c> is false. The message is written all the same. Hypotheses: <c>interactions.md</c>, « Permissions
+/// d'écriture », to confirm (UR-210, step 3, cases a to f).
 /// </summary>
 public sealed class InteractionWritePermissionTests
 {
@@ -226,15 +227,15 @@ public sealed class InteractionWritePermissionTests
         Assert.True(followup.IsTts);
     }
 
-    // The app_permissions of a private channel are fixed and documented: MENTION_EVERYONE is among them, SEND_TTS_MESSAGES is not. That the
-    // absent bit filters the tts is a hypothesis.
+    // UR-210, 3.d: the app_permissions of a private channel are fixed and hold MENTION_EVERYONE (documented). They never hold
+    // SEND_TTS_MESSAGES, a permission of guild channels: that the tts is kept is a hypothesis.
     [Theory]
     [Parity("callback:4")]
     [Parity("field:dm-context")]
     [InlineData("dm")]
     [InlineData("group")]
     [InlineData("between")]
-    public async Task SendResponse_InAPrivateChannel_KeepsEveryoneAndDropsTts(string place)
+    public async Task SendResponse_InAPrivateChannel_KeepsEveryoneAndTts(string place)
     {
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
@@ -257,59 +258,152 @@ public sealed class InteractionWritePermissionTests
         );
 
         Assert.True(result.Response!.MentionEveryone);
-        Assert.False(result.Response.IsTts);
+        Assert.True(result.Response.IsTts);
     }
 
-    // Without the bot, app_permissions are cut to the four bits of a response, which do not hold SEND_TTS_MESSAGES: those of the invoking
-    // user for a user installation, those of @everyone for an installed application.
+    // UR-210, 3.e and 3.f. Without the bot, app_permissions are cut to four bits that never hold SEND_TTS_MESSAGES: the tts follows the same
+    // holder as the mentions, read before the cut. An installed application: @everyone (documented), the permissions of the invoking user
+    // counting for nothing. A user installation: the invoking user (hypothesis).
     [Theory]
     [Parity("callback:4")]
+    [Parity("rule:followups")]
     [Parity("field:authorizing_integration_owners")]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, true)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    public async Task SendResponse_InAGuildWithoutTheBot_FollowsWhoAppPermissionsComeFrom(
-        bool userInstall,
-        bool aliceMayMention,
-        bool everyone
-    )
+    [InlineData(true, (Permissions)0, false, false)]
+    [InlineData(true, Permissions.MentionEveryone, true, false)]
+    [InlineData(true, Permissions.SendTtsMessages, false, true)]
+    [InlineData(true, Filtered, true, true)]
+    [InlineData(false, (Permissions)0, false, false)]
+    [InlineData(false, Permissions.MentionEveryone, true, false)]
+    [InlineData(false, Permissions.SendTtsMessages, false, true)]
+    [InlineData(false, Filtered, true, true)]
+    public async Task Write_InAGuildWithoutTheBot_FollowsTheInvokerOrEveryone(bool userInstall, Permissions held, bool everyone, bool tts)
     {
         await using var w = new World(0, withBot: false);
-        if (aliceMayMention)
-        {
-            w.General.SetPermissionOverwrite(w.Alice, allow: Filtered);
-        }
-
-        if (!userInstall)
-        {
-            w.Guild.InstallApplication();
-        }
-
         InteractionRequest request = w.Discord.Interactions.SlashCommand("ping", w.Alice, w.General.Id);
-        var result = await (userInstall ? request.WithUserInstall() : request).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message(w.Loud()), cancellationToken: Ct),
+        if (userInstall)
+        {
+            // Only Alice holds them, not @everyone.
+            w.General.SetPermissionOverwrite(w.Alice, allow: held);
+            request = request.WithUserInstall();
+        }
+        else
+        {
+            // Alice holds the opposite.
+            w.Guild.InstallApplication();
+            w.General.SetPermissionOverwrite(w.Guild.Id, allow: held);
+            w.General.SetPermissionOverwrite(w.Alice, allow: Filtered & ~held, deny: held);
+        }
+
+        RestMessage followup = null!;
+        Permissions sent = default;
+        var result = await request.ExecuteAsync(
+            async i =>
+            {
+                sent = i.AppPermissions;
+                await i.SendResponseAsync(InteractionCallback.Message(w.Loud()), cancellationToken: Ct);
+                followup = await i.SendFollowupMessageAsync(w.Loud(), cancellationToken: Ct);
+            },
             cancellationToken: Ct
         );
 
-        w.AssertMentions(result.Response!, everyone);
-        Assert.False(result.Response!.IsTts);
+        Assert.Equal(everyone ? Permissions.MentionEveryone : 0, sent);
+        Assert.All([result.Response!, followup], message =>
+        {
+            w.AssertMentions(message, everyone);
+            Assert.Equal(tts, message.IsTts);
+        });
     }
 
-    [Fact]
+    // The bot is a member, but only the user installation authorizes: the bot's own permissions count for nothing (hypothesis).
+    [Theory]
     [Parity("callback:4")]
-    [Parity("field:app_permissions")]
-    public async Task SendResponse_ApplicationInstalledWithoutItsBot_HasTheMentionsOfEveryoneAndNoTts()
+    [Parity("field:authorizing_integration_owners")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendResponse_UserInstallCommandInAGuildOfTheBot_FollowsTheInvoker(bool invokerMay)
     {
-        // The tts is a hypothesis: @everyone may send it, but app_permissions never say so without the bot user.
-        await using var w = new World(0, withBot: false);
-        w.Guild.InstallApplication();
-        w.General.SetPermissionOverwrite(w.Guild.Id, allow: Filtered);
+        await using var w = new World(invokerMay ? 0 : Filtered);
+        w.General.SetPermissionOverwrite(w.Alice, allow: invokerMay ? Filtered : 0);
+        await w.Rest.CreateGlobalApplicationCommandAsync(
+            w.Discord.ApplicationId,
+            new SlashCommandProperties("mine", "Mine") { IntegrationTypes = [ApplicationIntegrationType.UserInstall] },
+            cancellationToken: Ct
+        );
 
-        var result = await w.RespondAsync(InteractionCallback.Message(w.Loud()));
+        var result = await w
+            .Discord.Interactions.SlashCommand("mine", w.Alice, w.General.Id)
+            .WithUserInstall()
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message(w.Loud()), cancellationToken: Ct), cancellationToken: Ct);
 
-        w.AssertMentions(result.Response!, everyone: true);
-        Assert.False(result.Response!.IsTts);
+        w.AssertMentions(result.Response!, invokerMay);
+        Assert.Equal(invokerMay, result.Response!.IsTts);
+    }
+
+    [Theory]
+    [Parity("rule:ephemeral")]
+    [Parity("callback:4")]
+    [Parity(FollowupRoute)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EphemeralMessages_AreFilteredLikeTheOthers(bool allowed)
+    {
+        await using var w = new World(allowed ? Filtered : 0);
+        RestMessage followup = null!;
+
+        var result = await w.RunAsync(async i =>
+        {
+            await i.SendResponseAsync(InteractionCallback.Message(Secret()), cancellationToken: Ct);
+            followup = await i.SendFollowupMessageAsync(Secret(), cancellationToken: Ct);
+        });
+
+        Assert.All([result.Response!, followup], message =>
+        {
+            Assert.True(message.Flags.HasFlag(MessageFlags.Ephemeral));
+            w.AssertMentions(message, allowed);
+            Assert.Equal(allowed, message.IsTts);
+        });
+
+        InteractionMessageProperties Secret()
+        {
+            var message = w.Loud();
+            message.Flags = MessageFlags.Ephemeral;
+            return message;
+        }
+    }
+
+    // An ordinary message defaults to every mention: the permission still filters them when the callback names no allowed_mentions.
+    [Theory]
+    [Parity("callback:7")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateMessage_WithoutAllowedMentionsOnAnOrdinaryMessage_IsFilteredToo(bool allowed)
+    {
+        await using var w = new World(allowed ? Filtered : 0);
+        var panel = await w.PanelAsync("panel");
+
+        var result = await w
+            .Discord.Interactions.Button("go", w.Alice, panel.Id)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = w.Content), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
+
+        Assert.Equal(panel.Id, result.Response!.Id);
+        w.AssertMentions(result.Response, allowed);
+    }
+
+    [Theory]
+    [Parity("callback:4")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendResponse_HereAlone_FollowsMentionEveryone(bool allowed)
+    {
+        await using var w = new World(allowed ? Permissions.MentionEveryone : 0);
+
+        var result = await w.RespondAsync(InteractionCallback.Message(Loud("@here")));
+
+        Assert.Equal("@here", result.Response!.Content);
+        Assert.Equal(allowed, result.Response.MentionEveryone);
     }
 
     [Theory]
@@ -435,7 +529,7 @@ public sealed class InteractionWritePermissionTests
 
         public ulong Alice { get; }
 
-        private string Content => $"@everyone @here <@{Alice}> <@&{_locked}> <@&{_open}>";
+        public string Content => $"@everyone @here <@{Alice}> <@&{_locked}> <@&{_open}>";
 
         /// <summary>Replaces what the bot has in the channel beyond <c>@everyone</c>.</summary>
         public void Grant(Permissions bot) => General.SetPermissionOverwrite(Discord.ApplicationId, allow: bot, deny: Filtered & ~bot);
@@ -448,8 +542,8 @@ public sealed class InteractionWritePermissionTests
             options.AllowedMentions = AllowedMentionsProperties.All;
         }
 
-        public Task<RestMessage> PanelAsync() =>
-            Rest.SendMessageAsync(General.Id, new() { Content = Content, Components = [Row()] }, cancellationToken: Ct);
+        public Task<RestMessage> PanelAsync(string? content = null) =>
+            Rest.SendMessageAsync(General.Id, new() { Content = content ?? Content, Components = [Row()] }, cancellationToken: Ct);
 
         public Task<InteractionResult> RunAsync(Func<Interaction, Task> handler) =>
             Discord.Interactions.SlashCommand("ping", Alice, General.Id).ExecuteAsync(handler, cancellationToken: Ct);

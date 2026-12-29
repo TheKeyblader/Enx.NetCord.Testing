@@ -230,10 +230,16 @@ internal sealed record InteractionSnapshot(
     internal required InteractionOwners Owners { get; init; }
 
     /// <summary>
-    /// Gets the root <c>app_permissions</c>, the value sent with the interaction. Fixed at creation and never computed again: it judges what the
-    /// interaction writes, by its callback or its token, as long as the token lives (ADR 0019, § 2).
+    /// Gets the root <c>app_permissions</c>, the value sent with the interaction. Fixed at creation and never computed again: it judges the
+    /// mentions of what the interaction writes, by its callback or its token, as long as the token lives (ADR 0019, § 2).
     /// </summary>
     internal required ulong AppPermissions { get; init; }
+
+    /// <summary>
+    /// Gets whether the messages the interaction creates keep their <c>tts</c>. Fixed at creation, as <see cref="AppPermissions"/>, which cannot
+    /// say it: without the bot user, that value is cut to bits that do not include <c>SEND_TTS_MESSAGES</c>.
+    /// </summary>
+    internal required bool MaySendTts { get; init; }
 
     /// <summary>
     /// Gets whether every message created in response is ephemeral, whatever its flags say (M2-13E): the application is not installed in the

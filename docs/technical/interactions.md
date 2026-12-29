@@ -786,12 +786,16 @@ message créé par une interaction, tout pour un message ordinaire. La règle es
 
 ### Permissions d'écriture
 
-Décision : [ADR 0019](../adr/0019-permissions.md), § 2. Ce qu'une interaction écrit est filtré par l'`app_permissions`
-**envoyée** avec elle, gardée dans `InteractionSnapshot.AppPermissions` et jamais recalculée : le payload et les écritures
-lisent la même valeur. `AppMay(interaction, permission)` (`State/FakeDiscordState.Interactions.cs`) en est le seul
-lecteur. C'est un filtre : ni erreur, ni changement du contenu ou des utilisateurs mentionnés.
+Décision : [ADR 0019](../adr/0019-permissions.md), § 2. Deux faits d'`InteractionSnapshot`, fixés à la création et jamais
+recalculés, filtrent ce qu'une interaction écrit, sans erreur ni changement du contenu ou des utilisateurs mentionnés :
 
-| Bit absent | Effet | Écritures |
+- **`AppPermissions`**, l'`app_permissions` **envoyée** (le payload lit la même valeur) : son `MENTION_EVERYONE` juge les
+  mentions, par `MayMentionEveryone(interaction)` (`State/FakeDiscordState.Interactions.cs`) ;
+- **`MaySendTts`**, que calcule `MaySendTtsUnderLock` (même fichier) : le `SEND_TTS_MESSAGES`, dans le salon, de celui dont
+  vient l'`app_permissions`, lu **avant** la réduction à `ResponsePermissions`. La valeur envoyée ne peut pas le dire : sans
+  utilisateur bot ou en salon privé, elle n'a jamais ce bit.
+
+| Permission absente | Effet | Écritures |
 | --- | --- | --- |
 | `MENTION_EVERYONE` | `mention_everyone` faux ; un rôle non `mentionable` absent de `mention_roles`, quel que soit l'`allowed_mentions` | callback 4, callback 7, followup, édition par le jeton (`@original` après un 5, un 6 ou un 7 compris) |
 | `SEND_TTS_MESSAGES` | `tts: false` | callback 4, followup (une édition ne change pas `tts`) |
@@ -803,20 +807,23 @@ mention »).
 | Lieu et clés | `app_permissions` (« Permissions ») | `@everyone`, rôle non `mentionable` | `tts` |
 | --- | --- | --- | --- |
 | guilde, clé `"0"`, bot membre | celles du bot dans le salon ; toutes pour un administrateur (défaut du seed) | selon le bot | selon le bot |
-| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | jamais |
-| guilde, clé `"1"` seule | invocateur `& ResponsePermissions` | selon l'invocateur | jamais |
-| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | jamais |
-| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | jamais |
+| guilde, clé `"0"`, sans utilisateur bot | `@everyone & ResponsePermissions` | selon `@everyone` | selon `@everyone` dans le salon |
+| guilde, clé `"1"` seule, bot membre ou non | invocateur `& ResponsePermissions` | selon l'invocateur | selon l'invocateur dans le salon |
+| DM du bot | `BotDmPermissions` | gardé (pas de rôle en DM) | gardé |
+| group DM, DM entre deux utilisateurs | `PrivateChannelPermissions` | gardé | gardé |
 
 | Règle | Statut |
 | --- | --- |
-| les permissions `MENTION_EVERYONE` et `SEND_TTS_MESSAGES` d'une réponse sont celles du bot, overwrites compris ; sans utilisateur bot, `MENTION_EVERYONE` est celle d'`@everyone` | documenté (`change-log.mdx`, 2022-06-29, « Changes to Bot Permissions for Interactions and Webhooks ») |
-| filtrer sans refuser ; valeur de la création, valable toute la vie du jeton ; message que l'interaction n'a pas créé | hypothèse (HM4 de [`rest-validation.md`](rest-validation.md)), à confirmer (UR-210, étape 3) |
-| clé `"1"` seule : l'invocateur décide des mentions | hypothèse, tirée de la valeur envoyée (UR-125) |
-| `tts` perdu là où la valeur n'a jamais `SEND_TTS_MESSAGES` (salon privé, clé `"1"` seule, application sans utilisateur bot) | hypothèse : lecture littérale de la valeur envoyée, que `receiving-and-responding.mdx` (note ***) et `change-log.mdx` énumèrent sans ce bit, à confirmer (UR-210, étape 3). Doute pour l'application sans utilisateur bot : le même changelog dit que ses permissions, `SEND_TTS_MESSAGES` compris, dépendent d'`@everyone`. Une route de salon garde le `tts` du bot en DM (salon privé non jugé) |
+| les permissions `MENTION_EVERYONE` et `SEND_TTS_MESSAGES` d'une réponse sont celles du bot, overwrites compris ; sans utilisateur bot, elles « dépendent d'`@everyone` » | documenté (`change-log.mdx`, 2022-06-29, « Changes to Bot Permissions for Interactions and Webhooks ») ; à confirmer (UR-210, 3.a, 3.f) |
+| la même règle vaut pour les éditions d'une réponse et les followups | documenté pour le bot (`change-log.mdx`, 2023-11-01, « Fix Message Edit Interaction Response Permissions » : « updated to follow a bot user's permissions ») ; à confirmer (UR-210, 3.a) |
+| filtrer sans refuser | hypothèse (HM4 de [`rest-validation.md`](rest-validation.md)), à confirmer (UR-210, 3.a) |
+| un clic juge un message que l'interaction n'a pas créé | hypothèse (HM4), à confirmer (UR-210, 3.b) |
+| valeurs de la création, valables toute la vie du jeton | hypothèse (HM4), à confirmer (UR-210, 3.c) |
+| salon privé : `@everyone` et `tts` gardés | `MENTION_EVERYONE` documenté dans la valeur envoyée ; `tts` : hypothèse (`permissions.mdx` ne donne `SEND_TTS_MESSAGES` qu'aux salons de guilde, et l'ADR 0019, § 2, exempte les salons privés, comme pour une route de salon), à confirmer (UR-210, 3.d) |
+| clé `"1"` seule : l'invocateur décide des mentions et du `tts` | hypothèse (`application.mdx`, « User Context » : « forced to respect the user's permissions »), à confirmer (UR-210, 3.e) |
 
-Tests : `Interactions/InteractionWritePermissionTests` (route, entrée inline, dispatch, chaque écriture, permissions
-changées ou bot retiré après la création, salons privés, guilde sans le bot) ;
+Tests : `Interactions/InteractionWritePermissionTests` (route, entrée inline, dispatch, chaque écriture, éphémères,
+permissions changées ou bot retiré après la création, salons privés, guilde sans le bot, installation utilisateur) ;
 `Services/ApplicationCommandHarnessTests` (réponse d'un module).
 
 ### Réécriture `attachment://`

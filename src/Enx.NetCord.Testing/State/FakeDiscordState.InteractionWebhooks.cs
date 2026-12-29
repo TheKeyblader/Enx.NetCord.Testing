@@ -1,5 +1,3 @@
-using NetCord;
-
 namespace Enx.NetCord.Testing.State;
 
 // The token-scoped routes of an interaction (M2-03; ADR 0007, § 3 and 5; amendment 07B, § 1 to 4): the original response
@@ -108,7 +106,7 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
             }
 
-            var mayMentionEveryone = AppMay(interaction.Snapshot, Permissions.MentionEveryone);
+            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
             return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now, mayMentionEveryone));
         }
     }
@@ -181,7 +179,7 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownChannel);
             }
 
-            var mayMentionEveryone = AppMay(interaction.Snapshot, Permissions.MentionEveryone);
+            var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
             if (
                 interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
                 && interaction.ResponseMessageId is { } pendingId
@@ -210,7 +208,7 @@ internal sealed partial class FakeDiscordState
             var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
             {
                 Content = input.Content ?? string.Empty,
-                Tts = input.Tts && AppMay(interaction.Snapshot, Permissions.SendTtsMessages),
+                Tts = input.Tts && interaction.Snapshot.MaySendTts,
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
                 Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,

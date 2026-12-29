@@ -388,6 +388,7 @@ internal sealed partial class FakeDiscordState
             Context = draft.Place.Context,
             Owners = draft.Place.Owners,
             AppPermissions = draft.AppPermissions,
+            MaySendTts = MaySendTtsUnderLock(channel, guild, draft.Place.Owners, draft.UserPermissions),
             ForcesEphemeral = ForcesEphemeralUnderLock(channel, guild, draft.Member),
             TargetId = draft.TargetId,
             SourceMessageId = draft.SourceMessage?.Message.Id,
@@ -444,12 +445,34 @@ internal sealed partial class FakeDiscordState
         ((requested ?? 0) & CallbackMessageFlags) | (interaction.ForcesEphemeral ? EphemeralFlag : 0);
 
     /// <summary>
-    /// Whether the <c>app_permissions</c> an interaction carries hold a permission: what filters the mentions and the <c>tts</c> of every message
-    /// it writes (ADR 0019, § 2; <c>change-log.mdx</c>, 2022-06-29), whoever created the message. The value sent is read as it is, in a private
-    /// channel and for a user installation too. A filter, never a refusal.
+    /// Whether the <c>app_permissions</c> an interaction carries hold <c>MENTION_EVERYONE</c>: what filters the mentions of every message it writes
+    /// (ADR 0019, § 2; <c>change-log.mdx</c>, 2022-06-29 and 2023-11-01), whoever created the message. The value sent is read as it is, in a
+    /// private channel and for a user installation too. A filter, never a refusal.
     /// </summary>
-    private static bool AppMay(InteractionSnapshot interaction, Permissions permission) =>
-        (interaction.AppPermissions & (ulong)permission) != 0;
+    private static bool MayMentionEveryone(InteractionSnapshot interaction) =>
+        (interaction.AppPermissions & (ulong)Permissions.MentionEveryone) != 0;
+
+    /// <summary>
+    /// Whether the messages an interaction creates keep their <c>tts</c> (<see cref="InteractionSnapshot.MaySendTts"/>): the
+    /// <c>SEND_TTS_MESSAGES</c>, in the channel, of whoever its <c>app_permissions</c> come from, read before they are cut to
+    /// <see cref="ResponsePermissions"/>, which do not include it. That is the bot user, or <c>@everyone</c> where the application is installed
+    /// without it (<c>change-log.mdx</c>, 2022-06-29), or the invoking user when only their installation authorizes the interaction (hypothesis).
+    /// A private channel keeps the <c>tts</c> (hypothesis), as a channel route does. Call only under the lock.
+    /// </summary>
+    private bool MaySendTtsUnderLock(ChannelEntity channel, GuildEntity? guild, InteractionOwners owners, ulong userPermissions)
+    {
+        if (guild is null)
+        {
+            return true;
+        }
+
+        var everyone = _roles[guild.Id].Permissions;
+        var bits = owners.GuildInstall is null
+            ? userPermissions
+            : BotChannelPermissionsUnderLock(guild, channel)
+                ?? ((everyone & AdministratorPermission) != 0 ? AllPermissions : ApplyEveryoneOverwrite(everyone, guild, channel));
+        return (bits & (ulong)Permissions.SendTtsMessages) != 0;
+    }
 
     /// <summary>
     /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
@@ -878,7 +901,7 @@ internal sealed partial class FakeDiscordState
         var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
         {
             Content = deferred ? string.Empty : data?.Content ?? string.Empty,
-            Tts = !deferred && (data?.Tts ?? false) && AppMay(interaction.Snapshot, Permissions.SendTtsMessages),
+            Tts = !deferred && (data?.Tts ?? false) && interaction.Snapshot.MaySendTts,
             Type = ResponseMessageType(interaction.Snapshot),
             Flags = flags,
 
@@ -896,13 +919,7 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(attachments);
-        ApplyMentions(
-            message,
-            channel.GuildId,
-            data?.AllowedMentions,
-            repliedAuthorId: null,
-            AppMay(interaction.Snapshot, Permissions.MentionEveryone)
-        );
+        ApplyMentions(message, channel.GuildId, data?.AllowedMentions, repliedAuthorId: null, MayMentionEveryone(interaction.Snapshot));
 
         if (ephemeral)
         {
@@ -1031,7 +1048,7 @@ internal sealed partial class FakeDiscordState
             data.AllowedMentions,
             data.ChangeContent,
             data.Components is not null,
-            AppMay(interaction.Snapshot, Permissions.MentionEveryone)
+            MayMentionEveryone(interaction.Snapshot)
         );
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

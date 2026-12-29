@@ -220,7 +220,7 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
   `Ordinal`, `Context` et `Owners` (« Installations d'une interaction »), `AppPermissions` (l'`app_permissions`
-  envoyée, « Permissions de mention »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
+  envoyée) et `MaySendTts` (« Permissions de mention »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
   pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
   commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
   invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
@@ -2070,14 +2070,14 @@ comportement des messages de webhook (UR-187).
   | --- | --- | --- |
   | route de salon : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | `MayMentionEveryoneUnderLock(caller, channel)` : le bot, valeur **calculée** du salon (overwrites compris), relue à chaque appel ; `Fixture` et salon privé exemptés | livré (M1-REST-03C) |
   | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot**, valeur relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | **à implémenter (PAR-PERM-02)** : passe `true` |
-  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4), salon privé compris : `AppMay(interaction, Permissions.MentionEveryone)` | livré (PAR-PERM-04) |
+  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4), salon privé compris : `MayMentionEveryone(interaction)` | livré (PAR-PERM-04) |
 
   - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : PAR-PERM-02 ne
     change que les deux écritures de `FakeDiscordState.Webhooks.cs` (exécution, édition par jeton de webhook) ; celles
-    de `.Interactions.cs` et de `.InteractionWebhooks.cs` passent par `AppMay`.
+    de `.Interactions.cs` et de `.InteractionWebhooks.cs` passent par `MayMentionEveryone`.
   - **`app_permissions` gardée.** `InteractionSnapshot.AppPermissions` (`required`, la valeur `App`
     d'`InvocationPermissionsUnderLock` à la création) est la seule copie : `InteractionWire` l'écrit dans le payload,
-    `AppMay` la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
+    `MayMentionEveryone` la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
     les bits d'un autre contexte, et Discord juge la réponse sur ce qu'il a envoyé (hypothèse, HM4). Valeur par lieu et
     par clé : [`interactions.md`](interactions.md), « Permissions d'écriture ».
   - Tout webhook du fake a aujourd'hui le bot pour créateur : PAR-PERM-02 lit pourtant `CreatorId`, pour qu'un webhook
@@ -2085,7 +2085,9 @@ comportement des messages de webhook (UR-187).
     `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite par `SetPermissionOverwrite`.
   - **Autres bits du même porteur** (le change-log les cite ensemble). `tts` sans `SEND_TTS_MESSAGES` : message rendu
     `tts: false`, sans erreur (hypothèse la plus probable) : livré pour le bot (M1-REST-03C) et pour une interaction
-    (PAR-PERM-04, sur l'`app_permissions` gardée), **à implémenter** par PAR-PERM-02 pour un webhook entrant, sur son
+    (PAR-PERM-04 : `InteractionSnapshot.MaySendTts`, fixé à la création par `MaySendTtsUnderLock` et non lu dans
+    l'`app_permissions` envoyée, qui n'a jamais ce bit sans le bot ; `@everyone` pour une application sans utilisateur
+    bot, l'invocateur pour la seule installation utilisateur, gardé en salon privé), **à implémenter** par PAR-PERM-02 pour un webhook entrant, sur son
     porteur. `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
     réaction (« Réactions avec un emoji personnalisé ») ; reste l'emoji d'une autre guilde dans le **contenu** d'un
     message, dont le fake ne juge pas l'origine : tâche à créer (PAR-PERM-06), limitée à ce cas.
