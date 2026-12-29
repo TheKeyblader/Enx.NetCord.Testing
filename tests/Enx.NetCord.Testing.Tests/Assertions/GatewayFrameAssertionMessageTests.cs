@@ -265,6 +265,31 @@ public sealed class GatewayFrameAssertionMessageTests
         }
     }
 
+    [Theory]
+    [InlineData("THREAD_CREATE", false, false)]
+    [InlineData("THREAD_UPDATE", false, false)]
+    [InlineData("THREAD_DELETE", false, false)]
+    [InlineData("THREAD_MEMBER_UPDATE", true, false)]
+    [InlineData("THREAD_MEMBERS_UPDATE", false, true)]
+    public void Message_MissingThreadMemberDispatch_AddsTheCauseOfItsEvent(string eventName, bool unarchiveOnly, bool intent)
+    {
+        RecordedGatewayFrame[] nothing = [];
+
+        var message = Fail(() => nothing.ShouldHaveDispatched(eventName));
+
+        Assert.Equal(
+            unarchiveOnly,
+            message.Contains("MANAGE_THREADS. It is sent only when a thread the bot is in is unarchived.", StringComparison.Ordinal)
+        );
+        Assert.Equal(
+            intent,
+            message.Contains(
+                "MANAGE_THREADS. About members other than the bot, it also needs the GUILD_MEMBERS intent (GatewayIntents.GuildUsers).",
+                StringComparison.Ordinal
+            )
+        );
+    }
+
     [Fact]
     public async Task Message_DispatchFoundTooOften_NamesNoPermissionCause()
     {
