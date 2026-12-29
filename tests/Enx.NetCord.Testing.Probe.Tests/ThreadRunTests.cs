@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -446,11 +447,12 @@ internal sealed record ThreadRun(
         string id,
         string? skipped = null,
         Action<PlanReplica>? arrange = null,
-        Func<ProbePlan, (string Step, DispatchMatcher Dispatch)[]>? late = null
+        Func<ProbePlan, (string Step, DispatchMatcher Dispatch)[]>? late = null,
+        ProbeConfiguration? configuration = null
     )
     {
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
-        var fixture = new GatewayFixture { Guarded = true };
+        var fixture = new GatewayFixture(configuration: configuration) { Guarded = true };
         var replica = new PlanReplica(plan, fixture.Configuration);
         arrange?.Invoke(replica);
         ScriptedWebSocketConnection? connection = null;
@@ -645,7 +647,10 @@ internal sealed record ThreadRun(
             ["data"] = wanted.CommandRef is { } command
                 ? new JsonObject { ["id"] = replica.Resolve(command) }
                 : new JsonObject { ["custom_id"] = wanted.CustomId },
-            ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+            ["member"] = new JsonObject
+            {
+                ["user"] = new JsonObject { ["id"] = wanted.Actor == HumanActor.Second ? Ids.Second : Ids.Operator },
+            },
         };
 
     private string Verdict(string step, string subject) =>

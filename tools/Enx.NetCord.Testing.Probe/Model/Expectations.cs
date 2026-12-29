@@ -41,6 +41,9 @@ internal abstract record JsonExpectation
     /// <summary>The value is the string of this reference.</summary>
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
 
+    /// <summary>The value is <paramref name="Prefix"/> followed by this emoji as it was written, <c>&lt;:name:id&gt;</c>.</summary>
+    internal sealed record EmojiKept(string Prefix, EmojiText Emoji) : JsonExpectation;
+
     /// <summary>The value is a list of strings that holds the ID of this reference (the <c>roles</c> of a member).</summary>
     internal sealed record Holds(Ref Reference) : JsonExpectation;
 
@@ -100,6 +103,7 @@ internal abstract record JsonExpectation
         this switch
         {
             IsReference reference => [reference.Reference],
+            EmojiKept kept => [kept.Emoji.Emoji],
             Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
             RoleWith role => [role.Role],
@@ -140,6 +144,7 @@ internal abstract record JsonExpectation
             Bits bits =>
                 $"a number with {(bits.Set ? "one" : "none")} of the bits {bits.Mask.ToString(System.Globalization.CultureInfo.InvariantCulture)} set",
             IsReference reference => reference.Reference.Label,
+            EmojiKept kept => $"\"{kept.Prefix}<:{kept.Emoji.Name}:{kept.Emoji.Emoji.Label}>\"",
             Holds holds => $"a list that holds {holds.Reference.Label}",
             // A mask of fifteen digits would read as an ID in the plan.
             RoleWithout role when role.Permissions >= 100_000_000_000_000 =>
@@ -205,6 +210,9 @@ internal static class Json
 
     /// <summary>The value is the ID of a reference.</summary>
     public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);
+
+    /// <summary>A string that is <paramref name="prefix"/> followed by the emoji as written: not reduced to <c>:name:</c>.</summary>
+    public static JsonExpectation Kept(string prefix, EmojiText emoji) => new JsonExpectation.EmojiKept(prefix, emoji);
 
     /// <summary>The value is a list of strings that holds the ID of <paramref name="reference"/>.</summary>
     public static JsonExpectation Holds(Ref reference) => new JsonExpectation.Holds(reference);

@@ -81,6 +81,7 @@ internal sealed class ScenarioCatalog
             new Ur231ArchivedThreadTokens(),
             new Ur104PollBounds(),
             new Ur233Polls(),
+            new Ur230DirectMessagesInvitesEmojis(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

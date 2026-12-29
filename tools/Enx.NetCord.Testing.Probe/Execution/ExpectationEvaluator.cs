@@ -150,6 +150,9 @@ internal static class ExpectationEvaluator
                 && value is JsonValue v
                 && v.TryGetValue<string>(out var s)
                 && s == resolve(reference.Reference),
+            JsonExpectation.EmojiKept kept => value is JsonValue v
+                && v.TryGetValue<string>(out var s)
+                && s == $"{kept.Prefix}<:{kept.Emoji.Name}:{resolve(kept.Emoji.Emoji)}>",
             JsonExpectation.Holds holds => value is JsonArray held
                 && resolve(holds.Reference) is { } wanted
                 && held.Any(e => e is JsonValue v && v.TryGetValue<string>(out var s) && s == wanted),
