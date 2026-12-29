@@ -2645,6 +2645,23 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ERGO-01, M3-ADR-12D ; amendement 12E de l'ADR 0012 (« Proposé », `d8c64111`, `3599e8dd`)
+- **Concerne** : `discord.Messages`, `ChannelMessages`, `ChannelMessagesAssertions` ; `docs/technical/assertions.md`, « Messages d'un salon »
+- **Hypothèse / décision** :
+  1. La lecture vient de l'état : un message envoyé puis supprimé n'est plus dans `Sent` (alternative : un journal des envois).
+  2. `Sent` suit l'auteur et le type : un message du bot posé par le seed en fait partie, un avis d'épinglage non, une réponse différée encore en attente non plus (elle reste dans `All`).
+  3. Les assertions s'appellent `ShouldHaveSent…`, comme celles des frames Gateway (alternative : `ShouldHaveSentMessage…`).
+  4. Elles portent sur la photographie `discord.Messages.In(id)` (alternative : `discord.Messages.ShouldHaveSentOnce(id, …)`).
+  5. `WaitForAsync` prend une condition sur la photographie entière, comme celle des interactions (alternative : `WaitForSentAsync(predicate)`).
+  6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
+  7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
+  8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
+- **Si différent** : réviser l'amendement 12E avant M5-ERGO-01A.
+- **Réponse** : _(à remplir)_
+
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
 
 - **Statut** : Ouvert

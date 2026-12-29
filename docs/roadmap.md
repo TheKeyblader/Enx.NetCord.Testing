@@ -29,7 +29,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M3-07F — Plateforme `VR` d'une présence (`Platform.VR`, `client_status.vr`), absente de NetCord `1.0.0-beta.30`, présente sur `main` : seed, état et Gateway — gateway-implementer, rest-implementer — montée de version de NetCord
 - [ ] MP-RUN-11 — (UR-153 fait le 2026-12-27, analysé) Lancer hors d'OpenCode `run UR-153` (sans geste), `run UR-145` (6 gestes ; couvre UR-152, cas 1 compris : l'utilisateur a Move Members, le bot `CONNECT`) et `run UR-150` (9 gestes de `$Second`, qui quitte `$G1` et perd ses rôles ; couvre UR-151) ; prérequis dans [`probe.md`](technical/probe.md) : intent Server Members, plus Presence pour UR-150 ; `$Second` hors vocal, ni muet ni sourd ; pour UR-150, `$Operator` et `$Second` invisibles au départ et lien d'invitation prêt ; relance d'UR-150 2 : `0,1,2` ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR150
 - [ ] M3-ADR-09D-ACC — Passer 09D de l'ADR 0009 à « Accepté » (statut seulement) et `docs/architecture.md` — architect — UR-155
-- [~] (architect, lot M5-ERGO-01 ; CHANGES_REQUESTED, 2 MAJOR, corrections en cours) M3-ADR-12D — (facultatif ; sans rapport avec l'amendement 12D de l'ADR 0012, qui l'écarte de son périmètre) Assertion sur un message envoyé par le bot (`ShouldHaveSentMessage(channelId, …)` : contenu, message cité), relevée par M3-T-02 — architect — M3-T-02
 - [ ] M3-ADR-12D-ACC — (corriger d'abord le pseudo-test de 12D, tant qu'il est « Proposé » : NetCord envoie `guild_id` d'un op 8 en nombre, donc `GetUInt64()` et non `GetString()`, et la demande porte `Query = ""`) Passer l'amendement 12D de l'ADR 0012 à « Accepté » (statut seulement) et `docs/architecture.md` — architect — UR-157
 - [ ] M3-R — Review + `/parity/audit gateway` — reviewer, parity-auditor — M3-*
 
@@ -79,7 +78,12 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 - [ ] M5-04 — (demande `dotnet publish` et le lancement du binaire, hors de la liste blanche du shell : accord de l’utilisateur ou job de CI) Publier un petit host en Native AOT et l'exécuter, pour prouver ce que les analyseurs ne montrent pas — test-engineer — M5-01
 - [~] (interactions-implementer, lot PAR-INT-HTTP-03 ; APPROVE, corrections en cours) PAR-INT-HTTP-03 — Contrôler les fichiers d'un `FileUpload` soumis contre `file_types` (`interaction:5`) — interactions-implementer — M2-05
-- [~] (architect, lot M5-ERGO-01 ; CHANGES_REQUESTED, 2 MAJOR, corrections en cours) M5-ERGO-01 — Lire la réponse du bot à une commande texte sur un host réel sans passer par le JSON brut de `Recorded` (amendement, puis implémentation ; rejoint M3-ADR-12D) — architect — M5-03
+- [ ] M5-ERGO-01P — Amendement 12E, préparation : projection vers `RestMessage` et relais d'attente de `FakeDiscordInteractions` vers deux types internes de `Recording/`, sans changement de comportement — interactions-implementer — M5-ERGO-01
+- [ ] M5-ERGO-01A — Amendement 12E : lecture d'état et signal, `discord.Messages`, `ChannelMessages`, `WaitForAsync`, parité `harness:channel-messages` ; joindre : `assertions.md`, la lecture peut aussi publier la fin d'un sondage échu (`MESSAGE_UPDATE`, puis type 46) — rest-implementer — M5-ERGO-01P, M4-REST-06A
+- [ ] M5-ERGO-01B — Amendement 12E : `ChannelMessagesAssertions`, message d'échec ; même branche que 01A — rest-implementer — M5-ERGO-01A
+- [ ] M5-ERGO-01C — `HostTests` et `TextCommandTests.AssertReplied` par `discord.Messages` — test-engineer — M5-ERGO-01B
+- [ ] M5-ERGO-01D — Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend — docs-writer — M5-ERGO-01C
+- [ ] M3-ADR-12E-ACC — Passer 12E de l'ADR 0012 à « Accepté » (statut seulement) — architect — UR-235
 - [ ] DOC-SYNC-01 — Skill `discord-parity`, procédure « Sync » : renvoi vers les seams Hosting de `sources.md` et relecture de `CreateConfiguration` **avant** de lancer les tests sur un nouveau paquet NetCord (une propriété de transport non transmise laisserait partir des requêtes vers le vrai Discord) — general — PAR-SEAM-05
 - [ ] M5-ADR-10-ACC — (joindre, avant l'acceptation : renvoi « Lots » de `hosting.md`, qui n'existe plus ; en-tête « à créer : M5-00, PAR-SEAM-05 », livrés ; remarque XML de `PostAsync`, plus stricte que le code) ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
 
