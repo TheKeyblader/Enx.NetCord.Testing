@@ -40,6 +40,8 @@
 | `InteractionCallbackValidators`, `InteractionCallbackPeek`, `InteractionCallbackRefusals` | `Rest/Routes/Interactions/` | lecteur structurel partagé, lecture indulgente du type, table refus → erreur |
 | `InteractionRoutes`, `WebhookRoutes`, `WebhookValidators` | `Rest/Routes/{Interactions,Webhooks}/` | les huit liaisons de routes, chacune avec son crochet de rattachement `AttachToInteraction` |
 | `DiscordRecording.AttachedTo` | `Recording/DiscordRecording.cs` | requêtes du journal rattachées à une interaction, mêmes instances que `Recorded.Requests` |
+| `RestMessageProjection` | `Recording/RestMessageProjection.cs` | interne, statique : `ToRestMessage(message, state, client)`, seul chemin d'un message de l'état vers le `RestMessage` d'une photographie ; à partager avec `discord.Messages` (M5-ERGO-01A) ([`assertions.md`](assertions.md), « Messages d'un salon ») |
+| `SignalWait` | `Recording/SignalWait.cs` | interne, statique : `WaitAsync(signal, otherSignal, disposal, cancellationToken)`, relais des attentes du test (voir « Attentes ») ; à partager avec `discord.Messages` (M5-ERGO-01A) |
 
 ## Requêtes
 
@@ -994,7 +996,7 @@ chaque tour de `WaitForAsync` peuvent donc publier `ThreadUpdated`.
 Assertions sur la photographie : `InteractionResultAssertions` (amendement 12B de
 l'[ADR 0012](../adr/0012-agnostic-assertions.md)), détail dans [`assertions.md`](assertions.md).
 
-Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à jeton et de
+Chaque `MessageSnapshot` passe par `RestMessageProjection.ToRestMessage` : il est sérialisé comme la réponse des routes à jeton et de
 `GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis
 `FakeDiscordJsonContext`), relu par NetCord avec `Discord.SerializerOptions` (`JsonMessage`) et
 enveloppé dans un `RestMessage` qui garde le client du fake. Les choix deviennent des
@@ -1021,9 +1023,11 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   attached, out faults)`, `ThrowHandlerFaults` (« Exceptions des handlers »), condition (hors tout verrou
   du fake), puis attente du premier de `changed`, `attached` ou de l'annulation.
   L'attente passe par un relais `TaskCompletionSource(RunContinuationsAsynchronously)`
-  (`WaitForSignalAsync`) : ni un changement, ni la fermeture du fake, ni l'annulation du test
+  (`SignalWait.WaitAsync`) : ni un changement, ni la fermeture du fake, ni l'annulation du test
   n'exécutent la suite de l'attente sur leur fil. `_disposal` (jamais disposé) est annulé par
-  `Close()` : les attentes échouent en `ObjectDisposedException`, sur le pool.
+  `Close()` : les attentes échouent en `ObjectDisposedException`, sur le pool. C'est `SignalWait` qui choisit
+  l'exception : `OperationCanceledException` avec le jeton du test, qui l'emporte, sinon
+  `ObjectDisposedException` au nom de `FakeDiscord`.
 - **Signal** (amendement 07C). Un `TaskCompletionSource` par fake
   (`NewInteractionObservation`, `RunContinuationsAsynchronously`, fabrique unique). Il est remplacé
   puis complété par `SignalInteractionsObservedUnderLock`, sous le verrou ; la photographie
@@ -1041,15 +1045,15 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   sous son verrou, quand il ajoute une tentative rattachée (`RunContinuationsAsynchronously`) : une
   requête qui ne change rien dans l'état (lecture `GET …/@original`, followup refusé en `10015`)
   réveille l'attente. Il n'est jamais complété à la fermeture : l'attente en sort par `_disposal`.
-  `WaitForSignalAsync(changed, attached, token)` pose une continuation par signal, sous un jeton
-  `detach` lié au jeton de l'attente : annulé par le test ou la fermeture (abandon), et annulé par
+  `SignalWait.WaitAsync(changed, attached, _disposal.Token, token)` pose une continuation par signal, sous un jeton
+  `detach` lié au jeton du test et à la fermeture : annulé par l'un ou l'autre (abandon), et annulé par
   l'attente elle-même dès qu'elle reprend, sur le pool. Les deux continuations sont donc retirées de
   leur signal à la reprise **et** à l'abandon : un signal longtemps muet (celui du journal quand
   l'état réveille, ou l'inverse) n'en accumule pas une par tour. Annuler ce jeton n'exécute aucun code
   du waiter. Règles pour toute source future : le signal est armé avant la lecture de
   **chaque** source qu'il garde, et le compléter n'exécute jamais le code d'un waiter.
 - **Ce qui tient l'invariant** (M2-18). Deux relais séparent un changement du waiter : le signal (de l'état
-  ou du journal) et le relais `resumed` de `WaitForSignalAsync`, chacun avec
+  ou du journal) et le relais `resumed` de `SignalWait.WaitAsync`, chacun avec
   `RunContinuationsAsynchronously` ; l'un ou l'autre suffit à faire reprendre le waiter sur le pool.
   `WaitForAsyncWakeTests` le prouve par le comportement (une condition qui bloque jusqu'au retour de l'appel
   REST ou inline du bot ne rend la main qu'après ce retour) : il échoue quand **les deux** options manquent,
@@ -1065,7 +1069,7 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   `_attached` de `DiscordRecording`, un dictionnaire, n'est pas confondu avec celui de `RestJournal`), doivent porter `RunContinuationsAsynchronously` dans leurs arguments.
   Un `new(…)` à type cible après `return`, passé en argument ou dans une branche d'une expression
   conditionnelle (`_t = prêt ? new() : null`) n'est pas vu : écrire ces créations explicitement. Sites couverts : `NewInteractionObservation`
-  (état), `RestJournal.NewAttachedSignal`, `WaitForSignalAsync`, le délai virtuel de `RestPipeline.DelayAsync`, la
+  (état), `RestJournal.NewAttachedSignal`, `SignalWait.WaitAsync`, le délai virtuel de `RestPipeline.DelayAsync`, la
   réception en attente de `FakeWebSocketConnection` et `FlushWaiter` de `FakeGatewayServer` ; aucun n'a dû
   être corrigé.
 
