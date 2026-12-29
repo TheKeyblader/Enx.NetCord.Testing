@@ -302,6 +302,9 @@ Implémentation :
 - [x] MP-ALIGN-07 — Fait (merge MP-PERM-02, commit `d2b55670` ; UR-016 seulement, UR-019 9 en MP-ALIGN-07B) — Passer en anciennes réponses les deux derniers attendus « current fake » : UR-016 3 et UR-019 9 ; `probe.md`, ligne UR-016 (`max_members`) — discord-prober — PAR-REST-04B, PAR-REST-07B
 - [x] M4-ADR-04H — Fait, conception (merge ADR-SEED, commits `388cd86a`, `fa353e77` ; APPROVE ; code en M4-REST-03D et 03E ; UR-229, UR-230) — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
 - [x] PAR-PERM-06 — Fait, conception (merge ADR-SEED, commits `58dbd615`, `fa353e77` ; APPROVE ; code en PAR-PERM-06A et 06B ; UR-229, UR-230) — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
+- [x] M4-T-02 — Fait (merge M4-T-02, commits `a6d1d8ce`, `06d7af57`, `8e6e46ef` ; APPROVE, MINOR traités) — Conformité de l'objet fil et de ses events — test-engineer — M4-REST-01E
+- [x] M4-T-01D — Fait (merge M4-T-02, commits `a6d1d8ce`, `06d7af57`, `8e6e46ef` ; APPROVE, MINOR traités) — Exception `CreatedThreadResponse.message` dans `ContractExceptions.cs` (`resources/channel.mdx` l'annonce, la spec l'omet, NetCord l'exige), puis conformité de `POST /channels/{channel_id}/threads` (post) dans `ThreadsConformanceTests` — test-engineer — M4-REST-01D
+- [x] DOC-SKILL-01 — Fait (merge M4-T-02, commits `a6d1d8ce`, `06d7af57`, `8e6e46ef` ; APPROVE, MINOR traités) — Skill `dotnet-test-conventions` : dossier `Gateway/` du projet de conformité — test-engineer — M4-T-02
 
 ## M5 — Hosting
 
