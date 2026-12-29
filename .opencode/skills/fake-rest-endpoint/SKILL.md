@@ -249,7 +249,11 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   `SnapshotOfChannelUnderLock`, pas de `ToSnapshot()`.
 - **Archivage paresseux** ([`state.md`](../../../docs/technical/state.md), « Archivage et verrou ») : une opération
   résout son salon par `ResolveOperationChannelUnderLock`, jamais par `_access.ResolveChannel` (réservé à
-  `ResolveChannelScope`, qui ne doit rien écrire) ; elle écrit avec l'instant qu'il rend. Une écriture dans un salon
+  `ResolveChannelScope`, qui ne doit rien écrire) ; elle écrit avec l'instant qu'il rend. Un fil se montre aussi hors de
+  ses routes (`message.thread`, salons `resolved`) : un chemin qui atteint un salon ou un message **sans** résoudre son
+  salon (route à jeton, réponse à une interaction, photographie pour un test) appelle
+  `ArchiveDueThreadsOfChannelUnderLock` avant de rien lire ni écrire ; test : le fil échu vu par ce chemin, **sans**
+  lecture préalable du fil (`ThreadLazyArchivalTests`). Une écriture dans un salon
   décide ce qu'elle fait d'un fil archivé ou verrouillé (`CheckThreadMessagesWritableUnderLock`,
   `…RemovableUnderLock`, `CheckThreadNotArchived`), avant toute écriture. Une lecture qui énumère des fils ou une
   projection lance `ArchiveDueThreadsUnderLock` avant de lire. Tests : horloge `FakeTimeProvider` avancée au-delà de

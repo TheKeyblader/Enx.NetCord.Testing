@@ -1118,15 +1118,30 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
 - **Passe d'archivage** `ArchiveDueThreadsUnderLock(guild, now)` : pour chaque fil actif de la guilde sans `PINNED` dont
   l'échéance `LastActivityAt + AutoArchiveDuration` est `≤ now`, par échéance puis par ID croissants : `Archived = true`,
   `ArchiveTimestamp = NextArchiveTime(parent, échéance)`, un `ThreadUpdated`. Aucune horloge n'est lue si la guilde n'a
-  pas de fil actif. Appelée, avant tout autre contrôle, par : toute opération qui résout un salon de famille `Thread`,
-  les trois listes de fils, la création d'une interaction dans un fil, et les projections ci-dessous.
+  pas de fil actif.
+- **Quand elle est lancée.** Un fil se montre bien au-delà de ses routes (`thread` d'un message de son parent, salons
+  `resolved` d'une interaction) et une écriture dans un fil échu ne doit pas le maintenir actif : la règle est donc
+  **par guilde**, pas par fil. La lancent, avant tout autre contrôle :
+  - toute opération sur un salon ou un message de guilde, quel que soit le salon (`ResolveOperationChannelUnderLock`) ;
+  - la création d'une interaction (`FindInteractionChannelUnderLock`) ;
+  - les chemins qui atteignent un message sans résoudre son salon, par
+    `ArchiveDueThreadsOfChannelUnderLock(channelId, ref now)` : la réponse à une interaction (`RespondToInteraction`),
+    les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), la lecture, la modification et
+    la suppression d'un message de webhook entrant (`ResolveWebhookMessageUnderLock`) et la photographie
+    `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
+  - les listes de fils et les projections ci-dessous.
+
+  Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : l'exécution d'un webhook entrant (message neuf
+  du salon), les opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
+  lectures d'inspection réservées aux tests (`FindChannel`, `FindMessage`), qui rendent l'état tel qu'il est écrit.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
   passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
-  guilde d'un fil puis appelle `_access.ResolveChannel` ; toute **opération** résout son salon par lui, webhooks,
+  guilde du salon puis appelle `_access.ResolveChannel` ; toute **opération** résout son salon par lui, webhooks,
   overwrites, invitations, états vocaux et group DM compris. Il lit l'horloge au plus une fois et rend l'instant lu :
-  l'opération s'en sert pour ses propres écritures, un seul instant par opération. `ResolveChannelScope` garde
-  `_access.ResolveChannel` et juge donc l'accès et la permission d'un fil échu sans l'archiver, ce qui ne change aucun
-  refus de portée : ni l'un ni l'autre ne dépend de l'archivage.
+  l'opération s'en sert pour ses propres écritures, un seul instant par opération (`CreateThread`, dont le fil peut
+  naître archivé, et les ajouts et retraits de membre compris). `ResolveChannelScope` garde `_access.ResolveChannel` et
+  juge donc l'accès et la permission d'un fil échu sans l'archiver, ce qui ne change aucun refus de portée : ni l'un ni
+  l'autre ne dépend de l'archivage.
 - **Un commit à part.** La passe écrit et publie **avant** l'opération qui l'appelle, et n'en dépend pas : une opération
   ensuite refusée laisse les archivages échus écrits et leurs faits publiés. Sans abonné, rien n'est mis en file, comme
   toujours ; l'état, lui, est écrit.

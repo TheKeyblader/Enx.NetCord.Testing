@@ -13,7 +13,7 @@ Rate limit (429) : corps `{ "message": "You are being rate limited.", "retry_aft
 (Discord renvoie un flottant ; le 429 injecté par `Intercept` écrit un **entier**, ADR 0005 — les flottants relèvent de M6-02),
 accompagné des en-têtes `Retry-After`, `X-RateLimit-*` et `X-RateLimit-Scope`.
 
-Progression `Fake` (hors ➖) : ✅ **15** · 🟡 **61** · ⬜ **7** · ⛔ **0** — ➖ **1**
+Progression `Fake` (hors ➖) : ✅ **15** · 🟡 **63** · ⬜ **6** · ⛔ **0** — ➖ **1**
 
 ## Statuts HTTP
 
