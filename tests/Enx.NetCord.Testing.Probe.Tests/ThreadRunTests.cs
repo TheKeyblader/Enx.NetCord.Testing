@@ -641,7 +641,10 @@ internal sealed record ThreadRun(
             ["application_id"] = Ids.App,
             ["guild_id"] = Ids.G1,
             ["channel_id"] = replica.Resolve(wanted.Channel!),
-            ["data"] = new JsonObject { ["id"] = replica.Resolve(wanted.CommandRef!) },
+            // A command is named by its ID, a component by its custom_id.
+            ["data"] = wanted.CommandRef is { } command
+                ? new JsonObject { ["id"] = replica.Resolve(command) }
+                : new JsonObject { ["custom_id"] = wanted.CustomId },
             ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
         };
 

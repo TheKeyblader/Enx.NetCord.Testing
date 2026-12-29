@@ -80,6 +80,7 @@ internal sealed class ScenarioCatalog
             new Ur228ThreadListSync(),
             new Ur231ArchivedThreadTokens(),
             new Ur104PollBounds(),
+            new Ur233Polls(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
