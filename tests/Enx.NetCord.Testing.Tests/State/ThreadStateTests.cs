@@ -348,10 +348,7 @@ public sealed class ThreadStateTests
         var (_, channel, user) = Seed(state);
         using var subscription = state.SubscribeGateway();
 
-        var thread = Create(
-            state,
-            new CreateThreadInput(channel.Id, "topic", user.Id, Public: true, Archived: true, Locked: true)
-        );
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true, Archived: true, Locked: true));
 
         Assert.True(thread.Thread!.Archived);
         Assert.True(thread.Thread.Locked);

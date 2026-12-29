@@ -312,5 +312,4 @@ public sealed class ThreadMessageTests
             await AssertRefusedAsync(HttpStatusCode.NotFound, 10003, () => call(999));
         }
     }
-
 }

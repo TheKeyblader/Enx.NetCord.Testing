@@ -160,10 +160,8 @@ public sealed class ThreadArchiveTests
         }
 
         // An archived thread takes no reaction, whatever its lock.
-        await AssertRefusedAsync(
-            HttpStatusCode.BadRequest,
-            50083,
-            () => f.Rest.AddMessageReactionAsync(thread, second, Thumb, cancellationToken: Ct)
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50083, () =>
+            f.Rest.AddMessageReactionAsync(thread, second, Thumb, cancellationToken: Ct)
         );
         Assert.Equal(2, (await f.MessagesAsync(thread)).Count);
         Assert.True((await f.GetThreadAsync(thread)).Metadata.Archived);

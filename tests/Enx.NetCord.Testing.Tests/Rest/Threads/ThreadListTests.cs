@@ -44,10 +44,7 @@ public sealed class ThreadListTests
         Assert.Equal([seen], (await f.Rest.GetActiveGuildThreadsAsync(f.Guild.Id, cancellationToken: Ct)).Select(t => t.Id));
 
         secret.AddMember(f.Discord.ApplicationId);
-        Assert.Equal(
-            [secret.Id, seen],
-            (await f.Rest.GetActiveGuildThreadsAsync(f.Guild.Id, cancellationToken: Ct)).Select(t => t.Id)
-        );
+        Assert.Equal([secret.Id, seen], (await f.Rest.GetActiveGuildThreadsAsync(f.Guild.Id, cancellationToken: Ct)).Select(t => t.Id));
     }
 
     [Fact]
@@ -173,18 +170,14 @@ public sealed class ThreadListTests
         }
 
         var listed = 0;
-        await AssertRefusedAsync(
-            HttpStatusCode.BadRequest,
-            50035,
-            async () =>
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, async () =>
+        {
+            var pagination = new PaginationProperties<ulong> { BatchSize = 2 };
+            await foreach (var _ in f.Rest.GetJoinedPrivateArchivedGuildThreadsAsync(f.General.Id, pagination).WithCancellation(Ct))
             {
-                var pagination = new PaginationProperties<ulong> { BatchSize = 2 };
-                await foreach (var _ in f.Rest.GetJoinedPrivateArchivedGuildThreadsAsync(f.General.Id, pagination).WithCancellation(Ct))
-                {
-                    listed++;
-                }
+                listed++;
             }
-        );
+        });
 
         Assert.Equal(2, listed);
     }
@@ -200,11 +193,8 @@ public sealed class ThreadListTests
     {
         await using var f = ThreadTestContext.Create();
 
-        await AssertRefusedAsync(
-            HttpStatusCode.BadRequest,
-            50035,
-            () =>
-                f.Rest.SendRequestAsync(HttpMethod.Get, $"/channels/{f.General.Id}/threads/archived/{kind}", query, cancellationToken: Ct)
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () =>
+            f.Rest.SendRequestAsync(HttpMethod.Get, $"/channels/{f.General.Id}/threads/archived/{kind}", query, cancellationToken: Ct)
         );
         Assert.True(f.LastResponse().GetProperty("errors").TryGetProperty(field, out _));
     }
@@ -219,8 +209,7 @@ public sealed class ThreadListTests
         var voice = f.Guild.VoiceChannel("voice");
         var thread = f.General.Thread("topic", f.Alice);
 
-        Task List(ulong id) =>
-            f.Rest.SendRequestAsync(HttpMethod.Get, $"/channels/{id}/threads/archived/public", cancellationToken: Ct);
+        Task List(ulong id) => f.Rest.SendRequestAsync(HttpMethod.Get, $"/channels/{id}/threads/archived/public", cancellationToken: Ct);
 
         await AssertRefusedAsync(HttpStatusCode.NotFound, 10003, () => List(999));
         await AssertRefusedAsync(HttpStatusCode.BadRequest, 50024, () => List(voice.Id));

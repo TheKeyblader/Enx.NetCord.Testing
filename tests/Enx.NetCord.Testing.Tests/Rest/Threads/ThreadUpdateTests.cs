@@ -21,16 +21,13 @@ public sealed class ThreadUpdateTests
         var thread = await f.CreateThreadAsync(type: ChannelType.PrivateGuildThread);
         f.Clock.Advance(TimeSpan.FromMinutes(5));
 
-        var changed = await f.ModifyAsync(
-            thread.Id,
-            options =>
-            {
-                options.Name = "renamed";
-                options.Slowmode = 30;
-                options.AutoArchiveDuration = ThreadArchiveDuration.OneHour;
-                options.Invitable = false;
-            }
-        );
+        var changed = await f.ModifyAsync(thread.Id, options =>
+        {
+            options.Name = "renamed";
+            options.Slowmode = 30;
+            options.AutoArchiveDuration = ThreadArchiveDuration.OneHour;
+            options.Invitable = false;
+        });
         var read = await f.GetThreadAsync(thread.Id);
 
         foreach (var current in new[] { changed, read })
@@ -114,10 +111,8 @@ public sealed class ThreadUpdateTests
         var thread = await f.CreateThreadAsync();
         using var body = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
-        await AssertRefusedAsync(
-            HttpStatusCode.BadRequest,
-            50035,
-            () => f.Rest.SendRequestAsync(HttpMethod.Patch, body, $"/channels/{thread.Id}", cancellationToken: Ct)
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () =>
+            f.Rest.SendRequestAsync(HttpMethod.Patch, body, $"/channels/{thread.Id}", cancellationToken: Ct)
         );
 
         Assert.True(f.LastResponse().GetProperty("errors").TryGetProperty(field, out _));

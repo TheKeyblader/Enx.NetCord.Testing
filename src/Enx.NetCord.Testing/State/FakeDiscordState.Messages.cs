@@ -71,6 +71,11 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.CannotReplyWithoutReadingHistory"/>). Without <c>SEND_TTS_MESSAGES</c> the message is created with
     /// <c>tts</c> false, and without <c>MENTION_EVERYONE</c> its mentions are filtered: neither is a refusal.
     /// </para>
+    /// <para>
+    /// In a thread, a locked one refuses the <see cref="StateCaller.Bot"/> caller without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), and a message reopens an archived one, with a <see cref="ThreadUpdated"/> before the
+    /// arrival of its author and the message (ADR 0020, § 5).
+    /// </para>
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -551,6 +556,8 @@ internal sealed partial class FakeDiscordState
     /// An empty <see cref="EditMessageInput.StickerIds"/> removes the stickers; a non-empty one is accepted without effect when it is the list
     /// the message has (same IDs, same order) and otherwise fails with <see cref="StateFailureKind.CannotEditStickers"/>, after the author check
     /// (UR-180). Sending the field at all is an author-only edit.
+    /// An archived thread takes no edit (<see cref="StateFailureKind.ThreadArchived"/>), nor a locked one from the bot without
+    /// <c>MANAGE_THREADS</c> (<see cref="StateFailureKind.ThreadLocked"/>).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
     {
@@ -755,7 +762,8 @@ internal sealed partial class FakeDiscordState
     /// Deletes a message and returns what it was. Its ID is never reused in this fake. Refusals, in order: channel (<c>10003</c>/<c>50001</c>),
     /// message (<c>10008</c>), another party's message without <c>MANAGE_MESSAGES</c> in a guild (<c>50013</c>) or in a DM (<c>50003</c>),
     /// then a non-deletable system message (<see cref="StateFailureKind.CannotExecuteOnSystemMessage"/>, <c>50021</c>; see
-    /// <see cref="IsDeletableMessageType"/>).
+    /// <see cref="IsDeletableMessageType"/>). A thread both archived and locked refuses the bot without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), after the message; no deletion reopens an archived thread.
     /// </summary>
     internal StateResult<MessageSnapshot> DeleteMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
@@ -808,7 +816,8 @@ internal sealed partial class FakeDiscordState
     /// channel are ignored, as Discord does: a category, forum or media channel, which holds none, accepts the request and
     /// deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others). A system message that cannot
     /// be deleted (<see cref="IsDeletableMessageType"/>) is kept without refusing the request (observed on the starter
-    /// message of a thread, UR-023; the other types are extrapolated).
+    /// message of a thread, UR-023; the other types are extrapolated). A thread both archived and locked refuses the whole request to the bot
+    /// without <c>MANAGE_THREADS</c> (<see cref="StateFailureKind.ThreadLocked"/>).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)

@@ -21,7 +21,9 @@ internal sealed partial class FakeDiscordState
     /// The pin counts in the channel's <c>last_message_id</c> like any message. The bot needs
     /// <c>PIN_MESSAGES</c> (<see cref="RoutePermissions.PinMessage"/>), judged after its access and before the message. The other checks run in this order, as for <see cref="AddReaction"/>: the message and its type, the user
     /// (<see cref="StateFailureKind.UnknownUser"/>), the participants of a private channel (<see cref="StateFailureKind.NotChannelRecipient"/>),
-    /// idempotence, then <see cref="StateFailureKind.MaxPins"/>.
+    /// idempotence, then <see cref="StateFailureKind.MaxPins"/>. In a thread, after the message and before its type: an archived one refuses
+    /// the pin (<see cref="StateFailureKind.ThreadArchived"/>), and so does a locked one to the bot without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -127,7 +129,7 @@ internal sealed partial class FakeDiscordState
     /// <see cref="MessageEdited"/>; unpinning a message that is not pinned commits a <see cref="MessageEdited"/> then a
     /// <see cref="ChannelPinsUpdated"/>. Both compute the channel's <c>last_pin_timestamp</c> again from the pins that remain (observed as the
     /// value of the dispatch, UR-143; that a message which was not pinned also changes the stored value is an extrapolation). Neither touches
-    /// <c>edited_timestamp</c>.
+    /// <c>edited_timestamp</c>. An archived or locked thread refuses it as it refuses a pin (hypothesis).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>

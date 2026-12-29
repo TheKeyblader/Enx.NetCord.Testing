@@ -136,12 +136,10 @@ internal sealed partial class FakeDiscordState
     // docs/technical/rest-validation.md). SEND_MESSAGES is read as SEND_MESSAGES_IN_THREADS in a thread. Call only under the lock.
     private StateFailure? CheckThreadUpdatePermissionsUnderLock(StateCaller caller, ChannelEntity thread, UpdateThreadInput input)
     {
-        var moderates = input.Locked is not null || input.RateLimitPerUser is not null || input.Invitable is not null || input.Flags is not null;
+        var moderates =
+            input.Locked is not null || input.RateLimitPerUser is not null || input.Invitable is not null || input.Flags is not null;
         var edits =
-            input.Name is not null
-            || input.Archived == true
-            || input.AutoArchiveDuration is not null
-            || input.AppliedTagIds is not null;
+            input.Name is not null || input.Archived == true || input.AutoArchiveDuration is not null || input.AppliedTagIds is not null;
         var reopens = input.Archived == false && thread.Thread!.Archived;
 
         if ((edits || reopens) && CheckChannelPermissionsUnderLock(caller, thread, RoutePermissions.SendMessage) is { } cannotSend)
@@ -155,7 +153,13 @@ internal sealed partial class FakeDiscordState
     }
 
     // Writes the archival metadata a request or the seed gives; null leaves a value as it is. Call only under the lock, for a thread.
-    private void SetThreadMetadataUnderLock(ChannelEntity thread, bool? archived, bool? locked, int? autoArchiveDuration, DateTimeOffset now)
+    private void SetThreadMetadataUnderLock(
+        ChannelEntity thread,
+        bool? archived,
+        bool? locked,
+        int? autoArchiveDuration,
+        DateTimeOffset now
+    )
     {
         var settings = thread.Thread!;
         settings.Locked = locked ?? settings.Locked;
