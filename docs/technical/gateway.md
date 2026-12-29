@@ -503,6 +503,12 @@ l'ADR 0014) n'arrivent pas jusqu'ici : `FakeDiscordState.Publish` les numérote 
 dispatch sans guilde passe » reste donc entière, et `Gateway/` n'a aucun cas propre. La pompe voit des numéros de fait
 croissants, pas forcément consécutifs. Liste des faits écartés : [`state.md`](state.md), « Salon privé sans le bot ».
 
+De même pour ce que le bot n'a pas le droit de voir (ADR 0019, § 7) : l'état ne met en file ni le contenu d'un salon de
+guilde non vu, ni un ban ou une invitation dont le bot n'a pas la permission, et le fait d'un salon non vu porte déjà le
+salon **masqué**, dans `GUILD_CREATE` comme dans `CHANNEL_*`. La traduction l'écrit comme un autre ; NetCord en fait un
+`ObfuscatedGuildChannel` dans son cache. Un `CHANNEL_UPDATE` de plus part quand la vue d'un salon se perd ou revient, après
+les dispatchs du geste qui en est la cause. Règles : [`state.md`](state.md), « Ce que la Gateway dit au bot ».
+
 ### Intents (`EventIntents`)
 
 `RequiredFor(nom, inGuild, concernsCurrentUser)` : `inGuild` est vrai quand le dispatch a une guilde ;
@@ -746,8 +752,8 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 - Ban d'un membre : l'état publie `MemberRemoved`, `BanAdded`, puis la purge (`MessagesBulkDeleted` ou
   `MessageDeleted` par salon, traduits par `MessageDispatches`) : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`,
   `MESSAGE_DELETE_BULK`/`MESSAGE_DELETE` (hypothèse, UR-027). Un re-ban (`BanUpdated`) n'envoie rien ; sa purge
-  suit le même chemin. La condition des docs (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`) n'est pas appliquée : le
-  fake ne calcule pas de permissions (M4-REST-05).
+  suit le même chemin. Un bot sans `BAN_MEMBERS` ni `VIEW_AUDIT_LOG` ne reçoit ni `GUILD_BAN_ADD` ni `GUILD_BAN_REMOVE`
+  (documenté) : l'état ne met pas le fait en file ; `GUILD_MEMBER_REMOVE` et la purge arrivent quand même.
 - `GUILD_ROLE_CREATE`/`_UPDATE` : `GuildRoleEventPayload` (`guild_id`, `role` de `RoleWire.ToRole`, l'objet des
   routes REST) ; un `PATCH /guilds/{guild_id}/roles` publie un `RoleUpdated` par rôle déplacé. Un rôle
   créé n'envoie que son `GUILD_ROLE_CREATE` : les voisins ne sont pas renumérotés (observé, UR-024, point 2).
@@ -789,7 +795,8 @@ Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits 
 - **Salon supprimé** : un `INVITE_DELETE` par invitation vivante, en ordre de création, puis `CHANNEL_DELETE`. Les docs
   réservent ces events aux bots qui ont `MANAGE_CHANNELS` **sur le salon**, ce qui suppose un salon encore là ; un handler lit
   donc encore le salon dans le cache de NetCord. Règle portée par l'état ([`state.md`](state.md), « Invitations »).
-- **Permission** `MANAGE_CHANNELS` : non calculée (M4-REST-05), le bot reçoit toujours ces events.
+- **Permission** : sans `MANAGE_CHANNELS` dans le salon, le bot ne reçoit pas ces events (documenté) ; l'état ne met pas le
+  fait en file, et juge les invitations d'un salon supprimé avant que le salon ne disparaisse.
 
 ### Webhooks (`WebhookDispatches`)
 
@@ -888,7 +895,8 @@ Forme :
    UR-002) et les membres en vocal ; avec, tous les membres si `member_count ≤
    LargeThreshold`, sinon le bot, les membres en ligne (`GuildProjection.Presences`), en vocal, et ceux qui ont un rôle
    ou un pseudo (à confirmer, UR-084) ; ordre d'adhésion ;
-4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084). Un salon sans date
+4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084), les salons que le bot
+   ne voit pas compris, sous leur forme masquée. Un salon sans date
    de pin qui en a déjà eu une (`ChannelSnapshot.WasEverPinned`) y porte `last_pin_timestamp: null`, ajouté par
    `WriteChannel` après les champs du DTO ; un salon jamais épinglé n'a pas la clé (UR-142). La règle ne dépend ni du
    type du salon ni de la cause du `GUILD_CREATE` (extrapolé). NetCord lit `LastPin` nul dans les deux cas ;
@@ -981,10 +989,12 @@ arrivent avec 01A à 01C, `GuildProjection.Threads` avec 01C.
 - Tests avec un vrai `GatewayClient`, après `FlushAsync` ; clés de parité `THREAD_CREATE`, `THREAD_UPDATE`,
   `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `GUILD_CREATE`.
 
-### Fils non vus et `THREAD_LIST_SYNC` (01G, après M4-REST-05E)
+### Fils non vus et `THREAD_LIST_SYNC` (01G)
 
 Jusqu'à ce lot, la Gateway envoie les events de tous les fils, vus ou non : écart connu, à noter dans la matrice par 01E.
-Le lot applique aux fils le mécanisme que 05E aura posé pour les salons non vus :
+Le lot applique aux fils le mécanisme posé pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au
+bot ») : la vue d'un fil dans `IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`,
+et la comparaison avant/après de `BotViewCommit`, à étendre aux salons nouvellement vus pour `THREAD_LIST_SYNC` :
 
 - un fil non vu (`IsViewedUnderLock` : parent non vu, ou fil privé sans le bot ni `MANAGE_THREADS`) est absent de
   `GUILD_CREATE.threads` et n'a aucun event, ni les siens ni ceux de ses messages, **à une exception près**. Le bot
@@ -1327,11 +1337,16 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | message d'un webhook de l'application lisible sans `MESSAGE_CONTENT` ; `MESSAGE_REACTION_ADD` sans `message_author_id` sur le message d'un webhook | hypothèse : à confirmer | UR-187 |
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **puis** de la catégorie | observé le 2026-12-10 ; reproduit : l'état publie deux `ChannelUpdated` ([`state.md`](state.md)), traduits sans règle propre | UR-009 |
 | aucun `CHANNEL_UPDATE` de catégorie pour l'ancienne catégorie, la sortie d'une catégorie, un `parent_id` inchangé, un déplacement par le lot de positions ou la création sous une catégorie | hypothèse : à confirmer | UR-178 |
+| salon non vu : dispatché masqué dans `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` (nom, drapeau, un overwrite ; `id`, `type`, `position`, `parent_id` gardés) ; `CHANNEL_UPDATE` complet au retour de la vue, catégorie parente comprise ; interactions en clair | documenté (`channel.mdx`, « Obfuscated Channels » ; `change-log.mdx`) | — |
+| le même : `CHANNEL_UPDATE` masqué à la **perte** de la vue ; valeur des autres champs réduits ; après l'event de la cause, par ID croissant, catégories en dernier | hypothèse : à confirmer | UR-214 |
+| salon non vu : aucun event de message, réaction, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | UR-214 |
+| `GUILD_BAN_*` réservés à `BAN_MEMBERS` ou `VIEW_AUDIT_LOG`, `INVITE_*` à `MANAGE_CHANNELS` dans le salon | documenté (`gateway-events.mdx`) ; valeur jugée au moment du fait : hypothèse | UR-210 |
+| op 4 vers un salon plein sans `MOVE_MEMBERS` : ignoré ; sans `CONNECT` : ignoré, sans close | limite documentée (`voice-connections.mdx`) ; le reste : hypothèse | UR-210 |
 
 ## À implémenter
 
 - **M4-REST-01E, 01G** : fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01E traduit les quatre
-  faits de fils et remplit `GUILD_CREATE.threads` ; 01G, après M4-REST-05E, tait les fils non vus et produit
+  faits de fils et remplit `GUILD_CREATE.threads` ; 01G tait les fils non vus et produit
   `THREAD_LIST_SYNC`.
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
@@ -1344,11 +1359,6 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B (livré) ses assertions ([`assertions.md`](assertions.md)) ; M3-11 (livré) `Dispatch`.
-- **M4-REST-05E** ([ADR 0019](../adr/0019-permissions.md), § 7) : obfuscation et silence des salons non vus ; op 4 du
-  bot ignorée sans `CONNECT` ou vers un salon plein sans `MOVE_MEMBERS` ; `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE`,
-  `INVITE_CREATE` et `INVITE_DELETE` réservés au bot qui en a la permission, les faits écartés ne quittant pas l'état.
-  Consignes : [`state.md`](state.md), « Gateway (05E) ». Le lot récrit ici ce qu'il livre, dont les notes
-  « non calculée » des bans et des invitations (« Membres, rôles, bans, commandes », « Invitations »).
 
 ## Tests
 
@@ -1410,6 +1420,11 @@ marqué, messages ignorés ou non décodés, payload détaché, lecture pendant 
 client, `Data` des deux sens, jetons masqués et remis intacts au client, rejeu, closes, opcodes hors énumération, noms
 illisibles, attribution par shard et par client, lecture depuis un handler, pendant que `Gate` est tenu et à deux lecteurs) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).
+
+Ce que le bot voit : `ChannelVisibilityTests` (salons masqués de `GUILD_CREATE` et cache NetCord, forme brute, sept types de
+salons, vue perdue et rendue par overwrite, catégorie, rôle et vocal, ordre des events, silence du contenu, rejeu, bot parti
+puis revenu, interaction et état vocal d'un salon non vu, bans et invitations réservés, op 4 sans `CONNECT` ou vers un salon
+plein).
 
 Salon privé sans le bot, hors de `Gateway/` : `Facade/SeedPrivateChannelGatewayTests` (gestes des participants : aucun
 event, `s` inchangé ; mêmes gestes dans un group DM du bot : dispatchés), `Interactions/UserInstallDispatchTests`

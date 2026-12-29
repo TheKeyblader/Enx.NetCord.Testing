@@ -6,9 +6,9 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
 /// The invite dispatches (<c>gateway-events.mdx</c>, « Invites »), under <c>GUILD_INVITES</c>. The docs send them only to a bot with
-/// <c>MANAGE_CHANNELS</c> on the channel; the fake computes no permission (M4-REST-05), so the bot always receives them. A reused invite is not a
-/// fact, and neither is an expiry (hypothesis, UR-088): they send nothing. A deleted channel sends one <c>INVITE_DELETE</c> per live invite before
-/// its <c>CHANNEL_DELETE</c>, in the order of the facts (hypothesis, UR-088).
+/// <c>MANAGE_CHANNELS</c> on the channel: without it the state does not queue the fact (ADR 0019, § 7), so nothing is judged here. A reused
+/// invite is not a fact, and neither is an expiry (hypothesis, UR-088): they send nothing. A deleted channel sends one <c>INVITE_DELETE</c> per
+/// live invite before its <c>CHANNEL_DELETE</c>, in the order of the facts (hypothesis, UR-088).
 /// </summary>
 internal static class InviteDispatches
 {
