@@ -213,8 +213,8 @@ internal static class WebhookValidators
         var poll = PollValidation.ReadPoll(root, errors);
 
         // A message created as Components V2 shows its components only. The content and embeds of an edit are judged by the state with the stored
-        // message (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved. Its poll is judged here: no stored
-        // one is ever edited, so only an edit that sends both the flag and a poll could give a Components V2 message one.
+        // message (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved. Its poll is judged here when
+        // the body has the flag too, and by the state when only the stored message has it.
         ComponentValidation.CheckLegacyFields(
             errors,
             mode,

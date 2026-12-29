@@ -89,39 +89,9 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.ThreadArchived);
             }
 
-            if (AddsPoll(message, input) && (message.Flags & EphemeralFlag) != 0)
+            if (CheckInteractionEdit(message, input) is { } editRefusal)
             {
-                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
-            }
-
-            if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
-            {
-                // As the edit of a channel message (extrapolated from UR-011, step 4.d).
-                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownAttachment) with { AttachmentIndex = unknown };
-            }
-
-            if (
-                MessageComponents.CheckEdited(
-                    EditedFlags(message, input.Flags),
-                    input.Components,
-                    input.ChangeContent ? input.Content ?? string.Empty : message.Content,
-                    input.Embeds?.Count ?? message.Embeds.Count,
-                    message.Stickers.Length > 0
-                ) is
-                { } componentsRefusal
-            )
-            {
-                // The top level the stored flag allows (M2-05D) and the legacy fields a V2 message no longer has (M2-06): judged before the
-                // emptiness, as the field errors of phase 1 are.
-                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with
-                {
-                    ComponentsRefusal = componentsRefusal,
-                };
-            }
-
-            if (WouldBeEmpty(message, input))
-            {
-                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
+                return editRefusal;
             }
 
             var mayMentionEveryone = MayMentionEveryone(interaction.Snapshot);
@@ -212,9 +182,9 @@ internal sealed partial class FakeDiscordState
                 // It is sent as a followup all the same, so it unarchives the thread the edit alone could not change.
                 var loaded = input with { ChangeContent = true };
                 var unarchived = (pending.Flags & EphemeralFlag) == 0 ? channel : null;
-                if (AddsPoll(pending, loaded) && unarchived is null)
+                if (CheckInteractionEdit(pending, loaded) is { } editRefusal)
                 {
-                    return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
+                    return editRefusal;
                 }
 
                 return InteractionWebhookOutcome.Accepted(
@@ -362,13 +332,53 @@ internal sealed partial class FakeDiscordState
         && _channels.TryGetValue(message.ChannelId, out var channel)
         && CheckThreadNotArchived(channel) is not null;
 
+    // What the content of an edit through an interaction token is judged on, before anything is written; shared by the edit and by the followup
+    // that completes a loading response, which "will function as Edit Original Interaction Response" (receiving-and-responding.mdx).
+    private static InteractionWebhookOutcome? CheckInteractionEdit(MessageEntity message, InteractionWebhookMessageInput input)
+    {
+        var addsPoll = AddsPoll(message, input);
+        if (addsPoll && (message.Flags & EphemeralFlag) != 0)
+        {
+            return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
+        }
+
+        if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
+        {
+            // As the edit of a channel message (extrapolated from UR-011, step 4.d).
+            return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownAttachment) with { AttachmentIndex = unknown };
+        }
+
+        if (
+            MessageComponents.CheckEdited(
+                EditedFlags(message, input.Flags),
+                input.Components,
+                input.ChangeContent ? input.Content ?? string.Empty : message.Content,
+                input.Embeds?.Count ?? message.Embeds.Count,
+                message.Stickers.Length > 0,
+                addsPoll
+            ) is
+            { } componentsRefusal
+        )
+        {
+            // The top level the stored flag allows (M2-05D) and the legacy fields a V2 message no longer has (M2-06): judged before the
+            // emptiness, as the field errors of phase 1 are.
+            return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with
+            {
+                ComponentsRefusal = componentsRefusal,
+            };
+        }
+
+        return WouldBeEmpty(message, input) ? InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage) : null;
+    }
+
     /// <summary>
-    /// Whether an edit through a token adds the poll it sends: only the first edit of the response of a callback 5, still loading, does (<c>webhook.mdx</c>,
-    /// Edit Webhook Message: "Polls can only be added when editing a deferred interaction response"). Any other edit ignores its poll
-    /// (hypothesis P4, UR-233), that of an incoming webhook included: its messages never load.
+    /// Whether an edit through a token adds the poll it sends: only what completes the response of a callback 5, still loading, does (<c>webhook.mdx</c>,
+    /// Edit Webhook Message: "Polls can only be added when editing a deferred interaction response"). An edit through the channel leaves it
+    /// loading, so still deferred. Any other edit ignores its poll (hypothesis P4, UR-233), that of an incoming webhook included: its messages
+    /// never load.
     /// </summary>
     private static bool AddsPoll(MessageEntity message, InteractionWebhookMessageInput input) =>
-        input.Poll is not null && (message.Flags & LoadingFlag) != 0 && message.EditedTimestamp is null;
+        input.Poll is not null && (message.Flags & LoadingFlag) != 0;
 
     /// <summary>
     /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or adds a poll, or

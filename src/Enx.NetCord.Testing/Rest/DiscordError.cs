@@ -611,7 +611,7 @@ internal sealed class DiscordError
     /// <summary>
     /// 400 <c>50035</c> on <c>components</c> (<c>data.components</c> for a callback): an edit sends a top level the stored message does not allow, a sixth
     /// action row or a component that is not an action row on a message that is not Components V2, more than 40 components on one that is; and, for a
-    /// message that is Components V2 after the edit, one error per legacy field it keeps (<c>content</c>, <c>embeds</c>, <c>sticker_ids</c>,
+    /// message that is Components V2 after the edit, one error per legacy field it has (<c>content</c>, <c>embeds</c>, <c>sticker_ids</c>, an added <c>poll</c>,
     /// <see cref="ComponentsRefusal.LegacyFields"/>, written at the field itself rather than under <c>components</c>). The codes and messages are those of
     /// phase 1 (<see cref="ComponentValidation"/>, hypotheses: UR-098).
     /// </summary>

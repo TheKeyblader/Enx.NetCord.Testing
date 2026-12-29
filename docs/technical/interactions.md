@@ -920,6 +920,9 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
   du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
   dans `FollowupIds` ; fait `MessageCreated`. Dans un fil archivé, l'un comme l'autre, s'il n'est pas éphémère, le désarchive :
   `ThreadUpdated` précède `MessageCreated` ou `MessageEdited`, une fois tous les ID alloués.
+- **Contrôles d'une édition** : `CheckInteractionEdit` (`EphemeralPoll`, `UnknownAttachment`, `InvalidComponents`,
+  `EmptyMessage`) juge l'édition par jeton **et** le premier followup après un callback 5, qui est une édition : le message
+  en attente a pu être modifié par la route de salon.
 - **Limite de cinq** : `FollowupIds.Count` suffit. Il garde l'ID d'un followup supprimé (qui compte donc
   encore) et n'a pas le premier followup d'un `defer` (il édite). Elle se juge sur les clés écrites à la création
   de l'interaction, que le départ du bot ne révise pas. Un refus se lit dans `InteractionResult.Requests`, pas
@@ -1165,16 +1168,18 @@ Décision : [ADR 0021](../adr/0021-polls.md), § 2 et § 3. Modèle, fin et pass
   (`IncomingWebhookUpdateForInteractionCallbackRequestPartial` ne l'a pas). L'entrée le porte dans
   `InteractionMessageData.Poll` ou `InteractionWebhookMessageInput.Poll`, que l'exécution d'un webhook entrant partage.
 - **Création** : `CreateResponseUnderLock` (callback 4), `CreateInteractionFollowup` et `ApplyInteractionEditUnderLock`.
-  Cette dernière n'ajoute le sondage que si `AddsPoll` : message encore `LOADING` et jamais modifié (`webhook.mdx` : « Polls
-  can only be added when editing a deferred interaction response »), par `@original` ou par le premier followup. Partout
+  Cette dernière n'ajoute le sondage que si `AddsPoll` : message encore `LOADING` (`webhook.mdx` : « Polls can only be
+  added when editing a deferred interaction response »), par `@original` ou par le premier followup. Une modification par la
+  route de salon ne retire pas `LOADING` : la réponse reste différée et prend encore un sondage. Partout
   ailleurs, le `poll` d'une modification est ignoré, et ne sauve pas le message d'être vide (`50006`). Le message étant
   déjà dans `_messages`, elle appelle `TrackPollUnderLock` elle-même. L'échéance part de l'écriture du sondage, pas du `defer`.
   Aucune permission : le jeton fait foi (ADR 0019, § 2). L'auteur est le bot : il le clôt par `EndMessagePollAsync`.
 - **Éphémère** : à la lecture si le corps d'un 4 ou d'un followup porte `EPHEMERAL` ; dans l'état (`EphemeralPoll`) si l'éphémère
   vient du callback 5 ou de `ForcesEphemeral`. `DiscordError.AddEphemeralPoll` est le seul écrivain du champ. Un refus de
   callback entre dans `RejectedCallbacks`, et l'interaction peut encore recevoir une réponse.
-- **Components V2** : `poll` et `IS_COMPONENTS_V2` dans le même corps ⇒ 400 `50035` à la lecture, édition comprise ; aucun autre
-  chemin ne mène un message V2 à un sondage, donc `MessageComponents.CheckEdited` ne le regarde pas.
+- **Components V2** : `poll` et `IS_COMPONENTS_V2` dans le même corps ⇒ 400 `50035` à la lecture, édition comprise. Une
+  réponse en attente que la route de salon a passée en V2 est jugée par l'état, au même champ
+  (`MessageComponents.CheckEdited`, `addsPoll`).
 - **Modification** : `CannotEditPollMessage` dans `EditInteractionWebhookMessage`, juste après
   `FindMessageOfInteractionUnderLock`, et dans `UpdateSourceMessageUnderLock` pour le **callback 7 seulement**, avant l'état
   du fil et tout autre refus du message (P2). Le callback 6 est accepté ; c'est l'édition par jeton qui le suit qui est refusée.

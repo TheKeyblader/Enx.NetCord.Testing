@@ -176,6 +176,67 @@ public sealed class InteractionPollTests
         Assert.Equal([response.Id], f.Discord.State.FindOpenPolls());
     }
 
+    // An edit through the channel does not answer the interaction: the response is still loading, so still a deferred one (webhook.mdx).
+    [Theory]
+    [Parity("callback:5")]
+    [Parity("rule:followup-after-defer")]
+    [Parity(FollowupRoute)]
+    [Parity(EditOriginalRoute)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompleteADeferredResponse_EditedThroughTheChannelBefore_StillAddsThePoll(bool original)
+    {
+        await using var f = PollTestContext.Create();
+        var (interaction, deferred) = await RespondAsync(f, InteractionCallback.DeferredMessage());
+        await f.Rest.ModifyMessageAsync(f.General.Id, deferred.Response!.Id, m => m.Content = "Thinking", cancellationToken: Ct);
+
+        var json = $$"""{"poll":{{PollJson}}}""";
+        using var _ = original
+            ? await SendRawAsync(f.Rest, HttpMethod.Patch, $"/webhooks/{f.BotId}/{interaction.Token}/messages/@original", json)
+            : await SendRawAsync(f.Rest, HttpMethod.Post, $"/webhooks/{f.BotId}/{interaction.Token}", json);
+
+        var completed = await f.GetAsync(deferred.Response.Id);
+        Assert.NotNull(completed.Poll);
+        Assert.False(completed.Flags.HasFlag(MessageFlags.Loading));
+        Assert.Equal([completed.Id], f.Discord.State.FindOpenPolls());
+    }
+
+    // The body does not say that the message is Components V2: only the state knows.
+    [Theory]
+    [Parity("callback:5")]
+    [Parity("component:validation")]
+    [Parity(FollowupRoute)]
+    [Parity(EditOriginalRoute)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompleteADeferredResponse_MadeComponentsV2ThroughTheChannel_RefusesThePoll(bool original)
+    {
+        await using var f = PollTestContext.Create();
+        var (interaction, deferred) = await RespondAsync(f, InteractionCallback.DeferredMessage());
+        await f.Rest.ModifyMessageAsync(
+            f.General.Id,
+            deferred.Response!.Id,
+            m =>
+            {
+                m.Flags = MessageFlags.IsComponentsV2;
+                m.Components = [new TextDisplayProperties("v2")];
+            },
+            cancellationToken: Ct
+        );
+        var json = $$"""{"poll":{{PollJson}}}""";
+
+        var error = original
+            ? await SendRawFailingAsync(f.Rest, HttpMethod.Patch, $"/webhooks/{f.BotId}/{interaction.Token}/messages/@original", json)
+            : await SendRawFailingAsync(f.Rest, HttpMethod.Post, $"/webhooks/{f.BotId}/{interaction.Token}", json);
+
+        AssertError(error, HttpStatusCode.BadRequest, 50035);
+        Assert.Equal("MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", Assert.Single(FieldErrors(error, "poll")).Code);
+        var pending = await f.GetAsync(deferred.Response.Id);
+        Assert.Null(pending.Poll);
+        Assert.Single(pending.Components);
+        Assert.True(pending.Flags.HasFlag(MessageFlags.Loading));
+    }
+
     // Hypothesis P4 (UR-233): "Polls can only be added when editing a deferred interaction response"; the refusal of the others is not described.
     [Theory]
     [Parity(EditOriginalRoute)]
@@ -509,6 +570,26 @@ public sealed class InteractionPollTests
         Assert.Equal(520003, Assert.Single(result.RejectedCallbacks).ErrorCode);
         Assert.Equal("closed", result.Response!.Content);
         Assert.Equal("Vote", (await f.GetAsync(panel.Id)).Content);
+    }
+
+    // NetCord always sends data with a 7: the body is written raw.
+    [Fact]
+    [Parity("520003")]
+    [Parity("callback:7")]
+    [Parity(CallbackRoute)]
+    public async Task UpdateMessage_WithoutDataOnAMessageWithAPoll_Is520003()
+    {
+        await using var f = PollTestContext.Create();
+        var panel = await SendPanelAsync(f);
+
+        var result = await ClickAsync(f, panel.Id, async i =>
+        {
+            var error = await SendRawFailingAsync(f.Rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7}""");
+            AssertError(error, HttpStatusCode.BadRequest, 520003);
+        });
+
+        Assert.Equal(520003, Assert.Single(result.RejectedCallbacks).ErrorCode);
+        Assert.Null(result.Callback);
     }
 
     [Fact]

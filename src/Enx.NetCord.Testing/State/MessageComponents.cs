@@ -237,18 +237,20 @@ internal static class MessageComponents
     /// <param name="contentAfter">The content of the message after the edit.</param>
     /// <param name="embedCountAfter">The number of embeds of the message after the edit.</param>
     /// <param name="hasStickers">Whether the message has a sticker after the edit.</param>
+    /// <param name="addsPoll">Whether the edit adds a poll: only what completes a deferred interaction response does.</param>
     /// <returns>The refusal, or <see langword="null"/> when the edit is allowed.</returns>
     internal static ComponentsRefusal? CheckEdited(
         int flagsAfter,
         JsonElement? sentComponents,
         string contentAfter,
         int embedCountAfter,
-        bool hasStickers
+        bool hasStickers,
+        bool addsPoll = false
     )
     {
         var topLevel = sentComponents is { } components ? CheckTopLevel(flagsAfter, components) : null;
         var isV2 = (flagsAfter & ComponentsV2Flag) != 0;
-        var legacy = new List<string>(3);
+        var legacy = new List<string>(4);
         if (isV2)
         {
             if (contentAfter.Length > 0)
@@ -264,6 +266,11 @@ internal static class MessageComponents
             if (hasStickers)
             {
                 legacy.Add("sticker_ids");
+            }
+
+            if (addsPoll)
+            {
+                legacy.Add("poll");
             }
         }
 

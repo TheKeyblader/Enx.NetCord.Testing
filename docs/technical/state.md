@@ -2335,13 +2335,13 @@ comportement des messages de webhook (UR-187).
 - **Premier niveau et champs hérités d'une édition** (M2-05D, M2-06) : la phase 1 ne sait pas, pour une édition
   sans `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés
   plus le bit que l'édition pose) par `MessageComponents.CheckEdited(flags, composants, contenu, nombre d'embeds,
-  stickers)`, avant l'emptiness et avant toute écriture. D'une part le premier niveau (`CheckTopLevel`) : message
+  stickers, sondage ajouté)`, avant l'emptiness et avant toute écriture. D'une part le premier niveau (`CheckTopLevel`) : message
   classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40 composants **en tout**
   (nichés compris, comme `ComponentValidation`) et au plus 4000 caractères de texte en tout
   (`MessageComponents.TextLengthOf`, `MaxTextLength`, M2-06B : le même décompte que la phase 1). D'autre part, pour
   un message V2 après l'édition, les champs
   hérités qu'il garde : un `content` non vide, des `embeds`, des stickers (« must have their values reset
-  to empty », `message.mdx`) ; un message à sondage a été refusé avant (`520003`). La règle rend un
+  to empty », `message.mdx`), ou le `poll` que l'édition ajoute à une réponse différée ; un message à sondage a été refusé avant (`520003`). La règle rend un
   `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2, LegacyFields, TextLength)` (`IsV2` choisit la liste de types que le
   message d'erreur nomme, `LegacyFields` les champs à nommer, `TextLength` le total des textes quand il dépasse 4000) ;
   `StateFailure.Components` le porte (`StateFailureKind.InvalidMessageComponents`), `InteractionCallbackOutcome`
@@ -2498,7 +2498,7 @@ comme un autre, son message de résultat dans le fil. Le seed d'un post (`Seeded
 tiers y pose un sondage par `thread.Message(…, options)`, pas dans le premier message.
 
 Côté interactions : `CreateResponseUnderLock` (callback 4), `CreateInteractionFollowup` et `ApplyInteractionEditUnderLock`
-**quand il remplit une réponse différée** (`AddsPoll` : callback 5 dont la réponse n'a pas encore été modifiée ;
+**quand il remplit une réponse différée** (`AddsPoll` : callback 5 dont la réponse porte encore `LOADING` ;
 ailleurs, le `poll` d'une entrée d'édition est ignoré : P4). Un message éphémère n'a jamais de sondage
 (`EphemeralPoll`, jugé par ces trois chemins ; `rest-validation.md`, P5) :
 `_ephemeralMessages` n'en porte donc aucun, et la passe n'a pas à les connaître. `SEND_POLLS` reste jugée par
@@ -2525,8 +2525,8 @@ deux appels, l'édition par jeton, que le refus ci-dessus précède, et le premi
 remplit un message en attente, donc sans sondage. Le callback 6 (`DeferredUpdateMessage`) ne modifie rien : il est
 accepté sur un message à sondage, et c'est la modification qui le suit, par jeton, qui répond `520003`.
 
-Les contrôles qui suivent ce refus n'ont donc jamais de sondage stocké à juger : ni `MessageComponents.CheckEdited`, ni
-`WouldBeEmpty` (qui compte seulement celui que l'édition ajoute), ni `WouldUpdateBeEmpty` ne le lisent.
+Les contrôles qui suivent ce refus n'ont donc jamais de sondage stocké à juger : `MessageComponents.CheckEdited` et
+`WouldBeEmpty` ne comptent que celui que l'édition ajoute (`AddsPoll`), `WouldUpdateBeEmpty` n'en lit aucun.
 
 Pin, réaction, réponse, suppression et crosspost ne sont pas des modifications.
 
