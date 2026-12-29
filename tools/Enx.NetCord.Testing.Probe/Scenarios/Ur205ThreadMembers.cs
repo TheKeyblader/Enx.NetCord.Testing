@@ -46,6 +46,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         AddedByAnother(scenario, bot, g1, channel, operatorUser);
         InteractionInAThread(scenario, bot, g1, channel, command);
         OnATextChannel(scenario, channel);
+        PinnedByAnother(scenario, bot, g1, channel, operatorUser);
         LeftByHand(scenario);
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
@@ -56,7 +57,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario.Costs(
             Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "before the run: the bot of $G1 has (by its role or @everyone) View Channels, Manage Channels, Send Messages, Send Messages in Threads, Create Public Threads, Create Private Threads, Manage Threads and Read Message History; $Operator has Manage Threads in $G1"
+                "before the run: the bot of $G1 has (by its role or @everyone) View Channels, Manage Channels, Send Messages, Send Messages in Threads, Create Public Threads, Create Private Threads, Manage Threads and Read Message History; $Operator has Manage Threads and Pin Messages in $G1"
             )
         );
         scenario.Deviation("1: the thread the bot has not joined is one it created, then left by @me");
@@ -64,7 +65,8 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             "2 and 3: the bot joins and leaves by @me in place of another member: the system messages of an addition and of a removal are read at 6 and 7, where $Operator is their author"
         );
         scenario.Deviation("6 and 7: one private thread; the loss of access of 7 is not made (see 7.a)");
-        scenario.Deviation("UR-221 is joined: its steps are 221.1 to 221.6");
+        scenario.Deviation("UR-221 is joined: its steps are 221.1 to 221.8");
+        scenario.Deviation("221.8 is run before 221.7, on one thread: the pin of $Operator makes the second member that the list needs");
     }
 
     // Steps 1, 4 and 2: the bot leaves, is seen out, joins by writing, then leaves and joins by @me, twice each.
@@ -76,10 +78,23 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Step("4.a", "read the bot as a member of the thread: it is none (step 4 of the point)")
             .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members/{scenario.Bot}")
             .Expect(NotAMember().Or("still a member", Expect.Status(200)));
+        // What rests on the departure needs a value, which neither the 204 of 1.a nor the 404 of 4.a gives.
+        scenario
+            .Step("1.b", "read the thread: the bot was its only member, none is left")
+            .Rest(HttpMethod.Get, $"/channels/{thread}")
+            .CaptureIfMatched("id", out var left)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("member_count", Json.Is(0))
+                    .Or("the thread still counts a member", Expect.Status(200).WithBody("member_count", Json.Is(1)))
+            )
+            .Observe("member count", "member_count");
 
         scenario
             .Step("1", "send a message in the thread the bot has left")
             .Rest(HttpMethod.Post, $"/channels/{thread}/messages")
+            .Needs(left)
             .Json($$"""{"content": "probe ur205 joins"}""")
             .CaptureIfMatched("id", out var written)
             .Expect(Expect.Status(200))
@@ -93,6 +108,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario
             .Step("1.r", "read the bot as a member of the thread: it is one again")
             .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members/{scenario.Bot}")
+            .Needs(left)
             .Expect(
                 Expect
                     .Status(200)
@@ -135,6 +151,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Expect(Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)));
         Leave(scenario, "3.b", "leave the archived thread", thread)
             .Needs(archived)
+            .Expect(Expect.Status(204).Or("refused: thread is archived", ThreadArchived()))
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(guild)
@@ -143,6 +160,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             );
         Join(scenario, "3.c", "join the archived thread", thread)
             .Needs(archived)
+            .Expect(Expect.Status(204).Or("refused: thread is archived", ThreadArchived()))
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(guild)
@@ -160,6 +178,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
                     .Status(200)
                     .WithBody("thread_metadata.archived", Json.Is(true))
                     .Or("unarchived", Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)))
+                    .Or("refused: thread is archived", ThreadArchived())
             )
             .Observe("thread metadata", "thread_metadata");
         scenario.Step("3.x", "the same with another member on the archived thread").NotAutomated(ByHand);
@@ -174,7 +193,9 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Json($$"""{"name": "probe-ur205-private-<run>", "type": 12}""")
             .Capture("id", out var secret)
             .Expect(Expect.Status(201).WithBody("type", Json.Is(12)));
-        Leave(scenario, "6.b", "leave it", secret);
+        // Its own window, so that the departure cannot fall in the window of the gesture.
+        Leave(scenario, "6.b", "leave it", secret)
+            .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Removed(secret, scenario.Bot)));
 
         scenario
             .Step("6", "$Operator adds the bot to the private thread")
@@ -193,7 +214,16 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
                     )
                     .Or("no THREAD_CREATE", other => other.InOrder(Added(secret, scenario.Bot)).Never("THREAD_CREATE"))
             );
-        SystemMessage(scenario, "6.r", "read the system message of the addition (type 1)", secret, 1, operatorUser, added);
+        SystemMessage(
+            scenario,
+            "6.r",
+            "read the system message of the addition (type 1)",
+            secret,
+            1,
+            operatorUser,
+            added,
+            Expect.Status(200).WithBody("$", Json.CountAtMost(0))
+        );
 
         scenario
             .Step("7", "$Operator removes the bot from the thread")
@@ -204,7 +234,17 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             )
             .Capture("id", out var removed)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Removed(added, scenario.Bot)));
-        SystemMessage(scenario, "7.r", "read the system message of the removal (type 2)", secret, 2, operatorUser, removed);
+        // The thread already holds the message of the addition: without one of the removal, that one is still the newest.
+        SystemMessage(
+            scenario,
+            "7.r",
+            "read the system message of the removal (type 2)",
+            secret,
+            2,
+            operatorUser,
+            removed,
+            Expect.Status(200).WithBody("[0].type", Json.Is(1))
+        );
         scenario
             .Step("7.a", "the bot loses View Channel on the parent while it is in a thread")
             .NotAutomated(
@@ -270,6 +310,73 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Expect(NotAThread().Or("accepted", Expect.Status(204)));
     }
 
+    // UR-221, steps 8 then 7, with one gesture: does a pin make a member, and does limit page the list without with_member?
+    private static void PinnedByAnother(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref operatorUser)
+    {
+        var thread = PublicThread(scenario, "221.8a", "a public thread of the bot for the pin", channel, "ur221-pin");
+        var message = Message(scenario, "221.8b", "a message of the bot there", thread, "ur221 pin");
+        scenario
+            .Step("221.8w", "witness: $Operator is not a member of the thread")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members/{operatorUser}")
+            .Expect(NotAMember().Or("already a member", Expect.Status(200)))
+            .Precondition("221.8", "221.8r", "221.7a", "221.7b");
+
+        // The message of this pin, by this account: no other change of the thread ends the gesture.
+        var pinned = Dispatch
+            .Named("MESSAGE_CREATE")
+            .Where("channel_id", Json.Is(thread))
+            .Where("type", Json.Is(6))
+            .Where("author.id", Json.Is(operatorUser))
+            .Where("message_reference.message_id", Json.Is(message));
+        scenario
+            .Step("221.8", "$Operator pins a message of the thread, and does nothing else there")
+            .Human(
+                $"with your own account, open the thread {thread} of $G1 and pin the message {message} (\"probe ur221 pin\"); write nothing there and do not press Join",
+                HumanCompletion.Event(pinned).On(bot)
+            )
+            .Capture("id", out var system)
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(Added(thread, operatorUser), pinned)
+                    .Or("the message of the pin first", other => other.InOrder(pinned, Added(thread, operatorUser)))
+                    .Or("pinning does not join", other => other.InOrder(pinned).Never(Added(thread, operatorUser)))
+            );
+        scenario
+            .Step("221.8r", "read $Operator as a member of the thread: the pin made it one")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members/{operatorUser}")
+            .Needs(system)
+            .CaptureIfMatched("user_id", out var joined)
+            .Expect(Expect.Status(200).WithBody("user_id", Json.Is(operatorUser)).Or("pinning does not join", NotAMember()));
+        scenario
+            .Step("221.7a", "list the members with limit=1: both, the limit is ignored")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members")
+            .Query("limit", "1")
+            .Needs(joined)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[1]", Json.Present)
+                    .WithBody("[2]", Json.Absent)
+                    .Or("limit applies without with_member", Expect.Status(200).WithBody("[1]", Json.Absent))
+            )
+            .Observe("thread members", "$");
+        scenario
+            .Step("221.7b", "the same with with_member=true: one")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members")
+            .Query("limit", "1")
+            .Query("with_member", "true")
+            .Needs(joined)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[0].member", Json.Present)
+                    .WithBody("[1]", Json.Absent)
+                    .Or("limit ignored with with_member", Expect.Status(200).WithBody("[1]", Json.Present))
+            )
+            .Observe("thread members", "$");
+    }
+
     // UR-221, steps 3 to 6: they all name a user other than @me.
     private static void LeftByHand(ScenarioBuilder scenario)
     {
@@ -286,7 +393,8 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         Ref thread,
         int type,
         Ref author,
-        Ref gesture
+        Ref gesture,
+        RestExpectation none
     ) =>
         scenario
             .Step(number, title)
@@ -299,7 +407,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
                     .WithBody("[0].type", Json.Is(type))
                     .WithBody("[0].author.id", Json.Is(author))
                     .WithBody("[0].mentions[0].id", Json.Is(scenario.Bot))
-                    .Or("no such system message", Expect.Status(200).WithBody("$", Json.CountAtMost(0)))
+                    .Or("no such system message", none)
             )
             .Observe("system message", "[0]");
 
@@ -312,6 +420,8 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
     private static RestExpectation NotAMember() => Expect.Status(404).Code(10007);
 
     private static RestExpectation NotAThread() => Expect.Status(400).Code(50024);
+
+    private static RestExpectation ThreadArchived() => Expect.Status(400).Code(50083);
 
     private static DispatchMatcher Added(Ref thread, Ref bot) =>
         Dispatch.Named(Members).Where("id", Json.Is(thread)).Where("added_members[0].user_id", Json.Is(bot));

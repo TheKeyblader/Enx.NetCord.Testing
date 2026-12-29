@@ -32,8 +32,9 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
         DeleteAThread(scenario, bot, g1, channel);
         DeleteTheParent(scenario, bot, g1);
         var (forum, tag) = Forum(scenario, g1);
-        Posts(scenario, forum, tag);
+        var (post, starter) = Posts(scenario, forum, tag);
         Tags(scenario, forum);
+        FirstMessageOfAPost(scenario, post, starter);
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
     }
 
@@ -45,17 +46,22 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
                 "before the run: $G1 has Community (steps 3 to 5 need a forum); the bot of $G1 has (by its role or @everyone) View Channels, Manage Channels, Manage Threads, Send Messages, Send Messages in Threads, Create Public Threads and Read Message History"
             )
         );
-        scenario.Deviation("3 is run after 4 and 5: an accepted list of tags would replace the tag they use");
-        scenario.Deviation("5: the post whose first message is deleted is the pinned one");
+        scenario.Deviation("3 is run after 4 and the pins of 5: an accepted list of tags would replace the tag they use");
+        scenario.Deviation(
+            "5: the post whose first message is deleted is the pinned one; that is done last (5.c, 5.r), since reading the post proves nothing unless the deletion is accepted"
+        );
     }
 
     // Step 1: delete the thread of a message.
     private static void DeleteAThread(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel)
     {
         var origin = Message(scenario, "1.0a", "a message of the bot", channel, "ur207 origin");
+        var edited = Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(origin));
+        // Its own window: the MESSAGE_UPDATE of the creation, late, would otherwise fall in the window of step 1.
         FromMessage(scenario, "1.0b", "create a thread from it", channel, origin, "ur207")
             .CaptureIfMatched("id", out var thread)
-            .Expect(Expect.Status(201));
+            .Expect(Expect.Status(201))
+            .ExpectDispatches(bot, window => window.Scope(guild).InOrder(edited).Or("no MESSAGE_UPDATE", other => other.Never(edited)));
         scenario
             .Step("1.0c", "witness: the message has its thread")
             .Rest(HttpMethod.Get, $"/channels/{channel}/messages/{origin}")
@@ -63,7 +69,6 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
             .CaptureIfMatched("thread.id", out var shown)
             .Expect(Expect.Status(200).WithBody("flags", Json.AnyBit(HasThread)).WithBody("thread.id", Json.Is(thread)));
         var deleted = Dispatch.Named("THREAD_DELETE").Where("id", Json.Is(thread));
-        var edited = Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(origin));
         scenario
             .Step("1", "delete the thread")
             .Rest(HttpMethod.Delete, $"/channels/{thread}")
@@ -129,7 +134,7 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
     }
 
     // Steps 4 and 5: tags of posts, then pinned posts.
-    private static void Posts(ScenarioBuilder scenario, Ref forum, Ref tag)
+    private static (Ref Post, Ref Starter) Posts(ScenarioBuilder scenario, Ref forum, Ref tag)
     {
         scenario
             .Step("4.w", "witness: a post without a tag")
@@ -187,14 +192,21 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
                     .Or("another 400", Expect.Status(400))
             )
             .Observe("error message", "message");
+        return (first, starter);
+    }
+
+    // The end of step 5: nothing but the read depends on the deletion, and nothing follows it but the disconnection.
+    private static void FirstMessageOfAPost(ScenarioBuilder scenario, Ref post, Ref starter)
+    {
         scenario
             .Step("5.c", "delete the first message of a post")
-            .Rest(HttpMethod.Delete, $"/channels/{first}/messages/{starter}")
-            .Expect(Expect.Status(204).Or("refused as a system message", Expect.Status(403).Code(50021)));
+            .Rest(HttpMethod.Delete, $"/channels/{post}/messages/{starter}")
+            .Expect(Expect.Status(204).Or("refused as a system message", Expect.Status(403).Code(50021)))
+            .Precondition("5.r");
         scenario
             .Step("5.r", "read the post: it remains")
-            .Rest(HttpMethod.Get, $"/channels/{first}")
-            .Expect(Expect.Status(200).WithBody("id", Json.Is(first)).Or("the post is deleted", Expect.Status(404).Code(10003)))
+            .Rest(HttpMethod.Get, $"/channels/{post}")
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(post)).Or("the post is deleted", Expect.Status(404).Code(10003)))
             .Observe("post", "$");
     }
 

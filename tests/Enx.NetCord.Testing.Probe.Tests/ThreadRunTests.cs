@@ -53,6 +53,65 @@ public sealed class ThreadRunTests
         Assert.Contains("3", run.Sent);
     }
 
+    // A dispatch of a preparation that arrives a second late is taken by the window of its own step, not by the next one.
+    [Theory]
+    [InlineData("UR-204", "1.0b", "1")]
+    [InlineData("UR-205", "6.b", "6")]
+    [InlineData("UR-207", "1.0b", "1")]
+    public async Task Run_ALateDispatch_IsTakenByTheWindowOfItsOwnStep(string id, string producer, string next)
+    {
+        var run = await ThreadRun.PlayAsync(id, late: Late);
+
+        Assert.Equal("match", run.WindowVerdict(next));
+        Assert.Equal("match", run.WindowVerdict(producer));
+    }
+
+    // Without the witness, what follows would be read as accepted, or as refused, for no reason.
+    [Theory]
+    [InlineData("UR-205", "1.b", """{"id":"800000000000000009","member_count":1}""", "1,1.r")]
+    [InlineData("UR-206", "3.er", """[{"id":"800000000000000009","content":"probe ur206 locked"}]""", "3.f,3.g,3.h")]
+    [InlineData("UR-206", "5.0r", """{"permission_overwrites":[]}""", "5.b,5.c,5.a,5.d,5.e")]
+    [InlineData("UR-215", "1.w1r", """{"permission_overwrites":[]}""", "1.a")]
+    public async Task Run_AReadThatDoesNotShowTheState_WhatRestsOnItIsNotSent(string id, string witness, string body, string dependents)
+    {
+        var run = await ThreadRun.PlayAsync(id, arrange: replica => replica.Overrides[witness] = Replies.Json(200, body));
+
+        Assert.Contains(witness, run.Sent);
+        Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
+    }
+
+    // A witness that is a precondition is last: it holds back what it proves, and nothing that was still to be learnt.
+    [Theory]
+    [InlineData("UR-206", "6.w", 200, "{}", "6", "5.g")]
+    [InlineData("UR-207", "5.c", 403, """{"code":50021,"message":"Cannot execute action on a system message"}""", "5.r", "3.c")]
+    [InlineData("UR-215", "3", 400, """{"code":50035,"message":"Invalid Form Body"}""", "3.r", "5")]
+    public async Task Run_APreconditionThatFails_HoldsBackWhatItProves(
+        string id,
+        string witness,
+        int status,
+        string body,
+        string dependent,
+        string before
+    )
+    {
+        var run = await ThreadRun.PlayAsync(id, arrange: replica => replica.Overrides[witness] = Replies.Json(status, body));
+
+        Assert.DoesNotContain(dependent, run.Sent);
+        Assert.Contains(before, run.Sent);
+    }
+
+    // $Operator already a member: the pin proves nothing, so neither the gesture nor the reads are asked.
+    [Fact]
+    public async Task Run_Ur205_TheOperatorIsAlreadyAMember_ThePinIsNotAsked()
+    {
+        var run = await ThreadRun.PlayAsync("UR-205", arrange: replica =>
+            replica.Overrides["221.8w"] = Replies.Json(200, """{"user_id":"1"}""")
+        );
+
+        Assert.DoesNotContain("221.8", run.Asked);
+        Assert.All("221.8r,221.7a,221.7b".Split(','), step => Assert.DoesNotContain(step, run.Sent));
+    }
+
     // Without the overwrite that denies it, the empty name says nothing about the order of the checks.
     [Fact]
     public async Task Run_Ur204_TheDenialDoesNotBite_TheEmptyNameIsNotAsked()
@@ -68,12 +127,23 @@ public sealed class ThreadRunTests
     [InlineData("6", "6.r,7.r")]
     [InlineData("7", "7.r")]
     [InlineData("221.1", "221.1d,221.1e,221.1r")]
+    [InlineData("221.8", "221.8r,221.7a,221.7b")]
     public async Task Run_Ur205_AGestureSkipped_WhatRestsOnItIsNotSent(string skipped, string dependents)
     {
         var run = await ThreadRun.PlayAsync("UR-205", skipped);
 
         Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
         Assert.Contains("221.2a", run.Sent);
+    }
+
+    [Fact]
+    public async Task Run_Ur206_TheGestureSkipped_ThePrivateThreadOfTheOperatorIsNotTouched()
+    {
+        var run = await ThreadRun.PlayAsync("UR-206", "5.6");
+
+        Assert.Contains("5.6", run.Asked);
+        Assert.DoesNotContain("5.g", run.Sent);
+        Assert.Contains("6", run.Sent);
     }
 
     // A denial that was not written back holds back what rests on it: nothing is deleted on the strength of a permission kept.
@@ -90,6 +160,37 @@ public sealed class ThreadRunTests
 
         Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
         Assert.Contains("6", run.Sent);
+    }
+
+    // What the preparations before a window send. It is written here, not read from the window under test, which may be missing.
+    private static (string Step, DispatchMatcher Dispatch)[] Late(ProbePlan plan)
+    {
+        Ref Captured(string number) => plan.Steps.Single(step => step.Number == number).Captures[0].Reference!;
+
+        return plan.Id switch
+        {
+            // Step 1 refuses a MESSAGE_CREATE with the ID of the first message: that of 1.0a, ahead of the one of 1.0b.
+            "UR-204" =>
+            [
+                ("1.0a", Dispatch.Named("MESSAGE_CREATE").Where("id", Json.Is(Captured("1.0a")))),
+                (
+                    "1.0b",
+                    Dispatch.Named("MESSAGE_CREATE").Where("content", Json.Is("probe ur204 second")).Where("author.id", Json.Is(Ids.Bot))
+                ),
+            ],
+            "UR-205" =>
+            [
+                (
+                    "6.b",
+                    Dispatch
+                        .Named("THREAD_MEMBERS_UPDATE")
+                        .Where("id", Json.Is(Captured("6.a")))
+                        .Where("removed_member_ids[0]", Json.Is(Ids.Bot))
+                ),
+            ],
+            "UR-207" => [("1.0b", Dispatch.Named("MESSAGE_UPDATE").Where("id", Json.Is(Captured("1.0a"))))],
+            _ => throw new NotSupportedException($"No late dispatch is written for {plan.Id}."),
+        };
     }
 
     // No thread is deleted by its own ID at the end: the channels of the run take them with them.
@@ -137,7 +238,12 @@ internal sealed record ThreadRun(
 
     public string WindowVerdict(string step) => Verdict(step, "gateway");
 
-    public static async Task<ThreadRun> PlayAsync(string id, string? skipped = null, Action<PlanReplica>? arrange = null)
+    public static async Task<ThreadRun> PlayAsync(
+        string id,
+        string? skipped = null,
+        Action<PlanReplica>? arrange = null,
+        Func<ProbePlan, (string Step, DispatchMatcher Dispatch)[]>? late = null
+    )
     {
         var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
         var fixture = new GatewayFixture { Guarded = true };
@@ -188,11 +294,28 @@ internal sealed record ThreadRun(
         };
 
         var requests = new List<ProbeRestRequest>();
+        var delayed = (late?.Invoke(plan) ?? []).ToLookup(entry => entry.Step, entry => entry.Dispatch);
+        var timers = new List<ITimer>();
         var transport = new ScriptedTransport(request =>
         {
             requests.Add(request);
             var response = replica.Answer(request);
             var step = request.IsCleanup ? null : plan.Steps.SingleOrDefault(s => s.Number == request.Step);
+            if (step is not null && delayed.Contains(step.Number))
+            {
+                // A second later, in virtual time: after the response, and after the next request if nothing waits for it.
+                var matchers = delayed[step.Number].ToList();
+                timers.Add(
+                    fixture.Time.CreateTimer(
+                        _ => matchers.ForEach(matcher => Push(matcher.Name, Payload(matcher, replica))),
+                        null,
+                        TimeSpan.FromSeconds(1),
+                        Timeout.InfiniteTimeSpan
+                    )
+                );
+                return response;
+            }
+
             foreach (var matcher in step?.Dispatches?.Expectation.Ordered ?? [])
             {
                 Push(matcher.Name, Payload(matcher, replica));

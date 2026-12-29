@@ -41,7 +41,6 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
 
         ChannelRoutes(scenario, channel, thread);
         Starter(scenario, channel, thread, starter, ordinary);
-        Positions(scenario, g1, thread);
 
         scenario
             .Step("4", "look for a thread in the channel selector of the permissions of a command")
@@ -50,6 +49,7 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
             );
 
         Forward(scenario, channel, origin);
+        Positions(scenario, g1, thread);
     }
 
     private static void DeclareCostsAndDeviations(ScenarioBuilder scenario)
@@ -65,6 +65,7 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
             "witnesses are added (1.w*, 2.w*, 5.r): the same request on the text channel, or about an ordinary message, must pass"
         );
         scenario.Deviation("1: the overwrite is empty (allow 0, deny 0) and names the bot; the invite lasts 300 seconds");
+        scenario.Deviation("3 is run last: a thread has no position anyway, so reading it proves nothing unless the batch is accepted");
     }
 
     // Step 1: the four routes that want a guild channel.
@@ -78,8 +79,14 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/channels/{channel}/permissions/{scenario.Bot}")
             .Expect(Expect.Status(204));
         scenario
+            .Step("1.w1r", "witness: read the overwrite back")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .CaptureIfMatched("permission_overwrites[0].id", out var mayOverwrite)
+            .Expect(Expect.Status(200).WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot)));
+        scenario
             .Step("1.a", "put the same overwrite on the thread")
             .Rest(HttpMethod.Put, $"/channels/{thread}/permissions/{scenario.Bot}")
+            .Needs(mayOverwrite)
             .Json(overwrite)
             .Expect(NotOnAThread().Or("accepted", Expect.Status(204)))
             .Observe("error message", "message");
@@ -88,7 +95,9 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
             .Step("1.w2", "witness: create an invite to the text channel")
             .Rest(HttpMethod.Post, $"/channels/{channel}/invites")
             .Json($$"""{"max_age": 300, "unique": true}""")
+            .CaptureSecret("code", "invite", out var code)
             .CaptureIfMatched("channel.id", out var mayInvite)
+            .Cleanup(HttpMethod.Delete, $"/invites/{code}")
             .Expect(Expect.Status(200));
         scenario
             .Step("1.b", "create an invite to the thread")
@@ -199,7 +208,8 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
                     .Or("invalid form body", Expect.Status(400).Code(50035))
                     .Or("unknown channel", Expect.Status(404).Code(10003))
             )
-            .Observe("error message", "message");
+            .Observe("error message", "message")
+            .Precondition("3.r");
         scenario
             .Step("3.r", "read the thread: no position")
             .Rest(HttpMethod.Get, $"/channels/{thread}")

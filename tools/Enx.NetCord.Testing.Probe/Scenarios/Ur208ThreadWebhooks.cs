@@ -73,7 +73,8 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
                     .Scope(guild)
                     .InOrder(unarchived, written)
                     .Or("the message comes first", other => other.InOrder(written, unarchived))
-                    .Or("written without unarchiving", other => other.InOrder(written).Never("THREAD_UPDATE"))
+                    // Only the unarchiving: the THREAD_UPDATE of 1.0c may come late.
+                    .Or("written without unarchiving", other => other.InOrder(written).Never(unarchived))
             );
         scenario
             .Step("1.r", "read the thread: unarchived, still locked")

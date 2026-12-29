@@ -29,11 +29,22 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
 
         var first = Message(scenario, "1.0a", "a first message of the bot", channel, "ur204 first");
-        var second = Message(scenario, "1.0b", "a second message of the bot, the last one", channel, "ur204 second");
+        // Its own window: the MESSAGE_CREATE of 1.0a, late, would otherwise fall in the window of step 1, which refuses it.
+        MessageStep(scenario, "1.0b", "a second message of the bot, the last one", channel, "ur204 second", out var second)
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(g1)
+                    .InOrder(
+                        Dispatch
+                            .Named("MESSAGE_CREATE")
+                            .Where("content", Json.Is("probe ur204 second"))
+                            .Where("author.id", Json.Is(scenario.Bot))
+                    )
+            );
         var onFirst = FromAMessage(scenario, bot, g1, channel, first, second);
         LastMessage(scenario, bot, g1, channel, out var last);
         Again(scenario, channel, first, onFirst);
-        WithoutMessage(scenario, bot, g1, channel);
+        WithoutMessage(scenario, bot, g1, channel, last);
         SystemMessage(scenario, channel, second);
         StarterMessage(scenario, channel, last);
         Refusals(scenario, g1);
@@ -134,6 +145,7 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
         last = Message(scenario, "2.0", "a third message, now the last of the channel", channel, "ur204 last");
         var message = last;
         FromMessage(scenario, "2", "create a thread from the last message of the channel", channel, message, "ur204-last")
+            .CaptureIfMatched("id", out var onLast)
             .Expect(Expect.Status(201).WithBody("id", Json.Is(message)).WithBody("type", Json.Is(11)))
             .ExpectDispatches(bot, window =>
                 window
@@ -153,6 +165,7 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
             .Step("2.r", "read the newest message of the channel: still the message of 2.0")
             .Rest(HttpMethod.Get, $"/channels/{channel}/messages")
             .Query("limit", "1")
+            .Needs(onLast)
             .Expect(
                 Expect
                     .Status(200)
@@ -181,12 +194,13 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
     }
 
     // Step 4: POST /channels/{channel}/threads without type, with type 11, with type 10.
-    private static void WithoutMessage(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel)
+    private static void WithoutMessage(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref last)
     {
         scenario
             .Step("4.a", "create a thread without a type: private")
             .Rest(HttpMethod.Post, $"/channels/{channel}/threads")
             .Json($$"""{"name": "probe-ur204-notype-<run>"}""")
+            .CaptureIfMatched("id", out var hidden)
             .Expect(
                 Expect
                     .Status(201)
@@ -204,6 +218,18 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
                     .Or("a message 18 for a private thread", other => other.InOrder(ThreadCreated(channel, 12), Message18(channel)))
                     .Or("a public thread", other => other.InOrder(ThreadCreated(channel, 11), MembersAdded(scenario.Bot)))
             );
+        scenario
+            .Step("4.ar", "read the newest message of the channel: no message 18 for the private thread")
+            .Rest(HttpMethod.Get, $"/channels/{channel}/messages")
+            .Query("limit", "1")
+            .Needs(hidden)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[0].id", Json.Is(last))
+                    .Or("a message 18 is the newest", Expect.Status(200).WithBody("[0].type", Json.Is(18)))
+            )
+            .Observe("newest message", "[0].type");
 
         scenario
             .Step("4.b", "create a public thread (type 11) without a message")

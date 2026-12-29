@@ -44,8 +44,8 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             );
 
         var thread = PublicThread(scenario, "0.a", "a public thread of the bot", channel, "ur206");
-        Archived(scenario, bot, g1, thread);
-        Unarchiving(scenario, bot, g1, thread);
+        var archived = Archived(scenario, bot, g1, thread);
+        Unarchiving(scenario, bot, g1, thread, archived);
         Renaming(scenario, bot, g1, thread);
         LockedAndArchived(scenario, channel, thread, limited);
         LockedAndActive(scenario, g1, limited);
@@ -78,7 +78,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
     }
 
     // Step 1: what an archived thread takes.
-    private static void Archived(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref thread)
+    private static Ref Archived(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref thread)
     {
         var first = Message(scenario, "1.0a", "a message in the thread", thread, "ur206 first");
         var second = Message(scenario, "1.0b", "another message", thread, "ur206 second");
@@ -121,10 +121,11 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Needs(archived)
             .Expect(Expect.Status(204).Or("refused: thread is archived", ThreadArchived()));
         ReadThread(scenario, "1.r", "read the thread: neither unarchived it", thread, archived: true).Needs(archived);
+        return archived;
     }
 
     // Step 2: writing in an archived thread unarchives it, and the order of the events.
-    private static void Unarchiving(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref thread)
+    private static void Unarchiving(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref thread, Ref archived)
     {
         var update = Updated(thread, archived: false);
         var member = Dispatch.Named("THREAD_MEMBER_UPDATE").Where("id", Json.Is(thread));
@@ -132,6 +133,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         scenario
             .Step("2", "send a message in the archived thread")
             .Rest(HttpMethod.Post, $"/channels/{thread}/messages")
+            .Needs(archived)
             .Json($$"""{"content": "probe ur206 unarchives"}""")
             .Expect(Expect.Status(200).Or("refused: thread is archived", ThreadArchived()))
             .ExpectDispatches(bot, window =>
@@ -141,7 +143,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
                     .Or("another order", other => other.AnyOrder(update, member, created))
                     .Or("no THREAD_MEMBER_UPDATE", other => other.InOrder(update, created).Never("THREAD_MEMBER_UPDATE"))
             );
-        ReadThread(scenario, "2.r", "read the thread: unarchived", thread, archived: false);
+        ReadThread(scenario, "2.r", "read the thread: unarchived", thread, archived: false).Needs(archived);
     }
 
     // Step 4: renaming, archived then active.
@@ -157,16 +159,16 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         Patch(scenario, "4.b", "unarchive it", thread, $$"""{"archived": false}""")
             .CaptureIfMatched("id", out var active)
             .Expect(Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)));
-        Patch(scenario, "4.c", "rename the active thread", thread, $$"""{"name": "probe-ur206-b-<run>"}""")
+        // The new name, which a window cannot write with <run>, tells this THREAD_UPDATE from the one of 4.b.
+        var renamed = Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread)).Where("name", Json.Is("probe-ur206-renamed"));
+        Patch(scenario, "4.c", "rename the active thread", thread, $$"""{"name": "probe-ur206-renamed"}""")
             .Needs(active)
             .Expect(Expect.Status(200))
             .ExpectDispatches(bot, window =>
                 window
                     .Scope(guild)
-                    .InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread)), Created(thread, 4))
-                    .Or("no message of type 4", other =>
-                        other.InOrder(Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread))).Never("MESSAGE_CREATE")
-                    )
+                    .InOrder(renamed, Created(thread, 4))
+                    .Or("no message of type 4", other => other.InOrder(renamed).Never(Created(thread, 4)))
             );
     }
 
@@ -185,15 +187,16 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             );
         var denied = Deny(scenario, "3.0g", "deny the bot MANAGE_THREADS in the channel", channel, limited);
 
-        Refused(scenario, "3.a", "send in the locked archived thread", HttpMethod.Post, $"/channels/{thread}/messages")
-            .Needs(locked, denied)
-            .Json($$"""{"content": "probe ur206 locked"}""");
         Refused(scenario, "3.b", "delete its own message", HttpMethod.Delete, $"/channels/{thread}/messages/{deleted}")
             .Needs(locked, denied);
         Refused(scenario, "3.c", "delete a batch", HttpMethod.Post, $"/channels/{thread}/messages/bulk-delete")
             .Needs(locked, denied)
             .Json($$$"""{"messages": [{{{bulk1}}}, {{{bulk2}}}]}""");
         Refused(scenario, "3.d", "remove its own reaction", HttpMethod.Delete, Reaction(thread, reacted, Thumb)).Needs(locked, denied);
+        // Last: a send that is accepted unarchives the thread, and the three writes above would no longer be in an archived one.
+        Refused(scenario, "3.a", "send in the locked archived thread", HttpMethod.Post, $"/channels/{thread}/messages")
+            .Needs(locked, denied)
+            .Json($$"""{"content": "probe ur206 locked"}""");
     }
 
     // Step 3, second half: locked and active, the same three writes pass.
@@ -221,12 +224,26 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         Refused(scenario, "3.e", "witness: sending in the locked thread is refused", HttpMethod.Post, $"/channels/{thread}/messages")
             .Needs(locked, denied)
             .Json($$"""{"content": "probe ur206 locked"}""");
-        Passes(scenario, "3.f", "delete its own message", HttpMethod.Delete, $"/channels/{thread}/messages/{deleted}")
-            .Needs(locked, denied);
-        Passes(scenario, "3.g", "delete a batch", HttpMethod.Post, $"/channels/{thread}/messages/bulk-delete")
+        // A refusal gives nothing to capture: that the thread took no message is what shows the denial bites.
+        scenario
+            .Step("3.er", "witness: the newest message of the thread is still the last one made before the denial")
+            .Rest(HttpMethod.Get, $"/channels/{thread}/messages")
+            .Query("limit", "1")
             .Needs(locked, denied)
+            .CaptureIfMatched("[0].id", out var refused)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("[0].id", Json.Is(reacted))
+                    .Or("the send went through", Expect.Status(200).WithBody("[0].content", Json.Is("probe ur206 locked")))
+            );
+        Passes(scenario, "3.f", "delete its own message", HttpMethod.Delete, $"/channels/{thread}/messages/{deleted}")
+            .Needs(locked, denied, refused);
+        Passes(scenario, "3.g", "delete a batch", HttpMethod.Post, $"/channels/{thread}/messages/bulk-delete")
+            .Needs(locked, denied, refused)
             .Json($$$"""{"messages": [{{{bulk1}}}, {{{bulk2}}}]}""");
-        Passes(scenario, "3.h", "remove its own reaction", HttpMethod.Delete, Reaction(thread, reacted, Thumb)).Needs(locked, denied);
+        Passes(scenario, "3.h", "remove its own reaction", HttpMethod.Delete, Reaction(thread, reacted, Thumb))
+            .Needs(locked, denied, refused);
     }
 
     // Step 5: the fields of a thread without Manage Threads, by the creator of the thread and by another.
@@ -244,6 +261,11 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Capture("available_tags[0].id", out var tag)
             .Cleanup(HttpMethod.Delete, $"/channels/{forum}")
             .Expect(Expect.Status(201).WithBody("type", Json.Is(15)).Or("guild without the Community feature", Expect.Status(400)));
+        scenario
+            .Step("5.0r", "read the overwrite of the forum back")
+            .Rest(HttpMethod.Get, $"/channels/{forum}")
+            .CaptureIfMatched("permission_overwrites[0].id", out var deniedForum)
+            .Expect(Expect.Status(200).WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot)));
         scenario
             .Step("5.1", "a post of the bot")
             .Rest(HttpMethod.Post, $"/channels/{forum}/threads")
@@ -268,13 +290,15 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
 
         Patch(scenario, "5.w", "witness: the bot renames its own post", own, $$"""{"name": "probe-ur206-own2-<run>"}""")
             .Expect(Expect.Status(200));
-        Field(scenario, "5.c", "witness: locking its own post takes Manage Threads", own, $$"""{"locked": true}""");
-        Field(scenario, "5.a", "flags of its own post", own, $$"""{"flags": 2}""");
+        Field(scenario, "5.c", "witness: locking its own post takes Manage Threads", own, $$"""{"locked": true}""").Needs(deniedForum);
+        Field(scenario, "5.a", "flags of its own post", own, $$"""{"flags": 2}""").Needs(deniedForum);
         Patch(scenario, "5.b", "applied_tags of its own post", own, $$$"""{"applied_tags": [{{{tag}}}]}""")
+            .Needs(deniedForum)
             .Expect(Expect.Status(200).WithBody("applied_tags[0]", Json.Is(tag)).Or("missing permissions", Expect.Status(403).Code(50013)))
             .Observe("error message", "message");
-        Field(scenario, "5.d", "flags of the post of the webhook", theirs, $$"""{"flags": 2}""");
-        Field(scenario, "5.e", "applied_tags of the post of the webhook", theirs, $$$"""{"applied_tags": [{{{tag}}}]}""");
+        Field(scenario, "5.d", "flags of the post of the webhook", theirs, $$"""{"flags": 2}""").Needs(deniedForum);
+        Field(scenario, "5.e", "applied_tags of the post of the webhook", theirs, $$$"""{"applied_tags": [{{{tag}}}]}""")
+            .Needs(deniedForum);
 
         var closed = Channel(
             scenario,
@@ -320,7 +344,8 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
             .Step("6.w", "witness: sending in the channel itself is refused")
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
             .Json($$"""{"content": "probe ur206 quiet"}""")
-            .Expect(Expect.Status(403).Code(50013).Or("sent: the denial does not bite", Expect.Status(200)));
+            .Expect(Expect.Status(403).Code(50013).Or("sent: the denial does not bite", Expect.Status(200)))
+            .Precondition("6");
         var thread = PublicThread(scenario, "6.1", "a public thread there", channel, "ur206-quiet");
         scenario
             .Step("6", "send in the thread a file, an embed, tts and @everyone")
@@ -344,7 +369,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         scenario.Step(number, title).Rest(HttpMethod.Patch, $"/channels/{thread}").Json(body);
 
     // A field the bot may not change without Manage Threads, as the fake intends.
-    private static void Field(ScenarioBuilder scenario, string number, string title, Ref thread, ProbeJson body) =>
+    private static StepBuilder Field(ScenarioBuilder scenario, string number, string title, Ref thread, ProbeJson body) =>
         Patch(scenario, number, title, thread, body)
             .Expect(Expect.Status(403).Code(50013).Or("changed", Expect.Status(200)).Or("another 400", Expect.Status(400)))
             .Observe("error message", "message");

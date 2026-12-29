@@ -31,15 +31,25 @@ internal static class UrThreads
     /// <summary>Sends a message of the bot in <paramref name="channel"/> and keeps its ID.</summary>
     public static Ref Message(ScenarioBuilder scenario, string number, string title, Ref channel, string content, params Ref[] needs)
     {
+        MessageStep(scenario, number, title, channel, content, out var message).Needs(needs);
+        return message;
+    }
+
+    /// <summary>The same, for a step that also waits for its own dispatch before the next window opens.</summary>
+    public static StepBuilder MessageStep(
+        ScenarioBuilder scenario,
+        string number,
+        string title,
+        Ref channel,
+        string content,
+        out Ref message
+    ) =>
         scenario
             .Step(number, title)
             .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
-            .Needs(needs)
             .Json(ProbeJson.FromLiteral($$"""{"content": "probe {{content}}"}"""))
-            .Capture("id", out var message, Label("message", number))
+            .Capture("id", out message, Label("message", number))
             .Expect(Expect.Status(200));
-        return message;
-    }
 
     /// <summary>Creates a thread from a message: the fake gives it the ID of the message.</summary>
     public static StepBuilder FromMessage(ScenarioBuilder scenario, string number, string title, Ref channel, Ref message, string name) =>
