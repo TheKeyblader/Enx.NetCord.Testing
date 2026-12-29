@@ -65,9 +65,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   suivent l'installation et non l'adhésion ; 04M, accepté, livré par M1-06E : réponse d'un tiers à un message,
   `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, livré par M3-07B : un tiers en vocal,
   `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, accepté, livré par M3-07C : présence d'un
-  tiers, `Seed.SetPresence` ; 04P, proposé, à implémenter par M1-06H : permissions, couleur, `hoist` et `mentionable` d'un
-  rôle par `SeededRoleOptions` à la création, `guild.SetRolePermissions` ensuite, `@everyone` compris ; 04Q, proposé, à
-  implémenter par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
+  tiers, `Seed.SetPresence` ; 04P, proposé, livré par M1-06H : permissions, couleur, `hoist` et `mentionable` d'un
+  rôle par `SeededRoleOptions` à la création, `guild.SetRolePermissions` ensuite, `@everyone` compris ; 04Q, proposé,
+  livré par M1-06G : stickers d'un message seedé, `SeededMessageOptions.StickerIds`, ceux de la guilde du salon pour
   le bot, tout sticker du fake pour un tiers),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par
@@ -79,8 +79,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   [ADR 0018](adr/0018-guild-features.md) (proposée, livré par M4-REST-10 : `features` d'une guilde, données par
   `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces),
   [ADR 0019](adr/0019-permissions.md) § 3 et § 6 (proposée ; livré par M4-REST-05A : rôle géré du bot, administrateur
-  par défaut, `Seed.Guild(…, botPermissions:)`, `BotRoleId`, `AboveBot` ; à implémenter par 05C : overwrites d'un salon
-  par `SetPermissionOverwrite`).
+  par défaut, `Seed.Guild(…, botPermissions:)`, `BotRoleId`, `AboveBot` ; livré par M4-REST-05C : overwrites d'un salon
+  par `SetPermissionOverwrite` et `RemovePermissionOverwrite`).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -104,11 +104,11 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   d'application, les stickers de guilde, leurs routes et leur seed ; livré par M3-03E : `GUILD_EMOJIS_UPDATE` et
   `GUILD_STICKERS_UPDATE` ; détail dans [`state.md`](technical/state.md), « Emojis et stickers ») ; fonctionnalités de
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
-  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; restes à implémenter :
-  M4-REST-10B à 10D ; de 10E, `features` livré dans les payloads Gateway et d'interaction, reste le guide des
-  recettes) ; fils ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil
-  est un salon de l'état, rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur
-  l'horloge, le seed `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
+  ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; livré par M4-REST-10E :
+  `features` dans les payloads Gateway et d'interaction ; restent à implémenter : M4-REST-10B à 10D) ; fils
+  ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil est un salon de l'état,
+  rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, le seed
+  `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
   [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Fils »).
 - Détail : [`state.md`](technical/state.md).
 
@@ -122,15 +122,16 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
 
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
   avant la validation, validation en deux phases) et 05I (proposé : forme du chemin et de la query jugée
-  avant la portée, livré par PAR-ERR-03C pour les routes sous `/channels/{channel_id}` ; les routes sous
-  `/guilds/{guild_id}` (sauf `…/invites`, déjà à portée) et l'ordre corps / accès déclaré par la route :
-  à implémenter, PAR-ERR-03D) ; visibilité
+  avant la portée, livré par PAR-ERR-03C pour les routes sous `/channels/{channel_id}` et par PAR-ERR-03D pour
+  celles sous `/guilds/{guild_id}`, avec l'ordre corps / accès déclaré par la liaison de la route) ; visibilité
   des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (accepté, livré par M2-13F : les commandes
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
   (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées) ; permissions :
-  [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A, 05B et 05D : un calcul unique dans l'état,
-  appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles ;
-  restent 05C, overwrites, et 05E, Gateway : § 8 de l'ADR).
+  [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A à 05D : un calcul unique dans l'état,
+  appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles,
+  overwrites de salon ; livré par M1-REST-03C, PAR-PERM-02 et 04 : mentions et `tts` réduits sans erreur aux
+  permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; 05E, dernier lot du § 8 :
+  voir « Gateway »).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -153,8 +154,12 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   sur le vrai Discord, v9 acceptée, départ du bot) et 09D (proposé, livré par M3-08C : le journal du client
   est enveloppé, sans rien retirer à celui de l'appelant, pour signaler l'exception d'un handler d'interaction) ; group DM :
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (accepté, livré par
-  M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère).
-- Détail : [`gateway.md`](technical/gateway.md).
+  M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère) ; permissions :
+  [ADR 0019](adr/0019-permissions.md), § 7 (proposée, livré par M4-REST-05E, dernier des lots 05A à 05E : salon non vu
+  masqué et son contenu tu, events de ban et d'invitation réservés aux permissions documentées, op 4 ignorée sans
+  `CONNECT` ou dans un salon plein).
+- Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
+  Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
   l'arrivée du bot (projection de l'état) ; filtre d'intents par session (`EventIntents`, table complète)
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) comme dans les réponses REST qui rendent un message
@@ -260,7 +265,7 @@ les tests de l'outil de sonde).
   [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway), 15E (payloads
   de tiers écartés par défaut), 15F (proposé, livré par MP-01J, sauf le group DM configuré,
   MP-UR022A : exceptions nommées aux gardes des comptes et des mentions, jamais de jeton
-  d'utilisateur) et 15G (proposé, à implémenter par MP-01V : réponse du bot à son propre message,
+  d'utilisateur) et 15G (proposé, livré par MP-01V : réponse du bot à son propre message,
   dont l'auteur est démontré par l'outil ; modification non inerte d'une réponse à autrui refusée) ;
   détail : [`probe.md`](technical/probe.md).
 

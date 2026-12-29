@@ -65,6 +65,9 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Event que les docs réservent à une permission** (`GUILD_AUDIT_LOG_ENTRY_CREATE`, `AUTO_MODERATION_*`…) : une ligne dans
   `IsWithheldFromBotUnderLock` (`State/FakeDiscordState.BotView.cs`), jamais un test dans la traduction, qui ne connaît pas les
   permissions. Un fait de ressource qui disparaît avec son salon se publie **avant** le retrait du salon, pour être jugé.
+- **Event nouveau que l'état tait ou réserve** (`ContentChannelOf` ou `IsWithheldFromBotUnderLock`, ci-dessus) : ajoute aussi
+  son nom à `PermissionNote` (`Assertions/GatewayFrameAssertionMessage.cs`), sinon l'échec d'un `ShouldHaveDispatched…` ne dit
+  pas que le bot peut ne pas voir le salon ou manquer de la permission (`docs/technical/assertions.md`).
 - **Tester ce que le bot ne voit pas** : `Seed.Guild("Test", botPermissions: 0)` ; sans cette option, le bot est
   administrateur et voit tout. Modèle : `ChannelVisibilityTests` (`DispatchesOfAsync` : les dispatchs d'un geste, dans l'ordre).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit

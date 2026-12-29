@@ -274,16 +274,37 @@ public sealed class TextCommandHarnessTests
         foreach (var message in new[] { early, foreign, 123UL })
         {
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.WaitForCommandAsync(message, Ct));
-            Assert.Equal(
-                $"No MESSAGE_CREATE for message {message} reached the harness's gateway client (intents: "
-                    + $"{GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent}). The message must be created after BuildAsync, in a guild the "
-                    + "bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages).",
-                error.Message
-            );
+            Assert.Equal(NotReceived(message), error.Message);
         }
 
         Assert.Empty(Answers(fixture.Discord));
     }
+
+    [Fact, Parity(Key), Parity("MESSAGE_CREATE")]
+    public async Task WaitForCommandAsync_ChannelTheBotCannotSee_NamesTheCauseUntilTheBotSeesIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var staff = guild.TextChannel("staff");
+        staff.SetPermissionOverwrite(discord.ApplicationId, deny: Permissions.ViewChannel);
+        var alice = guild.Member("alice");
+        await using var bot = await discord.Services().AddCommands(Commands(), "!").BuildAsync(Ct);
+
+        var hidden = staff.Message("!ping", alice);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.WaitForCommandAsync(hidden, Ct));
+        Assert.Equal(NotReceived(hidden), error.Message);
+        Assert.Contains("in a channel the bot can see", error.Message, StringComparison.Ordinal);
+        Assert.Empty(Answers(discord));
+
+        staff.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ViewChannel);
+        (await bot.WaitForCommandAsync(staff.Message("!ping", alice), Ct)).ShouldHaveSucceeded();
+        Assert.Equal(["Pong!"], Answers(discord));
+    }
+
+    private static string NotReceived(ulong message) =>
+        $"No MESSAGE_CREATE for message {message} reached the harness's gateway client (intents: "
+        + $"{GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent}). The message must be created after BuildAsync, in a channel the bot "
+        + "can see (ViewChannel) of a guild it is a member of (GuildMessages), or in a DM with the bot (DirectMessages).";
 
     // --- MESSAGE_CONTENT ---
 

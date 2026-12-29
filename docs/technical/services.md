@@ -431,7 +431,7 @@ chaîne : pas de boucle. Avec un provider à scopes, chaque message reçu, répo
 
 | Cas | Message |
 | --- | --- |
-| entrée absente | « No MESSAGE_CREATE for message {id} reached the harness's gateway client (intents: {intents}). The message must be created after BuildAsync, in a guild the bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages). » |
+| entrée absente | « No MESSAGE_CREATE for message {id} reached the harness's gateway client (intents: {intents}). The message must be created after BuildAsync, in a channel the bot can see (ViewChannel) of a guild it is a member of (GuildMessages), or in a DM with the bot (DirectMessages). » |
 | auteur bot, préfixe chaîne | « Message {id} was not run as a command: its author is a bot, and a string prefix ignores bots as NetCord.Hosting.Services does. Use a prefix function to decide otherwise. » |
 | préfixe chaîne absent | « Message {id} was not run as a command: its content does not start with the prefix '{prefix}'. » |
 | fonction de préfixe négative | « Message {id} was not run as a command: the prefix function returned {n}. » |
@@ -539,7 +539,7 @@ mauvais type ; exception de type reader slash et de composant en `InnerException
 note ; récepteur `null` ; après `DisposeAsync` ; `Message` abrégé ou vide).
 
 Les tests de M3-09 : `TextCommandHarnessTests` (`[Parity("services:text-commands")]` : guilde, DM, cache,
-paramètres, échecs et relances, messages ignorés, `MESSAGE_CONTENT`, module suspendu par un signal,
+paramètres, échecs et relances, messages ignorés, message non reçu (dont salon que le bot ne voit pas), `MESSAGE_CONTENT`, module suspendu par un signal,
 annulation, message rejoué par un `RESUME` exécuté une seule fois, garde de l'appel synchrone, scope,
 fabrique, builder, libération), `ConnectedHarnessTests` (connexion et configuration, ordre
 connexion/enregistrement, close 1000 lu dans le journal des frames, familles d'interactions par dispatch,

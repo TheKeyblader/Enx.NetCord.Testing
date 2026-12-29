@@ -70,7 +70,9 @@ public sealed class DiscordRecording
     /// These are frames, not events received. A frame to a client is listed once the fake has written it, whether or not the client has read it. An
     /// event delivered to several sessions is one frame per session (<see cref="RecordedGatewayFrame.SessionId"/>), and a dispatch replayed when a
     /// client resumes its session is a frame of its own (<see cref="RecordedGatewayFrame.IsReplay"/>). Nothing is dispatched, hence listed, without
-    /// a connected client, nor for an event its intents exclude. A client that aborts or disposes its connection sends no close: neither adds a frame.
+    /// a connected client, nor for an event its intents exclude, nor for the messages, reactions, pins and typing of a channel the bot cannot see,
+    /// nor for an event that requires a permission the bot lacks, such as a ban. A client that aborts or disposes its connection sends no close:
+    /// neither adds a frame.
     /// </para>
     /// <para>The value of every <c>token</c> property is masked, in both directions.</para>
     /// </remarks>
