@@ -105,4 +105,9 @@ internal static class RoutePermissions
 
     /// <summary>Deleting a thread.</summary>
     public static readonly RequiredPermissions ManageThreads = RequiredPermissions.All(Permissions.ManageThreads);
+
+    /// <summary>The list of the private archived threads of a channel.</summary>
+    public static readonly RequiredPermissions ListPrivateArchivedThreads = RequiredPermissions.All(
+        Permissions.ReadMessageHistory | Permissions.ManageThreads
+    );
 }

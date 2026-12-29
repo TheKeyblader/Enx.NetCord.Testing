@@ -195,7 +195,7 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private StateResult<MemberEntity> ResolveMemberOfChannelUnderLock(StateCaller caller, ulong channelId, ulong userId)
     {
-        var access = _access.ResolveChannel(caller, channelId);
+        var access = ResolveOperationChannelUnderLock(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

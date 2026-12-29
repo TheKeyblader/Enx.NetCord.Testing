@@ -51,6 +51,18 @@ internal static class ThreadWire
         };
     }
 
+    /// <summary>Projects a list of threads, with the bot's membership of those it is in.</summary>
+    /// <param name="threads">The threads, in the order of the list.</param>
+    /// <param name="hasMore">Whether older archived threads are left.</param>
+    /// <returns>The DTO.</returns>
+    public static ThreadsResponse ToThreads(IReadOnlyList<ChannelSnapshot> threads, bool hasMore) =>
+        new()
+        {
+            Threads = [.. threads.Select(ToThread)],
+            Members = [.. threads.Select(thread => thread.Thread!.BotMember).OfType<ThreadMemberSnapshot>().Select(m => ToMember(m))],
+            HasMore = hasMore,
+        };
+
     /// <summary>Projects the membership of a user in a thread.</summary>
     /// <param name="member">The membership.</param>
     /// <param name="guildMember">The membership of the guild to write as <c>member</c>, or <see langword="null"/>.</param>

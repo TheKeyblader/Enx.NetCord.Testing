@@ -18,6 +18,10 @@ public sealed class ThreadsConformanceTests
     private const string RemoveKey = "DELETE /channels/{channel_id}/thread-members/{user_id}";
     private const string GetMemberKey = "GET /channels/{channel_id}/thread-members/{user_id}";
     private const string ListKey = "GET /channels/{channel_id}/thread-members";
+    private const string ModifyKey = "PATCH /channels/{channel_id}";
+    private const string ActiveKey = "GET /guilds/{guild_id}/threads/active";
+    private const string PublicArchivedKey = "GET /channels/{channel_id}/threads/archived/public";
+    private const string PrivateArchivedKey = "GET /channels/{channel_id}/threads/archived/private";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -132,5 +136,61 @@ public sealed class ThreadsConformanceTests
         await foreach (var _ in rest.GetMessagesAsync(thread.Id).WithCancellation(Ct)) { }
 
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages");
+    }
+
+    [Theory]
+    [Parity(ModifyKey)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ModifyGuildChannelAsync_Thread_ConformsToTheContract(bool isPrivate)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var thread = isPrivate ? general.PrivateThread("t", alice) : general.Thread("t", alice);
+        using var rest = discord.CreateRestClient();
+
+        await rest.ModifyGuildChannelAsync(
+            thread.Id,
+            options => options.WithName("renamed").WithArchived(true).WithLocked(true),
+            cancellationToken: Ct
+        );
+
+        ContractAssert.Conforms(discord, ModifyKey);
+    }
+
+    [Theory]
+    [Parity(ActiveKey)]
+    [Parity(PublicArchivedKey)]
+    [Parity(PrivateArchivedKey)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GuildThreadLists_EveryRoute_ConformsToTheContract(bool joined)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        var open = general.Thread("open", alice);
+        var closed = general.PrivateThread("closed", alice);
+        using var rest = discord.CreateRestClient();
+        if (joined)
+        {
+            await rest.JoinGuildThreadAsync(open.Id, cancellationToken: Ct);
+            await rest.JoinGuildThreadAsync(closed.Id, cancellationToken: Ct);
+        }
+
+        await rest.ModifyGuildChannelAsync(closed.Id, options => options.Archived = true, cancellationToken: Ct);
+
+        await rest.GetActiveGuildThreadsAsync(guild.Id, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, ActiveKey);
+        await foreach (var _ in rest.GetPrivateArchivedGuildThreadsAsync(general.Id).WithCancellation(Ct)) { }
+
+        ContractAssert.Conforms(discord, PrivateArchivedKey);
+        await rest.ModifyGuildChannelAsync(open.Id, options => options.Archived = true, cancellationToken: Ct);
+        await foreach (var _ in rest.GetPublicArchivedGuildThreadsAsync(general.Id).WithCancellation(Ct)) { }
+
+        ContractAssert.Conforms(discord, PublicArchivedKey);
     }
 }

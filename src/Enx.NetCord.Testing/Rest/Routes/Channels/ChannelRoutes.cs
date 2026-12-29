@@ -12,7 +12,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B):
 /// an unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>. Modifying and deleting take
 /// <c>MANAGE_CHANNELS</c> in the channel, the overwrite routes <c>MANAGE_ROLES</c> (ADR 0019); a private channel has no permission.
-/// A thread is read and deleted here too, deleting it taking <c>MANAGE_THREADS</c> (ADR 0020); its update is not implemented.
+/// A thread is read, updated and deleted here too (ADR 0020): deleting it takes <c>MANAGE_THREADS</c>, and its update has its own body,
+/// judged field by field (<c>FakeDiscordState.UpdateThread</c>).
 /// </remarks>
 internal static class ChannelRoutes
 {
@@ -70,7 +71,8 @@ internal static class ChannelRoutes
     {
         if (request.Scope.ChannelSchema == ChannelSchema.Thread)
         {
-            throw new NotSupportedException("The fake does not implement the update of a thread yet.");
+            var thread = request.State.UpdateThread(StateCaller.Bot, request.GetPayload<UpdateThreadInput>());
+            return thread.TryGetValue(out var changed) ? Render(request, changed) : DiscordError.FromStateFailure(thread.Failure);
         }
 
         var patch = request.GetPayload<ChannelPatch>();

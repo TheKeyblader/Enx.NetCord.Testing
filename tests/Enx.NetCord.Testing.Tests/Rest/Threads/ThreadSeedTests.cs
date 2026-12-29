@@ -119,6 +119,90 @@ public sealed class ThreadSeedTests
         Assert.Empty(await f.MessagesAsync(f.General.Id));
     }
 
+    [Theory]
+    [Parity(GetKey)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Thread_SeededArchivedOrLocked_ShowsIt(bool archived, bool locked)
+    {
+        await using var f = ThreadTestContext.Create();
+
+        var seeded = f.General.Thread("topic", f.Alice, options: new SeededThreadOptions { Archived = archived, Locked = locked });
+
+        var thread = await f.GetThreadAsync(seeded.Id);
+        Assert.Equal((archived, locked), (thread.Metadata.Archived, thread.Metadata.Locked));
+        Assert.Equal(Start, thread.Metadata.ArchiveTimestamp);
+    }
+
+    [Fact]
+    [Parity(GetKey)]
+    public async Task ArchiveAndUnarchive_Seeded_SetTheArchivalAndTheLockWithNoRequestRecorded()
+    {
+        await using var f = ThreadTestContext.Create();
+        var thread = f.General.Thread("topic", f.Alice);
+
+        foreach (
+            var (gesture, expected) in new (Action Gesture, (bool Archived, bool Locked) Expected)[]
+            {
+                (() => thread.Archive(), (true, false)),
+                (() => thread.Archive(locked: true), (true, true)),
+                (() => thread.Unarchive(locked: true), (false, true)),
+                (() => thread.Unarchive(), (false, false)),
+                (() => thread.Unarchive(locked: true), (false, true)),
+            }
+        )
+        {
+            var recorded = f.Discord.Recorded.Requests.Count;
+            f.Clock.Advance(TimeSpan.FromMinutes(1));
+
+            gesture();
+
+            Assert.Equal(recorded, f.Discord.Recorded.Requests.Count);
+            var metadata = (await f.GetThreadAsync(thread.Id)).Metadata;
+            Assert.Equal(expected, (metadata.Archived, metadata.Locked));
+        }
+    }
+
+    [Fact]
+    public async Task ArchiveAndUnarchive_WithoutEffect_Throw()
+    {
+        await using var f = ThreadTestContext.Create();
+        var thread = f.General.Thread("topic", f.Alice);
+        var due = f.General.Thread("due", f.Alice, options: new SeededThreadOptions { AutoArchiveDuration = 60 });
+
+        Assert.Throws<InvalidOperationException>(() => thread.Unarchive());
+        thread.Archive();
+        Assert.Throws<InvalidOperationException>(() => thread.Archive());
+
+        // A due thread is archived before the gesture, which then has nothing left to do.
+        f.Clock.Advance(TimeSpan.FromHours(2));
+        Assert.Throws<InvalidOperationException>(() => due.Archive());
+        Assert.True((await f.GetThreadAsync(due.Id)).Metadata.Archived);
+
+        await f.Rest.DeleteChannelAsync(thread.Id, cancellationToken: Ct);
+        Assert.Throws<InvalidOperationException>(() => thread.Unarchive());
+    }
+
+    [Fact]
+    [Parity("50083")]
+    public async Task Gestures_OnAnArchivedThread_AreRefusedButAMessageReopensIt()
+    {
+        await using var f = ThreadTestContext.Create();
+        var thread = f.General.Thread("topic", f.Alice);
+        var message = thread.Message("hello", f.Alice);
+        thread.Archive(locked: true);
+
+        Assert.Throws<InvalidOperationException>(() => thread.EditMessage(message, "new"));
+        Assert.Throws<InvalidOperationException>(() => thread.Pin(message, f.Alice));
+        Assert.Throws<InvalidOperationException>(() => thread.Reaction(message, "👍", f.Alice));
+
+        thread.Message("back", f.Alice);
+
+        var read = await f.GetThreadAsync(thread.Id);
+        Assert.Equal((false, true), (read.Metadata.Archived, read.Metadata.Locked));
+    }
+
     [Fact]
     public async Task Thread_SeededRefusedByTheState_ThrowsInvalidOperation()
     {

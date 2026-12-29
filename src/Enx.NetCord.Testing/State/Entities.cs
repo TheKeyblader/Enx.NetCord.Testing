@@ -129,6 +129,9 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     // The threads of the channel, by ascending ID; its ParentId is this channel.
     internal SortedSet<ulong> ThreadIds { get; } = [];
 
+    // The latest archive_timestamp given to a thread of this channel: the next one is at least a second later (NextArchiveTime).
+    internal DateTimeOffset? LastThreadArchiveTimestamp { get; set; }
+
     // Message IDs ordered by ID (Discord's ordering), for list queries.
     internal ChannelMessageIds MessageIds { get; } = new();
 

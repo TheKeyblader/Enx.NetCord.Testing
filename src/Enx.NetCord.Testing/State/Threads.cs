@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Immutable;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -117,6 +118,35 @@ internal sealed class ChannelMessageIds : IEnumerable<ulong>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+/// <summary>A page of the archived threads of a channel.</summary>
+/// <param name="Threads">The threads, the most recently archived first.</param>
+/// <param name="HasMore">Whether older ones are left.</param>
+internal sealed record ThreadPage(ImmutableArray<ChannelSnapshot> Threads, bool HasMore);
+
+/// <summary>
+/// The update of a thread (<c>FakeDiscordState.UpdateThread</c>): a <see langword="null"/> field was not sent and leaves the value as it is.
+/// </summary>
+/// <param name="ThreadId">The thread.</param>
+/// <param name="Name">The new name.</param>
+/// <param name="Archived">Whether the thread is archived.</param>
+/// <param name="Locked">Whether the thread is locked.</param>
+/// <param name="Invitable">Whether members may add others; only kept for a private thread.</param>
+/// <param name="AutoArchiveDuration">The minutes of inactivity.</param>
+/// <param name="RateLimitPerUser">The slowmode.</param>
+/// <param name="Flags">The channel flags; only <c>PINNED</c> means something, in a forum.</param>
+/// <param name="AppliedTagIds">The tags of a post of a forum.</param>
+internal sealed record UpdateThreadInput(
+    ulong ThreadId,
+    string? Name = null,
+    bool? Archived = null,
+    bool? Locked = null,
+    bool? Invitable = null,
+    int? AutoArchiveDuration = null,
+    int? RateLimitPerUser = null,
+    int? Flags = null,
+    EquatableArray<ulong>? AppliedTagIds = null
+);
+
 /// <summary>The thread to create (<c>FakeDiscordState.CreateThread</c>).</summary>
 /// <param name="ParentId">The text or announcement channel the thread is created in.</param>
 /// <param name="Name">The name.</param>
@@ -134,6 +164,8 @@ internal sealed class ChannelMessageIds : IEnumerable<ulong>
 /// Whether to create the public thread of the parent's kind (type 11, or 10 in an announcement channel) when <paramref name="Type"/> is not
 /// given: the seed's choice, a request has a private thread by default in a text channel.
 /// </param>
+/// <param name="Archived">Whether the thread is archived in the same commit: the seed's, a request cannot ask for it.</param>
+/// <param name="Locked">Whether the thread is locked in the same commit: the seed's, a request cannot ask for it.</param>
 internal sealed record CreateThreadInput(
     ulong ParentId,
     string Name,
@@ -144,5 +176,7 @@ internal sealed record CreateThreadInput(
     int? AutoArchiveDuration = null,
     int? RateLimitPerUser = null,
     bool Invitable = true,
-    bool Public = false
+    bool Public = false,
+    bool Archived = false,
+    bool Locked = false
 );

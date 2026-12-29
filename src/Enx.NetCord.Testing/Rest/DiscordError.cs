@@ -385,6 +385,20 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 30033, "Maximum number of thread participants has been reached (1000)");
 
     /// <summary>
+    /// 400 with code 50083: the thread is archived and takes no new content nor edit. The code is documented; the status and the short message
+    /// are hypotheses.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ThreadArchived() => new(HttpStatusCode.BadRequest, 50083, "Thread is archived");
+
+    /// <summary>
+    /// 403 with code 160005: the thread is locked and the caller lacks <c>MANAGE_THREADS</c>. The code and message are documented; the status is
+    /// a hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ThreadLocked() => new(HttpStatusCode.Forbidden, 160005, "Thread is locked");
+
+    /// <summary>
     /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
     /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
     /// </summary>
@@ -909,6 +923,8 @@ internal sealed class DiscordError
             StateFailureKind.ThreadAlreadyCreated => ThreadAlreadyCreated(),
             StateFailureKind.InvalidMessageType => InvalidMessageType(),
             StateFailureKind.MaxThreadMembers => MaxThreadMembersReached(),
+            StateFailureKind.ThreadArchived => ThreadArchived(),
+            StateFailureKind.ThreadLocked => ThreadLocked(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -1000,6 +1016,8 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 30033) => MaxThreadMembersReached(),
+            (HttpStatusCode.BadRequest, 50083) => ThreadArchived(),
+            (HttpStatusCode.Forbidden, 160005) => ThreadLocked(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
