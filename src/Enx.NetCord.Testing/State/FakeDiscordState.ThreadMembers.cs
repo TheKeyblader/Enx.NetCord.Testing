@@ -151,7 +151,7 @@ internal sealed partial class FakeDiscordState
             PublishThreadJoinUnderLock(thread, userId, now);
             if (messageId is { } id)
             {
-                CreateThreadRecipientMessageUnderLock(thread, id, RecipientAddMessageType, userId, now);
+                CreateThreadSystemMessageUnderLock(thread, id, RecipientAddMessageType, now, mentionedId: userId);
             }
 
             return true;
@@ -198,7 +198,7 @@ internal sealed partial class FakeDiscordState
             Publish(new ThreadMembersUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), [], [userId], IsCreation: false));
             if (messageId is { } id)
             {
-                CreateThreadRecipientMessageUnderLock(thread, id, RecipientRemoveMessageType, userId, now);
+                CreateThreadSystemMessageUnderLock(thread, id, RecipientRemoveMessageType, now, mentionedId: userId);
             }
 
             return true;
@@ -325,14 +325,25 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The system message of a thread for a member the bot added or removed (threads.mdx, "New Message Types"): empty, mentioning them. In an
-    // archived thread it is no activity: the thread stays archived. Call only under the lock, with the ID already allocated.
-    private void CreateThreadRecipientMessageUnderLock(ChannelEntity thread, ulong messageId, int type, ulong userId, DateTimeOffset now)
+    // A system message of a thread, authored by the bot (threads.mdx, "New Message Types"): for a member it added or removed, empty and
+    // mentioning them; for a rename, with the new name as content. In an archived thread it is no activity: the thread stays archived. The
+    // author does not join. Call only under the lock, with the ID already allocated.
+    private void CreateThreadSystemMessageUnderLock(
+        ChannelEntity thread,
+        ulong messageId,
+        int type,
+        DateTimeOffset now,
+        string content = "",
+        ulong? mentionedId = null
+    )
     {
         var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
         _assigned.Add(messageId);
-        var message = new MessageEntity(messageId, thread.Id, botId, NextOrdinal()) { Type = type };
-        message.MentionUserIds.Add(userId);
+        var message = new MessageEntity(messageId, thread.Id, botId, NextOrdinal()) { Type = type, Content = content };
+        if (mentionedId is { } mentioned)
+        {
+            message.MentionUserIds.Add(mentioned);
+        }
 
         _messages.Add(messageId, message);
         thread.MessageIds.Add(messageId);

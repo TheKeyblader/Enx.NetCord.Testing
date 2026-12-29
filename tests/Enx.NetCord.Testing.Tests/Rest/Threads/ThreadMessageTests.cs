@@ -313,19 +313,4 @@ public sealed class ThreadMessageTests
         }
     }
 
-    [Fact]
-    [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyChannel_Thread_IsNotImplemented()
-    {
-        await using var f = ThreadTestContext.Create();
-        var thread = await f.CreateThreadAsync();
-
-        Task Modify() => f.Rest.ModifyGuildChannelAsync(thread.Id, options => options.Name = "renamed", cancellationToken: Ct);
-
-        await Assert.ThrowsAsync<NotSupportedException>(Modify);
-
-        // An injected effect answers first, as for any route.
-        using var rule = f.Discord.Rest.Intercept("PATCH /channels/{channel_id}", RestEffect.Error(HttpStatusCode.BadGateway));
-        Assert.Equal(HttpStatusCode.BadGateway, (await Assert.ThrowsAsync<RestException>(Modify)).StatusCode);
-    }
 }

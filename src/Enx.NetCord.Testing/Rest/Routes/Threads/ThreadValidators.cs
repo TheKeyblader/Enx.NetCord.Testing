@@ -22,6 +22,7 @@ internal static class ThreadValidators
 {
     private const int NameMaxLength = 100;
     private const int MaxMembersLimit = 100;
+    private const int MaxAppliedTags = 5;
 
     /// <summary>Reads the query of <c>GET /channels/{channel_id}/thread-members/{user_id}</c>: <c>with_member</c>.</summary>
     /// <param name="request">The request.</param>
@@ -87,6 +88,62 @@ internal static class ThreadValidators
                 Invitable = FormValidation.ReadOptionalBoolean(root, "invitable", errors) ?? true,
             }
         );
+    }
+
+    /// <summary>
+    /// Validates <c>PATCH /channels/{channel_id}</c> on a thread (<c>UpdateThreadRequestPartial</c>): <c>name</c> (1-100), <c>archived</c>,
+    /// <c>locked</c> and <c>invitable</c> (booleans), <c>auto_archive_duration</c> (60, 1440, 4320 or 10080), <c>rate_limit_per_user</c>
+    /// (0-21600), <c>flags</c> and <c>applied_tags</c> (5 IDs at most). Every field is optional and <c>null</c> is the same as absent; the other
+    /// keys, <c>type</c> included, are ignored.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>An <see cref="UpdateThreadInput"/> payload, or the refusal of the body.</returns>
+    public static RestValidation ValidatePatch(FakeRestRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
+        {
+            return error;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            var errors = new FormErrors();
+
+            var name = FormValidation.ReadNullableString(root, "name", errors, out _);
+            if (name is not null)
+            {
+                FormValidation.CheckLength(name, "name", 1, NameMaxLength, errors);
+            }
+
+            var input = new UpdateThreadInput(request.Scope.Id)
+            {
+                Name = name,
+                Archived = FormValidation.ReadOptionalBoolean(root, "archived", errors),
+                Locked = FormValidation.ReadOptionalBoolean(root, "locked", errors),
+                Invitable = FormValidation.ReadOptionalBoolean(root, "invitable", errors),
+                AutoArchiveDuration = FormValidation.ReadEnumeration(
+                    root,
+                    "auto_archive_duration",
+                    ChannelValidators.AutoArchiveDurations,
+                    errors
+                ),
+                RateLimitPerUser = FormValidation.ReadOptionalInteger(
+                    root,
+                    "rate_limit_per_user",
+                    0,
+                    ChannelValidators.MaxRateLimitPerUser,
+                    errors
+                ),
+                Flags = FormValidation.ReadOptionalInteger(root, "flags", 0, int.MaxValue, errors),
+                AppliedTagIds = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, MaxAppliedTags, false, errors) is { } tags
+                    ? EquatableArray<ulong>.From(tags)
+                    : null,
+            };
+
+            return errors.IsEmpty ? RestValidation.Valid(input) : DiscordError.InvalidFormBody(errors);
+        }
     }
 
     private static RestValidation Validate(

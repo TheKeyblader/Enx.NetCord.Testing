@@ -117,6 +117,30 @@ internal sealed class ChannelMessageIds : IEnumerable<ulong>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+/// <summary>
+/// The update of a thread (<c>FakeDiscordState.UpdateThread</c>): a <see langword="null"/> field was not sent and leaves the value as it is.
+/// </summary>
+/// <param name="ThreadId">The thread.</param>
+/// <param name="Name">The new name.</param>
+/// <param name="Archived">Whether the thread is archived.</param>
+/// <param name="Locked">Whether the thread is locked.</param>
+/// <param name="Invitable">Whether members may add others; only kept for a private thread.</param>
+/// <param name="AutoArchiveDuration">The minutes of inactivity.</param>
+/// <param name="RateLimitPerUser">The slowmode.</param>
+/// <param name="Flags">The channel flags; only <c>PINNED</c> means something, in a forum.</param>
+/// <param name="AppliedTagIds">The tags of a post of a forum.</param>
+internal sealed record UpdateThreadInput(
+    ulong ThreadId,
+    string? Name = null,
+    bool? Archived = null,
+    bool? Locked = null,
+    bool? Invitable = null,
+    int? AutoArchiveDuration = null,
+    int? RateLimitPerUser = null,
+    int? Flags = null,
+    EquatableArray<ulong>? AppliedTagIds = null
+);
+
 /// <summary>The thread to create (<c>FakeDiscordState.CreateThread</c>).</summary>
 /// <param name="ParentId">The text or announcement channel the thread is created in.</param>
 /// <param name="Name">The name.</param>
