@@ -238,7 +238,22 @@ internal static class InteractionAssertionMessage
             builder.Append(" [loading]");
         }
 
-        builder.Append("  ").Append(string.IsNullOrEmpty(message.Content) ? "(no content)" : AssertionMessage.Shorten(message.Content));
+        builder.Append("  ").Append(ContentAndCounts(message));
+        return builder.ToString();
+    }
+
+    /// <summary>Writes the content of a message on one line, shortened, or <c>(no content)</c>.</summary>
+    /// <param name="message">The message.</param>
+    /// <returns>The text.</returns>
+    internal static string Content(RestMessage message) =>
+        string.IsNullOrEmpty(message.Content) ? "(no content)" : AssertionMessage.Shorten(message.Content);
+
+    /// <summary>Writes the end of a message line: its content, then the counts of embeds, components and attachments that are not zero.</summary>
+    /// <param name="message">The message.</param>
+    /// <returns>The text.</returns>
+    internal static string ContentAndCounts(RestMessage message)
+    {
+        var builder = new StringBuilder(Content(message));
         AppendCount(builder, "embeds", message.Embeds.Count);
         AppendCount(builder, "components", message.Components.Count);
         AppendCount(builder, "attachments", message.Attachments.Count);

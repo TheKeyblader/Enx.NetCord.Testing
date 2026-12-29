@@ -157,7 +157,8 @@ internal sealed partial class FakeDiscordState
     private long NextChangeNumber() => ++_lastChangeNumber;
 
     /// <summary>
-    /// Queues a committed change if the Gateway is subscribed; otherwise nothing is retained. A change of a message of an interaction (its
+    /// Queues a committed change if the Gateway is subscribed; otherwise nothing is retained. Every change, queued or not, first wakes the waits
+    /// on the messages of a channel (<see cref="SignalFactUnderLock"/>). A change of a message of an interaction (its
     /// original response or a followup, whoever made it: a token route or a channel route, bulk deletes included) also wakes the waiters of the
     /// interactions (ADR 0007, § 4), under the lock of the commit and without running them (see <see cref="SignalInteractionsObservedUnderLock"/>).
     /// A fact the bot is not told about is not queued (<see cref="IsWithheldFromBotUnderLock"/>), although it is numbered.
@@ -166,6 +167,9 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private void Publish(StateChange change)
     {
+        // Before any early return: nobody is told of some facts, but a user sees their effect.
+        SignalFactUnderLock();
+
         if (ConcernsInteractionMessageUnderLock(change))
         {
             SignalInteractionsObservedUnderLock();

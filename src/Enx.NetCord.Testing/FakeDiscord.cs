@@ -47,6 +47,7 @@ public sealed class FakeDiscord : IAsyncDisposable
         Rest = new FakeDiscordRest(context.Interceptions);
         Recorded = new DiscordRecording(this, journal, context.Routes, gateway.Frames);
         Interactions = new FakeDiscordInteractions(this);
+        Messages = new FakeDiscordMessages(this);
         Gateway = new FakeDiscordGateway(gateway, token);
     }
 
@@ -92,6 +93,9 @@ public sealed class FakeDiscord : IAsyncDisposable
 
     /// <summary>Gets the interaction controls bound to this fake.</summary>
     public FakeDiscordInteractions Interactions { get; }
+
+    /// <summary>Gets the reader of the messages of a channel, as a user would see them.</summary>
+    public FakeDiscordMessages Messages { get; }
 
     /// <summary>Gets the Gateway of this fake: its barriers, and the commands that disconnect a client or invalidate its session.</summary>
     public FakeDiscordGateway Gateway { get; }
@@ -353,6 +357,7 @@ public sealed class FakeDiscord : IAsyncDisposable
             _gateway.Close();
             _context.Close();
             Interactions.Close();
+            Messages.Close();
         }
 
         return ValueTask.CompletedTask;
