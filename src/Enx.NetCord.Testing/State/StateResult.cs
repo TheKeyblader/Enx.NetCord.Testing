@@ -312,6 +312,12 @@ internal enum StateFailureKind
 
     /// <summary>The thread already has 1000 members: 400 <c>30033</c> (the status is a hypothesis).</summary>
     MaxThreadMembers,
+
+    /// <summary>The thread is archived and takes no new content nor edit: 400 <c>50083</c> (the status and the message are hypotheses).</summary>
+    ThreadArchived,
+
+    /// <summary>The thread is locked and the bot lacks <c>MANAGE_THREADS</c>: 403 <c>160005</c> (the status is a hypothesis).</summary>
+    ThreadLocked,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

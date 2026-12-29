@@ -80,6 +80,9 @@ internal sealed class ThreadTestContext : IAsyncDisposable
     public async Task<GuildThread> GetThreadAsync(ulong threadId) =>
         Assert.IsAssignableFrom<GuildThread>(await Rest.GetChannelAsync(threadId, cancellationToken: Ct));
 
+    public async Task<GuildThread> ModifyAsync(ulong threadId, Action<GuildChannelOptions> change) =>
+        Assert.IsAssignableFrom<GuildThread>(await Rest.ModifyGuildChannelAsync(threadId, change, cancellationToken: Ct));
+
     public async Task<List<RestMessage>> MessagesAsync(ulong channelId)
     {
         var messages = new List<RestMessage>();

@@ -256,6 +256,256 @@ public sealed class ThreadStateTests
         Assert.Equal(wasMember, state.GetThreadMember(StateCaller.Fixture, thread, bob).IsSuccess);
     }
 
+    [Fact]
+    public void DueThread_IsArchivedByTheNextThreadOperation_WithItsFactBeforeThoseOfTheOperation()
+    {
+        var clock = new SettableTimeProvider(Start);
+        var state = NewState(clock);
+        var (_, thread, owner, _) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+        clock.Now = Start.AddDays(2);
+
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(thread, owner, "back")).ValueOrThrow();
+
+        Assert.Collection(
+            Drain(subscription),
+            c => AssertArchival(c, archived: true, unarchived: false),
+            c => AssertArchival(c, archived: false, unarchived: true),
+            c => Assert.IsType<MessageCreated>(c)
+        );
+    }
+
+    [Fact]
+    public void CreateMessage_ByAUserOutsideAnArchivedThread_ReopensItBeforeTheirArrival()
+    {
+        var state = NewState();
+        var (_, thread, _, bob) = SeedMembers(state);
+        state.SetThreadArchival(thread, archived: true, locked: false).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(thread, bob, "a")).ValueOrThrow();
+
+        Assert.Collection(
+            Drain(subscription),
+            c => AssertArchival(c, archived: false, unarchived: true),
+            c => AssertCame(c, bob),
+            c => Assert.IsType<MessageCreated>(c)
+        );
+    }
+
+    [Fact]
+    public void SetThreadArchival_WithoutEffect_PublishesNothing()
+    {
+        var state = NewState();
+        var (_, thread, _, _) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+
+        Assert.False(state.SetThreadArchival(thread, archived: false, locked: false).Value);
+
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    public void UpdateThread_Rename_PublishesTheUpdateBeforeTheSystemMessage()
+    {
+        var state = NewState();
+        var (_, thread, _, _) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+
+        state.UpdateThread(StateCaller.Fixture, new UpdateThreadInput(thread, Name: "renamed")).ValueOrThrow();
+
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.Equal("renamed", Assert.IsType<ThreadUpdated>(c).Thread.Name),
+            c => Assert.Equal(4, Assert.IsType<MessageCreated>(c).Message.Type)
+        );
+    }
+
+    [Fact]
+    public void UpdateThread_Rename_GeneratorFails_WritesNothing()
+    {
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(ids: new ScriptedGenerator(now => failing ? throw new InvalidOperationException("no more") : ids.Next(now)));
+        var (_, thread, _, _) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+        failing = true;
+
+        Assert.Throws<InvalidOperationException>(() =>
+            state.UpdateThread(StateCaller.Fixture, new UpdateThreadInput(thread, Name: "renamed", Archived: true))
+        );
+
+        Assert.Empty(Drain(subscription));
+        var read = state.FindChannel(thread)!;
+        Assert.Equal("topic", read.Name);
+        Assert.False(read.Thread!.Archived);
+    }
+
+    [Fact]
+    public void CreateThread_ArchivedAndLocked_PublishesTheCreationThenTheUpdate()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", user.Id, Public: true, Archived: true, Locked: true));
+
+        Assert.True(thread.Thread!.Archived);
+        Assert.True(thread.Thread.Locked);
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.IsType<ThreadCreated>(c),
+            c => Assert.IsType<ThreadMembersUpdated>(c),
+            c => Assert.IsType<MessageCreated>(c),
+            c => Assert.Equal(thread, Assert.IsType<ThreadUpdated>(c).Thread)
+        );
+    }
+
+    [Fact]
+    public void ProjectGuild_CarriesTheActiveThreadsByAscendingId()
+    {
+        var state = NewState();
+        var (guild, channel, user) = Seed(state);
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot)).ValueOrThrow();
+        var first = Create(state, new CreateThreadInput(channel.Id, "first", user.Id, Public: true));
+        Create(state, new CreateThreadInput(channel.Id, "archived", user.Id, Public: true, Archived: true));
+        var second = Create(state, new CreateThreadInput(channel.Id, "second", user.Id));
+        state.JoinThread(StateCaller.Fixture, second.Id, bot).ValueOrThrow();
+
+        var projection = Assert.Single(state.TakeProjection().BotGuilds);
+
+        Assert.Equal([first.Id, second.Id], projection.Threads.Select(thread => thread.Id));
+        Assert.Null(projection.Threads[0].Thread!.BotMember);
+        Assert.Equal(bot, projection.Threads[1].Thread!.BotMember!.UserId);
+    }
+
+    [Fact]
+    public void ProjectGuild_LeavesOutThePrivateThreadsTheBotIsNotIn()
+    {
+        var state = NewState();
+        var (guild, channel, user) = Seed(state);
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot)).ValueOrThrow();
+        var seen = Create(state, new CreateThreadInput(channel.Id, "public", user.Id, Public: true));
+        Create(state, new CreateThreadInput(channel.Id, "private", user.Id));
+
+        var projection = Assert.Single(state.TakeProjection().BotGuilds);
+
+        Assert.Equal(seen.Id, Assert.Single(projection.Threads).Id);
+    }
+
+    [Theory]
+    [InlineData("parent message")]
+    [InlineData("created thread")]
+    [InlineData("interaction")]
+    public void DueThread_IsArchivedByAnOperationElsewhereInItsGuild_BeforeTheFactsOfThatOperation(string operation)
+    {
+        var clock = new SettableTimeProvider(Start);
+        var state = NewState(clock);
+        var (_, thread, owner, bob) = SeedMembers(state);
+        var parent = state.FindChannel(thread)!.ParentId!.Value;
+        using var subscription = state.SubscribeGateway();
+        clock.Now = Start.AddDays(2);
+
+        switch (operation)
+        {
+            case "parent message":
+                state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(parent, owner, "a")).ValueOrThrow();
+                break;
+            case "created thread":
+                Create(state, new CreateThreadInput(parent, "next", owner, Archived: true));
+                break;
+            default:
+                state.CreateSlashCommandInteraction(
+                    new CreateSlashCommandInput("ping", null, null, bob, parent, "en-US", [], InteractionDelivery.Direct)
+                );
+                break;
+        }
+
+        var changes = Drain(subscription);
+        AssertArchival(changes[0], archived: true, unarchived: false);
+        Assert.Equal(thread, ((ThreadUpdated)changes[0]).Thread.Id);
+        Assert.True(changes.Count > 1);
+        Assert.DoesNotContain(changes.Skip(1), c => c is ThreadUpdated update && update.Thread.Id == thread);
+    }
+
+    [Theory]
+    [InlineData("projection")]
+    [InlineData("subscription")]
+    [InlineData("interaction guild")]
+    public void Projection_WithADueThread_ArchivesItAndLeavesItOut(string projection)
+    {
+        var clock = new SettableTimeProvider(Start);
+        var state = NewState(clock);
+        var (guild, thread, _, _) = SeedMembers(state);
+        using var before = projection == "subscription" ? null : state.SubscribeGateway();
+        clock.Now = Start.AddDays(2);
+
+        using var after = projection == "subscription" ? state.SubscribeGateway() : null;
+        var projected = projection switch
+        {
+            "projection" => Assert.Single(state.TakeProjection().BotGuilds),
+            "subscription" => Assert.Single(after!.Initial.BotGuilds),
+            _ => state.ProjectInteractionGuild(guild)!,
+        };
+
+        Assert.Empty(projected.Threads);
+        Assert.True(state.FindChannel(thread)!.Thread!.Archived);
+        if (after is null)
+        {
+            AssertArchival(Assert.Single(Drain(before!)), archived: true, unarchived: false);
+        }
+        else
+        {
+            // The new session is not told of an archival its projection already shows.
+            Assert.Empty(Drain(after));
+        }
+    }
+
+    [Fact]
+    public void AddMember_OfTheBot_ArchivesTheDueThreadsBeforeTheGuildIsItsOwn()
+    {
+        var clock = new SettableTimeProvider(Start);
+        var state = NewState(clock);
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var (guild, channel, owner) = Seed(state);
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", owner.Id, Public: true)).Id;
+        using var subscription = state.SubscribeGateway();
+        clock.Now = Start.AddDays(2);
+
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot)).ValueOrThrow();
+
+        Assert.True(state.FindChannel(thread)!.Thread!.Archived);
+        var changes = Drain(subscription);
+        var added = changes.FindIndex(c => c is MemberAdded);
+        Assert.DoesNotContain(changes.Skip(added), c => c is ThreadUpdated);
+        Assert.Empty(Assert.Single(changes.OfType<BotJoinedGuild>()).Guild.Threads);
+    }
+
+    [Fact]
+    public void CreateMessage_DeduplicatedByItsNonce_DoesNotReopenAnArchivedThread()
+    {
+        var state = NewState();
+        var (_, thread, owner, _) = SeedMembers(state);
+        var input = new CreateMessageInput(thread, owner, "a", Nonce: "n", EnforceNonce: true);
+        var first = state.CreateMessage(StateCaller.Fixture, input).Value;
+        state.SetThreadArchival(thread, archived: true, locked: false).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+
+        var again = state.CreateMessage(StateCaller.Fixture, input).Value;
+
+        Assert.Equal(first.Id, again.Id);
+        Assert.Empty(Drain(subscription));
+        Assert.True(state.FindChannel(thread)!.Thread!.Archived);
+    }
+
+    private static void AssertArchival(StateChange change, bool archived, bool unarchived)
+    {
+        var update = Assert.IsType<ThreadUpdated>(change);
+        Assert.Equal((archived, unarchived), (update.Thread.Thread!.Archived, update.Unarchived));
+    }
+
     private static void AssertCame(StateChange change, ulong userId)
     {
         var members = Assert.IsType<ThreadMembersUpdated>(change);

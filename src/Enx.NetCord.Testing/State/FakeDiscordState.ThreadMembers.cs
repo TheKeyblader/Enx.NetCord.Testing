@@ -29,7 +29,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -51,7 +52,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxThreadMembers, thread.Id);
             }
 
-            PublishThreadJoinUnderLock(thread, userId, ReadClock());
+            PublishThreadJoinUnderLock(thread, userId, instant ?? ReadClock());
             return true;
         }
     }
@@ -89,7 +90,8 @@ internal sealed partial class FakeDiscordState
     /// Makes the bot add a member of the guild to a thread (<c>PUT …/thread-members/{user_id}</c>). Refusals, in order: the thread;
     /// for the bot <c>SEND_MESSAGES</c>, read as <c>SEND_MESSAGES_IN_THREADS</c> in a thread
     /// (<see cref="StateFailureKind.MissingPermissions"/>); the user (<see cref="StateFailureKind.UnknownUser"/>,
-    /// <see cref="StateFailureKind.UnknownMember"/>); for the bot, a private thread that is not <c>invitable</c> takes its creator or
+    /// <see cref="StateFailureKind.UnknownMember"/>); for the bot, a locked thread takes <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), then a private thread that is not <c>invitable</c> takes its creator or
     /// <c>MANAGE_THREADS</c>; then <see cref="StateFailureKind.MaxThreadMembers"/>. Adding a member of the thread succeeds and writes
     /// nothing. Adding someone else writes a system message of type 1 in the thread, after <see cref="ThreadMembersUpdated"/>; the bot
     /// that adds itself only joins.
@@ -102,7 +104,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -119,7 +122,11 @@ internal sealed partial class FakeDiscordState
                 return unknown;
             }
 
-            // A locked thread also refuses the bot without MANAGE_THREADS here; nothing locks a thread yet (ADR 0020, § 5).
+            if (CheckThreadNotLockedUnderLock(caller, thread) is { } locked)
+            {
+                return locked;
+            }
+
             if (
                 thread.Kind == ChannelKind.PrivateThread
                 && !thread.Thread!.Invitable
@@ -141,12 +148,12 @@ internal sealed partial class FakeDiscordState
             }
 
             // The ID of the system message is allocated before the first write: a generator that throws leaves the state as it was.
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             ulong? messageId = userId == _botId ? null : ResolveNewId(null, now);
             PublishThreadJoinUnderLock(thread, userId, now);
             if (messageId is { } id)
             {
-                CreateThreadRecipientMessageUnderLock(thread, id, RecipientAddMessageType, userId, now);
+                CreateThreadSystemMessageUnderLock(thread, id, RecipientAddMessageType, now, mentionedId: userId);
             }
 
             return true;
@@ -167,7 +174,8 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var resolved = ResolveThreadUnderLock(caller, threadId);
+            DateTimeOffset? instant = null;
+            var resolved = ResolveThreadUnderLock(caller, threadId, ref instant);
             if (!resolved.TryGetValue(out var thread))
             {
                 return resolved.Failure;
@@ -187,13 +195,13 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             ulong? messageId = userId == _botId ? null : ResolveNewId(null, now);
             thread.Thread.Members.Remove(userId);
             Publish(new ThreadMembersUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), [], [userId], IsCreation: false));
             if (messageId is { } id)
             {
-                CreateThreadRecipientMessageUnderLock(thread, id, RecipientRemoveMessageType, userId, now);
+                CreateThreadSystemMessageUnderLock(thread, id, RecipientRemoveMessageType, now, mentionedId: userId);
             }
 
             return true;
@@ -250,10 +258,18 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The access to the channel, then that it is a thread. Call only under the lock.
+    // The same for a read, which needs no instant. Call only under the lock.
     private StateResult<ChannelEntity> ResolveThreadUnderLock(StateCaller caller, ulong threadId)
     {
-        var access = _access.ResolveChannel(caller, threadId);
+        DateTimeOffset? now = null;
+        return ResolveThreadUnderLock(caller, threadId, ref now);
+    }
+
+    // The access to the channel (its due threads archived first), then that it is a thread. `now` is the instant of the operation if the
+    // clock was read. Call only under the lock.
+    private StateResult<ChannelEntity> ResolveThreadUnderLock(StateCaller caller, ulong threadId, ref DateTimeOffset? now)
+    {
+        var access = ResolveOperationChannelUnderLock(caller, threadId, ref now);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;
@@ -320,14 +336,25 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The system message of a thread for a member the bot added or removed (threads.mdx, "New Message Types"): empty, mentioning them. In an
-    // archived thread it is no activity: the thread stays archived. Call only under the lock, with the ID already allocated.
-    private void CreateThreadRecipientMessageUnderLock(ChannelEntity thread, ulong messageId, int type, ulong userId, DateTimeOffset now)
+    // A system message of a thread, authored by the bot (threads.mdx, "New Message Types"): for a member it added or removed, empty and
+    // mentioning them; for a rename, with the new name as content. In an archived thread it is no activity: the thread stays archived. The
+    // author does not join. Call only under the lock, with the ID already allocated.
+    private void CreateThreadSystemMessageUnderLock(
+        ChannelEntity thread,
+        ulong messageId,
+        int type,
+        DateTimeOffset now,
+        string content = "",
+        ulong? mentionedId = null
+    )
     {
         var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
         _assigned.Add(messageId);
-        var message = new MessageEntity(messageId, thread.Id, botId, NextOrdinal()) { Type = type };
-        message.MentionUserIds.Add(userId);
+        var message = new MessageEntity(messageId, thread.Id, botId, NextOrdinal()) { Type = type, Content = content };
+        if (mentionedId is { } mentioned)
+        {
+            message.MentionUserIds.Add(mentioned);
+        }
 
         _messages.Add(messageId, message);
         thread.MessageIds.Add(messageId);

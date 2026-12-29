@@ -26,7 +26,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateCaller.Bot"/> caller needs <see cref="RoutePermissions.AddReaction"/>, judged after its access and before the
     /// message; a first reaction with the emoji also needs <c>ADD_REACTIONS</c> and, for a custom emoji of another guild,
     /// <c>USE_EXTERNAL_EMOJIS</c> (<see cref="StateFailureKind.MissingPermissions"/>, after the emoji). A new emoji on a message that
-    /// already has <see cref="MaxDistinctReactions"/> is refused with <see cref="StateFailureKind.MaxReactions"/>.
+    /// already has <see cref="MaxDistinctReactions"/> is refused with <see cref="StateFailureKind.MaxReactions"/>. An archived thread takes
+    /// no reaction (<see cref="StateFailureKind.ThreadArchived"/>), a locked active one does.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -61,6 +62,12 @@ internal sealed partial class FakeDiscordState
             )
             {
                 return failure;
+            }
+
+            // A locked thread that is still active takes reactions; an archived one does not.
+            if (CheckThreadNotArchived(channel) is { } archived)
+            {
+                return archived;
             }
 
             if (!_users.ContainsKey(userId))
@@ -141,7 +148,8 @@ internal sealed partial class FakeDiscordState
     /// user is not looked up, so an unknown one has no reaction either (hypothesis, <c>docs/parity/errors.md</c>). Removing the
     /// reaction of another user than the bot takes <see cref="RoutePermissions.ModerateReactions"/> from the <see cref="StateCaller.Bot"/>
     /// caller, judged after its access and before the message; its own reaction takes nothing, unless it is named like any user's
-    /// (<paramref name="byUserId"/>).
+    /// (<paramref name="byUserId"/>). A thread both archived and locked refuses the bot without <c>MANAGE_THREADS</c>
+    /// (<see cref="StateFailureKind.ThreadLocked"/>), here and in the removal of all reactions.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -179,6 +187,11 @@ internal sealed partial class FakeDiscordState
             )
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             var reaction = FindReaction(message, named);
@@ -280,6 +293,11 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
+            }
+
             if (message.Reactions.Count == 0)
             {
                 return false;
@@ -320,6 +338,11 @@ internal sealed partial class FakeDiscordState
             )
             {
                 return failure;
+            }
+
+            if (CheckThreadMessagesRemovableUnderLock(caller, channel) is { } closed)
+            {
+                return closed;
             }
 
             if (FindReaction(message, named) is not { } reaction)

@@ -106,7 +106,7 @@ internal sealed partial class FakeDiscordState
     // its parent only (ADR 0020, § 4).
     private StateResult<ChannelEntity> ResolveOverwrittenChannelUnderLock(StateCaller caller, ulong channelId)
     {
-        var access = _access.ResolveChannel(caller, channelId);
+        var access = ResolveOperationChannelUnderLock(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

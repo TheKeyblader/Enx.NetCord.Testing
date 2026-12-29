@@ -80,8 +80,9 @@ internal static class GuildDispatches
     /// <summary>
     /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>
     /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
-    /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, <c>presences</c>
-    /// (those of the listed members who are not offline, even in a small guild: hypothesis, UR-150), and empty <c>threads</c>,
+    /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, <c>threads</c>
+    /// (the active ones the bot sees, already chosen by the projection), <c>presences</c>
+    /// (those of the listed members who are not offline, even in a small guild: hypothesis, UR-150), and empty
     /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
     /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for a guild created with the bot
     /// or the bot joining a guild (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
@@ -140,7 +141,13 @@ internal static class GuildDispatches
 
             writer.WriteEndArray();
 
-            WriteEmptyArray(writer, "threads");
+            writer.WriteStartArray("threads");
+            foreach (var thread in guild.Threads)
+            {
+                ThreadDispatches.WriteInGuildCreate(writer, thread);
+            }
+
+            writer.WriteEndArray();
 
             writer.WriteStartArray("presences");
             foreach (var presence in guild.Presences.Where(presence => listed.Contains(presence.UserId)))

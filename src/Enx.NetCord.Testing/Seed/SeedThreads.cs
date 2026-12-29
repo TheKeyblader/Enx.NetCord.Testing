@@ -56,6 +56,8 @@ internal static class SeedThreads
                 AutoArchiveDuration = options?.AutoArchiveDuration,
                 RateLimitPerUser = options?.Slowmode,
                 Invitable = options?.Invitable ?? true,
+                Archived = options?.Archived ?? false,
+                Locked = options?.Locked ?? false,
             }
         );
         if (!result.TryGetValue(out var thread))
@@ -114,6 +116,30 @@ internal static class SeedThreads
         if (!left)
         {
             throw new InvalidOperationException($"User {userId} is not a member of thread {threadId}.");
+        }
+    }
+
+    /// <summary>Archives or reopens a thread and sets its lock, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="threadId">The thread.</param>
+    /// <param name="archived">Whether the thread is archived afterwards.</param>
+    /// <param name="locked">Whether the thread is locked afterwards.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The thread does not exist, or it already is as asked.</exception>
+    public static void SetArchival(FakeDiscord fake, ulong threadId, bool archived, bool locked)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.SetThreadArchival(threadId, archived, locked);
+        if (!result.TryGetValue(out var changed))
+        {
+            throw SeedGuard.Describe(result.Failure);
+        }
+
+        if (!changed)
+        {
+            throw new InvalidOperationException(
+                $"Thread {threadId} is already {(archived ? "archived" : "active")} and {(locked ? "locked" : "unlocked")}."
+            );
         }
     }
 

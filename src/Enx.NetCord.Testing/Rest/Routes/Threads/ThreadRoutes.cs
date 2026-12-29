@@ -5,8 +5,8 @@ using Enx.NetCord.Testing.State;
 namespace Enx.NetCord.Testing.Rest.Routes.Threads;
 
 /// <summary>
-/// The handlers that create a thread (ADR 0020, § 2) and manage its members (§ 3). A thread is read and deleted by the channel routes
-/// (<c>GET</c> and <c>DELETE /channels/{channel_id}</c>).
+/// The handlers that create a thread (ADR 0020, § 2), manage its members (§ 3) and list the threads (§ 5). A thread is read, updated and
+/// deleted by the channel routes (<c>GET</c>, <c>PATCH</c> and <c>DELETE /channels/{channel_id}</c>).
 /// </summary>
 internal static class ThreadRoutes
 {
@@ -60,7 +60,44 @@ internal static class ThreadRoutes
             scope: RouteScope.Channel(permissions: RoutePermissions.None),
             queryReader: ThreadValidators.ReadListMembersQuery
         ),
+        RouteBinding.Of(
+            "GET /guilds/{guild_id}/threads/active",
+            ListActive,
+            scope: RouteScope.Guild(GuildAccessProfile.Denied, RouteScopeOrder.AfterValidation, permissions: RoutePermissions.None)
+        ),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/threads/archived/public",
+            ListPublicArchived,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ReadHistory),
+            queryReader: ThreadValidators.ReadArchivedQuery
+        ),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/threads/archived/private",
+            ListPrivateArchived,
+            scope: RouteScope.Channel(permissions: RoutePermissions.ListPrivateArchivedThreads),
+            queryReader: ThreadValidators.ReadArchivedQuery
+        ),
     ];
+
+    private static RestResult ListActive(FakeRestRequest request)
+    {
+        var result = request.State.ListActiveThreads(StateCaller.Bot, request.Scope.Id);
+        return result.TryGetValue(out var threads) ? Threads(threads, hasMore: false) : DiscordError.FromStateFailure(result.Failure);
+    }
+
+    private static RestResult ListPublicArchived(FakeRestRequest request) => ListArchived(request, isPrivate: false);
+
+    private static RestResult ListPrivateArchived(FakeRestRequest request) => ListArchived(request, isPrivate: true);
+
+    private static RestResult ListArchived(FakeRestRequest request, bool isPrivate)
+    {
+        var query = request.GetQueryPayload<ArchivedThreadsQuery>();
+        var result = request.State.ListArchivedThreads(StateCaller.Bot, request.Scope.Id, isPrivate, query.Before, query.Limit);
+        return result.TryGetValue(out var page) ? Threads(page.Threads, page.HasMore) : DiscordError.FromStateFailure(result.Failure);
+    }
+
+    private static RestResult Threads(IReadOnlyList<ChannelSnapshot> threads, bool hasMore) =>
+        RestResult.Ok(ThreadWire.ToThreads(threads, hasMore), FakeDiscordJsonContext.Default.ThreadsResponse);
 
     private static RestResult CreateWithoutMessage(FakeRestRequest request) =>
         request.Scope.IsForumLike

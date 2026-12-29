@@ -246,7 +246,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             using var view = TrackBotViewOfChannelUnderLock(input.ChannelId);
-            var access = _access.ResolveChannel(caller, input.ChannelId);
+            var access = ResolveOperationChannelUnderLock(caller, input.ChannelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
@@ -546,7 +546,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             using var view = TrackBotViewOfChannelUnderLock(channelId);
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;

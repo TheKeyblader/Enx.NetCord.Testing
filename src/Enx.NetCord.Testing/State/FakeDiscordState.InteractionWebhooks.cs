@@ -271,7 +271,8 @@ internal sealed partial class FakeDiscordState
     /// Resolves the interaction of a token route, in this order: the webhook is the application (otherwise it has no interaction:
     /// <c>10015</c>; the routes send an ordinary webhook to <c>ResolveWebhookTokenUnderLock</c> instead), the token was issued by this fake
     /// (<c>50027</c>, hypothesis against fauxcord's <c>10015</c>, ADR 0007, § 5), it is less than 15 minutes old (exclusive bound:
-    /// <c>50027</c>), and the interaction has an initial response (<c>10015</c>). Call only under the lock.
+    /// <c>50027</c>), and the interaction has an initial response (<c>10015</c>). Once the token names an interaction, the due threads of its
+    /// guild are archived: the route shows its messages or writes one (ADR 0020, § 5). Call only under the lock.
     /// </summary>
     /// <returns>The refusal, or <see langword="null"/> with the interaction.</returns>
     private InteractionWebhookRefusal? ResolveInteractionTokenUnderLock(
@@ -298,6 +299,8 @@ internal sealed partial class FakeDiscordState
             return InteractionWebhookRefusal.InvalidToken;
         }
 
+        DateTimeOffset? instant = now;
+        ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
         return interaction.Callback is null ? InteractionWebhookRefusal.NotAcknowledged : null;
     }
 

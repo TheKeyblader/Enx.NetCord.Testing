@@ -244,7 +244,7 @@ internal sealed partial class FakeDiscordState
     // 50003, and neither has a category, 50024, hypothesis, or a thread, 50024, ADR 0020).
     private StateResult<ChannelEntity> ResolveInvitableChannel(StateCaller caller, ulong channelId, RequiredPermissions required)
     {
-        var access = _access.ResolveChannel(caller, channelId);
+        var access = ResolveOperationChannelUnderLock(caller, channelId);
         if (!access.TryGetValue(out var channel))
         {
             return access.Failure;

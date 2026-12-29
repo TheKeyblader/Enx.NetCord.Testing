@@ -179,7 +179,7 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
 - **Ce qui sort de la lecture.** `ChannelScope(ChannelId, Schema, IsForumLike)` pour un salon, l'ID pour
   une guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
   (`Guild`, `Dm`, `GroupDm`, `Thread`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
-  sur un fil, `ValidateChannelPatch` ne juge rien et le handler lève `NotSupportedException` (jusqu'à M4-REST-01C).
+  sur un fil, `ValidateChannelPatch` délègue à `ThreadValidators.ValidatePatch` et le handler appelle `UpdateThread`.
   `IsForumLike` (forum ou media, qui ne se convertissent pas) choisit la borne de `topic` ; à la création d'un post,
   `ValidateCreate` ne lit pas le corps et le handler lève `NotSupportedException` (jusqu'à M4-REST-01D). Les deux
   levées viennent du handler, donc après `Intercept` : un effet injecté répond d'abord.
