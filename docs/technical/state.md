@@ -1158,11 +1158,12 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   pas de fil actif.
 - **Quand elle est lancée.** Un fil se montre bien au-delà de ses routes (`thread` d'un message de son parent, salons
   `resolved` d'une interaction) et une écriture dans un fil échu ne doit pas le maintenir actif : la règle est donc
-  **par guilde**, pas par fil. La lancent, avant tout autre contrôle :
+  **par guilde**, pas par fil. Elle n'a qu'un appelant, `RunDeadlinesUnderLock`, qui termine d'abord les sondages
+  échus (« Sondages », « Où la passe est lancée »). La lancent, avant tout autre contrôle :
   - toute opération sur un salon ou un message de guilde, quel que soit le salon (`ResolveOperationChannelUnderLock`) ;
   - la création d'une interaction (`FindInteractionChannelUnderLock`) ;
   - les chemins qui atteignent un message sans résoudre son salon, par
-    `ArchiveDueThreadsOfChannelUnderLock(channelId, ref now)` : la réponse à une interaction (`RespondToInteraction`),
+    `RunDeadlinesOfChannelUnderLock(channelId, ref now)` : la réponse à une interaction (`RespondToInteraction`),
     les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), l'exécution d'un webhook entrant
     (`ExecuteWebhook`, sur le salon du webhook), la lecture, la modification et la suppression d'un de ses messages
     (`ResolveWebhookMessageUnderLock`) et la photographie `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
@@ -1170,12 +1171,14 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   - toute opération qui peut changer ce que le bot voit (`TrackBotViewUnderLock` : rôles, rôles d'un membre, positions de
     salons, états vocaux), avant qu'elle n'écrive.
 
-  Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : les autres opérations de guilde, de membre et de
-  rôle (un membre qui part quitte ses fils, archivés ou non), et les
+  Restent sans passe d'archivage, parce qu'ils ne montrent ni n'écrivent aucun fil : les autres opérations de guilde, de
+  membre et de rôle (un membre qui part quitte ses fils, archivés ou non ; elles ne terminent que les sondages, par
+  `ResolveOperationGuildUnderLock`), et les
   lectures d'inspection réservées aux tests (`FindChannel`, `FindMessage`), qui rendent l'état tel qu'il est écrit.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
-  passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
-  guilde du salon puis appelle `_access.ResolveChannel` ; toute **opération** résout son salon par lui, webhooks,
+  passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` lance
+  `RunDeadlinesOfChannelUnderLock` pour la guilde du salon puis appelle `_access.ResolveChannel` ; toute **opération**
+  résout son salon par lui, webhooks,
   overwrites, invitations, états vocaux et group DM compris. Il lit l'horloge au plus une fois et rend l'instant lu :
   l'opération s'en sert pour ses propres écritures, un seul instant par opération (`CreateThread`, dont le fil peut
   naître archivé, et les ajouts et retraits de membre compris). `ResolveChannelScope` garde `_access.ResolveChannel` et
@@ -2142,11 +2145,9 @@ comportement des messages de webhook (UR-187).
   Un forward porte un contenu propre s'il en a un (hypothèse) et n'est jamais « vide » (`50006`).
 - **Sondage** (`CreateMessageInput.Poll`, un `PollInput` validé). `CreatePoll` donne les `answer_id` (1, 2, … dans
   l'ordre) et l'`expiry` (`now` de la mutation + `DurationHours`, sur le `TimeProvider`) : `MessageEntity.Poll` est un
-  `PollValue`, fixé à la création, jamais édité. Aucun vote : `MessageWire` écrit `results` à
-  `{answer_counts: [], is_finalized: false}` (votes, fin anticipée et `MESSAGE_POLL_VOTE_*` : M4-REST-06). Un message
-  à sondage n'est jamais vide à l'édition (pas de `50006`, même avec `content: ""` et `components: []`), par la route de
-  salon comme par un jeton (`WouldBeEmpty`) ou un callback 7 (`WouldUpdateBeEmpty`) ; seuls ses autres champs
-  s'éditent.
+  `PollValue`, dont seule la fin récrit quelque chose (« Sondages »). La route de salon et le jeton d'un webhook entrant
+  refusent de modifier un tel message (`520003`) ; par un jeton d'interaction (`WouldBeEmpty`) ou un callback 7
+  (`WouldUpdateBeEmpty`), il se modifie encore et n'est jamais vide (M4-REST-06C).
 - **`attachment://`** (`AttachmentLinks`, `State/AttachmentLinks.cs`). À l'écriture des embeds (création, édition),
   `AttachmentLinks.Rewrite` remplace l'URL `attachment://nom` de l'image, de la miniature, de l'icône du pied et de
   l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
@@ -2181,15 +2182,15 @@ comportement des messages de webhook (UR-187).
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
   de son salon (« Interactions dans l'état », plus bas).
-- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, retire les stickers **et
+- **`EditMessage`** : un message à sondage est refusé avant tout le reste (`CannotEditPollMessage`). Seul l'auteur change contenu, embeds, pièces jointes et composants, retire les stickers **et
   pose `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; `sticker_ids`, quel qu'il soit,
   est réservé à l'auteur, qui reçoit ensuite `CannotEditStickers` (`50080`) pour une autre liste que celle du message ;
   un autre ne change que `SUPPRESS_EMBEDS`, et le bot, dans une guilde, avec `MANAGE_MESSAGES` quoi qu'envoie la requête
   (« Permissions des routes de messages ») ; une pièce à conserver
   que le message n'a pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une
   édition ») ; des composants dont le premier niveau ne convient pas au drapeau du message, ou un message V2 qui garde
-  un `content`, des `embeds`, des stickers ou un `poll` après l'édition ⇒ `InvalidMessageComponents` (`50035`, voir
-  ci-dessous) ; une édition qui laisserait le message sans contenu, embed, pièce jointe, composant, sticker, sondage ni
+  un `content`, des `embeds` ou des stickers après l'édition ⇒ `InvalidMessageComponents` (`50035`, voir
+  ci-dessous) ; une édition qui laisserait le message sans contenu, embed, pièce jointe, composant, sticker ni
   snapshot de forward ⇒ `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le tableau complet
   normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
@@ -2456,34 +2457,33 @@ comportement des messages de webhook (UR-187).
 
 ## Sondages (M4-REST-06)
 
-Décision : [ADR 0021](../adr/0021-polls.md) (proposée). **Livré** (M1-REST-03D, M4-REST-02, M4-REST-01D) : le sondage
-stocké à la création d'un message par la route de salon, par un webhook entrant et par le premier message d'un post de
-forum, et rendu partout, sans vote ni fin (« Messages, pins et réactions », puce « Sondage »). **À implémenter
-(M4-REST-06A)** : tout ce qui suit, sauf ce qui est marqué 06C (interactions-implementer). Chaque lot récrit ici ce
-qu'il livre. Routes, refus, messages exacts et hypothèses P1 à P23 : [`rest-validation.md`](rest-validation.md),
-« Sondages » ; dispatchs : [`gateway.md`](gateway.md), « Sondages ».
+Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Le sondage est stocké à la création d'un message par la route de
+salon, par un webhook entrant et par le premier message d'un post de forum, et rendu partout (« Messages, pins et
+réactions », puce « Sondage »). Les votes (seed), la fin, le message de résultat, la passe des échéances, les deux routes
+et le refus `520003` hors interactions sont livrés (M4-REST-06A). **À implémenter** : ce qui est marqué 06C
+(interactions-implementer) et les dispatchs de vote (06B). Routes, refus, messages exacts et hypothèses P1 à P23 :
+[`rest-validation.md`](rest-validation.md), « Sondages » ; dispatchs : [`gateway.md`](gateway.md), « Sondages ».
 
 ### Modèle
 
 - **Définition** : `PollValue` (`State/MessageValues.cs`) garde question, réponses, `AllowMultiselect`, `LayoutType`.
-  Elle gagne ce que l'état fait vivre : `Expiry` (récrit par une fin anticipée), `Ended` et `Counts` (une entrée par
+  Elle porte aussi ce que l'état fait vivre : `Expiry` (récrit par une fin anticipée), `Ended` et `Counts` (une entrée par
   réponse, dans l'ordre de `Answers`), pour qu'un `MessageSnapshot` porte de quoi écrire `results` sans relire l'état.
 - **Votes** : `MessageEntity.PollVotes`, non nul si et seulement si `Poll` l'est : un `SortedSet<ulong>` d'utilisateurs
   par réponse, sous le verrou. `Snapshot()` en tire `Counts`. Aucune entité, aucun ID alloué.
 - **Sondages ouverts** : `_openPolls`, un `SortedSet<(DateTimeOffset Expiry, ulong MessageId)>` du fake entier. Un
   message à sondage y entre à sa création ; il en sort quand le sondage se termine ou quand le message disparaît. La
-  passe (plus bas) ne lit que son minimum.
-- **Entrée.** Un message à sondage naît à quatre endroits, qui écrivent chacun dans `_messages` : `StoreMessageUnderLock`
-  (`CreateMessage` de la route et du seed, **et `CreatePost`**, dont le premier message passe par le même
-  `BuildMessageUnderLock`), `ExecuteWebhook`, et, pour 06C, la réponse d'un callback et un followup. Une fonction commune
-  (`TrackPollUnderLock(message)`, sans effet si `Poll` est nul) appelée par les quatre, plutôt que quatre insertions.
-- **Retrait.** Six endroits retirent un message de `_messages`, et tous doivent le retirer de `_openPolls` :
-  `DeleteMessage`, `BulkDeleteMessages`, la purge d'un ban (`ApplyBan`), `DeleteWebhookMessage`,
-  `DeleteInteractionWebhookMessage` et `RemoveChannelUnderLock` (salon, fil seul ou avec son parent, group DM quitté).
-  Il n'y a pas de fonction commune de retrait : en créer une (`ForgetMessageUnderLock`) ou retirer à chaque endroit, et
-  dans les deux cas un test d'invariant (`State/PollStateTests`) qui passe par les six : `_openPolls` ne nomme que des
-  messages présents, à sondage non terminé. Aucun fait de vote, aucun message de résultat pour un sondage supprimé.
-- **Rendu** : `MessageWire.ToPoll` écrit `expiry`, et `results` avec une entrée `{id, count, me_voted: false}` par
+  passe (plus bas) ne lit que son minimum, `FindOpenPolls` (tests) la liste sans passe.
+- **Entrée.** Tout message qui peut porter un sondage (`CreateMessage` de la route et du seed, `CreatePost`,
+  `ExecuteWebhook`, réponse d'un callback, followup) est écrit par `StoreMessageUnderLock`, seul appelant de
+  `TrackPollUnderLock` (sans effet si `Poll` est nul). `IndexMessageUnderLock`, qu'il appelle, sert aussi au message de
+  résultat. Les messages système écrits directement dans `_messages` (pin, fil) n'ont pas de sondage.
+- **Retrait.** `ForgetMessageUnderLock` est le seul retrait de `_messages` ; il retire aussi l'entrée de `_openPolls`.
+  Ses appelants : `DeleteMessage`, `BulkDeleteMessages`, la purge d'un ban (`ApplyBan`), `DeleteWebhookMessage`,
+  `DeleteInteractionWebhookMessage` et `RemoveChannelUnderLock` (salon, fil seul ou avec son parent, group DM).
+  `_openPolls` ne nomme que des messages présents, à sondage non terminé (`State/PollStateTests`, qui passera par le
+  retrait d'un message d'interaction avec 06C). Aucun fait de vote, aucun message de résultat pour un sondage supprimé.
+- **Rendu** : `PollWire.ToPoll` (`Rest/Routes/Polls/PollWire.cs`, appelé par `MessageWire`) écrit `expiry`, et `results` avec une entrée `{id, count, me_voted: false}` par
   réponse dont `Counts` est positif, dans l'ordre des réponses (`[]` sans voix), et `is_finalized` = `Ended`. Il ne lit
   **jamais** l'horloge : un sondage échu que la passe n'a pas encore vu se rend ouvert par les lectures d'inspection
   (`FindMessage`), seules à ne pas la lancer.
@@ -2493,9 +2493,8 @@ qu'il livre. Routes, refus, messages exacts et hypothèses P1 à P23 : [`rest-va
 
 `CreatePoll(PollInput, now)` reste le seul constructeur. Chemins livrés : `CreateMessage` (route, seed), `CreatePost`
 (`POST /channels/{channel_id}/threads` d'un forum ou d'un media : le sondage est celui du premier message, dans le fil
-créé ; `SEND_POLLS` est lue dans le forum) et l'exécution d'un webhook entrant. 06A n'y change que l'entrée dans
-`_openPolls` (« Modèle »), avec un test par chemin : un post à sondage se termine à l'échéance comme un autre, son
-message de résultat dans le fil. Le seed d'un post (`SeededForumChannel.Post`) n'a pas de `SeededMessageOptions` : un
+créé ; `SEND_POLLS` est lue dans le forum) et l'exécution d'un webhook entrant. Un post à sondage se termine à l'échéance
+comme un autre, son message de résultat dans le fil. Le seed d'un post (`SeededForumChannel.Post`) n'a pas de `SeededMessageOptions` : un
 tiers y pose un sondage par `thread.Message(…, options)`, pas dans le premier message.
 
 06C ajoute `CreateResponseUnderLock` (callback 4), `CreateInteractionFollowup` et `ApplyInteractionEditUnderLock`
@@ -2512,30 +2511,25 @@ pas à l'instant : il passe **avant** l'état du fil (`CheckThreadMessagesWritab
 `ThreadLocked`), avant `CannotEditOtherAuthor` et avant toute permission (P2). Une seule place dans chaque chemin, juste
 après la recherche du message :
 
-| Opération | Où | Lot |
+| Opération | Où | État |
 | --- | --- | --- |
-| `EditMessage` (route de salon), `EditMessageContent` (geste `EditMessage` du seed) | après `TryGetMessage` | 06A |
-| `EditWebhookMessage` (message d'un webhook entrant) | après `ResolveWebhookMessageUnderLock` | 06A |
-| `EditInteractionWebhookMessage` (`@original`, `{message_id}`) | après `FindMessageOfInteractionUnderLock`, avant `50035` de l'état et `50006` | 06C |
-| `UpdateSourceMessageUnderLock`, **callback 7 seulement** (`!deferred`) | après la recherche du message source | 06C |
+| `EditMessage` (route de salon), `EditMessageContent` (geste `EditMessage` du seed) | après `TryGetMessage` | livré |
+| `EditWebhookMessage` (message d'un webhook entrant) | après `ResolveWebhookMessageUnderLock` | livré |
+| `EditInteractionWebhookMessage` (`@original`, `{message_id}`) | après `FindMessageOfInteractionUnderLock`, avant `50035` de l'état et `50006` | à implémenter (06C) |
+| `UpdateSourceMessageUnderLock`, **callback 7 seulement** (`!deferred`) | après la recherche du message source | à implémenter (06C) |
 
 `ApplyInteractionEditUnderLock` ne refuse rien et n'a pas à le faire : ses appelants ont déjà tout jugé. Elle garde ses
 deux appels, l'édition par jeton, que le refus ci-dessus précède, et le premier followup après un callback 5, qui
 remplit un message en attente, donc sans sondage. Le callback 6 (`DeferredUpdateMessage`) ne modifie rien : il est
 accepté sur un message à sondage, et c'est la modification qui le suit, par jeton, qui répond `520003`.
 
-Code que le refus rend inatteignable, et qui le retire :
+Code que le refus rend inatteignable : le paramètre `hasPoll` de `MessageComponents.CheckEdited` et la condition de
+sondage de `WouldBeEmpty` restent, partagés avec les chemins d'interaction qui acceptent encore la modification
+(`EditMessage` et `EditWebhookMessage` passent `message.Poll is not null`, toujours faux chez eux). **À implémenter
+(06C)**, dernier à poser le refus : retirer ce paramètre et ses quatre appels, la condition de sondage de `WouldBeEmpty`
+et de `WouldUpdateBeEmpty`, avec leurs tests.
 
-- **06A** : dans `EditMessage`, la seule condition `message.Poll is null` du contrôle `EmptyMessage`. Rien d'autre : le
-  paramètre `hasPoll` de `MessageComponents.CheckEdited` et `WouldBeEmpty` sont partagés avec les chemins d'interaction,
-  qui acceptent encore la modification tant que 06C n'est pas livré. `EditMessage` et `EditWebhookMessage` continuent de
-  passer `message.Poll is not null`, toujours faux chez eux.
-- **06C**, dernier à poser le refus : le paramètre `hasPoll` de `CheckEdited` et ses quatre appels, la condition de
-  sondage de `WouldBeEmpty` et de `WouldUpdateBeEmpty`, avec leurs tests.
-
-Chaque lot récrit ce qu'il change dans « Messages, pins et réactions » (puces « Sondage » et « `EditMessage` ») et, dans
-`rest-validation.md`, « Champs hérités d'un message V2 » et « Hypothèses de ce lot » (ligne UR-104 sur l'édition). Pin,
-réaction, réponse, suppression et crosspost ne sont pas des modifications : rien n'y change.
+Pin, réaction, réponse, suppression et crosspost ne sont pas des modifications.
 
 ### Votes
 
@@ -2570,7 +2564,7 @@ salon privé sans le bot, par les filtres existants, sans code propre. Aucun con
 
 ```csharp
 internal StateResult<MessageSnapshot> EndPoll(StateCaller caller, ulong channelId, ulong messageId);   // route expire, geste EndPoll
-private void EndPollUnderLock(MessageEntity poll, DateTimeOffset now, bool early);                    // les trois voies
+private void EndPollUnderLock(MessageEntity pollMessage, DateTimeOffset now, bool early);             // les trois voies
 private void EndDuePollsUnderLock(ref DateTimeOffset? now);                                           // la passe
 ```
 
@@ -2588,7 +2582,7 @@ private void EndDuePollsUnderLock(ref DateTimeOffset? now);                     
   `referenced_message`) ; un embed, ci-dessous. Hors de `IsUserMessageType` : on ne lui répond pas
   (`CannotReplyToSystemMessage`), on ne l'épingle pas ; `IsDeletableMessageType` l'accepte (`message.mdx`, table des
   types : 46 se supprime).
-  - Il n'est pas créé par `CreateMessage` : aucun contrôle d'auteur. L'auteur peut avoir quitté la guilde (le message
+  - Il est écrit par `IndexMessageUnderLock` et non par `CreateMessage` : aucun contrôle d'auteur. L'auteur peut avoir quitté la guilde (le message
     n'a alors pas de `member`). Aucune attente d'interaction n'est réveillée.
   - Sondage d'un **webhook** : même identité de webhook (`webhook_id`, nom et avatar **copiés du message du sondage**,
     le webhook pouvant avoir été renommé, déplacé ou supprimé), aucune mention (P15). Sondage d'une **interaction** :
@@ -2599,8 +2593,8 @@ private void EndDuePollsUnderLock(ref DateTimeOffset? now);                     
   la table de `message.mdx` : `poll_question_text` ; `victor_answer_votes` (le plus grand compte, `"0"` sans voix) ;
   `total_votes` (somme des comptes) ; puis, **seulement** si une seule réponse a ce plus grand compte et qu'il est
   positif : `victor_answer_id`, `victor_answer_text` (si la réponse a un texte), `victor_answer_emoji_id`,
-  `victor_answer_emoji_name`, `victor_answer_emoji_animated` (`"true"`), chacun s'il a une valeur (P14). L'embed stocké
-  doit pouvoir porter ce type et des champs ; `EmbedValidation`, qui juge les embeds d'une requête, n'est pas touchée.
+  `victor_answer_emoji_name`, `victor_answer_emoji_animated` (`"true"`), chacun s'il a une valeur (P14). `EmbedValue.Type`
+  (nul : `rich`) porte ce type ; `EmbedValidation`, qui juge les embeds d'une requête, ne le lit pas.
 - **La passe** `EndDuePollsUnderLock` : rien, sans lire l'horloge, si `_openPolls` est vide ; sinon `now ??=
   ReadClock()`, puis tant que le minimum a `Expiry <= now` : `EndPollUnderLock(poll, now, early: false)`, donc par
   échéance puis par ID de message croissants, `Expiry` inchangé. C'est un commit à part, comme la passe d'archivage
@@ -2615,11 +2609,11 @@ private void EndDuePollsUnderLock(ref DateTimeOffset? now);                     
 Règle (ADR 0021, § 6) : avant toute opération sur une guilde, un salon, un message ou une interaction, et avant toute
 projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser :
 
-1. **`RunDeadlinesUnderLock(GuildEntity? guild, ref DateTimeOffset? now)`** (nom laissé au lot) : `EndDuePollsUnderLock`,
-   puis `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée. **Tous** les appels actuels de
-   `ArchiveDueThreadsUnderLock` et de `ArchiveDueThreadsOfChannelUnderLock` passent par elle, et
-   `ArchiveDueThreadsUnderLock` n'a plus d'autre appelant. `ArchiveDueThreadsOfChannelUnderLock` l'appelle **même pour un
-   salon privé ou inconnu**, avec une guilde nulle. Parmi ces appels, **`TrackBotViewUnderLock`**
+1. **`RunDeadlinesUnderLock(GuildEntity? guild, ref DateTimeOffset? now)`** (`State/FakeDiscordState.Deadlines.cs`) :
+   `EndDuePollsUnderLock`, puis `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée ; c'est le seul
+   appelant de cette dernière. `RunDeadlinesOfChannelUnderLock(channelId, ref now)` l'appelle pour la guilde d'un salon,
+   **même privé ou inconnu**, avec une guilde nulle. Une opération qui a lu l'horloge avant lui passe cet instant, car le
+   message de résultat alloue un ID. Parmi ses appelants, **`TrackBotViewUnderLock`**
    (`FakeDiscordState.BotView.cs`), qui ouvre le commit de toute opération pouvant changer ce que le bot voit : la passe
    y court **avant `new BotViewCommit`**, comme l'archivage aujourd'hui. Les faits de la fin sont ainsi publiés tout de
    suite et jugés sur ce que le bot voyait jusque-là ; publiés dans le commit, ils attendraient sa fin et seraient jugés
@@ -2638,8 +2632,8 @@ projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser 
    rendent un salon existant avec son `last_message_id` ; `SetGuildFeatures`, qui trouve sa guilde sans résolveur : un
    geste du seed sur une guilde lance la passe (ADR 0021, § 6). `CreateGroupDmChannel` n'en a pas besoin : il crée toujours un salon neuf, sans message.
 
-Ce que chaque point couvre, et le test qui le fixe (`Rest/Polls/PollExpiryTests`, sauf mention ; chacun : un sondage
-échu, l'horloge avancée, **cette seule opération**, puis l'assertion) :
+Ce que chaque point couvre, et le test qui le fixe (`Rest/Polls/PollExpiryTests` ; chacun : un sondage échu, l'horloge
+avancée, **cette seule opération**, puis l'assertion). La colonne « Assertion » résume le test :
 
 | Opération | Entrée | Pourquoi | Assertion |
 | --- | --- | --- | --- |
@@ -2678,9 +2672,9 @@ guilde.
   ID). Elles ne montrent ni message ni salon daté, et ne changent pas la vue du bot ; le test d'architecture ci-dessous
   ne les voit pas, elles n'appellent aucun résolveur.
 
-Un test d'architecture garde la règle (`Architecture/`, à la manière de `RestIsolationScanner`) : dans
-`State/FakeDiscordState*.cs`, `_access.ResolveGuild(` et `_access.ResolveChannel(` n'apparaissent que dans les deux
-résolveurs d'opération, `RouteScopes.cs` et `ListCurrentUserGuilds` ; `ArchiveDueThreadsUnderLock(` que dans
+`Architecture/OperationResolverTests` garde la règle : dans `State/FakeDiscordState*.cs`, `_access.ResolveGuild(` et
+`_access.ResolveChannel(` n'apparaissent que dans les deux résolveurs d'opération et `ListCurrentUserGuilds` (la portée
+d'une route, `State/RouteScopes.cs`, n'est pas dans ces fichiers), `ArchiveDueThreadsUnderLock(` que dans
 `RunDeadlinesUnderLock`.
 
 ### Votants
@@ -2714,7 +2708,8 @@ public void EndPoll(ulong messageId);                                  // SeedGu
   avec `Text` et `Emoji.Id` / `Emoji.Name`, `DurationInHours`, `AllowMultiselect`, `LayoutType`), puis le fait lire par
   `PollValidation.ReadPoll` : mêmes bornes que la route, sans réflexion. Toute erreur de champ ⇒ `ArgumentException`
   nommée `options`, rien d'écrit. Un message seedé qui a un sondage peut avoir un `content` vide ; tout auteur que
-  `Message` accepte convient. `Poll` avec `ComponentsV2` ⇒ `ArgumentException`.
+  `Message` accepte convient. `Poll` avec `ComponentsV2` ⇒ `ArgumentException`. Un post seedé
+  (`SeededForumChannel.Post`) n'a pas de `SeededMessageOptions`, donc pas de sondage.
 - **Refus des gestes** (`InvalidOperationException`, rien d'écrit par le geste ; la passe qui le précède a pu terminer
   des sondages échus) :
 
@@ -2726,6 +2721,7 @@ public void EndPoll(ulong messageId);                                  // SeedGu
   | `Vote`, `RemoveVote` | réponse inconnue | « The poll of message {id} has no answer {answerId}: its answers are 1 to {n}. » |
   | `Vote`, `RemoveVote` | `UnknownUser`, `NotChannelRecipient` | description générique |
   | `Vote` | `ThreadArchived` | celui du geste `Reaction` dans un fil archivé |
+  | `Vote`, `RemoveVote`, `EndPoll` sur le message de départ d'un fil | `NotAPollMessage` | « Message {id} has no poll. » |
   | `Vote`, `RemoveVote` | votant bot | « User {userId} is a bot: apps cannot vote on polls. » |
   | `Vote` | voix déjà donnée (`false`) | « User {userId} has already voted for answer {answerId} of message {id}. » |
   | `Vote` | choix unique, autre réponse déjà choisie | « The poll of message {id} allows one answer per user: remove the vote of user {userId} for answer {other} first. » |
@@ -2736,14 +2732,11 @@ public void EndPoll(ulong messageId);                                  // SeedGu
 
 ### Tests
 
-`State/PollStateTests` (votes, choix unique, fin, passe, invariant de `_openPolls` par les six retraits, ordre des fins
-échues), `Facade/SeedPollTests` et `Facade/SeedPollGatewayTests` (les gestes par les vrais clients NetCord, refus,
-events, vote dans un fil archivé), `Rest/Polls/PollVotersRouteTests` et `PollExpireRouteTests`,
-`Rest/Messages/PollMessageTests` (récrit : `520003`, dont dans un fil archivé et verrouillé),
-`Rest/Threads/ForumPostPollTests` (sondage du premier message d'un post), `Rest/Polls/PollExpiryTests` (horloge
-avancée : **un test par ligne du tableau de « Où la passe est lancée »**, et le résultat ne dépend pas de l'instant de
-la lecture), le test d'architecture des résolveurs. Clés de parité : les deux routes, `MESSAGE_POLL_VOTE_ADD`,
-`MESSAGE_POLL_VOTE_REMOVE`, `520001`, `520003`, `520006`.
+`State/PollStateTests` (votes, choix unique, refus, passe, ordre des fins échues, horloge non lue sans sondage ouvert,
+invariant de `_openPolls`), `Facade/SeedPollTests` et `Facade/SeedPollGatewayTests` (les gestes par les vrais clients
+NetCord), `Rest/Polls/PollVotersRouteTests`, `PollExpireRouteTests` et `PollExpiryTests` (un test par ligne du tableau de
+« Où la passe est lancée »), `Rest/Messages/PollMessageTests` (`520003`), `Rest/Threads/ForumPostPollTests`,
+`Architecture/OperationResolverTests`, et `PollsConformanceTests` (projet de conformité).
 
 ## Emojis et stickers
 

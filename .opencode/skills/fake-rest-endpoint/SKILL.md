@@ -254,12 +254,20 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   `ResolveChannelScope`, qui ne doit rien écrire) ; elle écrit avec l'instant qu'il rend. Un fil se montre aussi hors de
   ses routes (`message.thread`, salons `resolved`) : un chemin qui atteint un salon ou un message **sans** résoudre son
   salon (route à jeton, réponse à une interaction, photographie pour un test) appelle
-  `ArchiveDueThreadsOfChannelUnderLock` avant de rien lire ni écrire ; test : le fil échu vu par ce chemin, **sans**
+  `RunDeadlinesOfChannelUnderLock` avant de rien lire ni écrire ; test : le fil échu vu par ce chemin, **sans**
   lecture préalable du fil (`ThreadLazyArchivalTests`). Une écriture dans un salon
   décide ce qu'elle fait d'un fil archivé ou verrouillé (`CheckThreadMessagesWritableUnderLock`,
   `…RemovableUnderLock`, `CheckThreadNotArchived`), avant toute écriture. Une lecture qui énumère des fils ou une
-  projection lance `ArchiveDueThreadsUnderLock` avant de lire. Tests : horloge `FakeTimeProvider` avancée au-delà de
+  projection lance `RunDeadlinesUnderLock(guild, …)` avant de lire. Tests : horloge `FakeTimeProvider` avancée au-delà de
   l'échéance.
+- **Échéances** ([`state.md`](../../../docs/technical/state.md), « Sondages », « Où la passe est lancée ») : toute
+  opération d'état résout une guilde par `ResolveOperationGuildUnderLock` et un salon par
+  `ResolveOperationChannelUnderLock`, jamais par `_access.ResolveGuild`/`ResolveChannel`
+  (`Architecture/OperationResolverTests` l'impose) ; un chemin qui ne résout rien mais montre ou crée un message appelle
+  `RunDeadlinesUnderLock`, avec l'instant déjà lu s'il en a un. Une nouvelle échéance s'ajoute à cette fonction, pas aux
+  opérations ; son test : horloge avancée, **cette seule opération**, puis l'assertion (`Rest/Polls/PollExpiryTests`).
+- **Retrait d'un message** : toujours par `ForgetMessageUnderLock`, seul retrait de `_messages` (il tient les index
+  dérivés, dont `_openPolls`). Un message qui peut porter un sondage est écrit par `StoreMessageUnderLock`.
 - **Pagination par date que NetCord écrit à la seconde** (listes de fils archivés) : `archive_timestamp` passe par
   `NextArchiveTime` (à la seconde, strictement croissant par parent) ; tester une itération NetCord avec un petit
   `BatchSize` et une page pleine de la taille par défaut.
@@ -567,7 +575,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   (`50035`) et message vide (`50006`) à l'étape structurelle, puis message, règles d'auteur (`50005`) dans
   l'état : un test de `10008` sur un `PATCH` envoie un corps valide.
 - **Sondage, forward, `attachment://`, taille d'envoi** (détail : `rest-validation.md`, « Messages : sondage, forward, limites
-  d'envoi » ; `state.md`, « Messages, pins et réactions »). Un champ de création fixé une fois (`poll`, snapshot de forward) est une
+  d'envoi » ; `state.md`, « Messages, pins et réactions »). Un champ de création (`poll`, dont seule la fin récrit quelque chose ;
+  snapshot de forward, immuable) est une
   valeur détachée de `State/MessageValues.cs` posée sur `MessageEntity` et copiée dans `MessageSnapshot` ; la route n'écrit rien
   d'autre qu'un `*Input` validé, l'état attribue les IDs et l'`expiry` (jamais le validateur). Une URL qui dépend des pièces du
   message se réécrit **dans l'état** à l'écriture (`AttachmentLinks`), pas dans `MessageWire`. Une limite de taille se juge dans
