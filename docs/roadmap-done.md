@@ -297,6 +297,7 @@ Implémentation :
 - [x] M5-00 — Fait (merge M5-00, commit `7fcc95c4` ; APPROVE) — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
 - [x] M5-02A — Fait (merge M5-02A, commits `ab86b951`, `ff964990` ; APPROVE, MINOR traité ; UR-217) — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
 - [x] M5-01A — Fait (merge M5-01A, commits `105e95c1`, `68455d8c` ; APPROVE, MINOR traités ; UR-218) — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
+- [x] M5-01 — Fait (merge M5-01, commits `bd18a42c`, `9b91b288`, `fbecbded`, `46b93636`, `59378710` ; APPROVE en seconde revue, MINOR traité ; UR-219) — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
 
 ## M6 — Qualité, docs, release
 
