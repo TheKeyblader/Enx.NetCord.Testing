@@ -70,6 +70,84 @@ public sealed class ForumChannelTests
     }
 
     [Fact]
+    [Parity(CreateChannelKey)]
+    [Parity(PatchKey)]
+    [Parity("40061")]
+    public async Task ForumTags_AreJudgedBeforeTheOverwrites_AtCreationAsInAnUpdate()
+    {
+        await using var f = ThreadTestContext.Create();
+        var forum = f.Guild.ForumChannel("support");
+        ForumTagProperties[] twice = [new("a"), new("a")];
+        PermissionOverwriteProperties[] stranger = [new(42, PermissionOverwriteType.Role) { Denied = Permissions.ViewChannel }];
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40061, () =>
+            f.Rest.CreateGuildChannelAsync(
+                f.Guild.Id,
+                new GuildChannelProperties("other", ChannelType.ForumGuildChannel)
+                {
+                    AvailableTags = twice,
+                    PermissionOverwrites = stranger,
+                },
+                cancellationToken: Ct
+            )
+        );
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40061, () =>
+            f.Rest.ModifyGuildChannelAsync(
+                forum.Id,
+                options =>
+                {
+                    options.AvailableTags = twice;
+                    options.PermissionOverwrites = stranger;
+                },
+                cancellationToken: Ct
+            )
+        );
+    }
+
+    [Fact]
+    [Parity(PatchKey)]
+    [Parity("10014")]
+    public async Task ModifyChannel_ForumTags_KeepsTheDeletedEmojiOfAKeptTag()
+    {
+        await using var f = ThreadTestContext.Create();
+        var emoji = f.Guild.Emoji("bug");
+        var other = f.Guild.Emoji("other");
+        var forum = f.Guild.ForumChannel("support");
+        var created = await ModifyForumAsync(f, forum.Id, o => o.AvailableTags = [new ForumTagProperties("bug") { EmojiId = emoji }]);
+        var tag = created.AvailableTags[0].Id;
+        await f.Rest.DeleteGuildEmojiAsync(f.Guild.Id, emoji, cancellationToken: Ct);
+        await f.Rest.DeleteGuildEmojiAsync(f.Guild.Id, other, cancellationToken: Ct);
+
+        // The list as read, sent back with a new tag.
+        var changed = await ModifyForumAsync(f, forum.Id, o =>
+            o.AvailableTags = [new ForumTagProperties("bug") { Id = tag, EmojiId = emoji }, new ForumTagProperties("new")]
+        );
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 10014, () =>
+            ModifyForumAsync(f, forum.Id, o => o.AvailableTags = [new ForumTagProperties("bug") { Id = tag, EmojiId = other }])
+        );
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 10014, () =>
+            ModifyForumAsync(f, forum.Id, o => o.AvailableTags = [new ForumTagProperties("copy") { EmojiId = emoji }])
+        );
+
+        Assert.Equal(["bug", "new"], changed.AvailableTags.Select(t => t.Name));
+        Assert.Equal(emoji, changed.AvailableTags[0].EmojiId);
+    }
+
+    [Theory]
+    [Parity(PatchKey)]
+    [InlineData(ChannelType.ForumGuildChannel, 16)]
+    [InlineData(ChannelType.MediaForumGuildChannel, 16 | (1 << 15))]
+    public async Task ModifyChannel_HideMediaDownloadOptions_IsWrittenOnAMediaChannelOnly(ChannelType type, int written)
+    {
+        await using var f = ThreadTestContext.Create();
+        var id = type == ChannelType.ForumGuildChannel ? f.Guild.ForumChannel("support").Id : f.Guild.MediaChannel("media").Id;
+
+        await f.Rest.ModifyGuildChannelAsync(id, o => o.Flags = ChannelFlags.RequireTag | (ChannelFlags)(1 << 15), cancellationToken: Ct);
+
+        Assert.Equal(written, f.LastResponse().GetProperty("flags").GetInt32());
+    }
+
+    [Fact]
     [Parity(PatchKey)]
     public async Task ModifyChannel_ForumTags_KeepsTheIdsItIsGivenAndTakesRemovedTagsOffThePosts()
     {

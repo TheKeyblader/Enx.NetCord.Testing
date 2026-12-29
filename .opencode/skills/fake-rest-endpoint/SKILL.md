@@ -106,8 +106,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   reste un `int?` lu par `ReadOptionalInteger`. Un test de route qui envoie `null` construit la requête à la main
   (`SendRequestAsync` + `StringContent`) et note l'écart avec NetCord dans la ligne de parité ; l'opération
   d'état se teste aussi directement.
-- Champ « validé puis ignoré » (tags, `default_reaction_emoji`, `flags`) : le validateur lit et borne la valeur,
+- Champ « validé puis ignoré » (`default_tag_setting`) : le validateur lit et borne la valeur,
   le payload ne la porte pas.
+- Liste relue puis renvoyée par le client : une référence qu'elle porte déjà, supprimée depuis (emoji d'un tag de
+  forum), ne doit pas faire refuser la requête (`CheckForumTagsUnderLock`).
 
 ### Familles : conventions qui se réutilisent
 

@@ -1488,8 +1488,10 @@ autres clés, `type` compris, sont ignorées. Phase 2, dans l'opération (`Updat
 4. fil archivé que le corps ne désarchive pas, et autre chose à changer : 400 `50083` (T18). « Autre chose » : la
    présence de `name`, `locked`, `auto_archive_duration`, `rate_limit_per_user`, ou `invitable` pour un fil privé, même à
    la valeur courante ;
-5. nom refusé, puis, dans un **post** seulement : `applied_tags` (dédoublonnés) : `10087`, `40067` (liste vide sous
-   `REQUIRE_TAG`), 403 `50013` pour un tag `moderated` ajouté **ou retiré** sans `MANAGE_THREADS` (T25, UR-225) ;
+5. nom refusé, puis, dans un **post** seulement : `applied_tags` (dédoublonnés) : `10087`, `40067` ou `40066` (liste
+   vide sous `REQUIRE_TAG`, « Forums et posts »), 403 `50013` pour un tag `moderated` ajouté ou retiré sans
+   `MANAGE_THREADS` (les deux gestes sont **documentés**, `channel.mdx`, « Forum Tag Object » ; le code `50013` est à
+   confirmer, T25, UR-225) ;
 6. `flags` d'un post, dont seul `PINNED` est lu : un autre post épinglé dans le forum : 400 `30047` (T26), sauf si la
    requête archive aussi le fil, qui n'est alors pas épinglé.
 
@@ -1503,7 +1505,9 @@ pour `50083`. Un corps sans rien à changer, et `archived: false` sur un fil act
 chaîne, au plus un des deux ; `id` Snowflake, ignoré à la création. Plus de 20 tags : `BASE_TYPE_MAX_LENGTH`. Les deux
 exclusivités d'emoji (tag et `default_reaction_emoji`) rendent un `50035` au code `FORUM_EMOJI_EXCLUSIVE`, **inventé**
 faute de source (UR-225). Dans l'état, avant toute allocation d'ID et toute écriture, tag par tag : nom en double `40061`, `id`
-inconnu ou répété `10087`, emoji personnalisé hors de la guilde 400 `10014` ; puis l'emoji de la réaction. `flags` n'est
+inconnu ou répété `10087`, emoji personnalisé hors de la guilde 400 `10014` ; puis l'emoji de la réaction. Un tag conservé
+peut renvoyer l'emoji qu'il porte déjà, même supprimé de la guilde depuis : la liste relue puis renvoyée est acceptée
+(hypothèse, UR-225). Ces refus viennent **avant** les overwrites, à la création comme au `PATCH`. `flags` n'est
 écrit que par le `PATCH` (la création ne le lit pas : absent des docs, de la spec et de `GuildChannelProperties`), masque
 `REQUIRE_TAG`, et pour un media `HIDE_MEDIA_DOWNLOAD_OPTIONS`. Hors forum et media, ces champs sont ignorés. Refus
 d'emojis et `flags` non lu à la création : hypothèses (UR-225).
@@ -1513,9 +1517,13 @@ d'emojis et `flags` non lu à la création : hypothèses (UR-225).
 `message.`. Ni `tts`, ni `nonce`, ni `message_reference` ; `flags` réduit à `SUPPRESS_EMBEDS`, `SUPPRESS_NOTIFICATIONS`,
 `IS_COMPONENTS_V2` ; `poll` accepté (spec) ; les pièces `files[n]` sont à la racine, leurs `attachments` dans `message`.
 Un message valide mais vide : 400 `50006`. Puis `FakeDiscordState.CreatePost`, dans cet ordre : `SEND_MESSAGES` dans le
-forum, nom, auteur, tags (`10087`, `40067`, `50013`), permissions du contenu (`EMBED_LINKS`, `ATTACH_FILES`,
+forum, nom, auteur, tags (`10087`, `40067` ou `40066`, `50013`), permissions du contenu (`EMBED_LINKS`, `ATTACH_FILES`,
 `SEND_POLLS`), stickers. Le seed n'est pas tenu à `REQUIRE_TAG`. Réponse 201 : le fil, `member`, `applied_tags` et
 `message`.
+
+Sous `REQUIRE_TAG`, une liste vide rend `40066` (« There are no tags available that can be set by non-moderators ») quand
+le salon a des tags, tous `moderated`, et que l'appelant n'a pas `MANAGE_THREADS` ; sinon `40067`, salon sans aucun tag
+compris. Le code et le message sont documentés ; le cas exact est une hypothèse (UR-225).
 
 ### Refus des messages d'un fil
 
@@ -1562,8 +1570,8 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T21 | suppression d'un fil : `THREAD_DELETE` seul, pas de `MESSAGE_UPDATE` du message d'origine ; suppression du parent : aucun `THREAD_DELETE` par fil |
 | T22 | un membre qui quitte la guilde sort de ses fils sans `THREAD_MEMBERS_UPDATE` |
 | T23 | liste active par ID décroissant (documenté), sans les fils non vus ; listes archivées par `archive_timestamp` décroissant (documenté) ; `limit` par défaut 50 ; `before` strict ; parent d'un autre type ⇒ 400 `50024` (UR-223) |
-| T24 | tags : nom de 0 à 20 par REST (docs ; la spec dit 50), de 1 à 20 au seed ; ID de tag inconnu ou répété au `PATCH` du salon ⇒ 400 `10087` ; emoji hors de la guilde ⇒ 400 `10014` (UR-225) ; nom en double (ordinal) ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH`, la phase 1 le refusant avant l'opération (la spec dit `maxItems: 20`) ; `30048` « Maximum number of tags in a forum channel has been reached » existe et **n'est pas produit** : à sonder, c'est peut-être lui que Discord répond ; un tag retiré sort des fils sans `THREAD_UPDATE` |
-| T25 | post : tag inconnu ⇒ 400 `10087`, `REQUIRE_TAG` sans tag ⇒ 400 `40067`, tag `moderated` sans `MANAGE_THREADS` ⇒ 403 `50013` ; events `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_CREATE` ; supprimer le premier message garde le post |
+| T24 | tags : nom de 0 à 20 par REST (docs ; la spec dit 50), de 1 à 20 au seed ; ID de tag inconnu ou répété au `PATCH` du salon ⇒ 400 `10087` ; emoji hors de la guilde ⇒ 400 `10014` (UR-225) ; nom en double (ordinal) ⇒ 400 `40061`, 21ᵉ tag ⇒ 400 `50035` `available_tags` `BASE_TYPE_MAX_LENGTH`, la phase 1 le refusant avant l'opération (la spec dit `maxItems: 20`) ; `30048` « Maximum number of tags in a forum channel has been reached » existe et **n'est pas produit** : à sonder, c'est peut-être lui que Discord répond ; un tag retiré sort des fils sans `THREAD_UPDATE` ; un tag conservé garde l'emoji supprimé qu'il porte (UR-225) |
+| T25 | post : tag inconnu ⇒ 400 `10087`, `REQUIRE_TAG` sans tag ⇒ 400 `40067` (400 `40066` si tous les tags sont `moderated` et sans `MANAGE_THREADS` : cas exact à sonder, UR-225), tag `moderated` ajouté ou retiré sans `MANAGE_THREADS` ⇒ 403 `50013` (la règle est documentée, le code est à confirmer) ; events `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `MESSAGE_CREATE` ; supprimer le premier message garde le post |
 | T26 | second fil épinglé d'un forum ⇒ 400 `30047` ; archiver retire `PINNED` (documenté) ; désépingler compte comme une activité : un post inactif depuis longtemps repart pour une durée entière, au lieu d'être échu avant le désépinglage (UR-225) |
 | T27 | webhook : `thread_id` désarchive même un fil verrouillé ; un message de webhook d'un fil lu, modifié ou supprimé sans `thread_id` ⇒ 404 `10008` ; `thread_name` crée un post dont `owner_id` est l'ID du webhook, sans membre, avec `applied_tags` du corps (documenté, `webhook.mdx`). Règles de tags d'un post de webhook : tag inconnu ⇒ 400 `10087` et `REQUIRE_TAG` sans tag ⇒ 400 `40067`, comme pour le bot ; un tag `moderated` est accepté et aucune permission n'est jugée (route à jeton) |
 | T28 | aucune interaction dans un fil archivé (documenté pour les commandes, étendu aux composants et aux modals) ; un followup vers un fil archivé depuis le désarchive |

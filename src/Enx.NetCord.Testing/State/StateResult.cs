@@ -339,6 +339,9 @@ internal enum StateFailureKind
 
     /// <summary>The forum or media channel already has 20 tags: only reachable by the seed, a request is refused on its body.</summary>
     MaxForumTags,
+
+    /// <summary>The channel requires a tag and every tag it has is moderated, for a caller without <c>MANAGE_THREADS</c> (40066).</summary>
+    NoTagForNonModerators,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

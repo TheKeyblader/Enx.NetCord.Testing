@@ -409,6 +409,13 @@ internal sealed class DiscordError
     public static DiscordError TagRequired() =>
         new(HttpStatusCode.BadRequest, 40067, "A tag is required to create a forum post in this channel");
 
+    /// <summary>
+    /// 400 with code 40066: the channel requires a tag and only moderators can set those it has. The code and message are documented;
+    /// the status and the case are hypotheses (UR-225).
+    /// </summary>
+    public static DiscordError NoTagForNonModerators() =>
+        new(HttpStatusCode.BadRequest, 40066, "There are no tags available that can be set by non-moderators");
+
     /// <summary>400 with code 40061: two tags have one name. The code and message are documented; the status is a hypothesis.</summary>
     /// <returns>The error.</returns>
     public static DiscordError DuplicateTagName() => new(HttpStatusCode.BadRequest, 40061, "Tag names must be unique");
@@ -950,6 +957,7 @@ internal sealed class DiscordError
             StateFailureKind.ThreadLocked => ThreadLocked(),
             StateFailureKind.UnknownTag => UnknownTag(),
             StateFailureKind.TagRequired => TagRequired(),
+            StateFailureKind.NoTagForNonModerators => NoTagForNonModerators(),
             StateFailureKind.DuplicateTagName => DuplicateTagName(),
             StateFailureKind.MaxPinnedThreads => MaxPinnedThreadsReached(),
             StateFailureKind.UnknownForumEmoji => UnknownReactionEmoji(),
@@ -1048,6 +1056,7 @@ internal sealed class DiscordError
             (HttpStatusCode.Forbidden, 160005) => ThreadLocked(),
             (HttpStatusCode.BadRequest, 10087) => UnknownTag(),
             (HttpStatusCode.BadRequest, 40067) => TagRequired(),
+            (HttpStatusCode.BadRequest, 40066) => NoTagForNonModerators(),
             (HttpStatusCode.BadRequest, 40061) => DuplicateTagName(),
             (HttpStatusCode.BadRequest, 30047) => MaxPinnedThreadsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),

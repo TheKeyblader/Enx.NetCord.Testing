@@ -703,7 +703,7 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 | `video_quality_mode` | absent | présent si défini | absent | absent |
 | `default_auto_archive_duration` | présent si défini | absent | absent | présent si défini |
 | `default_thread_rate_limit_per_user` | écrit s'il est défini | absent | absent | présent (`0` s'il n'est pas défini) |
-| `available_tags` (`[]`), `default_reaction_emoji` (`null`), `default_sort_order` (nullable) | absents | absents | absents | présents |
+| `available_tags` (liste, `[]` sans tag), `default_reaction_emoji` (nullable), `default_sort_order` (nullable) | absents | absents | absents | présents |
 | `default_forum_layout` | absent | absent | absent | présent pour le type 15 |
 
 L'absence de `nsfw` sur une catégorie est observée dans la seule réponse d'un `PATCH` (UR-010, 6) ; pour

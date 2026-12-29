@@ -665,7 +665,7 @@ seulement si le type en relève : `Voice` (`VoiceSettings`) pour la famille voix
 | `Name` | toutes | — | 1 à 100 points de code pour un salon de guilde |
 | `Position` | guilde | suivant du groupe de tri (plus bas) | ≥ 0 |
 | `ParentId` | guilde ; toujours `null` pour une catégorie | `null` | — |
-| `Flags` | toutes | `0` ; jamais écrit pour l'instant | — |
+| `Flags` | toutes | `0` ; écrit par `UpdateChannel` sur un forum ou un media, et `PINNED` sur un post (« Forums ») | forum : `REQUIRE_TAG` ; media : aussi `HIDE_MEDIA_DOWNLOAD_OPTIONS` |
 | `Topic` | texte, forum | `null` | 1024 ; 4096 en forum |
 | `Nsfw` | texte, voix, forum | `false` | — |
 | `RateLimitPerUser` | texte, annonces, voix, forum | `0` | 0 à 21600 |
@@ -676,19 +676,22 @@ seulement si le type en relève : `Voice` (`VoiceSettings`) pour la famille voix
 | `Voice.UserLimit` | voix | `0` | 0 à 99 ; 0 à 10000 en stage |
 | `Voice.RtcRegion`, `Voice.VideoQualityMode` | voix | `null`, non défini | — ; 1 ou 2 |
 | `Forum.DefaultSortOrder`, `Forum.DefaultForumLayout` | forum (layout : type 15) | `null`, `0` | 0 à 1 ; 0 à 2 |
+| `Forum.AvailableTags` | forum | liste vide | 20 tags, noms uniques |
+| `Forum.DefaultReactionEmoji` | forum | `null` | un `emoji_id` de la guilde ou un `emoji_name` |
 
 - Un réglage sans objet pour le type n'est **pas stocké** : `CreateGuildChannel` l'écarte,
   `UpdateChannel` l'ignore (le validateur REST l'a validé avec le schéma commun).
-- Reportés à M4-REST-01 : `available_tags`, `default_reaction_emoji`, `default_tag_setting` et
-  `flags` sont validés par REST puis ignorés. `permission_overwrites` et `lock_permissions` sont
-  appliqués (« Overwrites », plus bas).
+- `default_tag_setting` est validé par REST puis ignoré : ni stocké ni rendu. `available_tags` et
+  `default_reaction_emoji` sont stockés sur un forum ou un media (« Forums »), `flags` n'est écrit que par
+  `UpdateChannel`. `permission_overwrites` et `lock_permissions` sont appliqués (« Overwrites », plus bas).
 - `ChannelEntity.Kind` ne change que par la conversion texte ↔ annonces, qui reste dans la famille
   texte : aucun bloc n'apparaît ni ne disparaît.
 
 Entrées (`State/Inputs.cs`) : `CreateGuildChannelInput` (`Position` nul = position par défaut) et
 `UpdateChannelInput`, où `null` veut dire « inchangé », sauf pour les champs à trois états, qui ne
 s'appliquent que si leur indicateur est levé : `ChangeTopic`, `ChangeParent` (`ParentId` nul =
-sortir de la catégorie), `ChangeRtcRegion`, `ChangeDefaultSortOrder`, `ChangeIcon` (group DM).
+sortir de la catégorie), `ChangeRtcRegion`, `ChangeDefaultSortOrder`, `ChangeDefaultReactionEmoji`, `ChangeIcon`
+(group DM).
 
 ## Opérations
 
@@ -710,7 +713,10 @@ Seule opération qui crée un salon de guilde ; le seed (`SeedChannels.Create`) 
 4. parent, par `CheckParent` (invariants plus bas) ;
 5. nom hors de 1 à 100 points de code : `InvalidChannelName` ;
 6. `topic` plus long que `TopicMaxLength` du type : `InvalidChannelTopic` ;
-7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
+7. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit` ;
+8. famille forum : les tags, un par un (`DuplicateTagName`, `UnknownForumEmoji` ; les ID envoyés sont ignorés), puis
+   l'emoji de réaction (`UnknownForumEmoji`) ;
+9. overwrites envoyés (« Overwrites », plus bas).
 
 `InvalidChannelTopic`, `ChannelBitrateTooHigh` et `InvalidChannelUserLimit` portent la borne du type
 dans `Limit`. Puis l'ID est alloué (ou l'ID explicite retenu), le salon ajouté, et un `ChannelCreated` publié.
@@ -731,7 +737,10 @@ Salon de guilde, ordre des refus :
 5. `topic` trop long : `InvalidChannelTopic` (par REST, le validateur l'a déjà refusé) ; puis `topic`
    non vide sur un salon vocal : `ChannelTopicNotAllowed` (observé avec une seule valeur, UR-010 ;
    que tout texte soit refusé est une hypothèse) ;
-6. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit`.
+6. famille voix : `ChannelBitrateTooHigh`, puis `InvalidChannelUserLimit` ;
+7. famille forum : les tags, un par un (`DuplicateTagName`, `UnknownTag`, `UnknownForumEmoji`), puis l'emoji de
+   réaction (`UnknownForumEmoji`) ;
+8. overwrites envoyés (« Overwrites », plus bas).
 
 La conversion s'applique d'abord : les autres champs sont jugés et écrits contre le nouveau type.
 Elle garde `RateLimitPerUser` (observé, UR-010). Toute mise à jour acceptée d'un salon de guilde
@@ -969,7 +978,7 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
   changent pas.
 - **`StateFailureKind`** des fils : `ThreadAlreadyCreated` (160004), `InvalidThreadType` (`Choices` : les types permis
   dans ce parent), `InvalidMessageType` (50068), `MaxThreadMembers` (30033), `ThreadArchived` (50083) et `ThreadLocked`
-  (160005) ; ceux des forums : `UnknownTag` (10087), `TagRequired` (40067), `DuplicateTagName` (40061),
+  (160005) ; ceux des forums : `UnknownTag` (10087), `TagRequired` (40067), `NoTagForNonModerators` (40066), `DuplicateTagName` (40061),
   `MaxPinnedThreads` (30047), `UnknownForumEmoji` (400 `10014`) et `MaxForumTags` (seed seulement : une requête est refusée
   sur son corps). `UnknownMember` sert au membre de fil absent.
 
@@ -1191,7 +1200,8 @@ Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un f
   (`1 << 4`) et, pour un media, `HIDE_MEDIA_DOWNLOAD_OPTIONS` (`1 << 15`) ; seul `UpdateChannel` les écrit
   (`ForumFlagsMask`).
 - `CreateGuildChannel` et `UpdateChannel` jugent les tags (`CheckForumTagsUnderLock` : `DuplicateTagName`, `UnknownTag`
-  pour un ID inconnu ou répété, `UnknownForumEmoji`) et l'emoji de réaction **avant** toute écriture, puis allouent les ID
+  pour un ID inconnu ou répété, `UnknownForumEmoji`, sauf l'emoji supprimé qu'un tag conservé porte déjà, UR-225) et
+  l'emoji de réaction **avant** les overwrites et toute écriture, puis allouent les ID
   (`AllocateForumTagsUnderLock`) avant la première écriture. Le `PATCH` remplace la liste : une entrée dont l'ID est connu
   le garde. Un tag retiré sort de `AppliedTagIds` des posts du forum, archivés compris, sans fait pour eux (T24). La
   création ignore les ID envoyés.
@@ -1204,8 +1214,9 @@ Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un f
   du forum (T7). Faits : `ThreadCreated`, `ThreadMembersUpdated` (`IsCreation`), `MessageCreated`, puis `ThreadUpdated`
   si le post naît archivé ou verrouillé (seed).
 - **Tags d'un post** (`CheckPostTagsUnderLock`, création et `PATCH`) : chaque ID est un tag du forum (`UnknownTag`) ; sous
-  `REQUIRE_TAG`, un au moins (`TagRequired`, sauf `Fixture`) ; un tag `Moderated` ajouté **ou retiré** demande
-  `MANAGE_THREADS` au bot (T25 ; le retrait : UR-225).
+  `REQUIRE_TAG`, un au moins (sauf `Fixture` : `NoTagForNonModerators` si tous les tags sont `Moderated` et que le bot
+  n'a pas `MANAGE_THREADS`, hypothèse UR-225, sinon `TagRequired`) ; un tag `Moderated` ajouté ou retiré demande
+  `MANAGE_THREADS` au bot (documenté, `channel.mdx` ; le code `50013` du refus est à confirmer, T25, UR-225).
 - **`PINNED`** (`UpdateThread`, posts seulement) : un seul post épinglé par forum (`CheckPostPinUnderLock`,
   `MaxPinnedThreads`) ; la passe d'archivage l'épargne ; archiver le retire. **Désépingler remet `LastActivityAt` à
   l'instant** : sans cela, un post inactif depuis longtemps serait échu avant d'être désépinglé, et son

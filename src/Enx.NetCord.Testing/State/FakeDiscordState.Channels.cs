@@ -16,10 +16,11 @@ internal sealed partial class FakeDiscordState
     /// membership), <c>MANAGE_CHANNELS</c> in the guild for the bot, the 500-channel limit, the type (including, for the bot, what the
     /// features of the guild let it create: <c>CanCreate</c>, ADR 0018), then the parent (it exists in the same guild, is a category,
     /// the channel is not itself a category, the category holds fewer than 50 channels), the name (1-100 code points), the topic and
-    /// the voice bounds of the type (M1-REST-06), and last the overwrites sent, entry by entry (the target, then, for the bot, what
-    /// the entry grants against its permissions in the guild alone), then their number (ADR 0019, § 5). Without a list, the channel
-    /// copies that of its category. Settings that do not apply to the type are not stored. The position defaults to one more than the
-    /// highest of the sorting group, or 0.
+    /// the voice bounds of the type (M1-REST-06), for a forum or media channel the tags (names are unique, a custom emoji is one of
+    /// the guild) then the reaction emoji, and last the overwrites sent, entry by entry (the target, then, for the bot, what the
+    /// entry grants against its permissions in the guild alone), then their number (ADR 0019, § 5). Without a list, the channel
+    /// copies that of its category. Settings that do not apply to the type are not stored; the IDs sent with the tags of a new channel
+    /// are ignored. The position defaults to one more than the highest of the sorting group, or 0.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The channel to create.</param>
@@ -35,7 +36,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
-    /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
+    /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/>, <see cref="StateFailureKind.InvalidChannelUserLimit"/>,
+    /// <see cref="StateFailureKind.DuplicateTagName"/> or <see cref="StateFailureKind.UnknownForumEmoji"/>.
     /// </returns>
     internal StateResult<ChannelSnapshot> CreateGuildChannel(StateCaller caller, CreateGuildChannelInput input)
     {
@@ -124,20 +126,8 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            // The overwrites are judged last, against the permissions of the bot in the guild alone (ADR 0019, § 5); without them the channel
-            // copies those of its category, which nothing judges.
-            var overwrites = InheritedOverwritesUnderLock(input.ParentId);
-            if (input.Overwrites is { } sent)
-            {
-                var read = ReadOverwritesUnderLock(caller, guild, parent: null, stored: null, sent, guild.Id);
-                if (!read.TryGetValue(out overwrites))
-                {
-                    return read.Failure;
-                }
-            }
-
-            // The tags and the reaction emoji of a forum, judged after everything a channel of any type has. A new channel has no tag, so the
-            // IDs sent with them mean nothing (the creation schema of the spec has none).
+            // The tags and the reaction emoji of a forum, at the same rank as in an update. A new channel has no tag, so the IDs sent with
+            // them mean nothing (the creation schema of the spec has none).
             var forumLike = traits.Family == ChannelFamily.Forum;
             var newTags = forumLike ? input.AvailableTags?.Items.Select(tag => tag with { Id = null }).ToArray() : null;
             var reaction = forumLike ? input.DefaultReactionEmoji : null;
@@ -149,6 +139,18 @@ internal sealed partial class FakeDiscordState
             if (CheckForumEmoji(guild, reaction?.EmojiId) is { } unknownEmoji)
             {
                 return unknownEmoji;
+            }
+
+            // The overwrites are judged last, against the permissions of the bot in the guild alone (ADR 0019, § 5); without them the channel
+            // copies those of its category, which nothing judges.
+            var overwrites = InheritedOverwritesUnderLock(input.ParentId);
+            if (input.Overwrites is { } sent)
+            {
+                var read = ReadOverwritesUnderLock(caller, guild, parent: null, stored: null, sent, guild.Id);
+                if (!read.TryGetValue(out overwrites))
+                {
+                    return read.Failure;
+                }
             }
 
             var now = ReadClock();
@@ -243,8 +245,11 @@ internal sealed partial class FakeDiscordState
     /// never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic (its length, then a non-empty topic on a voice channel), the bitrate, the user
-    /// limit, and last the overwrites, entry by entry (the target, then, for the bot, what the entry grants beyond the stored one, judged with
-    /// the category the channel is in once written), then their number. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
+    /// limit, for a forum or media channel the tags (tag by tag: a name sent twice, an ID that is not of the channel or sent twice, a
+    /// custom emoji that is not of the guild, unless the kept tag already has it) then the reaction emoji, and last the overwrites,
+    /// entry by entry (the target, then, for the bot, what the entry grants beyond the stored one, judged with the category the channel
+    /// is in once written), then their number. The tags sent replace the list; the posts lose those removed. Of <c>flags</c>, only the
+    /// bits of a forum or media channel are written. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
     /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values the channel may take in
     /// <see cref="StateFailure.Choices"/> (its own type and the conversions the caller may make, ascending).
     /// </summary>
@@ -258,7 +263,9 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
     /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelTopicNotAllowed"/>,
-    /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
+    /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/>, <see cref="StateFailureKind.InvalidChannelUserLimit"/>,
+    /// <see cref="StateFailureKind.DuplicateTagName"/>, <see cref="StateFailureKind.UnknownTag"/> or
+    /// <see cref="StateFailureKind.UnknownForumEmoji"/>.
     /// </returns>
     internal StateResult<ChannelSnapshot> UpdateChannel(StateCaller caller, UpdateChannelInput input)
     {

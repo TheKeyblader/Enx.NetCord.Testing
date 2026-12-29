@@ -27,8 +27,8 @@ internal sealed partial class FakeDiscordState
     /// the seed both come here. Refusals, in order, before anything is allocated or written: the channel (access), its family
     /// (<see cref="StateFailureKind.CannotExecuteOnChannelType"/>), <c>SEND_MESSAGES</c> for the bot (<c>CREATE_PUBLIC_THREADS</c> is not
     /// asked), the name, the author, who must be a member of the guild, the tags (<see cref="StateFailureKind.UnknownTag"/>,
-    /// <see cref="StateFailureKind.TagRequired"/> for the bot under <c>REQUIRE_TAG</c>, <see cref="StateFailureKind.MissingPermissions"/> for a
-    /// moderated tag), then what the message carries, as a message sent to a channel, its permissions read in the forum.
+    /// <see cref="StateFailureKind.TagRequired"/> or <see cref="StateFailureKind.NoTagForNonModerators"/> for the bot under
+    /// <c>REQUIRE_TAG</c>, <see cref="StateFailureKind.MissingPermissions"/> for a moderated tag), then what the message carries, as a message sent to a channel, its permissions read in the forum.
     /// <para>
     /// One commit, with these facts in this order: <see cref="ThreadCreated"/>, <see cref="ThreadMembersUpdated"/> for the author, who owns
     /// the post, and <see cref="MessageCreated"/> for the first message. The <c>last_message_id</c> of the forum becomes the ID of the post.
@@ -227,7 +227,8 @@ internal sealed partial class FakeDiscordState
     }
 
     // The tags of a forum or media channel as written, judged before anything is allocated (hypothesis T24): names are unique, an ID is one
-    // of a tag the channel has, once, and a custom emoji is one of the guild.
+    // of a tag the channel has, once, and a custom emoji is one of the guild. A kept tag may send back the emoji it already has, deleted
+    // from the guild since: a client that rewrites the list it read is not refused for it (hypothesis, UR-225).
     private StateFailure? CheckForumTagsUnderLock(GuildEntity guild, EquatableArray<ForumTag> stored, IReadOnlyList<ForumTagInput> sent)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -244,7 +245,8 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownTag, id);
             }
 
-            if (CheckForumEmoji(guild, tag.EmojiId) is { } unknownEmoji)
+            var unchanged = tag.Id is { } keptId && stored.Any(known => known.Id == keptId && known.EmojiId == tag.EmojiId);
+            if (!unchanged && CheckForumEmoji(guild, tag.EmojiId) is { } unknownEmoji)
             {
                 return unknownEmoji;
             }
@@ -270,9 +272,10 @@ internal sealed partial class FakeDiscordState
         return EquatableArray<ForumTag>.From(tags);
     }
 
-    // The tags a post has after a change, judged in this order (hypothesis T25): each is one of the forum, one at least under REQUIRE_TAG
-    // (the seed is not held to it), and adding or removing a moderated one takes MANAGE_THREADS (channel.mdx, "Forum Tag Object"). Call only
-    // under the lock.
+    // The tags a post has after a change, judged in this order (hypothesis T25): each is one of the forum; one at least under REQUIRE_TAG
+    // (the seed is not held to it), refused with 40066 when every tag of the forum is moderated and the caller has no MANAGE_THREADS
+    // (documented code, the exact case is a hypothesis, UR-225), else with 40067; and adding or removing a moderated tag takes
+    // MANAGE_THREADS (documented, channel.mdx, "Forum Tag Object"; the code of that refusal is a hypothesis). Call only under the lock.
     private StateFailure? CheckPostTagsUnderLock(
         StateCaller caller,
         ChannelEntity forum,
@@ -291,7 +294,13 @@ internal sealed partial class FakeDiscordState
 
         if (caller != StateCaller.Fixture && wanted.IsEmpty && (forum.Flags & RequireTagFlag) != 0)
         {
-            return new StateFailure(StateFailureKind.TagRequired, forum.Id);
+            // With no tag at all, nothing sets the moderators apart: the plain refusal.
+            var onlyModerated = available.Count > 0 && available.All(tag => tag.Moderated);
+            var kind =
+                onlyModerated && CheckChannelPermissionsUnderLock(caller, forum, RoutePermissions.ManageThreads) is not null
+                    ? StateFailureKind.NoTagForNonModerators
+                    : StateFailureKind.TagRequired;
+            return new StateFailure(kind, forum.Id);
         }
 
         return available.Any(tag => tag.Moderated && current.Contains(tag.Id) != wanted.Contains(tag.Id))

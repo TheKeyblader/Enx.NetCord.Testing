@@ -17,7 +17,9 @@ public sealed class SeededThread
         Id = id;
     }
 
-    /// <summary>Gets the thread ID; for a thread started from a message, also the ID of that message.</summary>
+    /// <summary>
+    /// Gets the thread ID; for a thread started from a message, also the ID of that message; for a post, also the ID of its first message.
+    /// </summary>
     public ulong Id { get; }
 
     /// <summary>Creates a message by the specified user in this thread and returns the message ID.</summary>

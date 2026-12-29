@@ -14,7 +14,8 @@ internal sealed partial class FakeDiscordState
     /// of each field sent (<see cref="StateFailureKind.MissingPermissions"/>, <c>threads.mdx</c>, "Editing &amp; Deleting Threads"); and an
     /// archived thread that the request does not unarchive and yet changes (<see cref="StateFailureKind.ThreadArchived"/>). Last, the name
     /// (<see cref="StateFailureKind.InvalidChannelName"/>), then for a post the tags (<see cref="StateFailureKind.UnknownTag"/>,
-    /// <see cref="StateFailureKind.TagRequired"/>, <see cref="StateFailureKind.MissingPermissions"/> for a moderated one) and the pin
+    /// <see cref="StateFailureKind.TagRequired"/> or <see cref="StateFailureKind.NoTagForNonModerators"/>,
+    /// <see cref="StateFailureKind.MissingPermissions"/> for a moderated one) and the pin
     /// (<see cref="StateFailureKind.MaxPinnedThreads"/>).
     /// <para>
     /// Every accepted update commits a <see cref="ThreadUpdated"/>, even one that changes nothing, followed by the

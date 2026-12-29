@@ -11,6 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Rest.Threads;
 public sealed class ForumPostUpdateTests
 {
     private const string PatchKey = "PATCH /channels/{channel_id}";
+    private const string CreateKey = ThreadTestContext.CreateKey;
 
     private static async Task<PublicGuildThread> ModifyPostAsync(ThreadTestContext f, ulong id, Action<GuildChannelOptions> change) =>
         Assert.IsType<PublicGuildThread>(await f.ModifyAsync(id, change));
@@ -63,6 +64,33 @@ public sealed class ForumPostUpdateTests
 
         Assert.Equal([moderated, plain], kept.AppliedTags!);
         Assert.Equal([moderated], added.AppliedTags!);
+    }
+
+    [Fact]
+    [Parity(PatchKey)]
+    [Parity(CreateKey)]
+    [Parity("40066")]
+    [Parity("40067")]
+    public async Task RequireTag_WithModeratedTagsOnly_TellsWhoCannotSetThem()
+    {
+        var writer =
+            Permissions.ViewChannel | Permissions.ReadMessageHistory | Permissions.SendMessages | Permissions.SendMessagesInThreads;
+        await using var f = ThreadTestContext.CreatePlain(writer | Permissions.ManageChannels);
+        var forum = f.Guild.ForumChannel("support");
+        var staff = forum.Tag("staff", moderated: true);
+        var tagged = forum.Post("t", "c", f.Discord.ApplicationId, options: new() { AppliedTagIds = [staff] });
+        await f.Rest.ModifyGuildChannelAsync(forum.Id, o => o.Flags = ChannelFlags.RequireTag, cancellationToken: Ct);
+        f.Grant(writer);
+        ForumGuildThreadProperties Untagged() => new("title", new ForumGuildThreadMessageProperties { Content = "body" });
+        Task Create() => f.Rest.CreateForumGuildThreadAsync(forum.Id, Untagged(), cancellationToken: Ct);
+
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40066, Create);
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40066, () => ModifyPostAsync(f, tagged.Id, o => o.AppliedTags = []));
+        f.Grant(writer | Permissions.ManageThreads);
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40067, Create);
+        f.Grant(writer);
+        forum.Tag("plain");
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 40067, Create);
     }
 
     [Fact]
