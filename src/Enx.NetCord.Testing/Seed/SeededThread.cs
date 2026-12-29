@@ -34,7 +34,10 @@ public sealed class SeededThread
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
-    /// <exception cref="ArgumentException">The components or stickers of <paramref name="options"/> are refused, as for a text channel.</exception>
+    /// <exception cref="ArgumentException">
+    /// The components, stickers or poll of <paramref name="options"/> are refused, as for a text channel: a <see cref="SeededMessageOptions.Poll"/>
+    /// that Discord does not accept, or set with <see cref="SeededMessageOptions.ComponentsV2"/>, included.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The state refused the message, as for a text channel. Nothing is written.</exception>
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>
@@ -117,6 +120,31 @@ public sealed class SeededThread
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The state refused the edit, as for a text channel, or the thread is archived. Nothing is written.</exception>
     public void EditMessage(ulong messageId, string content) => SeedGuard.EditMessage(_fake, Id, messageId, content);
+
+    /// <summary>Makes a user vote for an answer of the poll of a message of this thread, as <see cref="SeededTextChannel.Vote"/>.</summary>
+    /// <remarks>A vote neither reopens an archived thread, nor joins the voter to it, nor counts as activity; a locked thread takes it.</remarks>
+    /// <param name="messageId">The ID of a message of this thread that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of a user of this fake, not a bot.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the vote, as for a text channel, or the thread is archived. Nothing is written.</exception>
+    public void Vote(ulong messageId, int answerId, ulong userId) => SeedGuard.AddPollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Makes a user remove their vote, as <see cref="SeededTextChannel.RemoveVote"/>; an archived thread lets it.</summary>
+    /// <param name="messageId">The ID of a message of this thread that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of the voter.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the removal, as for a text channel. Nothing is written.</exception>
+    public void RemoveVote(ulong messageId, int answerId, ulong userId) => SeedGuard.RemovePollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Ends the poll of a message of this thread now, as <see cref="SeededTextChannel.EndPoll"/>.</summary>
+    /// <param name="messageId">The ID of a message of this thread that has a poll.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The thread or the message does not exist in this fake, the message has no poll, or the poll has ended.
+    /// </exception>
+    public void EndPoll(ulong messageId) => SeedGuard.EndPoll(_fake, Id, messageId);
 
     /// <summary>Deletes a message of this thread, as <see cref="SeededTextChannel.DeleteMessage"/>.</summary>
     /// <param name="messageId">The ID of a message of this thread.</param>

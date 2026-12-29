@@ -204,7 +204,7 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
 | absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds`, des stickers ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds`, des stickers ou un `poll` que le message garde après l'édition (le `poll` : par un jeton d'interaction ou un callback 7 seulement, les autres chemins rendant `520003`) : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
 
 La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
 connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
@@ -310,8 +310,8 @@ juge `50005`, `50080` (« Messages : stickers »), les pièces à conserver et e
 
 Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` (ou `null`, à
 l'édition) sont vides : l'édition qui pose le drapeau et les remet à zéro est acceptée. Le callback 7 et les éditions par jeton n'ont pas de
-`sticker_ids` : un message à stickers n'y devient jamais V2. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une
-édition). Les pièces jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la
+`sticker_ids` : un message à stickers n'y devient jamais V2. Un message à sondage ne peut jamais devenir V2 : la route de salon et le jeton
+d'un webhook entrant rendent `520003` à toute modification (« Sondages »), et par une interaction le sondage ne s'efface pas. Les pièces jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la
 doc, à confirmer.
 Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
 
@@ -345,7 +345,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
 | `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable |
 | `content`, `embeds`, `sticker_ids` ou `poll` à côté de `IS_COMPONENTS_V2` | `400` `50035` (documenté), au **champ** : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2`, « The field "content" cannot be used in a message with the IS_COMPONENTS_V2 flag. ». **Le code, le chemin et le message sont des hypothèses** (le code a été vu cité par des tiers, jamais observé ; UR-098 pour les codes des refus de structure, point utilisateur de M2-06) |
-| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds`, des stickers ou `poll` | refusé par l'état, mêmes erreurs, un champ par erreur ; le message n'est pas modifié (`edited_timestamp` inchangé) ; le même contrôle vaut pour une édition qui ne pose pas le drapeau d'un message déjà V2 qui envoie un `content` |
+| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds` ou des stickers | refusé par l'état (un message à sondage rend `520003`), mêmes erreurs, un champ par erreur ; le message n'est pas modifié (`edited_timestamp` inchangé) ; le même contrôle vaut pour une édition qui ne pose pas le drapeau d'un message déjà V2 qui envoie un `content` |
 | `PATCH {"flags":32768}` seul par le bot sur le message **d'un autre auteur** | **refusé `50005`** (`CannotEditOtherAuthor`) : poser le drapeau est une édition de l'auteur (la règle de contenu non vidé s'y applique de toute façon) ; `SUPPRESS_EMBEDS` reste le seul drapeau qu'un autre change ; hypothèse (`MANAGE_MESSAGES` n'est pas calculé), point utilisateur de M2-06 |
 | composant fichier : `attachment://nom` qui ne désigne aucune pièce du message | accepté ; l'URL reste telle qu'envoyée, `name` et `size` du composant restent `null` (hypothèse, comme les embeds, UR-107) ; une URL qui n'est pas `attachment://` : `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` (hypothèse, UR-098) |
 | `id` de composant dupliqué | `COMPONENT_ID_DUPLICATED` à `id` du second (hypothèse, UR-098) |
@@ -1191,7 +1191,7 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | --- | --- | --- |
 | 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` | UR-104 |
 | `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
-| un `poll` envoyé à l'édition est ignoré ; l'édition d'un autre champ d'un message à sondage passe (« After creation, the poll message cannot be edited ») | `poll.mdx` | UR-104 |
+| un `poll` envoyé à l'édition d'un message sans sondage est ignoré ; un message à sondage ne se modifie pas (`520003`, « Sondages ») | `poll.mdx` | UR-104, UR-233 |
 | forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
 | forward illisible : statut 403 de `160014`, jugé après l'accès au salon source, l'existence du message et son type | statut et ordre non documentés | UR-128 |
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
@@ -1644,17 +1644,20 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 
 ## Sondages (M4-REST-06)
 
-Décision : [ADR 0021](../adr/0021-polls.md) (proposée). **Livré** : la lecture du `poll` d'une création (« Messages :
-sondage, forward, limites d'envoi », `PollValidation.ReadPoll`) et `SEND_POLLS` (« Permissions des messages »). **À
-implémenter** : tout ce qui suit, par M4-REST-06A, sauf les lignes marquées 06C (interactions-implementer, qui décrit
-ses refus dans [`interactions.md`](interactions.md)). Chaque lot récrit ici ce qu'il livre. Modèle, opérations et
-faits : [`state.md`](state.md), « Sondages ».
+Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Livrés : la lecture du `poll` d'une création (« Messages :
+sondage, forward, limites d'envoi », `PollValidation.ReadPoll`), `SEND_POLLS` (« Permissions des messages »), les deux
+routes, les trois erreurs et le refus de modification par la route de salon et le jeton d'un webhook entrant
+(M4-REST-06A). **À implémenter** : les lignes marquées 06C (interactions-implementer, qui décrit ses refus dans
+[`interactions.md`](interactions.md)). Modèle, opérations et faits : [`state.md`](state.md), « Sondages ».
 
 ### Routes
 
 Code : `Rest/Routes/Polls/` (`PollRoutes`, `PollValidators`, `PollWire`). Les deux routes ont une portée de salon
 (`RouteScope.Channel`, avant la query : E1), le profil d'accès de `GET …/reactions/{emoji_name}` et
-`RoutePermissions.None` (P10, P19).
+`RoutePermissions.None` (P10, P19). `answer_id` est lu avec la query (`PollValidators.ReadVotersWindow`,
+`FormValidation.ReadRouteInteger`), donc rapporté avec `after` et `limit` ; un `message_id` mal formé, Snowflake du
+chemin, est jugé avant et rapporté seul. Le message de départ d'un fil, adressé dans le fil, n'a pas de sondage
+(`520006` à `expire`, `10008` aux votants).
 
 | Route | Forme (amendement 05I) | État, dans l'ordre | Succès |
 | --- | --- | --- | --- |
@@ -1687,8 +1690,8 @@ Ordre des refus de l'état (P2) :
 4. 403 `50005`, puis les permissions, puis le reste, inchangés.
 
 Un message à sondage dans un fil archivé et verrouillé répond donc `520003`. Même refus, à la même place, par
-`PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook entrant (06A), par le callback 7 et
-par les deux `PATCH` à jeton d'une interaction (06C ; P3). Un `poll` envoyé à l'édition d'un message **sans** sondage
+`PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook entrant. **À implémenter (06C ; P3)** :
+le même par le callback 7 et par les deux `PATCH` à jeton d'une interaction. Un `poll` envoyé à l'édition d'un message **sans** sondage
 reste ignoré (P4), sauf par `PATCH …/@original` d'une réponse différée, qui le crée (06C).
 
 **Les docs se contredisent** (P1). `poll.mdx` : « After creation, the poll message cannot be edited », avec le code
@@ -1709,15 +1712,14 @@ l'ADR 0021 est à amender.
 - **Combinaisons** : rien d'autre n'est refusé à côté d'un `poll` (P6) ; `IS_COMPONENTS_V2` l'est déjà (« Champs hérités
   d'un message V2 »).
 - **Post de forum** (`POST /channels/{channel_id}/threads`, livré par M4-REST-01D) : le `poll` de `message` est lu par
-  le même `PollValidation.ReadPoll` et `SEND_POLLS` jugée dans le forum (« Forums et posts »). 06A n'y ajoute que le
-  suivi de l'échéance ([`state.md`](state.md), « Création ») et un test.
+  le même `PollValidation.ReadPoll` et `SEND_POLLS` jugée dans le forum (« Forums et posts ») ; il échoit comme un autre
+  ([`state.md`](state.md), « Création »).
 - **Salon** : aucun refus par type de salon, `520002` n'est pas produit (P7). L'emoji d'une réponse n'est pas cherché,
   `520004` non plus ([ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 7).
 
 ### Hypothèses
 
-Aucune n'a de point UR : l'orchestrateur les attribue à partir du rapport de M4-ADR-21. « tiers » : comportement
-rapporté par des sites tiers, jamais observé par ce dépôt.
+Toutes sont à confirmer (UR-233). « tiers » : comportement rapporté par des sites tiers, jamais observé par ce dépôt.
 
 | | Règle retenue | Source |
 | --- | --- | --- |

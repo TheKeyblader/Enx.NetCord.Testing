@@ -283,8 +283,21 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     // Whether the client sent the nonce as a JSON number: it is given back with the same type.
     internal bool NumericNonce { get; set; }
 
-    // The poll of a message created with one (never edited afterwards), and the message a forward copied: both fixed at creation.
-    internal PollValue? Poll { get; set; }
+    // The poll of a message created with one: its definition never changes, its end sets Ended and may move Expiry (ADR 0021).
+    internal PollValue? Poll
+    {
+        get;
+        set
+        {
+            field = value;
+            PollVotes ??= value is null ? null : [.. value.Answers.Select(_ => new SortedSet<ulong>())];
+        }
+    }
+
+    // The voters of each answer, in the order of the answers; non-null exactly when the message has a poll.
+    internal SortedSet<ulong>[]? PollVotes { get; private set; }
+
+    // The message a forward copied, fixed at creation.
     internal ForwardedMessageValue? Forwarded { get; set; }
 
     // Copied from the stickers when the message is created; an edit can only remove them all.
@@ -319,7 +332,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Nonce = Nonce,
             NumericNonce = NumericNonce,
             Components = Components,
-            Poll = Poll,
+            Poll = Poll is null ? null : Poll with { Counts = [.. PollVotes!.Select(voters => voters.Count)] },
             Forwarded = Forwarded,
             Stickers = Stickers,
             Interaction = Interaction,

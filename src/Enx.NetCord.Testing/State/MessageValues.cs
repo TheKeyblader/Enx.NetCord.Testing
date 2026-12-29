@@ -18,7 +18,10 @@ internal sealed record EmbedMediaValue(string? Url, int? Width, int? Height);
 /// <summary>A field of an embed.</summary>
 internal sealed record EmbedFieldValue(string Name, string Value, bool Inline);
 
-/// <summary>A <c>rich</c> embed. <see cref="Timestamp"/> is the ISO 8601 text as sent.</summary>
+/// <summary>
+/// An embed, <c>rich</c> unless <c>Type</c> says otherwise (only the state makes another one: <c>poll_result</c>).
+/// <see cref="Timestamp"/> is the ISO 8601 text as sent.
+/// </summary>
 internal sealed record EmbedValue(
     string? Title,
     string? Description,
@@ -30,7 +33,11 @@ internal sealed record EmbedValue(
     EmbedMediaValue? Thumbnail,
     EmbedAuthorValue? Author,
     ImmutableArray<EmbedFieldValue> Fields
-);
+)
+{
+    /// <summary>The <c>type</c> of an embed the state makes itself; <see langword="null"/> for a <c>rich</c> one.</summary>
+    internal string? Type { get; init; }
+}
 
 /// <summary>An attachment of a message. Only the metadata is kept: the fake serves no file.</summary>
 internal sealed record AttachmentValue(ulong Id, string FileName, long Size, string? ContentType, string? Title, string? Description);
@@ -143,8 +150,8 @@ internal sealed record PollInput(
 internal sealed record PollAnswerValue(int AnswerId, string? Text, PollEmojiValue? Emoji);
 
 /// <summary>
-/// The poll of a message (the Discord <c>PollResponse</c>), stored when the message is created. Votes are not modeled: the results are
-/// always empty and not finalized (M4-REST-06).
+/// The poll of a message (the Discord <c>PollResponse</c>), stored when the message is created (ADR 0021). Its votes are kept by the message
+/// (<see cref="MessageEntity.PollVotes"/>): a snapshot carries their <see cref="Counts"/>.
 /// </summary>
 internal sealed record PollValue(
     string Question,
@@ -152,4 +159,11 @@ internal sealed record PollValue(
     DateTimeOffset Expiry,
     bool AllowMultiselect,
     int LayoutType
-);
+)
+{
+    /// <summary>Whether the poll has ended: it takes no vote any more. An early end also moves <see cref="Expiry"/>.</summary>
+    internal bool Ended { get; init; }
+
+    /// <summary>The votes of each answer, in the order of <see cref="Answers"/>. Filled in snapshots only.</summary>
+    internal ImmutableArray<int> Counts { get; init; } = [];
+}

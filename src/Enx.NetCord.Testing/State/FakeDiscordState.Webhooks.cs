@@ -71,7 +71,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -267,7 +267,7 @@ internal sealed partial class FakeDiscordState
             }
 
             DateTimeOffset? instant = null;
-            ArchiveDueThreadsOfChannelUnderLock(webhook.ChannelId, ref instant);
+            RunDeadlinesOfChannelUnderLock(webhook.ChannelId, ref instant);
 
             var channel = _channels[webhook.ChannelId];
             var target = channel;
@@ -403,9 +403,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Edits a message the webhook sent: the absent fields stay unchanged, the author too. The mentions it rewrites are limited by the bot
     /// that created the webhook, as it is now, in the channel of the message (<see cref="WebhookPermissionsUnderLock"/>). Refusals as
-    /// <see cref="GetWebhookMessage"/>, then an archived thread (<see cref="StateFailureKind.ThreadArchived"/>; a locked one is not refused:
-    /// the token judges no permission, hypothesis), an unknown retained attachment, the components the flags do not allow and a message left
-    /// empty. Publishes <see cref="MessageEdited"/>.
+    /// <see cref="GetWebhookMessage"/>, then a message with a poll (<see cref="StateFailureKind.CannotEditPollMessage"/>), an archived thread
+    /// (<see cref="StateFailureKind.ThreadArchived"/>; a locked one is not refused: the token judges no permission, hypothesis), an unknown
+    /// retained attachment, the components the flags do not allow and a message left empty. Publishes <see cref="MessageEdited"/>.
     /// </summary>
     internal StateResult<MessageSnapshot> EditWebhookMessage(
         ulong webhookId,
@@ -425,6 +425,11 @@ internal sealed partial class FakeDiscordState
             if (!found.TryGetValue(out var message))
             {
                 return found.Failure;
+            }
+
+            if (message.Poll is not null)
+            {
+                return new StateFailure(StateFailureKind.CannotEditPollMessage, message.Id);
             }
 
             if (CheckThreadNotArchived(_channels[message.ChannelId]) is { } archived)
@@ -482,7 +487,7 @@ internal sealed partial class FakeDiscordState
 
             var channel = _channels[message.ChannelId];
             var snapshot = Snapshot(message, channel.GuildId);
-            _messages.Remove(message.Id);
+            ForgetMessageUnderLock(message.Id);
             channel.MessageIds.Remove(message.Id);
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channel.Id, message.Id));
             return snapshot;
@@ -521,7 +526,7 @@ internal sealed partial class FakeDiscordState
             return new StateFailure(StateFailureKind.UnknownWebhook, webhookId);
         }
 
-        var access = _access.ResolveGuild(caller, webhook.GuildId, GuildAccessProfile.Denied);
+        var access = ResolveOperationGuildUnderLock(caller, webhook.GuildId, GuildAccessProfile.Denied);
         return access.IsSuccess ? webhook : access.Failure;
     }
 
@@ -570,7 +575,7 @@ internal sealed partial class FakeDiscordState
     }
 
     // A null message ID is @original, which names the response to an interaction: an incoming webhook has none (hypothesis). The message
-    // found may show a thread: the due threads of its guild are archived, and `now` is the instant of the operation if the clock was read.
+    // found may show a poll or a thread: what is due happens first, and `now` is the instant of the operation if the clock was read.
     private StateResult<MessageEntity> ResolveWebhookMessageUnderLock(
         ulong webhookId,
         string token,
@@ -586,7 +591,7 @@ internal sealed partial class FakeDiscordState
         }
 
         // The webhook never leaves its guild: its channel gives the threads of every message it sent.
-        ArchiveDueThreadsOfChannelUnderLock(webhook.ChannelId, ref now);
+        RunDeadlinesOfChannelUnderLock(webhook.ChannelId, ref now);
         if (threadId is { } thread && !_channels[webhook.ChannelId].ThreadIds.Contains(thread))
         {
             return new StateFailure(StateFailureKind.UnknownChannel, thread);

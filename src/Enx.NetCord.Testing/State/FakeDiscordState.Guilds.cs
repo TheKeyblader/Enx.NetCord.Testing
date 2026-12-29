@@ -17,7 +17,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Hidden);
             return access.TryGetValue(out var guild) ? DetailsOf(guild) : access.Failure;
         }
     }
@@ -86,7 +86,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Hidden);
+            var access = ResolveOperationGuildUnderLock(caller, input.GuildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -188,6 +188,9 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            // A gesture on a guild that resolves none: what is due happens first all the same (ADR 0021, § 6).
+            DateTimeOffset? now = null;
+            RunDeadlinesUnderLock(guild: null, ref now);
             if (!_guilds.TryGetValue(guildId, out var guild))
             {
                 return new StateFailure(StateFailureKind.UnknownGuild, guildId);
@@ -263,7 +266,7 @@ internal sealed partial class FakeDiscordState
                 throw new InvalidOperationException("The application cannot be installed: the bot identity does not exist yet.");
             }
 
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -307,7 +310,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             using var view = TrackBotViewUnderLock(guildId);
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;

@@ -541,7 +541,7 @@ internal sealed partial class FakeDiscordState
 
         if (guildId is { } id)
         {
-            var access = _access.ResolveGuild(caller, id, GuildAccessProfile.Installation);
+            var access = ResolveOperationGuildUnderLock(caller, id, GuildAccessProfile.Installation);
             if (!access.IsSuccess)
             {
                 return access.Failure;

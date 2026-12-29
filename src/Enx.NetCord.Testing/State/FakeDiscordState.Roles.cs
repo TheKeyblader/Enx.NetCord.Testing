@@ -226,7 +226,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -364,7 +364,7 @@ internal sealed partial class FakeDiscordState
         RequiredPermissions required = default
     )
     {
-        var access = _access.ResolveGuild(caller, guildId, profile);
+        var access = ResolveOperationGuildUnderLock(caller, guildId, profile);
         if (!access.TryGetValue(out var guild))
         {
             return access.Failure;

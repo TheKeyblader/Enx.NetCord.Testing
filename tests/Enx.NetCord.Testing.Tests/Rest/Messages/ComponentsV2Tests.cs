@@ -457,7 +457,7 @@ public sealed class ComponentsV2Tests
     [Parity(EditRoute)]
     [Parity("component:validation")]
     [Parity("50035")]
-    public async Task SendRequest_PatchThatSetsTheFlagWithoutClearingContentEmbedsOrAPoll_Is50035AndChangesNothing()
+    public async Task SendRequest_PatchThatSetsTheFlagWithoutClearingContentOrEmbeds_Is50035AndChangesNothing()
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
@@ -472,19 +472,7 @@ public sealed class ComponentsV2Tests
             },
             cancellationToken: Ct
         );
-        var poll = await rest.SendMessageAsync(
-            general.Id,
-            new MessageProperties
-            {
-                Poll = new MessagePollProperties(
-                    new MessagePollMediaProperties { Text = "q" },
-                    [new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "a" })]
-                ),
-            },
-            cancellationToken: Ct
-        );
         var route = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{sent.Id}");
-        var pollRoute = FormattableStringFactory.Create($"/channels/{general.Id}/messages/{poll.Id}");
 
         var flagOnly = await SendRawFailingAsync(rest, HttpMethod.Patch, route, """{"flags":32768}""");
         var contentOnly = await SendRawFailingAsync(
@@ -505,12 +493,6 @@ public sealed class ComponentsV2Tests
             route,
             """{"flags":32768,"content":null,"embeds":[],"sticker_ids":["1"],"components":[{"type":10,"content":"v2"}]}"""
         );
-        var pollMessage = await SendRawFailingAsync(
-            rest,
-            HttpMethod.Patch,
-            pollRoute,
-            """{"flags":32768,"components":[{"type":10,"content":"v2"}]}"""
-        );
 
         Assert.Equal(LegacyCode, Assert.Single(FieldErrors(flagOnly, "content")).Code);
         Assert.Equal(LegacyCode, Assert.Single(FieldErrors(flagOnly, "embeds")).Code);
@@ -519,7 +501,6 @@ public sealed class ComponentsV2Tests
         Assert.Equal(LegacyCode, Assert.Single(FieldErrors(contentSent, "content")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(contentSent, "embeds"));
         AssertLegacyField(stickers, "sticker_ids");
-        Assert.Equal(LegacyCode, Assert.Single(FieldErrors(pollMessage, "poll")).Code);
 
         // Refused edits changed nothing: the message keeps its content, its embed, its row and no V2 flag.
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);

@@ -31,8 +31,8 @@ internal sealed partial class FakeDiscordState
     /// channel, and its facts are judged when they are published (<see cref="IsUnseenThreadFactUnderLock"/>).
     /// </summary>
     /// <remarks>
-    /// The due threads of the guild are archived first, before the view changes: the archival is judged on what the bot saw until then, and a
-    /// <see cref="ThreadAccessGained"/> lists only threads that are still active.
+    /// What is due (<see cref="RunDeadlinesUnderLock"/>) happens first, before the view changes: the end of a poll and the archival of a
+    /// thread are judged on what the bot saw until then, and a <see cref="ThreadAccessGained"/> lists only threads that are still active.
     /// </remarks>
     /// <param name="guildId">The guild, or <see langword="null"/> (a private channel, an unknown channel): nothing to track.</param>
     /// <returns>The commit to dispose under the lock, or <see langword="null"/> when nothing is tracked or a commit is already open.</returns>
@@ -44,7 +44,7 @@ internal sealed partial class FakeDiscordState
         }
 
         DateTimeOffset? now = null;
-        ArchiveDueThreadsUnderLock(guild, ref now);
+        RunDeadlinesUnderLock(guild, ref now);
         return _botViewCommit = new BotViewCommit(this, guild);
     }
 

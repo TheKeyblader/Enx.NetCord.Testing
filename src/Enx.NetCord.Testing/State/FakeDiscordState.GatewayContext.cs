@@ -63,7 +63,7 @@ internal sealed partial class FakeDiscordState
         };
 
     /// <summary>
-    /// The channel whose content a fact tells: messages, reactions, pins, typing. Only a bot that is part of the private channel, or sees the
+    /// The channel whose content a fact tells: messages, reactions, poll votes, pins, typing. Only a bot that is part of the private channel, or sees the
     /// guild channel (<see cref="IsUnseenByBotUnderLock"/>), is told about it. <see langword="null"/> for any other fact, and for an ephemeral
     /// message: it is addressed to its interaction, whatever the bot sees of the channel.
     /// </summary>
@@ -80,6 +80,8 @@ internal sealed partial class FakeDiscordState
             ReactionEmojiCleared cleared => cleared.ChannelId,
             ChannelPinsUpdated pins => pins.ChannelId,
             TypingStarted typing => typing.ChannelId,
+            PollVoteAdded vote => vote.ChannelId,
+            PollVoteRemoved vote => vote.ChannelId,
             _ => null,
         };
 

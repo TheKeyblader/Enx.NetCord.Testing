@@ -48,7 +48,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             using var view = TrackBotViewUnderLock(input.GuildId);
-            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, input.GuildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -691,7 +691,7 @@ internal sealed partial class FakeDiscordState
     {
         foreach (var messageId in channel.MessageIds)
         {
-            _messages.Remove(messageId);
+            ForgetMessageUnderLock(messageId);
         }
 
         // An ephemeral response is not in the channel's index (it is kept apart): it is found through the channel it was created in.

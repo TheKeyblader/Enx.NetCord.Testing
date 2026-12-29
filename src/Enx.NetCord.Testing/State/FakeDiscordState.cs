@@ -73,8 +73,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Subscribes the Gateway: installs an unbounded FIFO channel under the lock and returns it with the
-    /// projection taken under the same lock. Only one subscriber may exist at a time. The projection writes: the threads of the bot's guilds
-    /// that are due are archived first.
+    /// projection taken under the same lock. Only one subscriber may exist at a time. The projection writes: the due polls end and the due
+    /// threads of the bot's guilds are archived first.
     /// </summary>
     internal ChangeSubscription SubscribeGateway()
     {
@@ -106,8 +106,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Takes a detached projection of the state and its last change number (for a new session). Not a pure read: the threads of the bot's
-    /// guilds that are due are archived first.
+    /// Takes a detached projection of the state and its last change number (for a new session). Not a pure read: the due polls end and the
+    /// due threads of the bot's guilds are archived first.
     /// </summary>
     internal StateProjection TakeProjection()
     {
@@ -117,16 +117,17 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The due threads of the bot's guilds are archived before the last change number is read: a new session is then not told of an archival
-    // its projection already shows.
+    // The due polls end and the due threads of the bot's guilds are archived before the last change number is read: a new session is then not
+    // told of what its projection already shows.
     private StateProjection ProjectUnderLock()
     {
+        DateTimeOffset? now = null;
+        RunDeadlinesUnderLock(guild: null, ref now);
         if (_botId is { } joined)
         {
-            DateTimeOffset? now = null;
             foreach (var guild in _guilds.Values.Where(g => _members.ContainsKey((g.Id, joined))).OrderBy(g => g.Ordinal))
             {
-                ArchiveDueThreadsUnderLock(guild, ref now);
+                RunDeadlinesUnderLock(guild, ref now);
             }
         }
 
@@ -354,7 +355,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -535,7 +536,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Hidden);
             return access.TryGetValue(out var guild) ? SnapshotOf(guild) : access.Failure;
         }
     }
@@ -562,7 +563,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, input.GuildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -635,7 +636,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -672,13 +673,16 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotMessageUser, input.RecipientId);
             }
 
+            // The channel returned shows its last message: what is due happens first.
+            DateTimeOffset? instant = null;
+            RunDeadlinesUnderLock(guild: null, ref instant);
             var existing = FindDmChannelUnderLock(input.RecipientId);
             if (existing is not null)
             {
                 return (existing.ToSnapshot(), false);
             }
 
-            var now = ReadClock();
+            var now = instant ?? ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
 
@@ -721,7 +725,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -751,7 +755,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, input.GuildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -784,7 +788,7 @@ internal sealed partial class FakeDiscordState
                 // Before the guild is one of the bot's: GUILD_CREATE then shows the due threads already archived, and no THREAD_UPDATE
                 // precedes it.
                 DateTimeOffset? instant = now;
-                ArchiveDueThreadsUnderLock(guild, ref instant);
+                RunDeadlinesUnderLock(guild, ref instant);
             }
 
             var member = StoreMemberUnderLock(guild, user.Id, membership, now);
@@ -815,7 +819,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;

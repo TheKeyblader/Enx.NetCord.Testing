@@ -1,3 +1,4 @@
+using NetCord;
 using NetCord.Rest;
 
 namespace Enx.NetCord.Testing;
@@ -47,4 +48,13 @@ public sealed class SeededMessageOptions
     /// The message keeps their name and format as they are when it is seeded.
     /// </remarks>
     public IEnumerable<ulong>? StickerIds { get; init; }
+
+    /// <summary>Gets the poll of the message; <see langword="null"/> for none.</summary>
+    /// <remarks>
+    /// Checked like the poll of a REST request and read once when the message is seeded. It lasts 24 hours unless
+    /// <c>DurationInHours</c> says otherwise, from the clock's instant; any author takes one, and the content may be empty. A
+    /// message with a poll cannot be edited, nor be a Components V2 message. Nothing ends the poll on a timer: once the clock
+    /// passes its expiry, the next operation on a guild, a channel or a message ends it first and adds the poll result message.
+    /// </remarks>
+    public MessagePollProperties? Poll { get; init; }
 }

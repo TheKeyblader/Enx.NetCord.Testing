@@ -164,7 +164,7 @@ internal sealed partial class FakeDiscordState
             ForwardedMessageValue? forwarded = null;
             if (input.Reference is { Type: ForwardReferenceType } forward)
             {
-                var forwardResult = ResolveForward(caller, forward);
+                var forwardResult = ResolveForward(caller, forward, now);
                 if (!forwardResult.TryGetValue(out var copy))
                 {
                     return forwardResult.Failure;
@@ -317,8 +317,16 @@ internal sealed partial class FakeDiscordState
         return message;
     }
 
-    // Stores a new message in its channel: its index, the last message ID and, for a thread, the activity. Call only under the lock.
+    // Stores a new message in its channel: its index, the last message ID, its poll and, for a thread, the activity. Call only under the lock.
     private void StoreMessageUnderLock(ChannelEntity channel, MessageEntity message, DateTimeOffset now)
+    {
+        IndexMessageUnderLock(channel, message);
+        TrackPollUnderLock(message);
+        channel.Thread?.LastActivityAt = now;
+    }
+
+    // A message of the fake and of its channel, and nothing that a user writing it would add. Call only under the lock.
+    private void IndexMessageUnderLock(ChannelEntity channel, MessageEntity message)
     {
         _messages.Add(message.Id, message);
         channel.MessageIds.Add(message.Id);
@@ -326,8 +334,6 @@ internal sealed partial class FakeDiscordState
         {
             channel.LastMessageId = message.Id;
         }
-
-        channel.Thread?.LastActivityAt = now;
     }
 
     /// <summary>
@@ -361,10 +367,13 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(
         StateCaller caller,
-        MessageReferenceInput request
+        MessageReferenceInput request,
+        DateTimeOffset now
     )
     {
-        var access = ResolveOperationChannelUnderLock(caller, request.ChannelId ?? 0);
+        // The instant of the creation: a later reading could end a poll and allocate an ID the new message could not follow.
+        DateTimeOffset? instant = now;
+        var access = ResolveOperationChannelUnderLock(caller, request.ChannelId ?? 0, ref instant);
         if (!access.TryGetValue(out var source))
         {
             return access.Failure;
@@ -448,12 +457,17 @@ internal sealed partial class FakeDiscordState
             poll.LayoutType
         );
 
-    /// <summary>Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
+    /// <summary>
+    /// Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>. A pure read: it
+    /// runs no deadline pass.
+    /// </summary>
     internal MessageSnapshot? FindMessage(ulong channelId, ulong messageId)
     {
         lock (_gate)
         {
-            return TryGetMessage(channelId, messageId, out var channel, out var message) ? Snapshot(message, channel.GuildId) : null;
+            return _messages.TryGetValue(messageId, out var message) && message.ChannelId == channelId
+                ? Snapshot(message, _channels[channelId].GuildId)
+                : null;
         }
     }
 
@@ -568,6 +582,11 @@ internal sealed partial class FakeDiscordState
                 return failure;
             }
 
+            if (message.Poll is not null)
+            {
+                return new StateFailure(StateFailureKind.CannotEditPollMessage, message.Id);
+            }
+
             if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
             {
                 return closed;
@@ -607,6 +626,12 @@ internal sealed partial class FakeDiscordState
             if (!TryGetMessage(caller, input.ChannelId, input.MessageId, ref instant, out var channel, out var message, out var failure))
             {
                 return failure;
+            }
+
+            // Before the state of the thread, the author and the permissions: the refusal is that of the message (ADR 0021, § 3).
+            if (message.Poll is not null)
+            {
+                return new StateFailure(StateFailureKind.CannotEditPollMessage, message.Id);
             }
 
             if (CheckThreadMessagesWritableUnderLock(caller, channel) is { } closed)
@@ -686,14 +711,13 @@ internal sealed partial class FakeDiscordState
                 var keptCount = KeptAttachmentCount(message, input.RetainedAttachments);
                 var components = input.Components ?? message.Components;
 
-                // A poll or a forwarded message is content of its own (poll.mdx, message.mdx): neither is ever removed by an edit.
+                // A forwarded message is content of its own (message.mdx): no edit removes it.
                 if (
                     content.Length == 0
                     && embedCount == 0
                     && keptCount + (input.NewAttachments?.Count ?? 0) == 0
                     && !MessageComponents.HasAny(components)
                     && stickersAfterEdit == 0
-                    && message.Poll is null
                     && message.Forwarded is null
                 )
                 {
@@ -840,7 +864,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var snapshot = Snapshot(message, channel.GuildId);
-            _messages.Remove(messageId);
+            ForgetMessageUnderLock(messageId);
             channel.MessageIds.Remove(messageId);
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channelId, messageId));
             return snapshot;
@@ -903,7 +927,7 @@ internal sealed partial class FakeDiscordState
                 .ToImmutableArray();
             foreach (var id in deleted)
             {
-                _messages.Remove(id);
+                ForgetMessageUnderLock(id);
                 channel.MessageIds.Remove(id);
             }
 
@@ -1161,10 +1185,6 @@ internal sealed partial class FakeDiscordState
         var replied = allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId;
         ApplyMentions(message, guildId, allowed, replied, mayMentionEveryone);
     }
-
-    /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>
-    private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>
-        TryGetMessage(StateCaller.Fixture, channelId, messageId, out channel, out message, out _);
 
     /// <summary>
     /// Channel access first, then the permission of the route when it has one (ADR 0019, § 2), then the existence of the message

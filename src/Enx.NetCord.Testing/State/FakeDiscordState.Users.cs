@@ -70,7 +70,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Hidden);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Hidden);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;

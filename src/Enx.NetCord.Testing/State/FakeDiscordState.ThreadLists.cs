@@ -17,13 +17,9 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            if (_guilds.TryGetValue(guildId, out var existing))
-            {
-                DateTimeOffset? now = null;
-                ArchiveDueThreadsUnderLock(existing, ref now);
-            }
-
-            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            DateTimeOffset? now = null;
+            RunDeadlinesUnderLock(_guilds.GetValueOrDefault(guildId), ref now);
+            var access = ResolveOperationGuildUnderLock(caller, guildId, GuildAccessProfile.Denied, ref now);
             if (!access.TryGetValue(out var guild))
             {
                 return access.Failure;
@@ -61,13 +57,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (_channels.TryGetValue(channelId, out var existing) && existing.GuildId is { } guildId)
-            {
-                DateTimeOffset? now = null;
-                ArchiveDueThreadsUnderLock(_guilds[guildId], ref now);
-            }
-
-            var access = _access.ResolveChannel(caller, channelId);
+            var access = ResolveOperationChannelUnderLock(caller, channelId);
             if (!access.TryGetValue(out var parent))
             {
                 return access.Failure;

@@ -46,7 +46,8 @@ public sealed class MessageContentTests
     }
 
     /// <summary>A message that has every field the intent protects (no route creates one with all of them, the state does).</summary>
-    private static CreateMessageInput Full(ulong channelId, ulong authorId, string content = "secret")
+    /// <remarks>A test that edits the message leaves the poll out: a message with a poll cannot be edited.</remarks>
+    private static CreateMessageInput Full(ulong channelId, ulong authorId, string content = "secret", bool poll = true)
     {
         using var components = JsonDocument.Parse(
             """[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"label":"Go","custom_id":"go"}]}]"""
@@ -58,20 +59,20 @@ public sealed class MessageContentTests
             Embeds: [new EmbedValue("Title", null, null, null, null, null, null, null, null, [])],
             Attachments: [new NewAttachment("a.txt", 3)],
             Components: components.RootElement.Clone(),
-            Poll: new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1)
+            Poll: poll ? new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1) : null
         );
     }
 
     private static ulong Create(FakeDiscord discord, CreateMessageInput input) =>
         discord.State.CreateMessage(StateCaller.Fixture, input).ValueOrThrow().Id;
 
-    private static void AssertReadable(RestMessage message, string content = "secret")
+    private static void AssertReadable(RestMessage message, string content = "secret", bool poll = true)
     {
         Assert.Equal(content, message.Content);
         Assert.Single(message.Embeds);
         Assert.Single(message.Attachments);
         Assert.Single(message.Components);
-        Assert.NotNull(message.Poll);
+        Assert.Equal(poll, message.Poll is not null);
     }
 
     private static void AssertHidden(RestMessage message)
@@ -95,7 +96,7 @@ public sealed class MessageContentTests
         var (with, shownCreated, shownUpdated) = await StartAsync(discord, With);
         using var second = with;
 
-        var id = Create(discord, Full(general.Id, alice));
+        var id = Create(discord, Full(general.Id, alice, poll: false));
         discord
             .State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "edited"))
             .ValueOrThrow();
@@ -103,8 +104,8 @@ public sealed class MessageContentTests
 
         AssertHidden(Assert.Single(hiddenCreated));
         AssertHidden(Assert.Single(hiddenUpdated));
-        AssertReadable(Assert.Single(shownCreated));
-        AssertReadable(Assert.Single(shownUpdated), "edited");
+        AssertReadable(Assert.Single(shownCreated), poll: false);
+        AssertReadable(Assert.Single(shownUpdated), "edited", poll: false);
 
         // Only the protected fields are hidden: the bot still knows who wrote, where and which message.
         var hidden = hiddenCreated.Single();
@@ -196,7 +197,7 @@ public sealed class MessageContentTests
         var (client, created, updated) = await StartAsync(discord, Without);
         using var owned = client;
 
-        var id = Create(discord, Full(general.Id, alice, $"hi <@{discord.ApplicationId}>"));
+        var id = Create(discord, Full(general.Id, alice, $"hi <@{discord.ApplicationId}>", poll: false));
         discord
             .State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "nothing"))
             .ValueOrThrow();
