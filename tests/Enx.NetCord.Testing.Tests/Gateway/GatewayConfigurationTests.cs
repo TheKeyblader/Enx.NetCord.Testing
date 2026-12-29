@@ -202,6 +202,7 @@ public sealed class GatewayConfigurationTests
             ReconnectStrategyFactory = s => s.Id == 1 ? reconnect : null,
             IntentsFactory = intents,
             Hostname = "gateway.discord.gg",
+            RestClientConfiguration = new() { Version = ApiVersion.V9 },
         };
 
         var configuration = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, caller);
@@ -213,6 +214,7 @@ public sealed class GatewayConfigurationTests
         Assert.Same(reconnect, configuration.ReconnectStrategyFactory!(new Shard(1, 4)));
         Assert.IsType<ImmediateReconnectStrategy>(configuration.ReconnectStrategyFactory(new Shard(2, 4)));
         Assert.Equal(RestPipelineContext.DefaultHostname, configuration.Hostname);
+        Assert.Equal(ApiVersion.V9, configuration.RestClientConfiguration!.Version);
     }
 
     [Fact]

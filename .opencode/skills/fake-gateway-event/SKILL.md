@@ -139,7 +139,8 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   un client shardé prend ses intents par `IntentsFactory = _ => …` (pas de propriété `Intents`).
 - Toute propriété ajoutée par NetCord à `GatewayClientConfiguration`,
   `ShardedGatewayClientConfiguration` ou `RestClientConfiguration` fait échouer
-  `GatewayConfigurationTests` : l'ajouter à `GatewayClientFactory` puis à la liste du test.
+  `GatewayConfigurationTests` : l'ajouter à `Rest/RestClientFactory` pour `RestClientConfiguration`, à
+  `GatewayClientFactory` pour les deux autres, puis à la liste du test.
 - Gabarit : `await client.StartAsync(cancellationToken: ct)` → `await discord.Gateway.WaitForReadyAsync(client, ct)`
   → action (seed, REST) → `await discord.Gateway.FlushAsync(ct)` → assertions.
 - **Toujours** passer `TestContext.Current.CancellationToken` : le fake n'a pas de délai de garde,

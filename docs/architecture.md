@@ -83,7 +83,10 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   `Seed.Guild(…, features:)` et `guild.SetFeatures` ; `guild.MediaChannel`, `Slowmode` d'un salon d'annonces),
   [ADR 0019](adr/0019-permissions.md) § 3 et § 6 (proposée ; livré par M4-REST-05A : rôle géré du bot, administrateur
   par défaut, `Seed.Guild(…, botPermissions:)`, `BotRoleId`, `AboveBot` ; livré par M4-REST-05C : overwrites d'un salon
-  par `SetPermissionOverwrite` et `RemovePermissionOverwrite`).
+  par `SetPermissionOverwrite` et `RemovePermissionOverwrite`),
+  [ADR 0020](adr/0020-threads.md) § 10 (proposée ; livré par M4-REST-01A à 01D : `Thread`, `PrivateThread` et
+  `ThreadFromMessage` d'un salon texte ou d'annonces (`PrivateThread` : texte seulement), `Post` d'un forum ou d'un
+  media, qui rendent un `SeededThread` avec ses messages, ses membres et son archivage ; `Tag` d'un forum ou d'un media).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -109,12 +112,10 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
   ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; livré par M4-REST-10E :
   `features` dans les payloads Gateway et d'interaction ; restent à implémenter : M4-REST-10B à 10D) ; fils
-  ([ADR 0020](adr/0020-threads.md), proposée ; livré par M4-REST-01A : un fil est un salon de l'état, rangé hors de
-  la liste des salons, créé dans un salon texte ou d'annonces, lu, supprimé, avec ses messages et le seed de base
-  `SeededThread` ; restent à implémenter, M4-REST-01B à 01G : ses membres, un archivage jugé paresseusement sur
-  l'horloge, les forums, les dispatchs `THREAD_*`, les webhooks et les interactions dans un fil ; détail et consignes
-  dans [`state.md`](technical/state.md), [`rest-validation.md`](technical/rest-validation.md) et
-  [`gateway.md`](technical/gateway.md), « Fils »).
+  ([ADR 0020](adr/0020-threads.md), proposée ; livré par M4-REST-01A à 01H : un fil est un salon de l'état, rangé hors
+  de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, les posts de forum et de
+  media, les webhooks et les interactions dans un fil ; détail dans [`state.md`](technical/state.md) et
+  [`rest-validation.md`](technical/rest-validation.md), « Fils (M4-REST-01) » ; dispatchs : voir « Gateway »).
 - Sondages : [ADR 0021](adr/0021-polls.md) (proposée ; à implémenter, M4-REST-06A à 06C) : votes posés par le seed, fin
   par la route `expire`, par `EndPoll` ou à l'échéance, jugée paresseusement sur l'horloge comme l'archivage d'un fil,
   message de résultat (type 46), `MESSAGE_POLL_VOTE_*` ; un message à sondage ne se modifie plus (`520003`).
@@ -167,7 +168,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère) ; permissions :
   [ADR 0019](adr/0019-permissions.md), § 7 (proposée, livré par M4-REST-05E, dernier des lots 05A à 05E : salon non vu
   masqué et son contenu tu, events de ban et d'invitation réservés aux permissions documentées, op 4 ignorée sans
-  `CONNECT` ou dans un salon plein).
+  `CONNECT` ou dans un salon plein) ; fils : [ADR 0020](adr/0020-threads.md), § 8 (proposée, livré par M4-REST-01E et
+  01G : rien d'un fil que le bot ne voit pas n'est dispatché, sauf son retrait du fil, `INTERACTION_CREATE` et un
+  éphémère).
 - Détail : [`gateway.md`](technical/gateway.md) ; pour les permissions, [`state.md`](technical/state.md), « Ce que la
   Gateway dit au bot ».
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
@@ -176,7 +179,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   (M3-04B) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans, permissions de commandes, emojis et stickers (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE`, M3-03E),
-  invitations (M3-03F) et webhooks (`WEBHOOKS_UPDATE`, M3-03G) ; `INTERACTION_CREATE` (M3-08) ; journal
+  invitations (M3-03F), webhooks (`WEBHOOKS_UPDATE`, M3-03G) et fils (`THREAD_CREATE`, `THREAD_UPDATE`,
+  `THREAD_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_MEMBERS_UPDATE`, `threads` de `GUILD_CREATE`, M4-REST-01E ;
+  `THREAD_LIST_SYNC` quand le bot gagne la vue d'un salon, M4-REST-01G) ; `INTERACTION_CREATE` (M3-08) ; journal
   interne des frames (M3-01B) et sa projection publique (M3-10A, voir « Enregistrements ») ; protocole de
   session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
   `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
@@ -194,8 +199,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 `Autocomplete(...)`), `UserCommand`, `MessageCommand`, les composants (`Button`, `StringMenu`,
 `UserMenu`, `RoleMenu`, `MentionableMenu`, `ChannelMenu`) et `ModalSubmit`. À l'exécution,
 l'interaction devient une ressource de l'état (ID, jeton, instant) et le fake sérialise **un**
-payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`) et
-Gateway (`request.DispatchAsync`, M3-08), livrées, et HTTP signée (M5-02). Une seule capture côté
+payload, identique pour les trois voies de livraison, toutes livrées : directe
+(`request.ExecuteAsync(handler)`), Gateway (`request.DispatchAsync`, M3-08) et HTTP signée
+(`request.PostAsync`, M5-02 ; voir « Hosting »). Une seule capture côté
 serveur : la route de callback et l'entrée inline mènent à la même mutation. `InteractionResult` est
 une photographie détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
 `Interaction.Guild` est livré : en transport `Gateway`, la guilde que le cache de NetCord relit de la
@@ -206,7 +212,9 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
   appliqué, cinq followups au plus hors installation de guilde) ; amendement 09D de l'[ADR 0009](adr/0009-gateway-fake.md)
   (proposé, livré par M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
-  le handler du harnais Services laisse sortir celle du module).
+  le handler du harnais Services laisse sortir celle du module) ; dans un fil : [ADR 0020](adr/0020-threads.md), § 4 et
+  § 9 (proposée, livré par M4-REST-01A, 01F et 01H : permissions du salon parent, interaction refusée dans un fil archivé
+  et commande dans un fil privé que l'utilisateur ne voit pas, fil désarchivé par une réponse non éphémère).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
@@ -230,14 +238,17 @@ sans second modèle d'interaction : il compose l'API publique du cœur.
 `services.AddFakeDiscord(discord)` / `builder.UseFakeDiscord(discord)`, appelé après les `AddDiscord…` du bot,
 pose par `PostConfigure` les seams du fake dans les options NetCord (REST, Gateway, shardé), son jeton (par
 `ITokenFactory` : le client du host est reconnu par les barrières et les commandes de test) et sa clé publique ;
-`host.StartAsync()` rend la main quand le bot est prêt. Le host est le harnais : ses modules s'exécutent par
-`DispatchAsync` ou, pour un bot HTTP, par `request.PostAsync(httpClient, uri)`, voie du **cœur** signée en Ed25519
-par une implémentation managée ; tant que cette livraison est en cours, les routes à jeton de l'interaction attendent
-sa réponse inline.
+`host.StartAsync()` rend la main quand le bot est prêt. Le package ne connaît aucun seam : il recopie la configuration
+branchée que rend le cœur (`discord.Token`, `PublicKey`, `CreateGatewayClientConfiguration`…). Le host est le harnais :
+ses modules s'exécutent par `DispatchAsync` ou, pour un bot HTTP, par `request.PostAsync(httpClient, uri)`, voie du
+**cœur** signée en Ed25519 par une implémentation managée (`discord.Interactions.PingAsync` pour le `PING`) ; tant que
+cette livraison est en cours, les routes à jeton de l'interaction attendent sa réponse inline.
 
-- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; livré par M5-00 : les projets et les paquets,
-  sans code de la lib ; à implémenter par M5-02A, M5-01A, M5-01, M5-02 et M5-03).
-- Détail : [`hosting.md`](technical/hosting.md).
+- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; livré par M5-00, M5-02A, M5-01A, M5-01, M5-01B,
+  M5-02 et M5-03 : projets et paquets, signature, API de branchement du cœur, package, voie HTTP, samples
+  `SampleBot` et `SampleHttpBot` testés sur leur host réel).
+- Détail : [`hosting.md`](technical/hosting.md) ; API de branchement : [`gateway.md`](technical/gateway.md),
+  « API de branchement ».
 
 ## Transverse
 
@@ -300,6 +311,7 @@ Gateway/      (FakeDiscordGateway, FakeWebSocketConnection*, FakeGatewayServer, 
 Gateway/Dispatch/   (GatewayDispatches : fait → dispatchs ; <Domaine>Dispatches.cs ; DTO des `d`)
 Interactions/ (FakeDiscordInteractions, requêtes par type d'interaction, exécution directe,
                traitement des callbacks, InteractionResult)
+Interactions/Http/  (signature Ed25519 managée, envoi HTTP signé, fin de la réponse du bot)
 Seed/         (builders d'état fluents)
 Recording/    (DiscordRecording, RecordedRestRequest, RecordedGatewayFrame, GatewayFrameDirection ;
                journal interne des frames Gateway et masquage de leurs jetons)
