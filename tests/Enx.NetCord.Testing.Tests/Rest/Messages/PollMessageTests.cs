@@ -10,8 +10,9 @@ using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
 /// <summary>
-/// The <c>poll</c> of a new message (M1-REST-03D): validated, stored and written by every path that shows the message. The 55-character bound,
-/// the required fields, the empty emoji and the ignored <c>poll</c> of an edit are hypotheses, to confirm with UR-104.
+/// The <c>poll</c> of a new message (M1-REST-03D): validated, stored and written by every path that shows the message, which is never
+/// modified afterwards (M4-REST-06A). The 55-character bound, the required fields and the empty emoji are hypotheses, to confirm with
+/// UR-104; the refusal of a modification with UR-233.
 /// </summary>
 public sealed class PollMessageTests
 {
@@ -121,10 +122,18 @@ public sealed class PollMessageTests
         Assert.Null(answers[1].PollMedia.Text);
     }
 
-    [Fact]
+    // Every modification is refused, whatever the body (ADR 0021, § 3; hypothesis, UR-233): a flag alone, an empty body and the
+    // conversion to Components V2, which message.mdx describes with `poll: null`, included.
+    [Theory]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    [Parity("50006")]
-    public async Task ModifyMessageAsync_ClearingTheContentOfAPollMessage_IsNotEmptyAndKeepsThePoll()
+    [Parity("520003")]
+    [InlineData("""{"content":""}""")]
+    [InlineData("""{"content":"hi"}""")]
+    [InlineData("""{"flags":4}""")]
+    [InlineData("{}")]
+    [InlineData("""{"poll":{"question":{"text":"other"},"answers":[{"poll_media":{"text":"X"}}]}}""")]
+    [InlineData("""{"flags":32768,"content":null,"poll":null,"components":[{"type":10,"content":"v2"}]}""")]
+    public async Task SendRequest_PatchOfAPollMessage_Is520003AndChangesNothing(string body)
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
@@ -135,30 +144,60 @@ public sealed class PollMessageTests
             cancellationToken: Ct
         );
 
-        var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = string.Empty, cancellationToken: Ct);
+        var refused = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            using var _ = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", body);
+        });
 
-        Assert.Equal(string.Empty, edited.Content);
-        Assert.Equal(2, edited.Poll!.Answers.Count);
-        Assert.NotNull(edited.EditedAt);
+        AssertError(refused, HttpStatusCode.BadRequest, 520003);
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+        Assert.Equal(("Vote!", (DateTimeOffset?)null), (read.Content, read.EditedAt));
+        Assert.Equal(2, read.Poll!.Answers.Count);
+    }
+
+    // The refusal is that of the message: it comes before the author, the permissions and the state of the thread.
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("520003")]
+    public async Task ModifyMessageAsync_PollOfAnotherUserInAnArchivedLockedThread_Is520003()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var thread = guild.TextChannel("general").Thread("talk", guild.Member("alice"));
+        var message = thread.Message("", guild.Member("bob"), options: new() { Poll = Poll("Q", "A") });
+        thread.Archive(locked: true);
+        using var rest = discord.CreateRestClient();
+
+        var refused = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.ModifyMessageAsync(thread.Id, message, o => o.Content = "x", cancellationToken: Ct)
+        );
+
+        AssertError(refused, HttpStatusCode.BadRequest, 520003);
     }
 
     [Fact]
-    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    public async Task ModifyMessageAsync_PollInTheBody_IsIgnoredAndTheStoredPollIsKept()
+    [Parity("PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    [Parity("520003")]
+    public async Task ModifyWebhookMessageAsync_PollOfAnIncomingWebhook_Is520003()
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Poll = Poll("Q", "A") }, cancellationToken: Ct);
-
-        using var edited = await SendRawAsync(
-            rest,
-            HttpMethod.Patch,
-            $"/channels/{general.Id}/messages/{sent.Id}",
-            """{"content":"hi","poll":{"question":{"text":"other"},"answers":[{"poll_media":{"text":"X"}}]}}"""
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var sent = await rest.ExecuteWebhookAsync(
+            webhook.Id,
+            webhook.Token!,
+            new WebhookMessageProperties { Poll = Poll("Q", "A") },
+            wait: true,
+            cancellationToken: Ct
         );
 
-        Assert.Equal("Q", edited.RootElement.GetProperty("poll").GetProperty("question").GetProperty("text").GetString());
+        var refused = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.ModifyWebhookMessageAsync(webhook.Id, webhook.Token!, sent!.Id, o => o.Content = "x", cancellationToken: Ct)
+        );
+
+        AssertError(refused, HttpStatusCode.BadRequest, 520003);
+        Assert.Equal(string.Empty, (await rest.GetMessageAsync(general.Id, sent!.Id, cancellationToken: Ct)).Content);
     }
 
     [Fact]

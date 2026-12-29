@@ -582,7 +582,7 @@ internal sealed partial class FakeDiscordState
 
             // Before the response writes in a due thread, or returns a message that shows one.
             DateTimeOffset? instant = now;
-            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
+            RunDeadlinesOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
 
             var snapshot = interaction.Snapshot;
             var elapsed = now - snapshot.CreatedAt;
@@ -666,7 +666,7 @@ internal sealed partial class FakeDiscordState
 
             // The messages of the picture may show a thread.
             DateTimeOffset? now = null;
-            ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
+            RunDeadlinesOfChannelUnderLock(interaction.Snapshot.ChannelId, ref now);
 
             MessageSnapshot? response = null;
             if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
@@ -1257,8 +1257,8 @@ internal sealed partial class FakeDiscordState
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
-    // An interaction in a guild first archives the threads that are due, like any operation there: its channel, the channels of its options
-    // and the messages it resolves may show one.
+    // An interaction first runs what is due, like any operation on a channel: its channel, the channels of its options and the messages it
+    // resolves may show a poll or a thread.
     private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
     {
         if (!_channels.TryGetValue(channelId, out var channel))
@@ -1267,7 +1267,7 @@ internal sealed partial class FakeDiscordState
         }
 
         DateTimeOffset? now = null;
-        ArchiveDueThreadsOfChannelUnderLock(channelId, ref now);
+        RunDeadlinesOfChannelUnderLock(channelId, ref now);
         return (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null);
     }
 
@@ -1476,8 +1476,8 @@ internal sealed partial class FakeDiscordState
     /// Projects the guild of an interaction as the bot's Gateway cache knows it (M2-10): the <see cref="GuildProjection"/> a
     /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. The direct path calls
     /// it at execution, once the interaction is created, never under the lock of that commit (NetCord's cache is not tied to the payload).
-    /// Not a pure read: like every projection it first archives the threads of the guild that are due, and may publish
-    /// <see cref="ThreadUpdated"/> facts.
+    /// Not a pure read: like every projection it first runs what is due (the end of the polls, the archival of the threads of the guild), and
+    /// may publish the facts of both.
     /// </summary>
     /// <param name="guildId">The guild of the interaction.</param>
     /// <returns>The complete guild, or <see langword="null"/> when the guild is gone or the bot is no longer one of its members.</returns>
@@ -1491,7 +1491,7 @@ internal sealed partial class FakeDiscordState
             }
 
             DateTimeOffset? now = null;
-            ArchiveDueThreadsUnderLock(guild, ref now);
+            RunDeadlinesUnderLock(guild, ref now);
             return ProjectGuildUnderLock(guild, botId);
         }
     }

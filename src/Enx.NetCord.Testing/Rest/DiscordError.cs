@@ -370,6 +370,23 @@ internal sealed class DiscordError
     public static DiscordError ThreadAlreadyCreated() =>
         new(HttpStatusCode.BadRequest, 160004, "A thread has already been created for this message");
 
+    /// <summary>400 with code 520001: the poll has ended. The code and message are documented; the status is a hypothesis (UR-233).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError PollExpired() => new(HttpStatusCode.BadRequest, 520001, "Poll expired");
+
+    /// <summary>
+    /// 400 with code 520003: a message with a poll is never modified. The code and message are documented; the status and the scope of the
+    /// refusal are hypotheses (UR-233).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotEditPollMessage() => new(HttpStatusCode.BadRequest, 520003, "Cannot edit a poll message");
+
+    /// <summary>
+    /// 400 with code 520006: only a poll can be ended. The code and message are documented; the status is a hypothesis (UR-233).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotExpireNonPollMessage() => new(HttpStatusCode.BadRequest, 520006, "Cannot expire a non-poll message");
+
     /// <summary>
     /// 400 with code 50068: a thread cannot be started from a message of this type. The code and message are documented; the status and the
     /// types concerned are hypotheses.
@@ -961,6 +978,9 @@ internal sealed class DiscordError
             StateFailureKind.DuplicateTagName => DuplicateTagName(),
             StateFailureKind.MaxPinnedThreads => MaxPinnedThreadsReached(),
             StateFailureKind.UnknownForumEmoji => UnknownReactionEmoji(),
+            StateFailureKind.PollExpired => PollExpired(),
+            StateFailureKind.CannotEditPollMessage => CannotEditPollMessage(),
+            StateFailureKind.NotAPollMessage => CannotExpireNonPollMessage(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -1059,6 +1079,9 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 40066) => NoTagForNonModerators(),
             (HttpStatusCode.BadRequest, 40061) => DuplicateTagName(),
             (HttpStatusCode.BadRequest, 30047) => MaxPinnedThreadsReached(),
+            (HttpStatusCode.BadRequest, 520001) => PollExpired(),
+            (HttpStatusCode.BadRequest, 520003) => CannotEditPollMessage(),
+            (HttpStatusCode.BadRequest, 520006) => CannotExpireNonPollMessage(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),

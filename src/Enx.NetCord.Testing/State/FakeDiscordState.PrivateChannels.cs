@@ -57,6 +57,9 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, input.OtherUserId);
             }
 
+            // The channel returned shows its last message: what is due happens first.
+            DateTimeOffset? instant = null;
+            RunDeadlinesUnderLock(guild: null, ref instant);
             var existing = _channels.Values.FirstOrDefault(channel =>
                 channel.Kind == ChannelKind.Dm
                 && channel.BotAbsent

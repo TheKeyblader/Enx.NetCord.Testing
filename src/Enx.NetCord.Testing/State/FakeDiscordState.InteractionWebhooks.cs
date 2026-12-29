@@ -146,7 +146,7 @@ internal sealed partial class FakeDiscordState
             var ephemeral = _ephemeralMessages.Remove(message.Id);
             if (!ephemeral)
             {
-                _messages.Remove(message.Id);
+                ForgetMessageUnderLock(message.Id);
                 channel.MessageIds.Remove(message.Id);
             }
 
@@ -306,7 +306,7 @@ internal sealed partial class FakeDiscordState
         }
 
         DateTimeOffset? instant = now;
-        ArchiveDueThreadsOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
+        RunDeadlinesOfChannelUnderLock(interaction.Snapshot.ChannelId, ref instant);
         return interaction.Callback is null ? InteractionWebhookRefusal.NotAcknowledged : null;
     }
 

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Members;
+using Enx.NetCord.Testing.Rest.Routes.Polls;
 using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
@@ -91,7 +92,7 @@ internal static class MessageWire
                     : new ReferencedMessageResponse(
                         message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null
                     ),
-            Poll = message.Poll is { } poll ? ToPoll(poll) : null,
+            Poll = message.Poll is { } poll ? PollWire.ToPoll(poll) : null,
             MessageSnapshots = message.Forwarded is { } forwarded
                 ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }]
                 : null,
@@ -136,37 +137,6 @@ internal static class MessageWire
             TargetMessageId = metadata.TargetMessageId is { } targetMessage ? Id(targetMessage) : null,
             InteractedMessageId = metadata.InteractedMessageId is { } interacted ? Id(interacted) : null,
             TriggeringInteractionMetadata = metadata.Triggering is { } triggering ? ToMetadata(triggering, findUser) : null,
-        };
-
-    private static PollResponse ToPoll(PollValue poll) =>
-        new()
-        {
-            Question = new PollMediaResponse { Text = poll.Question },
-            Answers =
-            [
-                .. poll.Answers.Select(answer => new PollAnswerResponse
-                {
-                    AnswerId = answer.AnswerId,
-                    PollMedia = new PollMediaResponse
-                    {
-                        Text = answer.Text,
-                        Emoji = answer.Emoji is { } emoji
-                            ? new PollEmojiResponse
-                            {
-                                Id = emoji.Id is { } emojiId ? Id(emojiId) : null,
-                                Name = emoji.Name,
-                                Animated = emoji.Animated,
-                            }
-                            : null,
-                    },
-                }),
-            ],
-            Expiry = poll.Expiry.ToString("O", CultureInfo.InvariantCulture),
-            AllowMultiselect = poll.AllowMultiselect,
-            LayoutType = poll.LayoutType,
-
-            // No vote is modeled yet (M4-REST-06): the counts stay empty and the tally is never final.
-            Results = new PollResultsResponse { AnswerCounts = [], IsFinalized = false },
         };
 
     // The users a snapshot mentions are frozen in it (ForwardedMessageValue.MentionedUsers): nothing is looked up, so no path that shows a
@@ -225,7 +195,7 @@ internal static class MessageWire
     private static MessageEmbedResponse ToEmbed(EmbedValue embed) =>
         new()
         {
-            Type = "rich",
+            Type = embed.Type ?? "rich",
             Title = embed.Title,
             Description = embed.Description,
             Url = embed.Url,

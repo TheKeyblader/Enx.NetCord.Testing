@@ -75,15 +75,16 @@ public sealed class ForwardAndPollProjectionTests
 
         var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Poll = Poll() }, cancellationToken: Ct);
         var create = await ReceiveDispatchAsync(connection, "MESSAGE_CREATE");
-        await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = "vote", cancellationToken: Ct);
+        // The only update a poll message gets is its end: it is never modified.
+        await rest.EndMessagePollAsync(general.Id, sent.Id, cancellationToken: Ct);
         var update = await ReceiveDispatchAsync(connection, "MESSAGE_UPDATE");
 
-        foreach (var d in new[] { create, update })
+        foreach (var (d, ended) in new[] { (create, false), (update, true) })
         {
             var poll = d.GetProperty("poll");
             Assert.Equal("Q", poll.GetProperty("question").GetProperty("text").GetString());
             Assert.Equal(1, Assert.Single(poll.GetProperty("answers").EnumerateArray()).GetProperty("answer_id").GetInt32());
-            Assert.False(poll.GetProperty("results").GetProperty("is_finalized").GetBoolean());
+            Assert.Equal(ended, poll.GetProperty("results").GetProperty("is_finalized").GetBoolean());
         }
     }
 

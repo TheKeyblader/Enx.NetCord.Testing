@@ -535,10 +535,10 @@ internal sealed class PollAnswerResponse
     public required PollMediaResponse PollMedia { get; init; }
 }
 
-/// <summary>The Discord <c>PollResultsResponse</c>; votes are not modeled, so the counts are empty and the votes are not finalized.</summary>
+/// <summary>The Discord <c>PollResultsResponse</c>; the votes are final once the poll has ended.</summary>
 internal sealed class PollResultsResponse
 {
-    /// <summary>Gets the votes of each answer that has some (<c>PollResultsEntryResponse</c>); always empty here.</summary>
+    /// <summary>Gets the votes of each answer that has some (<c>PollResultsEntryResponse</c>).</summary>
     [JsonPropertyName("answer_counts")]
     public required List<PollResultsEntryResponse> AnswerCounts { get; init; }
 
@@ -561,6 +561,14 @@ internal sealed class PollResultsEntryResponse
     /// <summary>Gets whether the current user voted for this answer.</summary>
     [JsonPropertyName("me_voted")]
     public required bool MeVoted { get; init; }
+}
+
+/// <summary>The Discord <c>PollAnswerDetailsResponse</c>: the voters of an answer.</summary>
+internal sealed class PollVotersResponse
+{
+    /// <summary>Gets the voters, by ascending ID.</summary>
+    [JsonPropertyName("users")]
+    public required List<UserResponse> Users { get; init; }
 }
 
 /// <summary>The Discord <c>PollResponse</c>.</summary>

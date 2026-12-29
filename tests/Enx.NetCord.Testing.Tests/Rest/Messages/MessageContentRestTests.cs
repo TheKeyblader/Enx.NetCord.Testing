@@ -232,7 +232,7 @@ public sealed class MessageContentRestTests
         await using var discord = WithoutContentIntent();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var id = Full(discord, general.Id, guild.Member("alice"));
+        var id = Full(discord, general.Id, guild.Member("alice"), poll: false);
         using var rest = discord.CreateRestClient();
 
         var edited = await rest.ModifyMessageAsync(general.Id, id, o => o.Flags = MessageFlags.SuppressEmbeds, cancellationToken: Ct);

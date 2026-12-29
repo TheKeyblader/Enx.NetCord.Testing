@@ -192,10 +192,50 @@ public sealed class SeededTextChannel
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel or the message does not exist in this fake (an ephemeral message included), the message would be left empty, or
-    /// it is a Components V2 message given a content. Nothing is written.
+    /// The channel or the message does not exist in this fake (an ephemeral message included), the message has a poll, it would be left
+    /// empty, or it is a Components V2 message given a content. Nothing is written.
     /// </exception>
     public void EditMessage(ulong messageId, string content) => SeedGuard.EditMessage(_fake, Id, messageId, content);
+
+    /// <summary>Makes a user vote for an answer of the poll of a message of this channel; the bot cannot vote.</summary>
+    /// <remarks>
+    /// No REST route votes: a test makes its users do it. The state publishes what Discord sends as <c>MESSAGE_POLL_VOTE_ADD</c>, and the
+    /// message is not edited.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of a user of this fake, not a bot.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist, the message has no poll, the poll has ended or has no such answer, the thread is archived,
+    /// the user is unknown or a bot, or may not act in the channel, the user already voted for this answer, or already voted for another one
+    /// of a single-choice poll. Nothing is written.
+    /// </exception>
+    public void Vote(ulong messageId, int answerId, ulong userId) => SeedGuard.AddPollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Makes a user remove their vote for an answer of the poll of a message of this channel.</summary>
+    /// <remarks>No REST route removes a vote. The state publishes what Discord sends as <c>MESSAGE_POLL_VOTE_REMOVE</c>.</remarks>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <param name="answerId">The answer, 1 for the first one.</param>
+    /// <param name="userId">The ID of the voter.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist, the message has no poll, the poll has ended or has no such answer, the user is unknown or
+    /// a bot, or may not act in the channel, or the user has no vote for this answer. Nothing is written.
+    /// </exception>
+    public void RemoveVote(ulong messageId, int answerId, ulong userId) => SeedGuard.RemovePollVote(_fake, Id, messageId, answerId, userId);
+
+    /// <summary>Ends the poll of a message of this channel now, as its author would (the bot ends its own polls through REST).</summary>
+    /// <remarks>
+    /// The state publishes the same changes as <c>POST /channels/{channel_id}/polls/{message_id}/expire</c>, with no REST request: the
+    /// message is edited, its expiry being the clock's instant, and a poll result message follows. The poll may be anyone's.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel that has a poll.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake, the message has no poll, or the poll has ended.
+    /// </exception>
+    public void EndPoll(ulong messageId) => SeedGuard.EndPoll(_fake, Id, messageId);
 
     /// <summary>Deletes a message of this channel, as its author or a moderator other than the bot would.</summary>
     /// <remarks>
