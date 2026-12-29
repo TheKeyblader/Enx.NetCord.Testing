@@ -1,0 +1,260 @@
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// Whole runs of UR-209, UR-210, UR-212 and UR-213 against a Discord that answers each step with its main expectation, with a user
+/// who makes every gesture, or skips one.
+/// </summary>
+public sealed class PermissionContentRunTests
+{
+    [Theory]
+    [InlineData("UR-209")]
+    [InlineData("UR-210")]
+    [InlineData("UR-212")]
+    [InlineData("UR-213")]
+    public async Task Run_EveryGesturePlayed_EveryRequestMatches(string id)
+    {
+        var run = await PlayAsync(id);
+
+        var requests = run.Plan.Steps.Where(step => step.Trigger == StepTrigger.Rest).ToList();
+        Assert.NotEmpty(requests);
+        Assert.Equal([], requests.Select(step => step.Number).Where(number => run.RestVerdict(number) != "match"));
+        Assert.Equal([], run.Plan.Steps.Where(step => step.Human is not null).Select(step => step.Number).Except(run.Asked));
+    }
+
+    // A skipped gesture: the guard reads that nothing changed, and nothing that rests on the gesture is sent.
+    [Theory]
+    [InlineData("UR-209", "A.1", "A.2", """{"permission_overwrites":[]}""", "4,1.0,1.b,1.a")]
+    [InlineData("UR-209", "B.1", "B.2", """{"permission_overwrites":[]}""", "3.a,3.b")]
+    [InlineData("UR-212", "7.off", "7.guard", "[]", "7.a,7.back,7.b,7.c")]
+    [InlineData("UR-212", "8.a", "8.a1", """{"permission_overwrites":[]}""", "8.e")]
+    public async Task Run_AGestureSkipped_WhatRestsOnItIsNotSent(
+        string id,
+        string skipped,
+        string guard,
+        string unchanged,
+        string dependents
+    )
+    {
+        var run = await PlayAsync(id, skipped, replica => replica.Overrides[guard] = Replies.Json(200, unchanged));
+
+        Assert.Equal("inconclusive", run.Verdicts[skipped]);
+        Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
+        Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+    }
+
+    // Without the gesture that gives Manage Roles back, the rename is refused: nothing says the permission returned.
+    [Fact]
+    public async Task Run_Ur212_ManageRolesNotGivenBack_WhatNeedsItIsNotSentAndTheGestureStaysListed()
+    {
+        var run = await PlayAsync("UR-212", "7.on", replica => replica.Overrides["7.back"] = Refused());
+
+        Assert.DoesNotContain("7.b", run.Sent);
+        Assert.DoesNotContain("7.c", run.Sent);
+        Assert.Contains(run.Listed, gesture => gesture.StartsWith("turn Manage Roles back on", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("7.off", false)]
+    public async Task Run_Ur212_ManageRolesGivenBack_NothingIsLeftToTurnOn(string? skipped, bool listed)
+    {
+        var run = await PlayAsync("UR-212", skipped);
+
+        Assert.Equal(listed, run.Listed.Any(gesture => gesture.StartsWith("turn Manage Roles back on", StringComparison.Ordinal)));
+    }
+
+    // The dispatch of a ban carries the ID of the banned account, not that of the operator.
+    [Fact]
+    public async Task Run_Ur210_TheBanOfTheOtherBot_EndsTheGesture()
+    {
+        var run = await PlayAsync("UR-210");
+
+        Assert.Equal("match", run.Verdicts["5.a"]);
+    }
+
+    // Nobody was banned: the unban is not judged, and the entry to undo stays listed (Enter proves nothing anyway).
+    [Fact]
+    public async Task Run_Ur210_TheBanSkipped_TheUnbanIsNotJudged()
+    {
+        var run = await PlayAsync("UR-210", "5.a");
+
+        Assert.Equal("inconclusive", run.Verdicts["5.a"]);
+        Assert.Equal("inconclusive", run.Verdicts["5.b"]);
+        Assert.Contains(run.Listed, gesture => gesture.StartsWith("unban $OtherBot", StringComparison.Ordinal));
+    }
+
+    // The role that denies CONNECT on a channel also takes from the bot the right to delete it: the cleanup takes it back first.
+    [Theory]
+    [InlineData("UR-210", "{channel0e}")]
+    [InlineData("UR-212", "{channel0g}")]
+    public async Task Run_TheRoleThatDeniesConnect_IsTakenBackBeforeItsChannelIsDeleted(string id, string closed)
+    {
+        var run = await PlayAsync(id);
+
+        var cleanups = run.Requests.Where(request => request.IsCleanup).ToList();
+        var takenBack = cleanups.FindIndex(request => request.Method == HttpMethod.Delete && request.Path.Contains("/members/"));
+        var deleted = cleanups.FindIndex(request =>
+            request.Method == HttpMethod.Delete && request.Path == "/channels/" + run.Replica.IdOf(closed)
+        );
+        Assert.True(takenBack >= 0 && takenBack < deleted, $"taken back at {takenBack}, its channel deleted at {deleted}");
+    }
+
+    private static ProbeRestResponse Refused() => Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
+
+    private static async Task<Run> PlayAsync(string id, string? skipped = null, Action<PlanReplica>? arrange = null)
+    {
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+        var fixture = new GatewayFixture(configuration: Ids.ConfigurationWithOtherBot());
+        var replica = new PlanReplica(plan, fixture.Configuration);
+        if (id == "UR-210")
+        {
+            // The account the guard reads is the configured one, which the AboutAccount gesture then waits for.
+            replica.Overrides["5.0"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.OtherBot}}}"}}""");
+        }
+
+        arrange?.Invoke(replica);
+
+        var connections = new List<ScriptedWebSocketConnection>();
+        fixture.Transports.Client = fixture.ScriptedClient((connection, _) => connections.Add(connection), Ids.G1);
+        fixture.Transports.OnSocket = (_, socket) => RawServer(socket);
+        var lines = Channel.CreateUnbounded<string?>();
+        fixture.Typed = async token => await lines.Reader.ReadAsync(token);
+        var asked = new List<string>();
+        var sequence = 100;
+        fixture.Say = text =>
+        {
+            if (!text.StartsWith("ACTION", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var number = fixture.Runtime.CurrentStep!;
+            asked.Add(number);
+            var completion = plan.Steps.Single(step => step.Number == number).Human!.Completion;
+            if (number == skipped)
+            {
+                lines.Writer.TryWrite("skip");
+            }
+            else if (completion is EventCompletion wanted)
+            {
+                connections[0].Push(Wire.Dispatch(wanted.Matcher.Name, sequence++, Gesture(wanted, replica).ToJsonString()));
+            }
+            else
+            {
+                lines.Writer.TryWrite(string.Empty);
+            }
+        };
+
+        var transport = new ScriptedTransport(request =>
+        {
+            var response = replica.Answer(request);
+            if (id == "UR-210" && request.Step == "5.0" && !request.IsCleanup)
+            {
+                replica.Know("{banned}", Ids.OtherBot);
+            }
+
+            return response;
+        });
+        var running = fixture.Runner(transport: transport).RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        var outcome = await fixture.Time.CompleteRealAsync(running, fixture.Transports.World);
+        Assert.True(outcome.Completed, outcome.AbortReason);
+
+        return new Run(plan, replica, fixture, transport.Requests, asked);
+    }
+
+    // The dispatch a gesture waits for, built from its own conditions.
+    private static JsonObject Gesture(EventCompletion completion, PlanReplica replica)
+    {
+        var data = new JsonObject { ["guild_id"] = Ids.G1 };
+        foreach (var condition in completion.Matcher.Conditions)
+        {
+            var names = condition.Path.Split('.');
+            var parent = data;
+            foreach (var name in names[..^1])
+            {
+                parent = (JsonObject)(parent[name] ??= new JsonObject());
+            }
+
+            parent[names[^1]] = Value(condition.Value, replica);
+        }
+
+        if (completion.Matcher.Name == "INTERACTION_CREATE")
+        {
+            data["id"] = "800000000000000001";
+            data["token"] = "replica-interaction-token";
+            data["type"] = 2;
+        }
+        else if (completion.Matcher.Name == "MESSAGE_CREATE")
+        {
+            data["id"] = "800000000000000002";
+        }
+
+        return data;
+    }
+
+    private static JsonNode? Value(JsonExpectation expected, PlanReplica replica) =>
+        expected switch
+        {
+            JsonExpectation.IsReference reference => replica.Resolve(reference.Reference),
+            JsonExpectation.Text text => text.Value,
+            JsonExpectation.Item item => new JsonArray(
+                new JsonObject { ["id"] = replica.Resolve(item.Id), [item.Path] = Value(item.Value, replica) }
+            ),
+            _ => throw new NotSupportedException($"No gesture holds {expected}."),
+        };
+
+    // A READY, then an acknowledgement of each heartbeat: the voice states are Discord's to say.
+    private static void RawServer(ScriptedRawSocket socket)
+    {
+        socket.Push(Wire.Hello(41250));
+        socket.WhenSent(1, () => socket.Push(Wire.Dispatch("READY", 1, """{"session_id":"raw-session","guilds":[]}""")));
+        for (var count = 2; count <= 30; count++)
+        {
+            var index = count - 1;
+            socket.WhenSent(count, () =>
+            {
+                if (JsonNode.Parse(socket.Sent[index])!["op"]!.GetValue<int>() == 1)
+                {
+                    socket.Push(Wire.HeartbeatAck());
+                }
+            });
+        }
+    }
+
+    private sealed record Run(
+        ProbePlan Plan,
+        PlanReplica Replica,
+        GatewayFixture Fixture,
+        IReadOnlyList<ProbeRestRequest> Requests,
+        IReadOnlyList<string> Asked
+    )
+    {
+        public IReadOnlyDictionary<string, string> Verdicts { get; } = Fixture.Verdicts();
+
+        public IEnumerable<string> Sent => Requests.Where(request => !request.IsCleanup).Select(request => request.Step);
+
+        public IReadOnlyList<string> Listed =>
+            [
+                .. Enx
+                    .NetCord.Testing.Probe.Journal.UndoList.Read(
+                        Enx.NetCord.Testing.Probe.Journal.SummaryWriter.Parse(
+                            Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                        )
+                    )
+                    .Select(undo => undo.Gesture),
+            ];
+
+        public string RestVerdict(string step) =>
+            Fixture
+                .Expectations(step)
+                .SingleOrDefault(entry => entry["subject"]!.GetValue<string>() == "rest")
+                ?["verdict"]?.GetValue<string>()
+            ?? "not sent";
+    }
+}

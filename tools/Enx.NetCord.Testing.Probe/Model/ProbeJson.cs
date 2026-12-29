@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using NetCord;
 
 namespace Enx.NetCord.Testing.Probe.Model;
 
@@ -26,6 +27,35 @@ internal sealed record FromNow(TimeSpan Offset)
 internal sealed record CapturedArray(Ref Reference);
 
 /// <summary>
+/// A hole for a permission mask, sent as the decimal string Discord takes and shown in hexadecimal by a plan: a mask of fifteen
+/// digits or more written in the literal part of a body reads as an ID. The hole is not read by the refusal of literal IDs, so it
+/// only takes permissions NetCord knows: a snowflake holds other bits and is refused.
+/// </summary>
+internal sealed record PermissionMask
+{
+    private static readonly ulong Known = Enum.GetValues<Permissions>().Aggregate(0UL, (all, permission) => all | (ulong)permission);
+
+    /// <summary>Creates a mask.</summary>
+    /// <exception cref="ScenarioException">A bit is no known permission.</exception>
+    public PermissionMask(ulong bits)
+    {
+        if ((bits & ~Known) != 0)
+        {
+            // The value is not shown: it may be an ID.
+            throw new ScenarioException("A permission mask holds a bit NetCord.Permissions does not define (an ID goes through a Ref).");
+        }
+
+        Bits = bits;
+    }
+
+    /// <summary>The permission bits.</summary>
+    public ulong Bits { get; }
+
+    /// <summary>How a plan shows it: <c>0x2000000000000</c>.</summary>
+    public string Label => "0x" + Bits.ToString("X", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
 /// A JSON body: literal JSON and <see cref="Ref"/> holes, each rendered as a quoted JSON string, the way Discord
 /// serializes a snowflake (<see cref="CapturedArray"/> apart). There is no overload for <see cref="SecretRef"/>: a token in a
 /// body does not compile.
@@ -34,6 +64,9 @@ internal sealed record CapturedArray(Ref Reference);
 internal sealed class ProbeJson
 {
     private readonly List<(string? Text, Ref? Reference, bool Mention, TimeSpan? FromNow, bool Array)> _parts = new();
+
+    // The permission masks, by the index of the part each one fills.
+    private readonly Dictionary<int, PermissionMask> _masks = new();
 
     /// <summary>Creates the handler (called by the compiler).</summary>
     public ProbeJson(int literalLength, int formattedCount) { }
@@ -56,6 +89,13 @@ internal sealed class ProbeJson
     /// </summary>
     public void AppendFormatted(UserMention value) => _parts.Add((null, value.Account, true, null, false));
 
+    /// <summary>Appends a permission mask, rendered as a quoted decimal string (called by the compiler).</summary>
+    public void AppendFormatted(PermissionMask value)
+    {
+        _masks.Add(_parts.Count, value);
+        _parts.Add((null, null, false, null, false));
+    }
+
     /// <summary>The references the body uses, the mentioned accounts included.</summary>
     public IEnumerable<Ref> References => _parts.Where(p => p.Reference is not null).Select(p => p.Reference!);
 
@@ -75,14 +115,20 @@ internal sealed class ProbeJson
 
     /// <summary>
     /// Renders the body, giving each reference the text <paramref name="resolve"/> returns and each relative date the text
-    /// <paramref name="date"/> returns (without it, the offset is shown: a plan has no instant).
+    /// <paramref name="date"/> returns (without it, the offset is shown: a plan has no instant). With <paramref name="plan"/>, a
+    /// permission mask is shown in hexadecimal.
     /// </summary>
-    public string Render(Func<Ref, string> resolve, Func<TimeSpan, string>? date = null)
+    public string Render(Func<Ref, string> resolve, Func<TimeSpan, string>? date = null, bool plan = false)
     {
         var builder = new StringBuilder();
-        foreach (var (text, reference, mention, fromNow, array) in _parts)
+        for (var index = 0; index < _parts.Count; index++)
         {
-            if (fromNow is { } offset)
+            var (text, reference, mention, fromNow, array) = _parts[index];
+            if (_masks.TryGetValue(index, out var mask))
+            {
+                builder.Append(JsonSerializer.Serialize(plan ? mask.Label : mask.Bits.ToString(CultureInfo.InvariantCulture)));
+            }
+            else if (fromNow is { } offset)
             {
                 builder.Append(JsonSerializer.Serialize(date is null ? new FromNow(offset).Label : date(offset)));
             }
@@ -107,7 +153,7 @@ internal sealed class ProbeJson
     }
 
     /// <summary>The body for the plan: references shown by their label.</summary>
-    public string RenderForPlan() => Render(reference => reference.Label);
+    public string RenderForPlan() => Render(reference => reference.Label, plan: true);
 
     /// <summary>Parses the plan rendering; throws when the body is not valid JSON.</summary>
     internal JsonNode? ParseForPlan()
