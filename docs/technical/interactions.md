@@ -1121,9 +1121,12 @@ Aucun ne change une décision.
   - **Éphémère** : un `poll` dans un message éphémère ⇒ 400 `50035` au champ, en phase 1 si le corps porte le drapeau,
     dans l'opération d'état si l'éphémère vient du callback 5 ; refus gardé dans `RejectedCallbacks` comme tout refus
     de callback. Code de champ et texte : `rest-validation.md`, « Création : ce qui s'ajoute ».
-  - **Modification** : `UpdateSourceMessageUnderLock` (callback 7) et `ApplyInteractionEditUnderLock` rendent
-    `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage, juste après la recherche du message :
-    avant l'état de son fil (`50083`, `160005`) et tout autre refus (P2). Ce lot est le **dernier** à poser le refus
+  - **Modification** : `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage, à deux endroits.
+    `EditInteractionWebhookMessage` (`@original`, `{message_id}`), juste après `FindMessageOfInteractionUnderLock` :
+    avant ses propres refus (`50035`, `50006`), l'état du fil (`50083`, `160005`) et tout le reste (P2).
+    `UpdateSourceMessageUnderLock`, pour le **callback 7 seulement** (`!deferred`), après la recherche du message
+    source ; le callback 6 ne modifie rien et reste accepté, c'est la modification par jeton qui le suit qui est
+    refusée. `ApplyInteractionEditUnderLock` ne refuse rien : ses appelants ont déjà jugé. Ce lot est le **dernier** à poser le refus
     (06A l'a posé pour la route de salon et le webhook entrant) : c'est lui qui retire le code partagé devenu
     inatteignable, soit le paramètre `hasPoll` de `MessageComponents.CheckEdited` et ses quatre appels, et la condition
     de sondage de `WouldBeEmpty` et de `WouldUpdateBeEmpty`, avec leurs tests. Les deux lignes `EmptyMessage` des

@@ -166,8 +166,9 @@ Un sondage se termine **une fois**, de trois façons aux mêmes effets :
   messages récents du banni, son message de résultat compris ; et les faits de la fin partent selon ce que le bot voit
   **au moment de la passe**, qui doit donc précéder son départ, son exclusion et tout changement de rôle ou de permission.
 - **Exceptions**, qui n'écrivent jamais : les lectures d'inspection du fake (`Find…`, pour le seed et ses messages
-  d'erreur) et la résolution de la portée d'une route. Les opérations sans guilde ni salon (utilisateurs, commandes
-  globales, emojis d'application, présence) ne montrent aucun message et ne changent rien à ce que le bot reçoit.
+  d'erreur) et la résolution de la portée d'une route. Les opérations qui ne résolvent ni guilde ni salon
+  (utilisateurs, commandes globales, emojis d'application, présence, webhook par son jeton, invitation par son code)
+  ne montrent aucun message et ne changent rien à ce que le bot reçoit.
 - **Le résultat ne dépend pas du moment où on le lit.** Aucune voix n'entre après l'échéance, `expiry` ne change pas, et
   le message de résultat précède dans le salon tout message envoyé après elle. **Limite** : l'ID et le `timestamp` du
   message de résultat, donc son âge (purge d'un ban, 14 jours d'une suppression en lot), sont ceux de l'opération qui a

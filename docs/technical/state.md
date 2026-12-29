@@ -2493,11 +2493,17 @@ pas à l'instant : il passe **avant** l'état du fil (`CheckThreadMessagesWritab
 `ThreadLocked`), avant `CannotEditOtherAuthor` et avant toute permission (P2). Une seule place dans chaque chemin, juste
 après la recherche du message :
 
-| Opération | Lot |
-| --- | --- |
-| `EditMessage` (route de salon), `EditMessageContent` (geste `EditMessage` du seed) | 06A |
-| `EditWebhookMessage` (message d'un webhook entrant) | 06A |
-| `UpdateSourceMessageUnderLock` (callback 7), `ApplyInteractionEditUnderLock` (`@original`, `{message_id}`) | 06C |
+| Opération | Où | Lot |
+| --- | --- | --- |
+| `EditMessage` (route de salon), `EditMessageContent` (geste `EditMessage` du seed) | après `TryGetMessage` | 06A |
+| `EditWebhookMessage` (message d'un webhook entrant) | après `ResolveWebhookMessageUnderLock` | 06A |
+| `EditInteractionWebhookMessage` (`@original`, `{message_id}`) | après `FindMessageOfInteractionUnderLock`, avant `50035` de l'état et `50006` | 06C |
+| `UpdateSourceMessageUnderLock`, **callback 7 seulement** (`!deferred`) | après la recherche du message source | 06C |
+
+`ApplyInteractionEditUnderLock` ne refuse rien et n'a pas à le faire : ses appelants ont déjà tout jugé. Elle garde ses
+deux appels, l'édition par jeton, que le refus ci-dessus précède, et le premier followup après un callback 5, qui
+remplit un message en attente, donc sans sondage. Le callback 6 (`DeferredUpdateMessage`) ne modifie rien : il est
+accepté sur un message à sondage, et c'est la modification qui le suit, par jeton, qui répond `520003`.
 
 Code que le refus rend inatteignable, et qui le retire :
 
@@ -2594,7 +2600,13 @@ projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser 
    puis `ArchiveDueThreadsUnderLock(guild, ref now)` si la guilde est donnée. **Tous** les appels actuels de
    `ArchiveDueThreadsUnderLock` et de `ArchiveDueThreadsOfChannelUnderLock` passent par elle, et
    `ArchiveDueThreadsUnderLock` n'a plus d'autre appelant. `ArchiveDueThreadsOfChannelUnderLock` l'appelle **même pour un
-   salon privé ou inconnu**, avec une guilde nulle.
+   salon privé ou inconnu**, avec une guilde nulle. Parmi ces appels, **`TrackBotViewUnderLock`**
+   (`FakeDiscordState.BotView.cs`), qui ouvre le commit de toute opération pouvant changer ce que le bot voit : la passe
+   y court **avant `new BotViewCommit`**, comme l'archivage aujourd'hui. Les faits de la fin sont ainsi publiés tout de
+   suite et jugés sur ce que le bot voyait jusque-là ; publiés dans le commit, ils attendraient sa fin et seraient jugés
+   sur la vue d'après. Pour la même raison, la passe des sondages **ne court pas tant qu'un `BotViewCommit` est
+   ouvert** (`_botViewCommit` non nul) : elle a couru à son ouverture, et les résolveurs que l'opération appelle ensuite
+   ne doivent rien publier dans le commit.
 2. **`ResolveOperationGuildUnderLock(caller, guildId, profile)`**, pendant de `ResolveOperationChannelUnderLock` :
    `RunDeadlinesUnderLock(null, …)` puis `_access.ResolveGuild`. Elle ne lance **que** la passe des sondages : la règle
    des fils (ADR 0020, § 5) ne change pas. Toute opération de guilde y passe, résolveurs privés compris
@@ -2603,8 +2615,9 @@ projection. Trois points d'entrée, pour qu'aucune opération n'ait à y penser 
    `ListCurrentUserGuilds`.
 3. **Appels explicites** de `RunDeadlinesUnderLock(null, …)`, là où rien n'est résolu par 1 ou 2 : `ExecuteWebhook`,
    après le jeton (la passe d'archivage le saute, mais il crée un message) ; `ProjectUnderLock`, une fois, avant la
-   boucle des guildes et avant de lire `_lastChangeNumber` ; `GetOrCreateDmChannel`, `GetOrCreateUserDmChannel` et
-   `CreateGroupDmChannel`, qui rendent un salon existant avec son `last_message_id`.
+   boucle des guildes et avant de lire `_lastChangeNumber` ; `GetOrCreateDmChannel` et `GetOrCreateUserDmChannel`, qui
+   rendent un salon existant avec son `last_message_id` ; `SetGuildFeatures`, qui trouve sa guilde sans résolveur : un
+   geste du seed sur une guilde lance la passe (ADR 0021, § 6). `CreateGroupDmChannel` n'en a pas besoin : il crée toujours un salon neuf, sans message.
 
 Ce que chaque point couvre, et le test qui le fixe (`Rest/Polls/PollExpiryTests`, sauf mention ; chacun : un sondage
 échu, l'horloge avancée, **cette seule opération**, puis l'assertion) :
@@ -2620,15 +2633,17 @@ Ce que chaque point couvre, et le test qui le fixe (`Rest/Polls/PollExpiryTests`
 | `ListGuildChannels` | 2 | `last_message_id` de chaque salon | le salon rendu porte le message de résultat |
 | `BanGuildUser`, `BulkBanGuildUsers` | 2 | la purge retire les messages récents du banni | un test chacune : le résultat, créé par la passe, est purgé avec `delete_message_seconds` > 0, gardé avec 0 |
 | `LeaveGuild`, `RemoveGuildMember` et ban du bot | 2 | après, le bot ne reçoit plus rien de la guilde | `MESSAGE_CREATE` de type 46 reçu avant `GUILD_DELETE` |
-| rôles, rôles d'un membre, `UpdateGuildMember`, `UpdateGuild` | 2 | changent ce que le bot voit d'un salon | `VIEW_CHANNEL` retirée au bot après l'échéance : la fin est quand même reçue |
-| `AddMember` du bot | 2 | `GUILD_CREATE` doit montrer la fin, sans event avant | ni `MESSAGE_UPDATE` ni `MESSAGE_CREATE` avant `GUILD_CREATE` |
+| ce qui ouvre un `BotViewCommit` (`TrackBotViewUnderLock`) : `UpdateGuildRole`, `DeleteGuildRole`, `UpdateGuildMember`, `AddMemberRole`, `RemoveMemberRole`, les overwrites, `CreateGuildChannel`, `UpdateChannel`, `DeleteChannel`, `UpdateChannelPositions`, les états vocaux (`SetVoiceState`, `JoinVoiceChannel`, `LeaveVoiceChannel`, `EndVoiceStatesOfSession`) | 1, avant le commit | changent ce que le bot voit d'un salon | `VIEW_CHANNEL` retirée au bot après l'échéance, par un rôle puis par un overwrite : `MESSAGE_UPDATE` et `MESSAGE_CREATE` reçus, avant le `CHANNEL_UPDATE` ou le `CHANNEL_DELETE` du commit |
+| `CreateRole`, `UpdateRolePositions`, `UpdateGuild` | 2 | opérations de guilde sans suivi de vue | aucune assertion propre |
+| `AddMember` du bot | 1 et 2 | `GUILD_CREATE` doit montrer la fin, sans event avant | ni `MESSAGE_UPDATE` ni `MESSAGE_CREATE` avant `GUILD_CREATE` |
 | `ExecuteWebhook` | 3 | crée un message après l'échéance | le résultat le précède |
 | `ProjectUnderLock` (`SubscribeGateway`, `TakeProjection`) | 3 | `GUILD_CREATE` d'une session neuve | [`gateway.md`](gateway.md), « Sondages » |
-| ouverture d'un DM ou d'un group DM | 3 | `last_message_id` du salon rendu | `POST /users/@me/channels` porte le message de résultat |
+| ouverture d'un DM (`GetOrCreateDmChannel`, `GetOrCreateUserDmChannel`) | 3 | `last_message_id` du salon rendu | `POST /users/@me/channels` porte le message de résultat |
+| `SetGuildFeatures` | 3 | geste du seed sur une guilde | `guild.SetFeatures` après l'échéance : la fin est publiée |
 
-Les overwrites (`SetChannelOverwrite`, `DeleteChannelOverwrite`) résolvent un salon : entrée 1. Les autres opérations de
-guilde (membres, emojis, stickers, invitations, commandes de guilde, op 8) lancent la passe par l'entrée 2 sans en
-dépendre : c'est le prix d'une règle sans liste. Le fake n'a pas de suppression de guilde.
+Les autres opérations de guilde (membres, emojis, stickers, invitations de guilde, commandes de guilde, op 8) lancent
+la passe par l'entrée 2 sans en dépendre : c'est le prix d'une règle sans liste. Le fake n'a pas de suppression de
+guilde.
 
 **Sans passe**, et pourquoi :
 
@@ -2637,8 +2652,12 @@ dépendre : c'est le prix d'une règle sans liste. Le fake n'a pas de suppressio
   `FindChannel`, `FindDmChannel`, `FindGuild`, `FindInteractionMessageChannel`, `HasInteraction`. Un sondage échu s'y
   montre ouvert tant qu'aucune opération n'a couru. Aucune API publique ne rend un message par ces lectures.
 - Les opérations sans guilde ni salon : utilisateurs (`CreateUser`, `UpdateUser`, `ListCurrentUserGuilds`), identité du
-  bot, commandes globales, emojis d'application, présence, `CreateGuild`, ping et livraison HTTP d'une interaction,
-  `SetGuildFeatures`, `EndVoiceStatesOfSession`. Aucune ne montre un message ni ne change la vue d'un salon.
+  bot, commandes globales, emojis d'application, présence, `CreateGuild`, `CreateGroupDmChannel` (salon neuf), ping et
+  livraison HTTP d'une interaction. Aucune ne montre un message ni ne change la vue d'un salon.
+- Les opérations qui atteignent une ressource de guilde **sans résoudre la guilde** : `GetWebhookByToken`,
+  `ModifyWebhookByToken`, `DeleteWebhookByToken` (le jeton fait foi), `GetInvite` (par son code), `GetSticker` (par son
+  ID). Elles ne montrent ni message ni salon daté, et ne changent pas la vue du bot ; le test d'architecture ci-dessous
+  ne les voit pas, elles n'appellent aucun résolveur.
 
 Un test d'architecture garde la règle (`Architecture/`, à la manière de `RestIsolationScanner`) : dans
 `State/FakeDiscordState*.cs`, `_access.ResolveGuild(` et `_access.ResolveChannel(` n'apparaissent que dans les deux
