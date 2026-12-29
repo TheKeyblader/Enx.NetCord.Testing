@@ -241,6 +241,13 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   une constante de `RoutePermissions` (`None` quand elle n'exige rien à la portée), ajoutée aussi à
   `DeclaredRoutePermissions` de `RouteScopeArchitectureTests`. Une famille pas encore livrée ne déclare rien et
   figure dans `PendingRoutePermissions` avec sa tâche : on retire la ligne en déclarant.
+- **Un fil est un salon** (ADR 0020 ; [`state.md`](../../../docs/technical/state.md), « Fils ») : toute opération
+  qui résout un salon en reçoit un. Une nouvelle route de salon décide ce qu'elle en fait (le refuser :
+  `channel.Thread is not null` ⇒ `CannotExecuteOnChannelType`), passe `threadPermissions:` à
+  `RouteScope.Channel` quand un fil demande un autre droit (l'opération relit la même constante), lit les
+  overwrites par le parent (`OverwrittenChannelUnderLock`), et parcourt `guild.ThreadIds` en plus de
+  `ChannelIds` si elle doit atteindre les fils. Un instantané qui doit montrer `member` vient de
+  `SnapshotOfChannelUnderLock`, pas de `ToSnapshot()`.
 - **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
   (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`,
   `ResolveRole` et `ResolveMember`). Une permission qui dépend du corps ou de la cible n'est jugée que là (modèle :

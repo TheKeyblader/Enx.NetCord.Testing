@@ -178,9 +178,10 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
   `DiscordError.FromStateFailure`.
 - **Ce qui sort de la lecture.** `ChannelScope(ChannelId, Schema, IsForumLike)` pour un salon, l'ID pour
   une guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
-  (`Guild`, `Dm`, `GroupDm`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
-  `Thread` s'y ajoutera avec M4-REST-01. `IsForumLike` (forum ou media, qui ne se convertissent pas)
-  choisit la borne de `topic`.
+  (`Guild`, `Dm`, `GroupDm`, `Thread`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
+  sur un fil, `ValidateChannelPatch` lève `NotSupportedException` (jusqu'à M4-REST-01C). `IsForumLike` (forum
+  ou media, qui ne se convertissent pas) choisit la borne de `topic`, et fait lever `NotSupportedException`
+  à la création d'un post (jusqu'à M4-REST-01D).
 - **Pour le validateur et le handler.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?,
   IsForumLike)`). Le validateur d'une portée `BeforeValidation` lit `request.Scope` et ne relit pas le paramètre
   de chemin. Celui d'une portée `AfterValidation` s'exécute avant la résolution : il lit
@@ -208,6 +209,7 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
 | `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel()` | livré |
 | `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel()` | livré (M4-REST-03) |
 | 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` ; `queryReader` pour les messages, les pins et les réacteurs | livré |
+| `POST /channels/{channel_id}/threads`, `POST …/messages/{message_id}/threads` | `RouteScope.Channel()` | livré (M4-REST-01A) |
 | `GET`, `PATCH /guilds/{guild_id}` | `RouteScope.Guild(GuildAccessProfile.Hidden)` ; `queryReader` pour `with_counts` | livré |
 | sous-ressources `/guilds/{guild_id}/…` (preview, salons, membres, rôles, bans, emojis, stickers, invitations) | `RouteScope.Guild(profile, RouteScopeOrder.AfterValidation)` ; `queryReader` pour la liste et la recherche de membres et la liste des bans | livré |
 | commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
@@ -250,7 +252,7 @@ sous `/guilds/{guild_id}` ». Une tentative sur une liaison **à portée** suit 
 - **Tests.** `Rest/ChannelRouteRefusalOrderTests.cs` pour les salons, `Rest/GuildRouteRefusalOrderTests.cs` pour
   les guildes, `Rest/RouteScopePipelineTests.cs` pour le mécanisme.
 
-Routes à venir (threads…) : portée déclarée dès
+Routes à venir (membres et listes de fils…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
 déclare `AfterValidation` (amendement 05I), et son validateur lit `GetRouteId`. Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
@@ -269,6 +271,10 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : l
   `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Une liaison qui n'exige rien à la portée écrit
   `RoutePermissions.None` : celle qui n'exige rien du tout, et celle dont les droits se jugent dans l'opération
   (`PATCH …/members/{user_id}`, `PATCH /guilds/{guild_id}/channels`, où ils se jugent par entrée).
+- **Permission d'un fil** (ADR 0020, § 4). `RouteScope.Channel(permissions, threadPermissions)` : quand le
+  salon résolu est un fil, `ResolveChannelScope` juge `ThreadPermissions` à la place de `Permissions`
+  (`null` : la même). `DELETE /channels/{channel_id}` y déclare `ManageThreads`, `PATCH` y déclare `None`.
+  `RouteScopeArchitectureTests.DeclaredRoutePermissions` ne compare que `Permissions`.
 - **Transition (tant qu'un lot reste à livrer).** `null`, la valeur par défaut, veut dire « permissions pas encore livrées ». Une liaison
   à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
   opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
