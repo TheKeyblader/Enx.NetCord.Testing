@@ -160,7 +160,7 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 - **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
   le signal des interactions pour un fait sur un message d'interaction (voir plus bas). Après ce signal, il écarte
   les faits que le bot ne reçoit pas (`IsWithheldFromBotUnderLock` : salon privé sans le bot, contenu d'un salon non vu,
-  event réservé ; « Ce que la Gateway dit au bot ») : ils sont
+  fil non vu, event réservé ; « Ce que la Gateway dit au bot ») : ils sont
   numérotés mais pas mis en file, si bien que les numéros reçus sont croissants, pas forcément consécutifs. Dans une
   opération qui ouvre un suivi de la vue du bot (`TrackBotViewUnderLock`), le fait est retenu jusqu'à la fin du commit. Le fait
   écrit passe d'abord par `WithGatewayContextUnderLock` (`FakeDiscordState.GatewayContext.cs`), qui le complète, sous le
@@ -942,8 +942,8 @@ les messages d'un fil, ses membres, l'archivage, le verrou, les listes, les perm
 et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
-**Ordre des lots.** 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`) suit 01D et peut
-courir avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
+**Ordre des lots.** Il ne reste que 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`). 01E et
+01G sont livrés : les faits d'un fil que le bot voit sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
 `GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
@@ -1007,7 +1007,9 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
 ### Fil vu et permissions
 
 `IsViewedUnderLock` renvoie vers `IsThreadViewedUnderLock` pour un fil : le parent est vu par ce membre, et, pour un fil
-privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Un fil n'est jamais vocal : vu et accessible se
+privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Le jugement sur le parent est `ThreadAccessUnderLock`,
+qui rend un `ThreadAccess` croissant : `None` (parent non vu), `Joined` (fils publics, et privés dont le membre est), `All`
+(`MANAGE_THREADS`) ; le gain d'accès du bot le relit (« Ce que la Gateway dit au bot », « Fils »). Un fil n'est jamais vocal : vu et accessible se
 confondent. L'accès (`GuildAccess.ResolveChannel`) rend `MissingAccess` pour un fil non vu. `Fixture` n'est jamais jugé.
 
 Un fil n'a pas d'overwrite : les fonctions de calcul reçoivent le fil et lisent ceux du parent
@@ -1135,8 +1137,8 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   mutation (avant le message système) et `Added` porte un `ThreadMemberDetails` par membre : l'adhésion au fil et celle
   de la guilde avec son utilisateur (`MemberDetails`), sans présence. `IsCreation` distingue l'arrivée du propriétaire à
   la création. Le bot qui entre par un fait se lit dans `Thread.BotMember`.
-- Les quatre écritures, et `CreateMessage` et `PinMessage` dans un fil, ouvrent `TrackBotViewUnderLock` : le bot peut
-  entrer dans un fil privé ou en sortir par chacune. Le suivi ne compare encore que les salons : 01G y ajoute les fils.
+- Le bot peut entrer dans un fil privé ou en sortir par chacune des quatre écritures, et y entrer par `CreateMessage` et
+  `PinMessage`. Chaque fait est jugé à sa publication (« Ce que la Gateway dit au bot », « Fils »), sans suivi de la vue.
   Dans un fil privé que le bot ne voit pas, un `Pin` seedé à son nom l'y fait entrer : la modification et la date du pin,
   publiées avant l'entrée, lui sont tues, le message système non.
 
@@ -1164,10 +1166,12 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
     les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), la lecture, la modification et
     la suppression d'un message de webhook entrant (`ResolveWebhookMessageUnderLock`) et la photographie
     `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
-  - les listes de fils et les projections ci-dessous.
+  - les listes de fils et les projections ci-dessous ;
+  - toute opération qui peut changer ce que le bot voit (`TrackBotViewUnderLock` : rôles, rôles d'un membre, positions de
+    salons, états vocaux), avant qu'elle n'écrive.
 
   Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : l'exécution d'un webhook entrant (message neuf
-  du salon), les opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
+  du salon), les autres opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
   lectures d'inspection réservées aux tests (`FindChannel`, `FindMessage`), qui rendent l'état tel qu'il est écrit.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
   passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
@@ -3751,9 +3755,8 @@ lock (_gate)
 - Un suivi déjà ouvert n'est pas rouvert (`null`). Opérations qui en ouvrent un : `CreateGuildChannel`, `UpdateChannel`,
   `DeleteChannel`, `UpdateChannelPositions`, `SetChannelOverwrite`, `DeleteChannelOverwrite`, `UpdateGuildRole`,
   `DeleteGuildRole`, `UpdateGuildMember`, `ChangeMemberRole`, `SetVoiceState`, `JoinVoiceChannel`, `LeaveVoiceChannel`,
-  `EndVoiceStatesOfSession` ; et, pour les fils, `JoinThread`, `LeaveThread`, `AddThreadMember`, `RemoveThreadMember`,
-  `CreateMessage` et `PinMessage` (ces deux-là dans un fil seulement). **Toute opération nouvelle de ce genre doit le
-  faire** : un fait de salon publié hors d'un suivi part en clair.
+  `EndVoiceStatesOfSession`. **Toute opération nouvelle de ce genre doit le faire** : un fait de salon publié hors d'un suivi
+  part en clair, et un gain d'accès n'est pas dit.
 - Pas de suivi à l'arrivée ni au départ du bot : `GUILD_CREATE` et `GUILD_DELETE` disent la guilde entière. Le départ, qui
   retire le rôle géré et ses overwrites sans fait, ne laisse donc rien à dire ; le retour relit l'état.
 - Un timeout ne change pas la vue (`VIEW_CHANNEL` reste) ; un propriétaire et un administrateur voient tout.
@@ -3789,14 +3792,24 @@ bot ne l'a pas au moment du fait :
 À appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
 (`VIEW_AUDIT_LOG`) et les events d'Auto Moderation (`MANAGE_GUILD`).
 
-**Fils.** Le contenu d'un fil suit sa vue sans règle propre : `IsUnseenByBotUnderLock` renvoie, par `IsViewedUnderLock`,
-à `IsThreadViewedUnderLock` (parent vu et, pour un fil privé, bot membre ou `MANAGE_THREADS` dans le parent), et
-`ContentChannelOf` rend l'ID du fil (`ThreadBotViewTests`). `ThreadCreated`, `ThreadMembersUpdated` et `ThreadDeleted`
-ne sont pas tus, ni `ThreadUpdated` : ils sont mis en file quelle que soit la vue. La traduction tait elle-même un fil privé
-dont le bot n'est pas membre, seul signe que le fait en donne ([`gateway.md`](gateway.md), « Fils »). Reste à faire (01G) :
-`BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas, et 01G l'étend pour `THREAD_LIST_SYNC`
-([`gateway.md`](gateway.md), « Fils non vus ») ; la vue d'un fil supprimé ne se juge plus à la publication de
-`ThreadDeleted`, le fil n'étant plus dans l'état : la lire avant son retrait.
+**Fils.** Une seule question, `IsUnseenByBotUnderLock` (donc `IsThreadViewedUnderLock`, « Fil vu et permissions »), pour les
+trois choses qui montrent un fil : `GuildProjection.Threads`, son contenu (`ContentChannelOf` rend l'ID du fil) et ses faits
+(`IsUnseenThreadFactUnderLock`). `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted` et `ThreadMembersUpdated` d'un fil non vu
+ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdated` dont `RemovedIds` contient le bot
+(documenté, « Losing Access to Channels »).
+
+- La vue se juge **à la publication** : `DeleteChannel` publie `ThreadDeleted` avant de retirer le fil de l'état ; l'entrée du
+  bot est écrite avant son fait, qui part donc ; dans un même message qui désarchive un fil privé non vu et y fait entrer le
+  bot, le `ThreadUpdated` est tu et le `ThreadMembersUpdated` non.
+- Les opérations d'un fil n'ouvrent pas de suivi : elles ne changent la vue d'aucun salon.
+- **Gain d'accès** (`ThreadAccessGained(Number, GuildId, ChannelIds, Threads)`, `THREAD_LIST_SYNC`). `BotViewCommit` relève à
+  l'ouverture le `ThreadAccess` du bot dans chaque salon des familles `Text` et `Forum`, et le compare à la fin, après ses
+  `ChannelUpdated`. Tout salon où il a **augmenté** est dans `ChannelIds`, même sans fil actif : `None` à `Joined` ou `All`
+  (vue gagnée), `Joined` à `All` (`MANAGE_THREADS` gagné ; hypothèse, UR-214). `Threads` : leurs fils actifs vus, avec
+  `BotMember`. Ni un salon créé dans le commit, qui n'a pas de fil, ni une perte ne donnent de fait ; rien non plus pour un
+  bot qui arrive, part, ou était déjà administrateur.
+- **Fils échus** : `TrackBotViewUnderLock` lance la passe d'archivage avant d'ouvrir le suivi, donc sur la vue d'avant le
+  geste, et la liste ne contient que des fils encore actifs.
 
 ## Hypothèses et observations
 
@@ -3907,7 +3920,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-01F, 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E livrés) : 01F webhooks et interactions ; 01G : [`gateway.md`](gateway.md) |
+| M4-REST-01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E et 01G livrés) : webhooks et interactions |
 
 ## Tests
 
@@ -3928,8 +3941,8 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `SeedMemberGatewayTests`, `SeedRoleTests`, `SeedRoleGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedMessageStickersTests`, `SeedMessageStickersGatewayTests`, `SeedPermissionOverwriteTests`,
 `SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
-Pour ce que la Gateway dit au bot (salon masqué, silence, events réservés, op 4) : `Gateway/ChannelVisibilityTests`, avec un
-vrai `GatewayClient`.
+Pour ce que la Gateway dit au bot, avec un vrai `GatewayClient` : `Gateway/ChannelVisibilityTests` (salon masqué, silence,
+events réservés, op 4) et `Gateway/ThreadDispatchTests` (fils vus et non vus, gain d'accès).
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).
