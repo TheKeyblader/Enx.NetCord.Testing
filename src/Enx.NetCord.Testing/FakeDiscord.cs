@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Enx.NetCord.Testing.Gateway;
+using Enx.NetCord.Testing.Interactions.Http;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.State;
 using NetCord;
@@ -41,6 +42,7 @@ public sealed class FakeDiscord : IAsyncDisposable
         _context = context;
         _gateway = gateway;
         Token = token;
+        SigningKey = InteractionSigningKey.ForApplication(applicationId);
         Seed = new DiscordSeed(this);
         Rest = new FakeDiscordRest(context.Interceptions);
         Recorded = new DiscordRecording(this, journal, context.Routes, gateway.Frames);
@@ -51,6 +53,29 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Gets the ID shared by the bot user and its application.</summary>
     /// <remarks>Remains readable after the fake has been disposed.</remarks>
     public ulong ApplicationId { get; }
+
+    /// <summary>Gets the token the bot authenticates with; a client built with this instance belongs to this fake.</summary>
+    /// <remarks>
+    /// <para>
+    /// The same instance every time, the one the clients created by this fake carry. It is only needed to build a client yourself, with
+    /// <see cref="CreateRestClientConfiguration"/>, <see cref="CreateGatewayClientConfiguration"/> or
+    /// <see cref="CreateShardedGatewayClientConfiguration"/>.
+    /// </para>
+    /// <para>
+    /// A gateway client is recognized by this instance, not by its text: one built with another token of the same text identifies, but
+    /// <see cref="FakeDiscordGateway.WaitForReadyAsync(GatewayClient, CancellationToken)"/> and the commands that target a client refuse it with
+    /// an <see cref="ArgumentException"/>. Remains readable after the fake has been disposed.
+    /// </para>
+    /// </remarks>
+    public IEntityToken Token { get; }
+
+    /// <summary>Gets the hex-encoded Ed25519 public key that verifies the HTTP interactions signed by this fake.</summary>
+    /// <remarks>
+    /// 64 lowercase hexadecimal characters, as the developer portal shows the key of an application: give it to the bot in place of its own. It is
+    /// derived from <see cref="ApplicationId"/>, without randomness, so two fakes of the same application have the same key. Remains readable after
+    /// the fake has been disposed.
+    /// </remarks>
+    public string PublicKey => SigningKey.PublicKey;
 
     /// <summary>Gets the fixture builder bound to this fake.</summary>
     public DiscordSeed Seed { get; }
@@ -79,8 +104,8 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Gets the configuration shared by the REST clients of this fake.</summary>
     internal RestPipelineContext RestContext => _context;
 
-    /// <summary>Gets the token the fake's clients authenticate with.</summary>
-    internal BotToken Token { get; }
+    /// <summary>Gets the key pair that signs the HTTP interactions of this fake; computed at its first use.</summary>
+    internal InteractionSigningKey SigningKey { get; }
 
     /// <summary>Creates a fake with the supplied options or deterministic defaults.</summary>
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
@@ -167,21 +192,31 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// </remarks>
     /// <returns>A new <see cref="RestClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public RestClient CreateRestClient()
+    public RestClient CreateRestClient() => new(Token, CreateRestClientConfiguration());
+
+    /// <summary>Creates the configuration that connects one NetCord REST client to this fake, for a client you build yourself.</summary>
+    /// <param name="configuration">
+    /// The bot's configuration, or <see langword="null"/> for NetCord's defaults. Its version, default request properties and logger are kept; the
+    /// hostname, request handler and rate limit manager are replaced by the fake's. The configuration is not modified.
+    /// </param>
+    /// <remarks>
+    /// Prefer <see cref="CreateRestClient"/>, unless something else builds the client, such as a host. Build the client with <see cref="Token"/>,
+    /// or without token for an anonymous one. Use one configuration per client: disposing a client disposes the request handler it was given.
+    /// Every call returns new instances.
+    /// </remarks>
+    /// <returns>A new <see cref="RestClientConfiguration"/>.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public RestClientConfiguration CreateRestClientConfiguration(RestClientConfiguration? configuration = null)
     {
         ThrowIfDisposed();
-        return RestClientFactory.Create(_context, Token);
+        return GatewayClientFactory.CreateRestConfiguration(_context, configuration);
     }
 
     /// <summary>Creates a client without token, for the routes that accept anonymous callers (tests only).</summary>
     /// <remarks>Wired like <see cref="CreateRestClient"/> (own in-memory handler and no-wait rate limit manager, this fake's state and journal), minus the <c>Authorization</c> header.</remarks>
     /// <returns>A new <see cref="RestClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    internal RestClient CreateAnonymousRestClient()
-    {
-        ThrowIfDisposed();
-        return new RestClient(RestClientFactory.CreateConfiguration(_context));
-    }
+    internal RestClient CreateAnonymousRestClient() => new(CreateRestClientConfiguration());
 
     /// <summary>Creates a caller-owned NetCord gateway client connected to this fake's in-memory Gateway.</summary>
     /// <param name="configuration">
@@ -218,10 +253,30 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// </remarks>
     /// <returns>A new <see cref="GatewayClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public GatewayClient CreateGatewayClient(GatewayClientConfiguration? configuration = null)
+    public GatewayClient CreateGatewayClient(GatewayClientConfiguration? configuration = null) =>
+        new(Token, CreateGatewayClientConfiguration(configuration));
+
+    /// <summary>Creates the configuration <see cref="CreateGatewayClient"/> gives its client, for a client you build yourself with <see cref="Token"/>.</summary>
+    /// <param name="configuration">
+    /// The bot's configuration, or <see langword="null"/> for NetCord's defaults; kept and replaced as by <see cref="CreateGatewayClient"/>. The
+    /// configuration is not modified.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// Prefer <see cref="CreateGatewayClient"/>, unless something else builds the client, such as a host. The client is then the same: the barriers
+    /// and the commands of <see cref="Gateway"/> accept it, provided it was built with the <see cref="Token"/> instance of this fake.
+    /// </para>
+    /// <para>
+    /// Use one configuration per client: disposing a client disposes the compression and the REST handler it was given, and the fake follows the
+    /// reconnections of one client per configuration. Every call returns new instances; a configuration that no client ever uses holds no barrier.
+    /// </para>
+    /// </remarks>
+    /// <returns>A new <see cref="GatewayClientConfiguration"/>.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public GatewayClientConfiguration CreateGatewayClientConfiguration(GatewayClientConfiguration? configuration = null)
     {
         ThrowIfDisposed();
-        return GatewayClientFactory.Create(_context, _gateway, Token, configuration);
+        return GatewayClientFactory.CreateConfiguration(_context, _gateway, configuration);
     }
 
     /// <summary>Creates a caller-owned NetCord sharded gateway client connected to this fake's in-memory Gateway.</summary>
@@ -249,10 +304,35 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// a concurrency that is not positive.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public ShardedGatewayClient CreateShardedGatewayClient(ShardedGatewayClientConfiguration? configuration = null)
+    public ShardedGatewayClient CreateShardedGatewayClient(ShardedGatewayClientConfiguration? configuration = null) =>
+        new(Token, CreateShardedGatewayClientConfiguration(configuration));
+
+    /// <summary>
+    /// Creates the configuration <see cref="CreateShardedGatewayClient"/> gives its client, for a client you build yourself with <see cref="Token"/>.
+    /// </summary>
+    /// <param name="configuration">
+    /// The bot's configuration, or <see langword="null"/> for one shard; kept and replaced as by <see cref="CreateShardedGatewayClient"/>. The
+    /// configuration is not modified.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// Prefer <see cref="CreateShardedGatewayClient"/>, unless something else builds the client, such as a host. The barriers and the commands of
+    /// <see cref="Gateway"/> accept the client and its shards, provided it was built with the <see cref="Token"/> instance of this fake.
+    /// </para>
+    /// <para>
+    /// Use one configuration per client, which may be started several times. The factories belong together: for each shard, call that of the WebSocket
+    /// provider before those of the reconnect strategy and of the logger, as NetCord does. A mistake in the shard counts is reported by the
+    /// constructor of <see cref="ShardedGatewayClient"/>, not here.
+    /// </para>
+    /// </remarks>
+    /// <returns>A new <see cref="ShardedGatewayClientConfiguration"/>.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public ShardedGatewayClientConfiguration CreateShardedGatewayClientConfiguration(
+        ShardedGatewayClientConfiguration? configuration = null
+    )
     {
         ThrowIfDisposed();
-        return GatewayClientFactory.CreateSharded(_context, _gateway, Token, configuration);
+        return GatewayClientFactory.CreateShardedConfiguration(_context, _gateway, configuration);
     }
 
     /// <summary>Closes the fake and invalidates its transports and builders.</summary>

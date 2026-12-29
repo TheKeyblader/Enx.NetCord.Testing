@@ -98,7 +98,7 @@ public sealed class GatewayConfigurationTests
     {
         using var harness = new Rest.RestTestHarness();
         var server = GatewayTestSupport.CreateServer(harness);
-        var reconnect = new ImmediateReconnectStrategy();
+        var reconnect = new ReconnectStrategy();
         var latency = new LatencyTimer();
         var rateLimiter = new GatewayRateLimiterProvider(1, 1);
         var messageProperties = new WebSocketMessageProperties();
@@ -193,7 +193,7 @@ public sealed class GatewayConfigurationTests
     {
         using var harness = new Rest.RestTestHarness();
         var server = GatewayTestSupport.CreateServer(harness);
-        var reconnect = new ImmediateReconnectStrategy();
+        var reconnect = new ReconnectStrategy();
         Func<Shard, GatewayIntents?> intents = _ => GatewayIntents.Guilds;
         var caller = new ShardedGatewayClientConfiguration
         {
@@ -212,7 +212,6 @@ public sealed class GatewayConfigurationTests
         Assert.Same(intents, configuration.IntentsFactory);
         Assert.Same(reconnect, configuration.ReconnectStrategyFactory!(new Shard(1, 4)));
         Assert.IsType<ImmediateReconnectStrategy>(configuration.ReconnectStrategyFactory(new Shard(2, 4)));
-        Assert.NotSame(reconnect, configuration.ReconnectStrategyFactory(new Shard(2, 4)));
         Assert.Equal(RestPipelineContext.DefaultHostname, configuration.Hostname);
     }
 
