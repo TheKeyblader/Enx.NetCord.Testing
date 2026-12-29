@@ -1011,15 +1011,15 @@ les events des messages du fil, si bien que l'un ne va jamais sans l'autre :
   which case they will receive a Thread Members Update ») ; sans `GUILD_MEMBERS`, il ne nomme que lui ;
 - bot **ajouté** à un fil dont il ne voit pas le parent : les docs se contredisent (« Syncing for the current user » :
   « always sent when the current user is added to or removed from a thread »). Le fake suit la section la plus précise et se
-  tait (hypothèse, UR-205) ;
+  tait (hypothèse, UR-228) ;
 - perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (documenté, même section). NetCord garde donc
   dans `ActiveThreads` des fils périmés, comme avec Discord, jusqu'au `THREAD_LIST_SYNC` suivant.
 
 ### `THREAD_LIST_SYNC` (`ThreadDispatches.ListSyncOf`)
 
 Produit par le fait `ThreadAccessGained`, à la fin d'un geste qui rend au bot la vue de salons (overwrite, rôle donné,
-permissions d'un rôle, déplacement avec `lock_permissions`) ou qui lui donne `MANAGE_THREADS` dans un salon déjà vu.
-Intent `GUILDS`, un seul event par guilde et par geste.
+rôle retiré ou supprimé s'il portait un refus, permissions d'un rôle, déplacement avec `lock_permissions`) ou qui lui donne
+`MANAGE_THREADS` dans un salon déjà vu. Intent `GUILDS`, un seul event par guilde et par geste.
 
 | Champ | Valeur |
 | --- | --- |
@@ -1028,13 +1028,13 @@ Intent `GUILDS`, un seul event par guilde et par geste.
 | `threads` | les fils actifs de ces salons que le bot voit désormais, par ID croissant : l'objet fil, sans `member` (hypothèse) |
 | `members` | les adhésions du bot à ces fils : `id`, `user_id`, `join_timestamp`, `flags` |
 
-- **Rang** : en dernier, après l'event de la cause et les `CHANNEL_UPDATE` en clair (hypothèse, UR-214) : le client connaît
+- **Rang** : en dernier, après l'event de la cause et les `CHANNEL_UPDATE` en clair (hypothèse, UR-228) : le client connaît
   alors le salon.
 - **Sans fil actif**, l'event part quand même, `threads` vide : les docs admettent ces salons dans `channel_ids`, « so you
   know to clear that data ». NetCord (`SyncGuildActiveThreads`) remplace les fils des salons cités : sans l'event, un fil
   archivé ou supprimé pendant la perte de vue resterait dans son cache.
 - **`MANAGE_THREADS` gagné** : les docs ne parlent que de l'accès à un salon, avec le rôle de modérateur pour exemple. Le fake
-  y voit un gain, puisque les events des fils privés commencent alors à arriver (hypothèse, UR-214). Tous les salons où la
+  y voit un gain, puisque les events des fils privés commencent alors à arriver (hypothèse, UR-228). Tous les salons où la
   permission est gagnée sont cités, leurs fils déjà connus compris.
 - **Bot ajouté à un fil privé** : `THREAD_CREATE` puis `THREAD_MEMBERS_UPDATE` (« Traduction »), jamais `THREAD_LIST_SYNC` ;
   un modérateur, qui voyait déjà le fil, les reçoit aussi (documenté, « Gaining Access to Private Threads »).
@@ -1421,8 +1421,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | envoi dans un fil archivé, renommage : ordre des events (T16, T19) ; auteur d'un renommage ou d'un pin | hypothèse : à confirmer | UR-206, UR-221, UR-223 |
 | fil supprimé : `THREAD_DELETE` seul ; salon parent supprimé : aucun `THREAD_DELETE` (T21) | hypothèse : à confirmer | UR-207 |
 | fil non vu : aucun event, sauf le retrait du bot ; aucun event de fil à la perte de la vue ; `THREAD_LIST_SYNC` au gain | documenté (`threads.mdx`, « Details about Thread Access and Syncing ») | — |
-| `THREAD_LIST_SYNC` : après les `CHANNEL_UPDATE` ; envoyé sans aucun fil actif ; aussi pour `MANAGE_THREADS` gagné ; `threads` sans `member` | hypothèse : à confirmer | UR-214 |
-| bot ajouté à un fil dont il ne voit pas le parent : aucun event | hypothèse (docs contradictoires) : à confirmer | UR-205 |
+| `THREAD_LIST_SYNC` : après les `CHANNEL_UPDATE` ; envoyé sans aucun fil actif ; aussi pour `MANAGE_THREADS` gagné ; `threads` sans `member` | hypothèse : à confirmer | UR-228 |
+| bot ajouté à un fil dont il ne voit pas le parent : aucun event | hypothèse (docs contradictoires) : à confirmer | UR-228 |
 
 ## À implémenter
 

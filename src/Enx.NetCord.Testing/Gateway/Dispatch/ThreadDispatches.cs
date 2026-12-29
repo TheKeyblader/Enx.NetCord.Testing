@@ -122,7 +122,7 @@ internal static class ThreadDispatches
 
     /// <summary>
     /// Translates the access gained to channels: <c>guild_id</c>, <c>channel_ids</c>, <c>threads</c> and <c>members</c> (« Thread List Sync »).
-    /// The bot's membership is written in <c>members</c> only, not in each thread (hypothesis, UR-214).
+    /// The bot's membership is written in <c>members</c> only, not in each thread (hypothesis, UR-228).
     /// </summary>
     /// <param name="gained">The fact.</param>
     /// <returns>The dispatch.</returns>

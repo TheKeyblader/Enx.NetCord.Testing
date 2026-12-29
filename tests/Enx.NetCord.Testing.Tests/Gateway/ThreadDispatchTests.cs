@@ -16,7 +16,7 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// <summary>
 /// M4-REST-01E and 01G: the thread facts of the state translated into <c>THREAD_*</c>, what the bot sees of them, and
 /// <c>GUILD_CREATE.threads</c>, received by the real NetCord <see cref="GatewayClient"/> (ADR 0020, § 8). The order of the events and the
-/// omitted fields the docs do not settle are hypotheses (UR-204 to UR-207, UR-214, UR-221, UR-223).
+/// omitted fields the docs do not settle are hypotheses (UR-204 to UR-207, UR-214, UR-221, UR-223, UR-228).
 /// </summary>
 public sealed class ThreadDispatchTests
 {
@@ -553,10 +553,11 @@ public sealed class ThreadDispatchTests
     [Theory, Parity("THREAD_LIST_SYNC"), Parity("channel-visibility")]
     [InlineData("overwrite")]
     [InlineData("role given")]
+    [InlineData("role taken")]
     [InlineData("role permission")]
     public async Task GainOfAChannel_BringsItsActiveThreadsOnce(string gain)
     {
-        // Hypothesis, UR-214: last, after the channel itself; one event for the whole gain.
+        // Hypothesis, UR-228: last, after the channel itself; one event for the whole gain.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test", botPermissions: 0);
         guild.SetRolePermissions(guild.Id, default);
@@ -568,6 +569,15 @@ public sealed class ThreadDispatchTests
         mine.AddMember(discord.ApplicationId);
         staff.Thread("archived", alice, options: new() { Archived = true });
         staff.PrivateThread("theirs", alice);
+        if (gain == "role taken")
+        {
+            // Everyone sees the channel, except the holders of the role.
+            var barred = guild.Role("barred");
+            staff.SetPermissionOverwrite(guild.Id, allow: Permissions.ViewChannel);
+            staff.SetPermissionOverwrite(barred, deny: Permissions.ViewChannel);
+            guild.SetMemberRoles(discord.ApplicationId, [barred]);
+        }
+
         using var client = await StartAsync(discord, WithoutMembers);
         var synced = new ConcurrentQueue<GuildThreadListSyncEventArgs>();
         client.GuildThreadListSync += args =>
@@ -587,6 +597,9 @@ public sealed class ThreadDispatchTests
                 case "role given":
                     guild.SetMemberRoles(discord.ApplicationId, [reader]);
                     break;
+                case "role taken":
+                    guild.SetMemberRoles(discord.ApplicationId, []);
+                    break;
                 default:
                     guild.SetRolePermissions(guild.Id, Permissions.ViewChannel);
                     break;
@@ -597,7 +610,7 @@ public sealed class ThreadDispatchTests
         string[] cause = gain switch
         {
             "overwrite" => [],
-            "role given" => ["GUILD_MEMBER_UPDATE"],
+            "role given" or "role taken" => ["GUILD_MEMBER_UPDATE"],
             _ => ["GUILD_ROLE_UPDATE"],
         };
         Assert.Equal([.. cause, "CHANNEL_UPDATE", "THREAD_LIST_SYNC"], Events(frames));
@@ -655,7 +668,7 @@ public sealed class ThreadDispatchTests
     [Fact, Parity("THREAD_LIST_SYNC"), Parity("channel-visibility")]
     public async Task ManageThreadsGained_BringsThePrivateThreadsOfTheChannelsAlreadySeen()
     {
-        // Hypothesis, UR-214: threads.mdx gives « the moderator role » as its example of a gain of access.
+        // Hypothesis, UR-228: threads.mdx gives « the moderator role » as its example of a gain of access.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test", botPermissions: Permissions.SendMessages);
         var general = guild.TextChannel("general");
@@ -677,6 +690,36 @@ public sealed class ThreadDispatchTests
         var less = await FramesOfAsync(discord, () => guild.SetRolePermissions(guild.BotRoleId!.Value, default));
         Assert.Equal(["GUILD_ROLE_UPDATE"], Events(less));
         Assert.Empty(await FramesOfAsync(discord, () => staff.Archive()));
+    }
+
+    [Fact, Parity("THREAD_CREATE"), Parity("THREAD_LIST_SYNC"), Parity("channel-visibility")]
+    public async Task TimeoutOfTheBot_CutsManageThreads_AndOnlyItsRemovalBringsTheThreadsBack()
+    {
+        // Hypothesis, UR-228: a timeout leaves VIEW_CHANNEL but not MANAGE_THREADS, and nothing runs when it expires.
+        var clock = new FakeTimeProvider(Start);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+        var guild = discord.Seed.Guild("Test", botPermissions: Permissions.ManageThreads);
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(discord);
+        SeededThread missed = null!;
+        void TimeOut(TimeSpan? duration) => guild.SetMemberTimeout(discord.ApplicationId, duration);
+
+        Assert.Equal(["GUILD_MEMBER_UPDATE"], Events(await FramesOfAsync(discord, () => TimeOut(TimeSpan.FromMinutes(5)))));
+        Assert.Empty(await FramesOfAsync(discord, () => missed = general.PrivateThread("missed", alice)));
+        Assert.Contains("THREAD_CREATE", Events(await FramesOfAsync(discord, () => general.Thread("public", alice))));
+
+        // Once expired, the thread is seen again, but never announced, not even by the next gesture that is compared.
+        Assert.Empty(await FramesOfAsync(discord, () => clock.Advance(TimeSpan.FromMinutes(6))));
+        Assert.Equal(["GUILD_ROLE_CREATE"], Events(await FramesOfAsync(discord, () => guild.Role("other"))));
+        Assert.Equal(["GUILD_MEMBER_UPDATE"], Events(await FramesOfAsync(discord, () => TimeOut(null))));
+        Assert.Equal(["MESSAGE_CREATE"], Events(await FramesOfAsync(discord, () => missed.Message("hello", alice))));
+        Assert.DoesNotContain(missed.Id, client.Cache.Guilds[guild.Id].ActiveThreads.Keys);
+
+        // Removed while it runs, the timeout gives MANAGE_THREADS back in a commit: a gain like any other.
+        await FramesOfAsync(discord, () => TimeOut(TimeSpan.FromMinutes(5)));
+        Assert.Equal(["GUILD_MEMBER_UPDATE", "THREAD_LIST_SYNC"], Events(await FramesOfAsync(discord, () => TimeOut(null))));
+        Assert.Contains(missed.Id, client.Cache.Guilds[guild.Id].ActiveThreads.Keys);
     }
 
     [Fact, Parity("THREAD_CREATE"), Parity("THREAD_LIST_SYNC"), Parity("channel-visibility")]
