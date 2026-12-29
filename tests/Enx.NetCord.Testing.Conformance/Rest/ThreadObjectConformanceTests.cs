@@ -66,6 +66,7 @@ public sealed class ThreadObjectConformanceTests
         Assert.Equal(expected is ChannelType.PrivateGuildThread ? true : null, thread.Metadata.Invitable);
         var wire = LastResponse(discord);
         ThreadShape.Thread(wire, thread.Id, expected, guild.Id, parent.Id);
+        Assert.False(wire.TryGetProperty("message", out _)); // only a post has a nested message
         ContractAssert.Conforms(discord, CreateKey);
     }
 
@@ -250,6 +251,7 @@ public sealed class ThreadObjectConformanceTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct));
 
+        // Hypothesis, UR-205: the docs say « 404 » without a code.
         Assert.Equal((HttpStatusCode.NotFound, 10007), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, GetMemberKey);
     }

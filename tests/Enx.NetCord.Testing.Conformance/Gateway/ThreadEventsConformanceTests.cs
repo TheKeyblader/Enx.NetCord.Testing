@@ -18,22 +18,25 @@ public sealed class ThreadEventsConformanceTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // A guard, not a delay: a barrier of the fake that never completes fails the test instead of blocking it.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
+
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord, bool guildMembers = true)
     {
         var intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | (guildMembers ? GatewayIntents.GuildUsers : 0);
         var client = discord.CreateGatewayClient(new() { Intents = intents });
         await client.StartAsync(cancellationToken: Ct);
-        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct).WaitAsync(Guard, Ct);
         return client;
     }
 
     /// <summary>Runs a gesture and returns the dispatches it brings, in order.</summary>
     private static async Task<RecordedGatewayFrame[]> FramesOfAsync(FakeDiscord discord, Func<Task> gesture)
     {
-        await discord.Gateway.FlushAsync(Ct);
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
         var before = discord.Recorded.GatewayFrames.Count;
         await gesture();
-        await discord.Gateway.FlushAsync(Ct);
+        await discord.Gateway.FlushAsync(Ct).WaitAsync(Guard, Ct);
         return [.. discord.Recorded.GatewayFrames.Skip(before).Where(static frame => frame.EventName is not null)];
     }
 
@@ -120,7 +123,8 @@ public sealed class ThreadEventsConformanceTests
         );
 
         var data = DataOf(frames, "THREAD_CREATE");
-        AssertThreadObject(data, origin, ChannelType.PublicGuildThread, guild.Id, general.Id, "newly_created", "member");
+        AssertThreadObject(data, origin, ChannelType.PublicGuildThread, guild.Id, general.Id, "newly_created");
+        ThreadShape.Member(data.GetProperty("member"), origin, discord.ApplicationId);
         Assert.True(data.GetProperty("newly_created").GetBoolean());
         var message = DataOf(frames, "MESSAGE_UPDATE");
         Assert.Equal(ThreadShape.Id(origin), message.GetProperty("id").GetString());
@@ -150,7 +154,8 @@ public sealed class ThreadEventsConformanceTests
         );
 
         var data = DataOf(frames, "THREAD_CREATE");
-        AssertThreadObject(data, post.Id, ChannelType.PublicGuildThread, guild.Id, forum.Id, "newly_created", "member");
+        AssertThreadObject(data, post.Id, ChannelType.PublicGuildThread, guild.Id, forum.Id, "newly_created");
+        ThreadShape.Member(data.GetProperty("member"), post.Id, discord.ApplicationId);
         Assert.True(data.GetProperty("newly_created").GetBoolean());
         Assert.Equal([ThreadShape.Id(tag)], Ids(data.GetProperty("applied_tags")));
         var message = DataOf(frames, "MESSAGE_CREATE");
@@ -182,7 +187,7 @@ public sealed class ThreadEventsConformanceTests
         var frames = await FramesOfAsync(discord, () => thread.AddMember(discord.ApplicationId));
 
         var data = DataOf(frames, "THREAD_CREATE");
-        AssertThreadObject(data, thread.Id, ChannelType.PrivateGuildThread, guild.Id, general.Id, "member");
+        AssertThreadObject(data, thread.Id, ChannelType.PrivateGuildThread, guild.Id, general.Id);
         Assert.False(data.TryGetProperty("newly_created", out _));
         ThreadShape.Member(data.GetProperty("member"), thread.Id, discord.ApplicationId);
         var args = Assert.Single(created);
@@ -302,6 +307,7 @@ public sealed class ThreadEventsConformanceTests
 
         Assert.Equal(["THREAD_UPDATE", "THREAD_MEMBER_UPDATE"], Events(frames));
         var member = DataOf(frames, "THREAD_MEMBER_UPDATE");
+        Assert.Equal(["flags", "guild_id", "id", "join_timestamp", "user_id"], ThreadShape.Names(member).Order(StringComparer.Ordinal));
         ThreadShape.Member(member, thread.Id, discord.ApplicationId);
         Assert.Equal(ThreadShape.Id(guild.Id), member.GetProperty("guild_id").GetString());
         var args = Assert.Single(mine);
@@ -375,17 +381,24 @@ public sealed class ThreadEventsConformanceTests
             "THREAD_MEMBERS_UPDATE"
         );
 
+        // Hypothesis, UR-205: an empty list is omitted (here removed_member_ids, below added_members).
         Assert.Equal(["added_members", "guild_id", "id", "member_count"], ThreadShape.Names(added).Order(StringComparer.Ordinal));
         Assert.Equal(
             (ThreadShape.Id(thread.Id), ThreadShape.Id(guild.Id), 2),
             (added.GetProperty("id").GetString(), added.GetProperty("guild_id").GetString(), added.GetProperty("member_count").GetInt32())
         );
         var member = Assert.Single(added.GetProperty("added_members").EnumerateArray().ToArray());
+        Assert.Equal(
+            ["flags", "id", "join_timestamp", "member", "presence", "user_id"],
+            ThreadShape.Names(member).Order(StringComparer.Ordinal)
+        );
         ThreadShape.Member(member, thread.Id, bob);
         ThreadShape.Conforms(member.GetProperty("member"), "GuildMemberResponse");
         Assert.Equal(ThreadShape.Id(bob), member.GetProperty("member").GetProperty("user").GetProperty("id").GetString());
-        Assert.Equal(JsonValueKind.Null, member.GetProperty("presence").ValueKind); // bob has no presence
+        // Hypothesis, UR-205: the fake always sends null, whatever the presence of the member (nullable in the docs).
+        Assert.Equal(JsonValueKind.Null, member.GetProperty("presence").ValueKind);
 
+        // Hypothesis, UR-205: added_members is omitted when empty.
         Assert.Equal(["guild_id", "id", "member_count", "removed_member_ids"], ThreadShape.Names(removed).Order(StringComparer.Ordinal));
         Assert.Equal([ThreadShape.Id(bob)], Ids(removed.GetProperty("removed_member_ids")));
         Assert.Equal(1, removed.GetProperty("member_count").GetInt32());

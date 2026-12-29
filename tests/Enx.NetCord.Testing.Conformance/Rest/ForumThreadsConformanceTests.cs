@@ -87,6 +87,7 @@ public sealed class ForumThreadsConformanceTests
             rest.CreateForumGuildThreadAsync(forum.Id, new ForumGuildThreadProperties("t", "body"), cancellationToken: Ct)
         );
 
+        // Hypothesis, UR-207: the code is documented, the HTTP status is not.
         Assert.Equal((HttpStatusCode.BadRequest, 40067), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, CreateKey);
     }
@@ -131,7 +132,7 @@ public sealed class ForumThreadsConformanceTests
         var wire = LastResponse(discord);
         foreach (var tag in wire.GetProperty("available_tags").EnumerateArray())
         {
-            Assert.Equal(["id", "name", "moderated", "emoji_id", "emoji_name"], ThreadShape.Names(tag));
+            Assert.Equal(["emoji_id", "emoji_name", "id", "moderated", "name"], ThreadShape.Names(tag).Order(StringComparer.Ordinal));
             Assert.True(
                 tag.GetProperty("emoji_id").ValueKind == JsonValueKind.Null || tag.GetProperty("emoji_name").ValueKind == JsonValueKind.Null
             );

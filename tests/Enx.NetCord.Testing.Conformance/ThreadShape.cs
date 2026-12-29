@@ -21,6 +21,7 @@ internal static class ThreadShape
         "parent_id",
         "owner_id",
         "name",
+        "last_message_id",
         "rate_limit_per_user",
         "flags",
         "message_count",
