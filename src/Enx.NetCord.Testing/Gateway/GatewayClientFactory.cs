@@ -1,48 +1,25 @@
 using System.Collections.Concurrent;
 using Enx.NetCord.Testing.Rest;
-using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.Compression;
+using NetCord.Gateway.LatencyTimers;
+using NetCord.Gateway.ReconnectStrategies;
 using NetCord.Logging;
 using NetCord.Rest;
 
 namespace Enx.NetCord.Testing.Gateway;
 
 /// <summary>
-/// Creates real NetCord gateway clients wired to the fake (ADR 0009, § 9): the caller's configuration is kept, except the
-/// transport, which is always the fake's, and the time seams, replaced when the caller did not set them.
+/// Builds the configurations that wire real NetCord clients to the fake (ADR 0009, § 9; ADR 0010, § 1): the caller's configuration is kept,
+/// except the transport, which is always the fake's, and the time seams, replaced when the caller did not set them. The only source of these
+/// rules: the clients of <see cref="FakeDiscord"/> and the configurations it publishes both come from here.
 /// </summary>
+/// <remarks>
+/// The caller's configuration may itself come from here. Its time seams made by a fake are then made anew, never taken for the caller's: the
+/// reconnect strategy reports to the provider of one client, and would leave the barrier waiting for the new one.
+/// </remarks>
 internal static class GatewayClientFactory
 {
-    /// <summary>
-    /// Creates a caller-owned gateway client. Its <see cref="GatewayClient.Rest"/> has its own handler and no-wait rate limit
-    /// manager, as <see cref="RestClientFactory.Create"/> gives a REST client; disposing the gateway client disposes it too.
-    /// </summary>
-    /// <param name="context">The shared pipeline configuration.</param>
-    /// <param name="server">The fake's Gateway.</param>
-    /// <param name="token">The token the client authenticates with.</param>
-    /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
-    /// <returns>A new <see cref="GatewayClient"/>.</returns>
-    public static GatewayClient Create(
-        RestPipelineContext context,
-        FakeGatewayServer server,
-        IEntityToken token,
-        GatewayClientConfiguration? configuration
-    ) => new(token, CreateConfiguration(context, server, configuration));
-
-    /// <summary>Creates a caller-owned sharded gateway client; every shard gets its own provider.</summary>
-    /// <param name="context">The shared pipeline configuration.</param>
-    /// <param name="server">The fake's Gateway.</param>
-    /// <param name="token">The token the client and its shards authenticate with.</param>
-    /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
-    /// <returns>A new <see cref="ShardedGatewayClient"/>.</returns>
-    public static ShardedGatewayClient CreateSharded(
-        RestPipelineContext context,
-        FakeGatewayServer server,
-        IEntityToken token,
-        ShardedGatewayClientConfiguration? configuration
-    ) => new(token, CreateShardedConfiguration(context, server, configuration));
-
     /// <summary>
     /// Builds the configuration of one gateway client from the caller's. Always the fake's: WebSocket provider (new per
     /// client), <see cref="UncompressedGatewayCompression"/>, sentinel hostname, REST handler and rate limit manager. Kept
@@ -79,9 +56,9 @@ internal static class GatewayClientFactory
             ),
 
             // Time seams: the caller's when set, otherwise ones that never wait (ADR 0009, § 4).
-            ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(provider),
+            ReconnectStrategy = OfTheCaller(configuration?.ReconnectStrategy) ?? new ImmediateReconnectStrategy(provider),
             RateLimiterProvider = configuration?.RateLimiterProvider ?? NullRateLimiterProvider.Instance,
-            LatencyTimer = configuration?.LatencyTimer ?? new TimeProviderLatencyTimer(context.TimeProvider),
+            LatencyTimer = OfTheCaller(configuration?.LatencyTimer) ?? new TimeProviderLatencyTimer(context.TimeProvider),
 
             // The bot's own settings.
             DefaultMessageProperties = configuration?.DefaultMessageProperties,
@@ -133,9 +110,9 @@ internal static class GatewayClientFactory
             RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
 
             ReconnectStrategyFactory = shard =>
-                reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
+                OfTheCaller(reconnect?.Invoke(shard)) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
             RateLimiterProviderFactory = shard => rateLimiter?.Invoke(shard) ?? NullRateLimiterProvider.Instance,
-            LatencyTimerFactory = shard => latency?.Invoke(shard) ?? new TimeProviderLatencyTimer(clock),
+            LatencyTimerFactory = shard => OfTheCaller(latency?.Invoke(shard)) ?? new TimeProviderLatencyTimer(clock),
             MaxConcurrency = configuration?.MaxConcurrency ?? totalShardCount,
             TotalShardCount = totalShardCount,
             ShardRange = configuration?.ShardRange,
@@ -158,11 +135,15 @@ internal static class GatewayClientFactory
     }
 
     /// <summary>
-    /// Builds the REST configuration of a gateway client: <see cref="RestClientFactory.CreateConfiguration"/> (hostname,
+    /// Builds the REST configuration of one client, REST or gateway: <see cref="RestClientFactory.CreateConfiguration"/> (hostname,
     /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger, or
-    /// <paramref name="fallbackLogger"/> when that one is not set.
+    /// <paramref name="fallbackLogger"/> when that one is not set. The caller's configuration is not modified.
     /// </summary>
-    private static RestClientConfiguration CreateRestConfiguration(
+    /// <param name="context">The shared pipeline configuration.</param>
+    /// <param name="caller">The bot's configuration, or <see langword="null"/>.</param>
+    /// <param name="fallbackLogger">The logger to use when the caller's configuration has none.</param>
+    /// <returns>A new configuration.</returns>
+    public static RestClientConfiguration CreateRestConfiguration(
         RestPipelineContext context,
         RestClientConfiguration? caller,
         IRestLogger? fallbackLogger = null
@@ -179,4 +160,9 @@ internal static class GatewayClientFactory
             Logger = caller?.Logger ?? fallbackLogger,
         };
     }
+
+    private static IReconnectStrategy? OfTheCaller(IReconnectStrategy? strategy) =>
+        strategy is ImmediateReconnectStrategy ? null : strategy;
+
+    private static ILatencyTimer? OfTheCaller(ILatencyTimer? timer) => timer is TimeProviderLatencyTimer ? null : timer;
 }

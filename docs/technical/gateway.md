@@ -22,7 +22,8 @@
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
 > Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
-> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). Le reste est marqué
+> `GUILD_STICKERS_UPDATE` (M3-03E). Webhooks : `WEBHOOKS_UPDATE` (M3-03G). API de branchement d'un client que le fake ne
+> construit pas : `Token`, `PublicKey`, `Create…Configuration` (M5-01A). Le reste est marqué
 > « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
@@ -41,7 +42,7 @@
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; toute la liste des docs, events non encore produits compris |
-| `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
+| `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client Gateway, shardé ou non, et REST (« Fabriques ») |
 | `GatewayFlow`, `GatewayFlowMark` | `GatewayFlow.cs` | la frame que traite le flot d'exécution courant (`AsyncLocal`) : connexion, numéro de session, interaction (« Marque de flot ») |
 | `FakeGatewayLogger` | `FakeGatewayLogger.cs` | journal d'un client ou d'un shard : transmet tout à celui de l'appelant, garde l'exception d'un handler avec son interaction (« Journal du client ») |
 | `GatewayRoutes` | `../Rest/Routes/Gateway/GatewayRoutes.cs` | `GET /gateway`, `GET /gateway/bot` (« Sharding ») ; DTO dans `../Serialization/GatewayResponses.cs` |
@@ -1169,9 +1170,11 @@ projection des entrées nouvelles (`SnapshotFrom(_projectedFrames.Count)`) et co
 
 ## Fabriques
 
-`GatewayClientFactory` (appelée par `FakeDiscord.CreateGatewayClient` et
-`CreateShardedGatewayClient`) construit une configuration neuve par client ; celle de l'appelant
-n'est pas modifiée.
+`GatewayClientFactory` est la seule source des règles de branchement : elle construit une configuration neuve par
+client, REST compris ; celle de l'appelant n'est pas modifiée. `FakeDiscord` publie ces configurations (« API de
+branchement », plus bas) et ses propres fabriques les emploient : `CreateGatewayClient(c)` est
+`new GatewayClient(Token, CreateGatewayClientConfiguration(c))`, de même pour `CreateShardedGatewayClient` et
+`CreateRestClient`.
 
 | Propriété | Règle |
 | --- | --- |
@@ -1193,6 +1196,41 @@ NetCord à la liste connue.
 Propriété : l'appelant possède le client (`using`) et le libère avant le fake. `FakeDiscord.DisposeAsync`
 appelle `FakeGatewayServer.Close()` : connexions coupées sans close, sessions terminées, barrières
 en attente échouées en `ObjectDisposedException`, abonnement libéré hors de `Gate` ; idempotent.
+
+### API de branchement
+
+Décision : [ADR 0010](../adr/0010-hosting-integration.md), § 1 et § 2. Membres publics de `FakeDiscord` pour un client que
+le fake ne construit pas lui-même (host, test). Le package Hosting n'a pas d'autre accès au cœur.
+
+| Membre | Rend |
+| --- | --- |
+| `Token` (`IEntityToken`) | l'instance de `BotToken` que portent tous les clients du fake ; lisible après la fermeture |
+| `PublicKey` | `SigningKey.PublicKey` : `SigningKey` (interne) est l'unique `InteractionSigningKey.ForApplication(ApplicationId)` du fake, calculée à sa première utilisation ; lisible après la fermeture |
+| `CreateRestClientConfiguration(c)` | `GatewayClientFactory.CreateRestConfiguration` : transport du fake, `Version`, `DefaultRequestProperties` et `Logger` de l'appelant |
+| `CreateGatewayClientConfiguration(c)` | `GatewayClientFactory.CreateConfiguration` |
+| `CreateShardedGatewayClientConfiguration(c)` | `GatewayClientFactory.CreateShardedConfiguration` ; un nombre de shards invalide n'est refusé que par le constructeur du client |
+
+- **Fake fermé** : les trois méthodes lèvent `ObjectDisposedException`. Une configuration obtenue avant donne un client dont
+  `StartAsync` lève la même exception.
+- **Une configuration par client** : NetCord dispose avec le client la compression et le handler REST reçus, et
+  `ExpectedReconnect` est tenu par provider. Une configuration shardée sert à tous les démarrages de son client ; ses
+  fabriques vont ensemble (provider, puis stratégie et journal du même shard).
+- **Appartenance par l'instance du jeton** (`EnsureOwned`). Un client construit avec un autre jeton de même texte
+  s'identifie et reçoit tout, mais `WaitForReadyAsync(client)`, `Disconnect`, `RequestReconnect` et `InvalidateSession` le
+  refusent : `ArgumentException`, « The client was not built with the token of this fake: … ». `FlushAsync` et les
+  commandes sans client le couvrent.
+- **Limite.** L'instance du jeton dit le fake, pas la configuration. Un client construit avec le jeton d'un fake et la
+  configuration d'un autre se connecte au second si leurs jetons ont le même texte (c'est le cas de deux fakes par
+  défaut). Le premier ne le voit pas, mais accepte son jeton ; comme les identifiants de session sont numérotés par
+  fake, il peut le confondre avec un de ses clients.
+- **Provider orphelin.** Une configuration qu'aucun client n'utilise (`IOptionsMonitor` peut recréer des options) laisse un
+  provider dans la liste du serveur. Il n'a ni connexion ni reconnexion attendue : `DescribeBusyUnderLock` n'en dit rien,
+  donc il ne retient aucune barrière et n'apparaît dans aucun message.
+- **Configuration du fake rendue au fake** (`CreateGatewayClient(discord.CreateGatewayClientConfiguration())`) : une
+  `ImmediateReconnectStrategy` ou un `TimeProviderLatencyTimer` ne sont jamais pris pour ceux de l'appelant, ils sont refaits
+  (`OfTheCaller`). Gardée, la stratégie préviendrait le provider de la première configuration, et un client fermé dans
+  son handler `Disconnect` bloquerait la barrière. Le `FakeGatewayLogger` de la première est enveloppé une seconde fois, sans
+  effet : son provider n'a pas de connexion, seul le second attribue les exceptions.
 
 ### Journal du client
 
@@ -1348,10 +1386,9 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **M4-REST-01E, 01G** : fils ([ADR 0020](../adr/0020-threads.md)) : « Fils — à implémenter » ; 01E traduit les quatre
   faits de fils et remplit `GUILD_CREATE.threads` ; 01G tait les fils non vus et produit
   `THREAD_LIST_SYNC`.
-- **M5-01A, M5-01** ([ADR 0010](../adr/0010-hosting-integration.md)) : M5-01A ouvre les fabriques (`Token`,
-  `Create…Configuration`) ; `AddFakeDiscord` (M5-01) en recopie le résultat dans les options NetCord, seams de temps
-  compris, et rattache le client du host à `WaitForReadyAsync` et aux commandes de test par l'instance de jeton.
-  Consignes : [`hosting.md`](hosting.md).
+- **M5-01** ([ADR 0010](../adr/0010-hosting-integration.md)) : `AddFakeDiscord` recopie dans les options NetCord les
+  configurations de l'« API de branchement », seams de temps compris, et rattache le client du host à
+  `WaitForReadyAsync` et aux commandes de test par l'instance de jeton. Consignes : [`hosting.md`](hosting.md).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
@@ -1378,7 +1415,9 @@ reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pa
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive ; journal de l'appelant : appels transmis, journal REST),
 `InteractionHandlerFaultTests` (exception d'un handler gardée avec son interaction : suspension, deux clients, shards, close en
 file, rejeu, handler `Close`, autre event, `Dispatch`, sans journal, fake fermé ; marque de flot), `GatewayOptionsTests`,
-`CreateGatewayClientTests`, `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
+`CreateGatewayClientTests`, `ClientBuiltByTheCallerTests` (API de branchement : clients construits par le test, configuration rendue
+au fake, providers orphelins, jetons étrangers, deux fakes, fake fermé ; `Token`, `PublicKey` et la configuration REST :
+`../Facade/FakeDiscordWiringTests`), `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
 observée, emojis de la guilde, `last_pin_timestamp` par salon, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),

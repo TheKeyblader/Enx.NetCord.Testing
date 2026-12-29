@@ -258,7 +258,7 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
     private string NewId() => (_next++).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Writes a value at a dotted path (<c>errors.name._errors[0]</c>, <c>[0].id</c>), creating the objects and arrays on the way.</summary>
-    private static void Set(ref JsonNode? root, string path, JsonNode? value)
+    internal static void Set(ref JsonNode? root, string path, JsonNode? value)
     {
         var steps = new List<object>();
         foreach (var token in path.Split('.', StringSplitOptions.RemoveEmptyEntries))

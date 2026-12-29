@@ -90,11 +90,14 @@ public sealed class FakeDiscordGateway
     /// <see cref="InvalidOperationException"/>. Use <see cref="FlushAsync"/> instead.
     /// </para>
     /// </remarks>
-    /// <param name="client">A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or a shard of a sharded client of this fake.</param>
+    /// <param name="client">
+    /// A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or built with <see cref="FakeDiscord.Token"/> and
+    /// <see cref="FakeDiscord.CreateGatewayClientConfiguration"/>; or a shard of a sharded client of this fake.
+    /// </param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when the client is ready.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="client"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="ArgumentException">The client was not built with the <see cref="FakeDiscord.Token"/> instance of this fake.</exception>
     /// <exception cref="InvalidOperationException">
     /// The client is not ready; the message lists the close codes sent. Also thrown when the Gateway does not settle.
     /// </exception>
@@ -118,11 +121,14 @@ public sealed class FakeDiscordGateway
     /// Calling it from a gateway handler is not supported, for the reasons given by <see cref="FlushAsync"/>. The check follows the session of
     /// each shard, as described by <see cref="WaitForReadyAsync(GatewayClient, CancellationToken)"/>.
     /// </remarks>
-    /// <param name="client">A client created by <see cref="FakeDiscord.CreateShardedGatewayClient"/>.</param>
+    /// <param name="client">
+    /// A client created by <see cref="FakeDiscord.CreateShardedGatewayClient"/>, or built with <see cref="FakeDiscord.Token"/> and
+    /// <see cref="FakeDiscord.CreateShardedGatewayClientConfiguration"/>.
+    /// </param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when every shard is ready.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="client"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="ArgumentException">The client was not built with the <see cref="FakeDiscord.Token"/> instance of this fake.</exception>
     /// <exception cref="InvalidOperationException">
     /// A shard is not ready, or the client has no shard because it was not started. Also thrown when the Gateway does not settle.
     /// </exception>
@@ -177,7 +183,7 @@ public sealed class FakeDiscordGateway
     /// another client has resumed that session, the connection of the other client is closed.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="closeCode"/> is not a WebSocket close code (1000 to 4999).</exception>
-    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="ArgumentException">The client was not built with the <see cref="FakeDiscord.Token"/> instance of this fake.</exception>
     /// <exception cref="InvalidOperationException">
     /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
     /// </exception>
@@ -202,7 +208,7 @@ public sealed class FakeDiscordGateway
     /// A client of this fake, or a shard of a sharded client; <see langword="null"/> for every ready session. A client is found by its session: when
     /// another client has resumed that session, the other client is asked to reconnect.
     /// </param>
-    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="ArgumentException">The client was not built with the <see cref="FakeDiscord.Token"/> instance of this fake.</exception>
     /// <exception cref="InvalidOperationException">
     /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
     /// </exception>
@@ -223,7 +229,7 @@ public sealed class FakeDiscordGateway
     /// A client of this fake, or a shard of a sharded client; <see langword="null"/> for every ready session. A client is found by its session: when
     /// another client has resumed that session, the other client is told.
     /// </param>
-    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="ArgumentException">The client was not built with the <see cref="FakeDiscord.Token"/> instance of this fake.</exception>
     /// <exception cref="InvalidOperationException">
     /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
     /// </exception>
@@ -325,7 +331,8 @@ public sealed class FakeDiscordGateway
         if (!ReferenceEquals(token, _token))
         {
             throw new ArgumentException(
-                "The client was not created by this fake: use FakeDiscord.CreateGatewayClient or CreateShardedGatewayClient of the same fake.",
+                "The client was not built with the token of this fake: use CreateGatewayClient or CreateShardedGatewayClient of the same FakeDiscord, "
+                    + "or give the client the instance its Token property returns (a token with the same text is not enough).",
                 parameterName
             );
         }

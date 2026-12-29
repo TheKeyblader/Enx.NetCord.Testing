@@ -72,7 +72,7 @@ public sealed class GatewayThirdPartyTests
         {
             "GUILD_CREATE" => new[] { ("members", 2, 1), ("presences", 1, 1), ("voice_states", 1, 1) },
             "GUILD_MEMBERS_CHUNK" => [("members", 1, 1), ("presences", 0, 1)],
-            _ => [("added_members", 1, 1)],
+            _ => [("added_members", 1, 1), ("removed_member_ids", 2, 1)],
         };
         Assert.All(expected, list =>
         {
@@ -423,6 +423,7 @@ public sealed class GatewayThirdPartyTests
                 ["id"] = Thread,
                 ["guild_id"] = Ids.G1,
                 ["added_members"] = new JsonArray(ThreadMember(Stranger, Secret), ThreadMember(Ids.Second, "second")),
+                ["removed_member_ids"] = new JsonArray(Stranger, Ids.Second, Ids.Bot),
             },
         };
 
