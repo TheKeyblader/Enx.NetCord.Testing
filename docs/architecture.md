@@ -129,7 +129,7 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées) ; permissions :
   [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A à 05D : un calcul unique dans l'état,
   appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles,
-  overwrites de salon ; livré par M1-REST-03C et PAR-PERM-02 à 04 : mentions et `tts` réduits sans erreur aux
+  overwrites de salon ; livré par M1-REST-03C, PAR-PERM-02 et 04 : mentions et `tts` réduits sans erreur aux
   permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; 05E, dernier lot du § 8 :
   voir « Gateway »).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
