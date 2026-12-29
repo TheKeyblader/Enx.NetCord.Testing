@@ -32,6 +32,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(channelId);
             var resolved = ResolveOverwrittenChannelUnderLock(caller, channelId);
             if (!resolved.TryGetValue(out var channel))
             {
@@ -83,6 +84,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(channelId);
             var resolved = ResolveOverwrittenChannelUnderLock(caller, channelId);
             if (!resolved.TryGetValue(out var channel))
             {

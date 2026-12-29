@@ -77,12 +77,11 @@ public sealed class SeedPermissionOverwriteTests
         Assert.Equal(Permissions.SendMessages, client.Cache.Guilds[guild.Id].Channels[general.Id].PermissionOverwrites[guild.Id].Denied);
     }
 
-    // A current limit, announced by docs/guides/03-gateway.md and 07-recipes.md: to reverse, with the guides, in M4-REST-05E.
     [Theory]
     [Parity("MESSAGE_CREATE")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MessageCreate_ChannelTheBotCannotSee_IsStillDispatched(bool byRole)
+    public async Task MessageCreate_ChannelTheBotCannotSee_IsNotDispatched(bool byRole)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test", botPermissions: 0);
@@ -108,12 +107,13 @@ public sealed class SeedPermissionOverwriteTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        var sent = general.Message("hello", alice);
+        general.Message("hello", alice);
         await discord.Gateway.FlushAsync(Ct);
 
+        // The Gateway and the REST routes tell the same story.
         var unseen = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(general.Id, cancellationToken: Ct));
         Assert.Equal(50001, unseen.Error!.Code);
-        Assert.Equal([sent], created);
+        Assert.Empty(created);
     }
 
     [Fact]

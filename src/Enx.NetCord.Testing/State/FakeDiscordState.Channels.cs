@@ -45,6 +45,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewUnderLock(input.GuildId);
             var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
             if (!access.TryGetValue(out var guild))
             {
@@ -244,6 +245,7 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(input.ChannelId);
             var access = _access.ResolveChannel(caller, input.ChannelId);
             if (!access.TryGetValue(out var channel))
             {
@@ -543,6 +545,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            using var view = TrackBotViewOfChannelUnderLock(channelId);
             var access = _access.ResolveChannel(caller, channelId);
             if (!access.TryGetValue(out var channel))
             {

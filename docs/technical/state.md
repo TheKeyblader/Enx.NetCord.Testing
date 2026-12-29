@@ -159,8 +159,10 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   complété ; les faits déjà en file restent lisibles).
 - **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
   le signal des interactions pour un fait sur un message d'interaction (voir plus bas). Après ce signal, il écarte
-  les faits d'un salon privé sans le bot (`IsBotAbsentChannelFactUnderLock`, « Salon privé sans le bot ») : ils sont
-  numérotés mais pas mis en file, si bien que les numéros reçus sont croissants, pas forcément consécutifs. Le fait
+  les faits que le bot ne reçoit pas (`IsWithheldFromBotUnderLock` : salon privé sans le bot, contenu d'un salon non vu,
+  event réservé ; « Ce que la Gateway dit au bot ») : ils sont
+  numérotés mais pas mis en file, si bien que les numéros reçus sont croissants, pas forcément consécutifs. Dans une
+  opération qui ouvre un suivi de la vue du bot (`TrackBotViewUnderLock`), le fait est retenu jusqu'à la fin du commit. Le fait
   écrit passe d'abord par `WithGatewayContextUnderLock` (`FakeDiscordState.GatewayContext.cs`), qui le complète, sous le
   même verrou, de ce que son dispatch nomme sans que le fait le porte (« Contexte Gateway d'un fait »,
   ci-dessus) : la traduction reste une fonction pure du fait (ADR 0009, § 5), et les opérations qui publient
@@ -175,7 +177,8 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   `LastChangeNumber` est déjà reflété.
 - **`GuildProjection`** (`State/GuildProjection.cs`) : forme unique d'une guilde complète pour `GUILD_CREATE`
   (ADR 0009, § 5) : `Details` (`GuildDetails` : guilde, rôles par ordre de création, `MemberCount` de tous les
-  membres), `Channels` (par ID croissant, l'ordre de `ListGuildChannels`), `Members` (chaque adhésion avec son
+  membres), `Channels` (par ID croissant, l'ordre de `ListGuildChannels` ; un salon que le bot ne voit pas y est sous sa
+  forme masquée, `ChannelsSeenByBotUnderLock`), `Members` (chaque adhésion avec son
   utilisateur, `MemberDetails`, par ordre d'adhésion), `BotMember` (celle du bot, dont le `joined_at` est celui
   de la guilde), `VoiceStates` et `Presences` (par ID d'utilisateur croissant ; « Présences »). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
   `ProjectGuildUnderLock(guild, botId)` (`FakeDiscordState.Guilds.cs`), pour `BotGuilds`,
@@ -219,7 +222,8 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
     Le premier followup après un callback 5 **édite** le message de chargement : il n'est pas listé.
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
-  `Ordinal`, `Context` et `Owners` (« Installations d'une interaction »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
+  `Ordinal`, `Context` et `Owners` (« Installations d'une interaction »), `AppPermissions` (l'`app_permissions`
+  envoyée) et `MaySendTts` (« Permissions de mention »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
   pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
   commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
   invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
@@ -800,8 +804,8 @@ seul fait. La valeur rendue est le nombre de salons changés.
 ### `ListGuildChannels(caller, guildId)` — `FakeDiscordState.cs`
 
 Par ID croissant, pas par position (observé, UR-009). `GUILD_CREATE.channels` suit le même ordre. Pour l'appelant
-`Bot`, un salon qu'il ne voit pas est omis (`IsViewedUnderLock`, « Permissions ») ; `GUILD_CREATE` les porte tous
-(à implémenter, 05E).
+`Bot`, un salon qu'il ne voit pas est omis (`IsViewedUnderLock`, « Permissions ») ; `GUILD_CREATE` les porte tous,
+les non vus masqués (« Ce que la Gateway dit au bot »).
 
 ## Invariants
 
@@ -1351,9 +1355,11 @@ l'auteur de sa réponse dans un salon `BotAbsent`, et c'est voulu (amendement 14
 **File de la Gateway : ces faits n'y entrent pas.** La présence du bot ne change jamais : il n'y a ni « avant » ni
 « après » à comparer, contrairement à l'adhésion à une guilde, et la traduction, fonction pure du fait, ne peut pas le
 savoir pour un fait qui ne porte que des IDs. L'état écarte donc ces faits à la source : `Publish`
-(`FakeDiscordState.cs`) ne met en file que si un abonné existe et que
-`IsBotAbsentChannelFactUnderLock(change)` (`FakeDiscordState.GatewayContext.cs`) est faux ; `Gateway/` n'a rien à
-filtrer.
+(`FakeDiscordState.cs`) ne met pas en file un fait pour lequel
+`IsBotAbsentChannelFactUnderLock(change)` (`FakeDiscordState.GatewayContext.cs`) est vrai ; `Gateway/` n'a rien à
+filtrer. Le salon des faits de **contenu** (toutes les lignes du tableau sauf la première et la dernière) vient de
+`ContentChannelOf(change)`, `null` pour un message éphémère ; le silence d'un salon de guilde non vu lit la même fonction
+(« Ce que la Gateway dit au bot »).
 
 | Fait | Écarté quand |
 | --- | --- |
@@ -1369,7 +1375,8 @@ réponse publique d'un salon `BotAbsent`. Le numéro de changement est alloué c
 croissants, plus forcément consécutifs. Conséquences, sans autre code : `INTERACTION_CREATE` arrive (shard 0), un
 éphémère est dispatché sous `DIRECT_MESSAGES` comme partout, et ni la réponse publique du bot, ni un message, une
 réaction, un pin d'un participant, ni le `CHANNEL_CREATE` du groupe n'atteignent une session. Tout fait nouveau lié à un
-salon s'ajoute à ce tableau.
+salon s'ajoute à ce tableau : dans `ContentChannelOf` s'il dit ce qui se passe dans le salon, dans
+`IsBotAbsentChannelFactUnderLock` s'il porte le salon lui-même.
 
 C'est une **exception à « Unité atomique » de l'ADR 0003** (un fait committé reçoit un numéro et est mis en file), que
 l'amendement 14B déclare. La projection n'a pas de filtre : la Gateway n'en lit que les guildes du bot
@@ -1464,6 +1471,10 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `*Wire` : le propriétaire est `GuildEntity.OwnerId` (voir « Création »). Toute projection d'une guilde passe
   par `SnapshotOf(guild)`, sous le verrou ; `GuildDetails(Guild, Roles, MemberCount)` réunit la guilde, ses
   rôles (par ordre de création, `@everyone` d'abord) et le nombre de membres en une prise de verrou.
+- **Champs synthétiques** (constantes de `GuildWire`, que l'état ne porte pas : le fake ne modélise aucun palier de
+  boost) : `region` `"us-east"`, `max_members` 25000000 (les deux observés sur une guilde sans boost, UR-016, étape
+  3 ; une valeur propre à la guilde n'est pas exclue), `max_video_channel_users` 25 (observé de même),
+  `max_stage_video_channel_users` 50, `premium_tier` 0.
 - **Champs à trois états (absent / `null` / valeur).** `Change<T>(IsSet, Value)` : `default` = non envoyé,
   `Change<T>.To(null)` = effacer (pour un `ulong?`, `Change<ulong?>`). Les entrées de guilde, de rôle, de
   membre et de commande l'utilisent ; les entrées de salon portent plutôt un indicateur `ChangeX` à côté de la
@@ -1744,7 +1755,8 @@ coïncident avec des IDs générés ; un seed aux IDs explicites désordonnés g
 - **`SetVoiceState(caller, SetVoiceStateInput)`** : `ResolveMember`, puis `ChannelId` nul ⇒ départ ; sinon
   `UnknownChannel` (inconnu ou d'une autre guilde), `CannotExecuteOnChannelType` (famille autre que `Voice`).
   Rend `true` et publie un `VoiceStateUpdated` seulement si quelque chose change, session comprise. Changer de
-  salon recalcule `Suppress` (vrai dans un stage). Ni `CONNECT` ni la limite d'utilisateurs (M4-REST-05E).
+  salon recalcule `Suppress` (vrai dans un stage). L'appelant `Bot` qui **entre** dans un salon sans `CONNECT`, ou plein
+  sans `MOVE_MEMBERS`, est ignoré (`false`) : « Ce que la Gateway dit au bot », « Op 4 ».
   Appelée par l'op 4 pour le bot, avec l'ID de sa session.
 - **Par l'ID du salon seul** (le seed, dont la poignée n'a pas l'ID de la guilde) :
   `JoinVoiceChannel(caller, channelId, userId, VoiceSelfFlags? flags)` et `LeaveVoiceChannel(caller, channelId,
@@ -1937,7 +1949,8 @@ comportement des messages de webhook (UR-187).
 - **Permissions** (appelant `Bot`) : `MANAGE_WEBHOOKS` dans le salon pour `ListChannelWebhooks` et `CreateWebhook`
   (`ResolveWebhookChannel` : accès, permission, type), dans la guilde pour `ListGuildWebhooks`, dans le salon du
   webhook pour `ModifyWebhook` et `DeleteWebhook` (`ResolveManagedWebhookUnderLock`), et aussi dans le salon d'arrivée
-  d'un déplacement. `GetWebhook` et les opérations à jeton ne jugent rien (« Permissions »). Sans `VIEW_CHANNEL`,
+  d'un déplacement. `GetWebhook` et les opérations à jeton ne refusent rien (« Permissions ») ; l'exécution et
+  l'édition d'un message filtrent ce qu'elles écrivent (« Permissions de mention »). Sans `VIEW_CHANNEL`,
   aucune permission ne s'applique dans le salon : `ModifyWebhook` et `DeleteWebhook` rendent `MissingPermissions`,
   `GetWebhook` lit toujours (UR-200).
 
@@ -2091,23 +2104,29 @@ comportement des messages de webhook (UR-187).
   | Opération qui écrit | Porteur | État |
   | --- | --- | --- |
   | route de salon : `CreateMessage` (envoi, réponse, forward), `EditMessage`, message d'interaction du bot compris | `MayMentionEveryoneUnderLock(caller, channel)` : le bot, valeur **calculée** du salon (overwrites compris), relue à chaque appel ; `Fixture` et salon privé exemptés | livré (M1-REST-03C) |
-  | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot**, valeur relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | **à implémenter (PAR-PERM-02)** : passe `true` |
-  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4) | **à implémenter (PAR-PERM-04)** : passe `true` |
+  | jeton d'un webhook entrant : `ExecuteWebhook`, édition par ce jeton (`EditWebhookMessage`) | l'utilisateur `WebhookEntity.CreatorId` **s'il est un bot** : `WebhookPermissionsUnderLock(webhook, channel)`, valeur **calculée** du salon du message (overwrites et timeout compris, sans permission implicite), relue à chaque appel ; s'il n'est plus membre de la guilde, aucune permission (HM3) ; créateur non bot : exempté | livré (PAR-PERM-02) |
+  | interaction : callback 4, callback 7 (`UpdateSourceMessageUnderLock`, message ordinaire du bot compris), followup, édition par le jeton de l'interaction (`@original` après un callback 6 ou 7 compris) | l'`app_permissions` de l'interaction **qui écrit**, gardée à sa création (HM4), salon privé compris : `MayMentionEveryone(interaction)` | livré (PAR-PERM-04) |
 
-  - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : PAR-PERM-02 ne
-    change que les deux écritures de `FakeDiscordState.Webhooks.cs` (exécution, édition par jeton de webhook) ;
-    PAR-PERM-04, celles de `.Interactions.cs` et de `.InteractionWebhooks.cs`. Les deux tâches n'ont aucune ligne
-    commune et se livrent dans n'importe quel ordre.
-  - **`app_permissions` gardée (PAR-PERM-04).** La valeur n'est aujourd'hui que dans `InteractionCreation` : la tâche
-    l'ajoute à `InteractionSnapshot` (`AppPermissions`, `init`, la valeur `App` d'`InvocationPermissionsUnderLock` à la
-    création) et la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
-    les bits d'un autre contexte, et Discord juge la réponse sur ce qu'il a envoyé.
-  - Tout webhook du fake a aujourd'hui le bot pour créateur : PAR-PERM-02 lit pourtant `CreatorId`, pour qu'un webhook
-    d'utilisateur, le jour où le seed en créera, soit exempté sans rien changer. Sans overwrite, les cas se testent par
-    `botPermissions` et `SeededRoleOptions.Mentionable` ; ceux par overwrite par `SetPermissionOverwrite`.
+  - **Partage d'`ApplyInteractionEditUnderLock`.** Ses appelants choisissent le porteur, pas elle : l'édition par le
+    jeton d'un webhook entrant (`FakeDiscordState.Webhooks.cs`) passe par `WebhookPermissionsUnderLock`, celles de
+    `.Interactions.cs` et de `.InteractionWebhooks.cs` par `MayMentionEveryone`.
+  - **`app_permissions` gardée.** `InteractionSnapshot.AppPermissions` (`required`, la valeur `App`
+    d'`InvocationPermissionsUnderLock` à la création) est la seule copie : `InteractionWire` l'écrit dans le payload,
+    `MayMentionEveryone` la lit telle quelle. Ne pas la recalculer : un invocateur parti ou une installation retirée rendraient
+    les bits d'un autre contexte, et Discord juge la réponse sur ce qu'il a envoyé (hypothèse, HM4). Valeur par lieu et
+    par clé : [`interactions.md`](interactions.md), « Permissions d'écriture ».
+  - **Créateur du webhook.** Les routes ne créent que des webhooks du bot, et le seed n'en crée pas.
+    `WebhookPermissionsUnderLock` lit pourtant `CreatorId`, pour qu'un webhook d'utilisateur soit exempté sans rien
+    changer : seul `CreateWebhook` avec `StateCaller.Fixture` en donne un aujourd'hui. Test :
+    `Rest/Webhooks/WebhookWritePermissionTests`.
   - **Autres bits du même porteur** (le change-log les cite ensemble). `tts` sans `SEND_TTS_MESSAGES` : message rendu
-    `tts: false`, sans erreur (hypothèse la plus probable) : livré pour le bot (M1-REST-03C), **à implémenter** par
-    PAR-PERM-02 pour un webhook entrant et PAR-PERM-04 pour une interaction, chacun sur son porteur. `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
+    `tts: false`, sans erreur (hypothèse la plus probable) : livré pour le bot (M1-REST-03C) et pour une interaction
+    (PAR-PERM-04 : `InteractionSnapshot.MaySendTts`, fixé à la création par `MaySendTtsUnderLock` et non lu dans
+    l'`app_permissions` envoyée, qui n'a jamais ce bit sans le bot ; `@everyone` pour une application sans utilisateur
+    bot, l'invocateur pour la seule installation utilisateur, gardé en salon privé) et pour un webhook entrant
+    (PAR-PERM-02 : à l'exécution, sur les mêmes permissions que ses mentions ; `change-log.mdx`, 2022-06-29, cite
+    `SEND_TTS_MESSAGES` pour « executing a webhook that the bot created » ; une édition ne change pas `tts`).
+    `USE_EXTERNAL_EMOJIS` : M4-REST-05D le juge déjà pour une
     réaction (« Réactions avec un emoji personnalisé ») ; reste l'emoji d'une autre guilde dans le **contenu** d'un
     message, dont le fake ne juge pas l'origine : tâche à créer (PAR-PERM-06), limitée à ce cas.
 - **Mentions d'une édition** (`RebuildEditedMentions`, même fichier). Une réponse garde à sa
@@ -3300,7 +3319,7 @@ et sa protection, l'accès au salon, le filtre de la liste des salons et les per
 (M4-REST-05B) ; les permissions des réactions, des réglages de guilde, des emojis, des stickers et des webhooks
 (M4-REST-05D) ; les overwrites de salon, `MANAGE_CHANNELS` et le lot de positions de salons (M4-REST-05C) ; les
 permissions des messages et le filtre des mentions du bot (M1-REST-03C, « Permissions des routes de messages » et
-« Permissions de mention »). Reste 05E (Gateway). Réponses
+« Permissions de mention ») ; ce que la Gateway dit au bot selon ce qu'il voit et peut (M4-REST-05E). Réponses
 REST et hypothèses : [`rest-validation.md`](rest-validation.md), « Permissions » ; déclaration par liaison :
 [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route ».
 
@@ -3406,7 +3425,7 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
 
   | Notion | Vrai si | Sert à |
   | --- | --- | --- |
-  | Vu (`IsViewedUnderLock`) | `VIEW_CHANNEL` ; **ou** le bot a un état vocal dans ce salon ; **ou** le salon est une catégorie dont un enfant est vu (`permissions.mdx`, « Channel Visibility » ; `channel.mdx`, « Obfuscated Channels ») | `ListGuildChannels` ; le « salon vu » d'une entrée `parent_id` du lot de positions ; l'obfuscation de 05E |
+  | Vu (`IsViewedUnderLock`) | `VIEW_CHANNEL` ; **ou** le bot a un état vocal dans ce salon ; **ou** le salon est une catégorie dont un enfant est vu (`permissions.mdx`, « Channel Visibility » ; `channel.mdx`, « Obfuscated Channels ») | `ListGuildChannels` ; le « salon vu » d'une entrée `parent_id` du lot de positions ; `IsUnseenByBotUnderLock` : forme masquée et silence côté Gateway |
   | Accessible (`IsAccessibleToBotUnderLock`) | vu **et**, pour un salon vocal ou un stage, `CONNECT` ou un état vocal du bot dans ce salon | `GuildAccess` : toute route sous `/channels/{channel_id}` (`MissingAccess`, H9) |
 
   Un salon vocal verrouillé (`VIEW_CHANNEL` sans `CONNECT`) est donc **listé**, avec sa catégorie, et ses routes
@@ -3554,41 +3573,94 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   peuvent se recouvrir : gardés tels quels, `allow` l'emporte dans le calcul. `InvalidOperationException` sans écriture :
   salon disparu, cible inconnue, 1 001ᵉ entrée, retrait d'une entrée absente.
 
-### Gateway (05E)
+### Ce que la Gateway dit au bot
 
-Consignes dans [`gateway.md`](gateway.md), par ce lot : obfuscation d'un salon non vu (`channel.mdx`, « Obfuscated
-Channels » : toujours dispatché, `name` `___hidden___`, drapeau `CHANNEL_OBFUSCATED`, un seul overwrite ;
-`IsViewedUnderLock`, pas `IsAccessibleToBotUnderLock` : un salon vocal verrouillé reste en clair ; projection de
-`GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`), `CHANNEL_UPDATE` complet quand la vue revient ou se perd (à recalculer après tout
-fait de rôle, de membre bot ou d'overwrite), silence des events de contenu d'un salon non vu (messages, réactions, saisie, pins), `CONNECT` de l'op 4. Tant
-que 05E n'est pas livré, `GUILD_CREATE`, `CHANNEL_CREATE` et `CHANNEL_UPDATE` portent en clair tout salon, overwrites
-compris, que le bot le voie ou non.
+Décision : ADR 0019, § 7. Tout est dans `FakeDiscordState.BotView.cs`, décidé **dans le commit qui publie le fait** : le
+fait mis en file porte déjà la forme due au bot, ou n'est pas mis en file. La traduction ne relit ni l'état ni une
+permission, et un `RESUME` rejoue ce qui a été mis en file, même si la vue a changé depuis. Rien n'est jugé pour une
+guilde dont le bot n'est pas membre (application installée sans utilisateur bot, bot parti) : aucun membre à calculer, le
+filtre d'adhésion de la Gateway écarte déjà ces faits.
 
-Le même lot porte deux règles de plus (ADR 0019, § 7 ; hypothèses HG1 à HG4 de
-[`rest-validation.md`](rest-validation.md)) :
+Hypothèses de cette section, à confirmer : **UR-214** (forme masquée, perte de la vue, ordre, silence, états vocaux,
+webhooks, réponse publique d'interaction) ; UR-210 pour l'op 4 et les events réservés.
 
-- **Op 4 du bot** (`SetVoiceState`, appelant `Bot`), après les refus existants et seulement quand le bot **entre** dans
-  le salon (aucun état vocal, ou un état dans un autre salon ; changer `self_mute` ou `self_deaf` sur place n'est pas
-  jugé). La demande est **ignorée** (`false`, aucun fait, l'état vocal d'avant est gardé, comme les demandes ignorées
-  d'UR-144) dans deux cas : le salon n'a pas `CONNECT` pour le bot (valeur appliquée) ; ou `VoiceSettings.UserLimit`
-  est positif, le salon compte déjà autant d'états vocaux (bots compris) et le bot n'y a pas `MOVE_MEMBERS` (valeur
-  calculée). Source de la limite : `voice-connections.mdx`, « Bot users respect the voice channel's user limit […]
-  Having `MOVE_MEMBERS` permission bypasses this limit ». `JoinVoiceChannel` (seed) et `UpdateGuildMember`
-  (`channel_id` d'un `PATCH`, dont `MOVE_MEMBERS` est exigé par 05B) ne lisent pas la limite : rien à y ajouter.
-- **Events réservés** (`gateway-events.mdx`) : un fait dont l'event exige une permission n'entre pas dans la file
-  Gateway quand le bot ne l'a pas **dans le commit qui le publie** ; il reste numéroté, comme un fait de salon privé
-  sans le bot (`Publish`, à côté d'`IsBotAbsentChannelFactUnderLock`). La traduction ne relit toujours pas l'état, et un
-  `RESUME` rejoue ce qui a été mis en file. La condition ne se lit que pour un bot **membre** de la guilde : sans
-  adhésion (application installée sans utilisateur bot, bot parti), il n'y a pas de membre à calculer, `Publish` ne
-  conditionne rien et le fait reste soumis au filtre d'adhésion de la Gateway, comme aujourd'hui.
+`IsUnseenByBotUnderLock(channel)` est la question unique : bot membre, et `IsViewedUnderLock` faux (pas
+`IsAccessibleToBotUnderLock` : un salon vocal verrouillé, vu sans `CONNECT`, reste en clair et ses messages sont dits).
 
-  | Fait | Condition, sur la valeur appliquée du bot |
-  | --- | --- |
-  | `BanAdded`, `BanRemoved` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` dans la guilde ; `MemberRemoved` et la purge d'un ban ne sont pas conditionnés |
-  | `InviteCreated`, `InviteDeleted` | `MANAGE_CHANNELS` dans le salon de l'invitation ; pour les `InviteDeleted` d'un salon supprimé, lue **avant** le retrait du salon |
+**Forme masquée** (`Obfuscated(ChannelSnapshot)`), dans `GuildProjection.Channels` (donc `GUILD_CREATE` et
+`Interaction.Guild`, comme le vrai cache), `ChannelCreated`, `ChannelUpdated` et `ChannelDeleted` :
 
-  À appliquer de même par la tâche qui produira l'event : `GUILD_AUDIT_LOG_ENTRY_CREATE` (`VIEW_AUDIT_LOG`) et les
-  events d'Auto Moderation (`MANAGE_GUILD`). `WEBHOOKS_UPDATE` n'a pas de condition.
+| Champ | Valeur | Source |
+| --- | --- | --- |
+| `id`, `type`, `position`, `parent_id` | gardés | `channel.mdx`, « Obfuscated Channels » |
+| `flags` | `CHANNEL_OBFUSCATED` (`1 << 17`) | drapeau documenté ; les autres effacés : hypothèse |
+| `permission_overwrites` | une entrée, `VIEW_CHANNEL` refusé à `@everyone` | documenté |
+| `name` | `___hidden___` (`ObfuscatedChannelName`) | `change-log.mdx`, « Channel Obfuscation is Now Live for All Bots » |
+| `guild_id` | gardé | hypothèse |
+| tout autre champ | sa valeur dans un salon où rien n'a été réglé | hypothèse (« Other fields should not be relied on ») |
+
+**Suivi de la vue** (`BotViewCommit`). Une opération qui publie un fait de salon de guilde, ou qui peut changer ce que le
+bot voit, ouvre un suivi juste après le verrou :
+
+```csharp
+lock (_gate)
+{
+    using var view = TrackBotViewUnderLock(guildId); // ou TrackBotViewOfChannelUnderLock(channelId)
+```
+
+- À l'ouverture : quels salons de la guilde le bot ne voit pas ; aucun n'est jugé si le bot est propriétaire ou
+  administrateur (`SeesEveryChannel`). Pendant l'opération, `Publish` confie les faits au suivi. La comparaison finale n'est
+  sautée que s'il voit tout avant **et** après.
+- À la fin : les faits partent dans leur ordre, `ChannelCreated` et `ChannelUpdated` sous la forme due d'après l'état
+  **committé en entier**, `ChannelDeleted` d'après la vue d'**avant** (le salon n'est plus là). Sans cette attente, une
+  catégorie dont les enfants synchronisés suivent serait jugée sur un état à moitié écrit.
+- Puis un `ChannelUpdated` de plus, en clair ou masqué, pour chaque salon dont la vue a changé sans qu'un
+  `ChannelUpdated` du même commit l'ait dit : ID croissant, catégories en dernier (ordre : hypothèse). Le retour de la vue,
+  catégorie parente comprise, est documenté ; l'event à la **perte** est une hypothèse, sans laquelle le cache d'un bot
+  garderait en clair un salon qu'il ne voit plus.
+- Un suivi déjà ouvert n'est pas rouvert (`null`). Opérations qui en ouvrent un : `CreateGuildChannel`, `UpdateChannel`,
+  `DeleteChannel`, `UpdateChannelPositions`, `SetChannelOverwrite`, `DeleteChannelOverwrite`, `UpdateGuildRole`,
+  `DeleteGuildRole`, `UpdateGuildMember`, `ChangeMemberRole`, `SetVoiceState`, `JoinVoiceChannel`, `LeaveVoiceChannel`,
+  `EndVoiceStatesOfSession`. **Toute opération nouvelle de ce genre doit le faire** : un fait de salon publié hors d'un
+  suivi part en clair.
+- Pas de suivi à l'arrivée ni au départ du bot : `GUILD_CREATE` et `GUILD_DELETE` disent la guilde entière. Le départ, qui
+  retire le rôle géré et ses overwrites sans fait, ne laisse donc rien à dire ; le retour relit l'état.
+- Un timeout ne change pas la vue (`VIEW_CHANNEL` reste) ; un propriétaire et un administrateur voient tout.
+
+**Silence** (`IsWithheldFromBotUnderLock`, lu par `Publish`). Le contenu d'un salon non vu (`ContentChannelOf` : messages,
+réactions, pins, saisie) n'est pas mis en file (hypothèse : aucune source ne le dit). Le reste passe :
+
+| Fait | Pourquoi il est dit |
+| --- | --- |
+| `InteractionCreated` | documenté : les interactions suivent une autre voie, sans masquage (`channel.mdx`) ; `channel` y est en clair |
+| message éphémère | adressé à son interaction, sans guilde ; la réponse **publique** du bot dans un salon non vu, elle, est tue (hypothèse, UR-214) |
+| `VoiceStateUpdated`, `GuildProjection.VoiceStates` | les docs n'y mettent pas de condition (hypothèse, UR-214) |
+| `WebhooksUpdated` | de même (hypothèse, UR-214) |
+
+**Op 4** (`SetVoiceState`, appelant `Bot`, `MayBotEnterUnderLock` ; hypothèses HG1, HG2 et HG4 de
+[`rest-validation.md`](rest-validation.md)). Jugé après les refus existants et seulement quand le bot **entre** dans
+le salon (aucun état vocal, ou un état dans un autre salon ; changer `self_mute` ou `self_deaf` sur place n'est pas
+jugé). La demande est **ignorée** (`false`, aucun fait, l'état vocal d'avant est gardé, comme les demandes ignorées
+d'UR-144) dans deux cas : le salon n'a pas `CONNECT` pour le bot (valeur appliquée) ; ou `VoiceSettings.UserLimit`
+est positif, le salon compte déjà autant d'états vocaux (bots compris) et le bot n'y a pas `MOVE_MEMBERS` (valeur
+calculée). Source de la limite : `voice-connections.mdx`, « Bot users respect the voice channel's user limit […]
+Having `MOVE_MEMBERS` permission bypasses this limit ». `JoinVoiceChannel` (seed) et `UpdateGuildMember`
+(`channel_id` d'un `PATCH`, qui exige `MOVE_MEMBERS`) ne lisent pas la limite.
+
+**Events réservés** (`gateway-events.mdx` ; HG3). Un fait dont l'event exige une permission n'est pas mis en file quand le
+bot ne l'a pas au moment du fait :
+
+| Fait | Condition, sur la valeur appliquée du bot |
+| --- | --- |
+| `BanAdded`, `BanRemoved` | `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` dans la guilde (perdues pendant un timeout) ; `MemberRemoved` et la purge d'un ban ne sont pas conditionnés |
+| `InviteCreated`, `InviteDeleted` | `MANAGE_CHANNELS` dans le salon de l'invitation, donc un salon vu ; les `InviteDeleted` d'un salon supprimé sont publiés, donc jugés, **avant** le retrait du salon |
+
+À appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
+(`VIEW_AUDIT_LOG`) et les events d'Auto Moderation (`MANAGE_GUILD`).
+
+**Fils (M4-REST-01E, 01G).** Points d'entrée : `IsUnseenByBotUnderLock` pour la vue d'un fil, `ContentChannelOf` pour son
+contenu. `BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas : 01G l'étend pour
+`THREAD_LIST_SYNC` ([`gateway.md`](gateway.md), « Fils non vus »).
 
 ## Hypothèses et observations
 
@@ -3697,7 +3769,6 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| M4-REST-05E | suite des permissions ([ADR 0019](../adr/0019-permissions.md), « Permissions ») : Gateway |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-01B à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A livré) : 01B membres ; 01C archivage, verrou, listes ; 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
 
@@ -3720,6 +3791,8 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `SeedMemberGatewayTests`, `SeedRoleTests`, `SeedRoleGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedMessageStickersTests`, `SeedMessageStickersGatewayTests`, `SeedPermissionOverwriteTests`,
 `SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+Pour ce que la Gateway dit au bot (salon masqué, silence, events réservés, op 4) : `Gateway/ChannelVisibilityTests`, avec un
+vrai `GatewayClient`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).

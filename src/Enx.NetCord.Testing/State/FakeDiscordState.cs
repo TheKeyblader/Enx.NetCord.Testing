@@ -142,8 +142,9 @@ internal sealed partial class FakeDiscordState
     /// Queues a committed change if the Gateway is subscribed; otherwise nothing is retained. A change of a message of an interaction (its
     /// original response or a followup, whoever made it: a token route or a channel route, bulk deletes included) also wakes the waiters of the
     /// interactions (ADR 0007, § 4), under the lock of the commit and without running them (see <see cref="SignalInteractionsObservedUnderLock"/>).
-    /// A fact of a private channel the bot is not part of is not queued (<see cref="IsBotAbsentChannelFactUnderLock"/>), although it is numbered.
-    /// The queued fact is completed with what its dispatch needs (<see cref="WithGatewayContextUnderLock"/>).
+    /// A fact the bot is not told about is not queued (<see cref="IsWithheldFromBotUnderLock"/>), although it is numbered.
+    /// The queued fact is completed with what its dispatch needs (<see cref="WithGatewayContextUnderLock"/>). In an operation that may change
+    /// what the bot sees, it is held until the end of the commit (<see cref="TrackBotViewUnderLock"/>).
     /// </summary>
     private void Publish(StateChange change)
     {
@@ -152,9 +153,19 @@ internal sealed partial class FakeDiscordState
             SignalInteractionsObservedUnderLock();
         }
 
-        if (_subscriber is { } subscriber && !IsBotAbsentChannelFactUnderLock(change))
+        if ((_subscriber is null && _botViewCommit is null) || IsWithheldFromBotUnderLock(change))
         {
-            subscriber.Write(WithGatewayContextUnderLock(change));
+            return;
+        }
+
+        var fact = WithGatewayContextUnderLock(change);
+        if (_botViewCommit is { } commit)
+        {
+            commit.Hold(fact);
+        }
+        else
+        {
+            _subscriber?.Write(fact);
         }
     }
 

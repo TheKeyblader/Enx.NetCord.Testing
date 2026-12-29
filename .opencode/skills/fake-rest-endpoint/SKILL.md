@@ -265,7 +265,9 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   résolution commune à ses écritures (`ResolveManagedWebhookUnderLock`).
 - **Écrire un message** (routes, callbacks, webhooks) : `ApplyMentions` et ses deux appelants d'édition exigent
   `mayMentionEveryone`, choisi par **l'opération qui écrit** (`MayMentionEveryoneUnderLock(caller, channel)` pour une
-  route de salon), jamais déduit du message ; un filtre, pas un refus. Un droit qui dépend de ce que porte le corps se
+  route de salon, `WebhookPermissionsUnderLock(webhook, channel)` pour le jeton d'un webhook entrant,
+  `MayMentionEveryone(interaction)` pour celui d'une interaction), jamais déduit du message ; un filtre, pas un refus.
+  `tts` se filtre de même, à la création. Un droit qui dépend de ce que porte le corps se
   calcule en une seule `RequiredPermissions` (`ContentPermissions`), jugée avant la première allocation d'ID. Avant de
   refuser en `50013`, cherche dans la table des codes (`opcodes-and-status-codes.mdx`) un code qui décrit exactement le
   refus (`160002`, `50173`) : il a alors sa `StateFailureKind`.

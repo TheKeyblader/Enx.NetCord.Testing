@@ -5,7 +5,7 @@ internal static class ScenarioLabels
 {
     /// <summary>
     /// Names the alternative that is what the fake answered before <paramref name="task"/> changed it. A result equal to it
-    /// means that the observation the fake was aligned on does not hold any more.
+    /// means that what the fake was aligned on, an observation or an ADR, does not hold.
     /// </summary>
     public static string FormerFake(string label, string task) => $"{label} (the fake before {task})";
 

@@ -230,6 +230,18 @@ internal sealed record InteractionSnapshot(
     internal required InteractionOwners Owners { get; init; }
 
     /// <summary>
+    /// Gets the root <c>app_permissions</c>, the value sent with the interaction. Fixed at creation and never computed again: it judges the
+    /// mentions of what the interaction writes, by its callback or its token, as long as the token lives (ADR 0019, § 2).
+    /// </summary>
+    internal required ulong AppPermissions { get; init; }
+
+    /// <summary>
+    /// Gets whether the messages the interaction creates keep their <c>tts</c>. Fixed at creation, as <see cref="AppPermissions"/>, which cannot
+    /// say it: without the bot user, that value is cut to bits that do not include <c>SEND_TTS_MESSAGES</c>.
+    /// </summary>
+    internal required bool MaySendTts { get; init; }
+
+    /// <summary>
     /// Gets whether every message created in response is ephemeral, whatever its flags say (M2-13E): the application is not installed in the
     /// guild and the invoking user may not post publicly with it. Fixed at creation, as <c>app_permissions</c> is.
     /// </summary>
@@ -273,14 +285,13 @@ internal sealed record InteractionCreation(
     ChannelSnapshot Channel,
     ImmutableArray<UserSnapshot> ChannelRecipients,
     GuildSnapshot? Guild,
-    ulong AppPermissions,
     ImmutableArray<InteractionOptionInput> Options,
     InteractionResolved Resolved
 )
 {
     /// <summary>
     /// Gets the <c>app_permissions</c> of the interaction's partial channel: the bot user's, as for a <see cref="ResolvedChannel"/>, or
-    /// <see langword="null"/> when it is not a member of the guild and outside a guild. <see cref="AppPermissions"/> is the root value.
+    /// <see langword="null"/> when it is not a member of the guild and outside a guild. <see cref="InteractionSnapshot.AppPermissions"/> is the root value.
     /// </summary>
     internal required ulong? ChannelAppPermissions { get; init; }
 
