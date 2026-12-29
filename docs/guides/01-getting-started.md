@@ -37,9 +37,27 @@ sample le font ainsi
 | `Enx.NetCord.Testing.Services` | le harnais pour `NetCord.Services` (commandes d'application et texte, composants, modals) |
 | `Enx.NetCord.Testing.Hosting` | `AddFakeDiscord` : brancher le host du bot, Gateway ou HTTP ([guide Hosting](06-hosting.md)) |
 
-La bibliothèque est agnostique du framework de test : les assertions lèvent une
+La bibliothèque ne dépend d'aucun framework de test : les assertions lèvent une
 `FakeDiscordAssertionException` (xUnit v3 la reconnaît comme un échec d'assertion). Le sample utilise
-xUnit v3, .NET 10.
+xUnit v3, .NET 10. Si vous partez de zéro, le projet de test a besoin, en plus des références ci-dessus,
+de ceci (d'après [`tests/TestProject.props`](../../tests/TestProject.props)) :
+
+```xml
+<PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework>
+  <Nullable>enable</Nullable>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <OutputType>Exe</OutputType>
+  <IsTestProject>true</IsTestProject>
+  <!-- Keep the VSTest runner. -->
+  <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+  <PackageReference Include="xunit.v3" Version="4.0.3" />
+  <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
+</ItemGroup>
+```
 
 ## Le bot testé
 

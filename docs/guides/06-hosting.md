@@ -13,7 +13,14 @@ Les exemples viennent des projets d'exemple :
 - bot HTTP : [`samples/SampleHttpBot/`](../../samples/SampleHttpBot/) et
   [`InteractionEndpointTests.cs`](../../samples/SampleHttpBot.Tests/InteractionEndpointTests.cs).
 
+Les extraits propres à ce guide sont exécutés dans
+[`HostingGuideTests.cs`](../../samples/SampleBot.Tests/Guides/HostingGuideTests.cs) (à modifier en même
+temps que le guide).
+
 ## Paquets et références
+
+Le projet de test lui-même (propriétés, xUnit v3, `Microsoft.NET.Test.Sdk`) est décrit dans le
+[guide de démarrage](01-getting-started.md#installation) ; voici les références propres à ce guide.
 
 **Aucun paquet NuGet n'est publié pour l'instant** : on référence les projets du dépôt. Pour un bot
 Gateway, le projet de test référence le bot, le cœur et `Enx.NetCord.Testing.Hosting` :
@@ -62,6 +69,38 @@ s'intercaler :
   `AddComponentInteractions`…) ;
 - `Build(builder)` : le host et ses modules.
 
+```csharp
+public static HostApplicationBuilder CreateBuilder(string[] args)
+{
+    var builder = Host.CreateApplicationBuilder(args);
+
+    builder
+        .Services.AddSingleton<IDice, RandomDice>()
+        .AddDiscordGateway(options => options.Intents = BotSettings.Intents)
+        .AddApplicationCommands()
+        .AddCommands(options => options.Prefix = BotSettings.Prefix)
+        .AddComponentInteractions<ButtonInteraction, ButtonInteractionContext>()
+        .AddComponentInteractions<ModalInteraction, ModalInteractionContext>();
+
+    return builder;
+}
+
+/// <summary>Second step: the host and its modules, ready to be started.</summary>
+/// <param name="builder">The builder <see cref="CreateBuilder"/> returned.</param>
+public static IHost Build(HostApplicationBuilder builder)
+{
+    var host = builder.Build();
+
+    host.AddApplicationCommandModule<CommandModule>();
+    host.AddCommandModule<TextCommandModule>();
+    // With one component service for buttons and one for modals, NetCord needs to be told which one gets a module.
+    host.AddComponentInteractionModule<ButtonInteractionContext, ButtonModule>();
+    host.AddComponentInteractionModule<ModalInteractionContext, ModalModule>();
+
+    return host;
+}
+```
+
 `Program.cs` se réduit alors à :
 
 ```csharp
@@ -76,8 +115,6 @@ await host.RunAsync();
 ```csharp
 using Enx.NetCord.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using NetCord;
-using NetCord.Gateway;
 using SampleBot;
 using Xunit;
 ```
@@ -159,7 +196,28 @@ répond à l'utilisateur avec son message. Affirmez ce que le bot a envoyé.
 
 Le sample est une application ASP.NET Core minimale : `AddDiscordRest().AddHttpApplicationCommands()`,
 puis `UseHttpInteractions("/interactions")`. `WebApplicationFactory<Program>` la lance en mémoire, sans
-ouvrir de port ; `Program.cs` déclare `public partial class Program;` pour cela.
+ouvrir de port ; `Program.cs` déclare `public partial class Program;` pour cela
+([`Program.cs`](../../samples/SampleHttpBot/Program.cs)) :
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDiscordRest().AddHttpApplicationCommands();
+
+var app = builder.Build();
+
+app.AddApplicationCommandModule<CommandModule>();
+
+// Verifies the signature of each request with the public key, then runs the command.
+app.UseHttpInteractions("/interactions");
+
+await app.RunAsync();
+
+// The entry point that WebApplicationFactory<Program> starts in the tests.
+public partial class Program;
+```
+
+Les tests :
 
 ```csharp
 using System.Net;
@@ -298,8 +356,8 @@ appelle `FollowupAsync`.
 ### `[Fact(Timeout = …)]` et le jeton du test
 
 Le fake n'a aucun délai d'expiration, et un bot bloqué n'annule pas
-`TestContext.Current.CancellationToken`. Seul `[Fact(Timeout = 30_000)]` l'annule : mettez-le sur tout test
-qui attend le bot, et passez le jeton partout.
+`TestContext.Current.CancellationToken`. Un délai `[Fact(Timeout = …)]` l'annule : mettez-en un sur tout
+test qui attend le bot, et passez le jeton partout.
 
 xUnit exige alors que la méthode de test **cite** `TestContext.Current.CancellationToken` (règle
 xUnit1069, une erreur si les avertissements sont traités comme des erreurs). Le lire par une propriété
@@ -308,8 +366,9 @@ comme `Ct` ne compte pas : écrivez `var ct = TestContext.Current.CancellationTo
 ### Les clients que le fake ne voit pas
 
 `AddFakeDiscord` branche les clients de `NetCord.Hosting`, et le host refuse de démarrer avec un
-`GatewayClient`, `ShardedGatewayClient` ou `RestClient` que vous enregistrez vous-même sans le brancher.
-Il **ne voit pas** un `WebhookClient` (ni un client enregistré avec une clé ou construit hors du
+`GatewayClient`, `ShardedGatewayClient` ou `RestClient` que vous enregistrez vous-même sans le brancher
+(remède : construisez-le avec `discord.CreateGatewayClient`, `CreateShardedGatewayClient` ou
+`CreateRestClient`). Il **ne voit pas** un `WebhookClient` (ni un client enregistré avec une clé ou construit hors du
 conteneur), qui peut alors joindre le vrai Discord. Donnez-lui le client REST du host :
 `new WebhookClient(id, token, new WebhookClientConfiguration { Client = rest })`.
 
