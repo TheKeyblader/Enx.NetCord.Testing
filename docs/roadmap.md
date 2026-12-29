@@ -48,7 +48,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-03E — Amendement 04H : `INVITE_CREATE.uses` toujours 0 dans la traduction, avec son test — gateway-implementer — M4-REST-03D
 - [ ] PAR-PERM-06A — Amendement 19B : réduction des emojis externes, routes de salon (post de forum compris) et webhook entrant — rest-implementer — PAR-PERM-06
 - [ ] PAR-PERM-06B — Amendement 19B : callbacks, followups, éditions par jeton — interactions-implementer — PAR-PERM-06A
-- [ ] MP-UR230 — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
+- [~] (discord-prober, lot MP-POLL-01) MP-UR230 — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
 - [ ] PAR-ERR-08 — (facultatif) Ligne `50278` d'`errors.md`, absente — parity-auditor — M1-SEED-DM-01
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
@@ -57,7 +57,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [~] (rest-implementer ; APPROVE, corrections en cours) M4-REST-06A — ADR 0021 : votes, fin, message de résultat, passe des échéances, faits, routes `Polls/`, `520003` (salon, webhook entrant), seed ; clôt PAR-REST-12 — rest-implementer — M4-ADR-21, M4-REST-01F, M4-REST-01G
 - [ ] M4-REST-06B — ADR 0021 : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` — gateway-implementer — M4-REST-06A
 - [ ] M4-REST-06C — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
-- [ ] MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
+- [~] (discord-prober, lot MP-POLL-01) MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [ ] PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 - [ ] M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
 - [ ] DOC-POLL-01 — Recette « sondages » des guides — docs-writer — M4-REST-06B
