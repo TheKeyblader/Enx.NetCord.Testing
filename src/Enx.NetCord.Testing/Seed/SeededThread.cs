@@ -1,6 +1,8 @@
+using Enx.NetCord.Testing.State;
+
 namespace Enx.NetCord.Testing;
 
-/// <summary>A thread created through the seed. Carries the message gestures of a text channel.</summary>
+/// <summary>A thread created through the seed. Carries the message gestures of a text channel and those of the members of a thread.</summary>
 /// <remarks>
 /// A thread has no permission overwrite of its own: those of its parent channel apply to it, with <c>SEND_MESSAGES_IN_THREADS</c> in place
 /// of <c>SEND_MESSAGES</c>. A private thread is seen by its members and by whoever has <c>MANAGE_THREADS</c> in the parent.
@@ -20,7 +22,8 @@ public sealed class SeededThread
 
     /// <summary>Creates a message by the specified user in this thread and returns the message ID.</summary>
     /// <remarks>
-    /// As <see cref="SeededTextChannel.Message"/>. The author does not become a member of the thread.
+    /// As <see cref="SeededTextChannel.Message"/>. The author joins the thread when they are a member of the guild who is not in it and the
+    /// thread has fewer than 1000 members.
     /// </remarks>
     /// <param name="content">The message content.</param>
     /// <param name="authorId">The ID of a user of this fake.</param>
@@ -35,6 +38,28 @@ public sealed class SeededThread
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null) =>
         SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
 
+    /// <summary>Makes a member of the guild join the thread on their own: no "added to the thread" system message.</summary>
+    /// <remarks>
+    /// A seed convenience in a private thread, which Discord only lets a member enter when invited, moderators aside. The Gateway is told of
+    /// the new member; no REST request is recorded.
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The thread no longer exists, the user does not exist or is not a member of the guild, is already a member of the thread, or the thread
+    /// has 1000 members. Nothing is written.
+    /// </exception>
+    public void AddMember(ulong userId) => SeedThreads.AddMember(_fake, Id, userId);
+
+    /// <summary>Makes a member leave the thread on their own: no "removed from the thread" system message.</summary>
+    /// <remarks>Leaving the guild also takes a member out of its threads. No REST request is recorded.</remarks>
+    /// <param name="userId">The ID of a member of the thread.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The thread no longer exists, or the user is not a member of it. Nothing is written.
+    /// </exception>
+    public void RemoveMember(ulong userId) => SeedThreads.RemoveMember(_fake, Id, userId);
+
     /// <summary>Makes a user react to a message of this thread, as <see cref="SeededTextChannel.Reaction"/>.</summary>
     /// <param name="messageId">The ID of a message of this thread; the starter message of the thread takes no reaction.</param>
     /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>.</param>
@@ -48,6 +73,7 @@ public sealed class SeededThread
         SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
 
     /// <summary>Makes a user pin a message of this thread, as <see cref="SeededTextChannel.Pin"/>.</summary>
+    /// <remarks>The user is the author of the system message of the pin, and joins the thread as the author of any message does.</remarks>
     /// <param name="messageId">The ID of a message of this thread.</param>
     /// <param name="userId">The ID of a user of this fake.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>

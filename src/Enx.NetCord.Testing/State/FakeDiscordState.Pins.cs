@@ -82,6 +82,7 @@ internal sealed partial class FakeDiscordState
                 Type = ChannelPinnedMessageType,
                 Reference = new MessageReferenceValue(message.Id, channel.Id, channel.GuildId),
             };
+            JoinAsAuthorUnderLock(channel, pinner.Id, now);
             _messages.Add(systemId, system);
             channel.MessageIds.Add(systemId);
             if (channel.LastMessageId is not { } lastId || systemId > lastId)

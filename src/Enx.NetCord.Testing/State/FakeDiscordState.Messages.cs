@@ -250,6 +250,7 @@ internal sealed partial class FakeDiscordState
                 channel.LastPinTimestamp = pinnedAt;
             }
 
+            JoinAsAuthorUnderLock(channel, author.Id, now);
             _messages.Add(id, message);
             channel.MessageIds.Add(id);
             if (channel.LastMessageId is not { } lastId || id > lastId)

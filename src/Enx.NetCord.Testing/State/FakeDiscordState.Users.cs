@@ -92,6 +92,7 @@ internal sealed partial class FakeDiscordState
             var user = _users[botId].ToSnapshot();
             _members.Remove((guildId, botId));
             guild.MemberUserIds.Remove(botId);
+            RemoveFromThreadsUnderLock(guild, botId);
             guild.ApplicationAuthorized = false; // the installation ends with the bot's membership (amendment 04L, § 1)
             RemoveBotRoleUnderLock(guild);
 

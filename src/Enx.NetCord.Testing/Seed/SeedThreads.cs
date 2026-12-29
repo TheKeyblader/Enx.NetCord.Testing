@@ -66,6 +66,57 @@ internal static class SeedThreads
         return new SeededThread(fake, thread.Id);
     }
 
+    /// <summary>Makes a member of the guild join a thread on their own, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="threadId">The thread.</param>
+    /// <param name="userId">The user.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The state refused the member, or the user is already in the thread.</exception>
+    public static void AddMember(FakeDiscord fake, ulong threadId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.JoinThread(StateCaller.Fixture, threadId, userId);
+        if (!result.TryGetValue(out var joined))
+        {
+            throw result.Failure.Kind switch
+            {
+                StateFailureKind.UnknownMember => new InvalidOperationException(
+                    $"User {userId} is not a member of the guild of thread {threadId}: only a member of the guild joins a thread."
+                ),
+                StateFailureKind.MaxThreadMembers => new InvalidOperationException(
+                    $"Thread {threadId} already has {FakeDiscordState.MaxThreadMembers} members."
+                ),
+                _ => SeedGuard.Describe(result.Failure),
+            };
+        }
+
+        if (!joined)
+        {
+            throw new InvalidOperationException($"User {userId} is already a member of thread {threadId}.");
+        }
+    }
+
+    /// <summary>Makes a member leave a thread on their own, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="threadId">The thread.</param>
+    /// <param name="userId">The user.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The thread does not exist, or the user is not in it.</exception>
+    public static void RemoveMember(FakeDiscord fake, ulong threadId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.LeaveThread(StateCaller.Fixture, threadId, userId);
+        if (!result.TryGetValue(out var left))
+        {
+            throw SeedGuard.Describe(result.Failure);
+        }
+
+        if (!left)
+        {
+            throw new InvalidOperationException($"User {userId} is not a member of thread {threadId}.");
+        }
+    }
+
     private static InvalidOperationException Describe(CreateThreadInput input, StateFailure failure) =>
         failure.Kind switch
         {
