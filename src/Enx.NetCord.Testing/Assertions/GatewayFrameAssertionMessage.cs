@@ -235,8 +235,35 @@ internal static class GatewayFrameAssertionMessage
             );
         }
 
+        // Whether or not other frames were written. The snapshot does not tell what the bot may see: "may" only.
+        if (PermissionNote(target.EventName) is { } note)
+        {
+            builder.Append("\n\n").Append(note);
+        }
+
         builder.Append(
             "\n\nThe assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal."
         );
     }
+
+    // The events FakeDiscordState withholds from a bot for lack of a permission (ADR 0019, § 7); null for the others and for a client's frames.
+    private static string? PermissionNote(string? eventName) =>
+        eventName switch
+        {
+            "MESSAGE_CREATE"
+            or "MESSAGE_UPDATE"
+            or "MESSAGE_DELETE"
+            or "MESSAGE_DELETE_BULK"
+            or "MESSAGE_REACTION_ADD"
+            or "MESSAGE_REACTION_REMOVE"
+            or "MESSAGE_REACTION_REMOVE_ALL"
+            or "MESSAGE_REACTION_REMOVE_EMOJI"
+            or "CHANNEL_PINS_UPDATE"
+            or "TYPING_START" => "The bot may not see the channel: the content of a guild channel it cannot view is not sent to it.",
+            "GUILD_BAN_ADD" or "GUILD_BAN_REMOVE" =>
+                "The bot may lack a permission: this event needs BAN_MEMBERS or VIEW_AUDIT_LOG in the guild.",
+            "INVITE_CREATE" or "INVITE_DELETE" =>
+                "The bot may lack a permission: this event needs MANAGE_CHANNELS in the channel of the invite.",
+            _ => null,
+        };
 }

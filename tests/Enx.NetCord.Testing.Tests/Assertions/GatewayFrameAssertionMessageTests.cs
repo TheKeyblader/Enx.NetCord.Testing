@@ -16,6 +16,9 @@ public sealed class GatewayFrameAssertionMessageTests
     private const string SessionsNote = "The matches were written to";
     private const string NothingToClientNote = "No frame was written to a client";
     private const string SnapshotNote = "The assertion reads this snapshot only";
+    private const string UnseenChannelNote = "The bot may not see the channel";
+    private const string BanNote = "BAN_MEMBERS or VIEW_AUDIT_LOG";
+    private const string InviteNote = "MANAGE_CHANNELS in the channel of the invite";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -214,6 +217,65 @@ public sealed class GatewayFrameAssertionMessageTests
         );
         Assert.DoesNotContain(NothingToClientNote, sent, StringComparison.Ordinal);
         Assert.Contains(SnapshotNote, sent, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("MESSAGE_CREATE", UnseenChannelNote)]
+    [InlineData("MESSAGE_UPDATE", UnseenChannelNote)]
+    [InlineData("MESSAGE_DELETE", UnseenChannelNote)]
+    [InlineData("MESSAGE_DELETE_BULK", UnseenChannelNote)]
+    [InlineData("MESSAGE_REACTION_ADD", UnseenChannelNote)]
+    [InlineData("MESSAGE_REACTION_REMOVE", UnseenChannelNote)]
+    [InlineData("MESSAGE_REACTION_REMOVE_ALL", UnseenChannelNote)]
+    [InlineData("MESSAGE_REACTION_REMOVE_EMOJI", UnseenChannelNote)]
+    [InlineData("CHANNEL_PINS_UPDATE", UnseenChannelNote)]
+    [InlineData("TYPING_START", UnseenChannelNote)]
+    [InlineData("GUILD_BAN_ADD", BanNote)]
+    [InlineData("GUILD_BAN_REMOVE", BanNote)]
+    [InlineData("INVITE_CREATE", InviteNote)]
+    [InlineData("INVITE_DELETE", InviteNote)]
+    [InlineData("GUILD_MEMBER_ADD", null)]
+    public async Task Message_MissingDispatch_NamesThePermissionCauseOfItsEventOnly(string eventName, string? expected)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = await StartAsync(discord);
+        var frames = discord.Recorded.GatewayFrames; // frames were written to the client: the cause is named all the same
+        RecordedGatewayFrame[] nothing = [];
+
+        foreach (
+            var message in new[]
+            {
+                Fail(() => frames.ShouldHaveDispatched(eventName)),
+                Fail(() => nothing.ShouldHaveDispatchedOnce(eventName)),
+            }
+        )
+        {
+            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote })
+            {
+                Assert.Equal(note == expected, message.Contains(note, StringComparison.Ordinal));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Message_DispatchFoundTooOften_NamesNoPermissionCause()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
+        using var client = await StartAsync(discord);
+        general.Message("one", alice);
+        general.Message("two", alice);
+        await discord.Gateway.FlushAsync(Ct);
+        var frames = discord.Recorded.GatewayFrames;
+
+        string[] messages =
+        [
+            Fail(() => frames.ShouldHaveDispatchedOnce(MessageCreate)),
+            Fail(() => frames.ShouldNotHaveDispatched(MessageCreate)),
+        ];
+
+        Assert.All(messages, m => Assert.DoesNotContain(UnseenChannelNote, m, StringComparison.Ordinal));
     }
 
     [Fact]

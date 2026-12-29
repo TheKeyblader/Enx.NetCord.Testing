@@ -426,9 +426,17 @@ Notes, chacune précédée d'une ligne vide, dans cet ordre :
 | rejeu | `ShouldHaveDispatchedOnce` avec plus d'une retenue, dont une au moins a `IsReplay` | « A frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once. » |
 | sessions | `ShouldHaveDispatchedOnce` avec plus d'une retenue, aucune en rejeu, sur plusieurs `SessionId` distincts (les nuls ne comptent pas) | « The matches were written to `<k>` sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId. » |
 | aucune frame vers un client | `ShouldHaveDispatched` ou `…Once` sans retenue, quand la suite n'a aucune frame `ToClient` | « No frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow. » |
+| salon non vu | `ShouldHaveDispatched` ou `…Once` sans retenue, pour `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`, les quatre `MESSAGE_REACTION_…`, `CHANNEL_PINS_UPDATE` et `TYPING_START`, que d'autres frames aient été écrites ou non | « The bot may not see the channel: the content of a guild channel it cannot view is not sent to it. » |
+| bans | de même, pour `GUILD_BAN_ADD` et `GUILD_BAN_REMOVE` | « The bot may lack a permission: this event needs BAN_MEMBERS or VIEW_AUDIT_LOG in the guild. » |
+| invitations | de même, pour `INVITE_CREATE` et `INVITE_DELETE` | « The bot may lack a permission: this event needs MANAGE_CHANNELS in the channel of the invite. » |
 | photographie | toute assertion positive sans retenue | « The assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal. » |
 
-Jamais de note « photographie » pour une assertion `ShouldNot…`.
+Jamais de note « photographie » pour une assertion `ShouldNot…`, ni de note de permission.
+
+Les notes « salon non vu », « bans » et « invitations » (`GatewayFrameAssertionMessage.PermissionNote`) reprennent ce que
+l'état ne met pas en file ([`state.md`](state.md), « Ce que la Gateway dit au bot »). L'assertion ne lit que la
+photographie : elle ne sait pas ce que le bot voit, d'où « may ». Un event nouveau que l'état réserve s'ajoute à
+`PermissionNote`.
 
 La note « sessions » compte les `SessionId`, pas les connexions : une session reprise change de connexion, et deux
 sessions peuvent se suivre sur une même connexion (après un op 9). Compter les connexions proposerait un filtre inutile
