@@ -210,6 +210,7 @@ public sealed class PreconditionTests
                 ("UR-193", "0.b"),
                 ("UR-193", "3.0"),
                 ("UR-193", "1.0"),
+                ("UR-204", "7.w"),
                 ("UR-209", "0.b"),
                 ("UR-210", "0.b"),
                 ("UR-212", "0.b"),
