@@ -222,6 +222,10 @@ public sealed class PreconditionTests
                 ("UR-214", "0.c"),
                 ("UR-215", "3"),
                 ("UR-216", "0.b"),
+                // UR-226: the witness; UR-228: the guards of the roles the run hides channels with, as UR-214.
+                ("UR-226", "0.w"),
+                ("UR-228", "0.b"),
+                ("UR-228", "0.c"),
             ],
             marked.OrderBy(m => m.Id, StringComparer.Ordinal)
         );

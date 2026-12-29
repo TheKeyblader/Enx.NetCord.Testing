@@ -39,7 +39,8 @@ UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079,
 UR-081, UR-088, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
 UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
-UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215, UR-216.
+UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215, UR-216, UR-223,
+UR-225, UR-226, UR-228, UR-231.
 
 ## Commandes
 
@@ -923,8 +924,8 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
 
 ### Fenêtres de dispatchs
 
-`DispatchWindowBuilder` : `Scope(ref…)`, `InOrder(…)`, `AnyOrder(…)`, `Never(…)`, `Or(label, …)`,
-`Window(quiet, max)` ; `Dispatch.Named(nom)` puis `Where(chemin de d, Json.…)`, `OnShard(n)`,
+`DispatchWindowBuilder` : `Scope(ref…)`, `InOrder(…)`, `AnyOrder(…)`, `Never(…)`, `AtMostOnce(…)`,
+`Or(label, …)`, `Window(quiet, max)` ; `Dispatch.Named(nom)` puis `Where(chemin de d, Json.…)`, `OnShard(n)`,
 `Observing(chemins)`.
 
 - La marque est prise **avant** le déclencheur (`GatewaySession.MarkOf`) ; sur une étape
@@ -941,6 +942,9 @@ tournerait à vide). Un arrêt de la run réveille les attentes (`GatewayRuntime
   avant ce qui est déclaré après (`DispatchExpectation.Unordered`, `Groups()`) ; `Never` : aucun
   dispatch correspondant ; une alternative reconnue reste un `mismatch`. Le plan et le journal
   écrivent un groupe `(A and B, in any order)` (`GroupTexts()`).
+- `AtMostOnce` (`DispatchExpectation.Single`) : un second dispatch correspondant dans la fenêtre est
+  un `mismatch` (« un seul `THREAD_LIST_SYNC` »). Il ne dit rien de l'arrivée du premier : sans
+  `InOrder`, c'est une `ScenarioException`. Le plan écrit `at most once …`, le journal `at_most_once`.
 - `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
   non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
 - Fenêtre ouverte à une étape antérieure (`DispatchSpec.Since`) : `ScenarioRunner` garde la marque
@@ -1147,6 +1151,7 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
 | `GUILD_CREATE` | `members[].user.id`, `presences[].user.id`, `voice_states[].user_id` | l'élément |
 | `GUILD_MEMBERS_CHUNK` | `members[].user.id`, `presences[].user.id` | l'élément |
 | `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`), `removed_member_ids[]` (ID nus) | l'élément |
+| `THREAD_LIST_SYNC` | `members[].user_id` (Discord n'y met que les adhésions du bot) | l'élément |
 
 - Un élément n'est gardé que si l'ID est une **chaîne** connue à ce chemin **et** que tout autre
   compte qu'il nomme est connu. Forme inattendue (liste qui n'en est pas une, élément sans ID,
@@ -1325,7 +1330,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
 | Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `InvitePrivacyTests` (listes réduites aux salons de la run, codes masqués à la Gateway, invitations créées sur des salons de la run seulement), `PathMaskTests` (masques par chemin à la Gateway, effet destructeur d'UR-088 8, gestes d'UR-216 qui ne finissent que sur l'état demandé), `ProbeHttpHandlerTests` (les mêmes masques au journal REST), `PermissionContentRunTests` (UR-088, UR-209, UR-210, UR-212 à UR-214 et UR-216 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
-| Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
+| Fils | `ThreadRunTests` (UR-204 à UR-208, UR-215, UR-223, UR-225, UR-226, UR-228 et UR-231 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; étapes lourdes envoyées sur demande seulement, avec les attentes d'UR-225 ; second `THREAD_LIST_SYNC` en `mismatch` ; timeout non posé qui retient sa levée ; accès d'UR-228 pris par des rôles seulement, tous repris ; followup d'UR-231 après le refus de `MANAGE_THREADS` ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `AtMostOnceWindowTests`, `GatewayThirdPartyTests` (`members` de `THREAD_LIST_SYNC`), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1434,6 +1439,11 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-207 | aucun ; 3 à 5 sans Community ; 5.r si 5.c n'est pas `match` | aucun connu, jamais observé. 3.c nomme `30048` à la place de `50035` |
 | UR-208 | aucun ; 3 et 4 sans Community | aucun connu, jamais observé : T27 et T28 |
 | UR-215 | 4 (`NotAutomated`) ; un refus dont le témoin n'est pas `match` (1.a : 1.w1r) ; 3.r si 3 n'est pas `match` | aucun connu, jamais observé |
+| UR-223 | 2.x, 2.y (`NotAutomated`) ; 4.0 à 4 sans `--steps 4` ; 1, 1.t et 1.r si 1.c n'archive pas ; 2.w à 2.f si 2.b ne verrouille pas ou si 2.cr ne relit pas l'overwrite ; 2.0 et la suite de 2 pour un bot administrateur ou à plusieurs rôles ; 3.m et 3 si le renommage échoue ; 5.1 et 5.d si 5.cr n'archive pas | aucun connu, jamais observé. 5 attend `50035` à la deuxième page |
+| UR-225 | 1.a à 1.g sans `--steps 1` ; 2.f, 2.c et 2.d sans `Guilds:G5` (clé facultative) ; 3.w et 3 sans 3.br ; 5 si 5.1 ne pose pas `REQUIRE_TAG` ; tout sans Community | aucun connu, jamais observé. 2.a et 2.b n'attendent pas de code de champ : il est relevé |
+| UR-226 | 1 et 2 si le témoin 0.w n'est pas `match` | aucun connu, jamais observé |
+| UR-228 | hors geste passé ou expiré (5 gestes) ; 5.2 à 5.4 si 5.1r ne lit pas le timeout ; 5.8 à 5 si 5.6 ne le lit pas ; 5.4 si 5.3 ne lit pas le fil du geste parmi les fils actifs ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`state.md`, `gateway.md`, « Fils ») |
+| UR-231 | hors geste passé ou expiré (3 gestes) ; 1.b à 1.r sans le geste 1.h ; 1 et 1.r si 1.dr ne relit pas l'overwrite (bot administrateur ou à plusieurs rôles) ; 3.0 à 4.r dans ce cas aussi ; 5 sans le geste 5.h ; 5.0 à 5 sans Community | aucun connu, jamais observé. 3.r ne dit « clic impossible » qu'avec ce que l'utilisateur a vu du bouton |
 | UR-209 | hors geste passé ou expiré (2 gestes) ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont HO1 à HO5 |
 | UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
@@ -2167,6 +2177,72 @@ administrateur avec un seul rôle. UR-205 veut l'intent `GUILD_MEMBERS` et un `$
 2, UR-215 1. Un `IDENTIFY` au plus par scénario, aucun pour UR-215.
 
 **À défaire à la main** : rien.
+
+### Fils, cas limites (MP-THREAD-02)
+
+`Ur223ThreadArchivalEdgeCases`, `Ur225ForumEdgeCases`, `Ur226MissingFileComponent`,
+`Ur228ThreadListSync` et `Ur231ArchivedThreadTokens`. Gestes REST communs ajoutés à `UrThreads`
+(`ThreadArchived`, `Patch`, `NotAdministrator`, `DenyManageThreads`, `Webhook`) ; le masquage par
+rôles d'UR-214 est passé dans `UrBotView` (`HidingGuards`, `GiveRole`, `TakeRole`, `Masked`,
+`Clear`, `MemberUpdate`), sans changer les empreintes d'UR-206, UR-208 ni UR-214. Aucune exception
+n'est ajoutée et aucune garde n'est assouplie.
+
+**Sur demande.** Deux étapes trop lourdes pour un run ordinaire sont `OnRequest` :
+
+| Étape | Commande | Coût |
+| --- | --- | --- |
+| UR-225 1 (désépinglage) | `run UR-225 --steps 1` | 8 requêtes et deux attentes (62 et 65 min) : environ 2 h 10 |
+| UR-223 4 (plus de 50 fils archivés) | `run UR-223 --steps 4` | 107 requêtes, 51 fils créés : environ 1 min |
+
+**À la main.** UR-223 2.x et 2.y ajoutent et retirent un autre membre (`thread-members` d'un ID qui
+n'est pas `@me`, refusé par `SideEffectRoutes`).
+
+**Ce que chaque point joue autrement que sa procédure** (aussi dans les `Deviation` du plan) :
+
+- UR-223 5 : l'outil écrit les deux requêtes de `GetJoinedPrivateArchivedGuildThreadsAsync`
+  (`GET /channels/{id}/threads/archived/private`, curseur = ID du dernier fil) ; 5.d est le témoin
+  avec une date pour curseur.
+- UR-225 6 : l'outil ne sait pas renvoyer une liste relue ; il réécrit le tag avec l'ID, le nom et
+  l'emoji que 6.c a montrés, et un tag de plus.
+- UR-228 1 et 3 : l'accès est pris puis rendu par des rôles temporaires, comme pour UR-214. 4 : le
+  silence se juge tant que la vue est retirée (4.s), l'ajout se prouve une fois rendue (4).
+- UR-228 5 : la levée anticipée est jouée avant l'échéance. Un bot en timeout ne peut rien
+  supprimer : l'attente inconditionnelle de 6 min (5.7) couvre une levée qui n'a pas été faite.
+- UR-231 1 : `MANAGE_THREADS` est refusé au bot dans le salon avant le followup, pour que seul le
+  jeton le fasse passer ; 2 est joué avant, sur un premier followup (1.f) envoyé avant
+  l'archivage, le bot ne pouvant plus réarchiver ensuite. 3 : le bouton est sur un message du bot
+  dans un autre fil, archivé et non verrouillé.
+
+**Gestes et ce qui les prouve.**
+
+| Point | Geste | Preuve |
+| --- | --- | --- |
+| UR-228 4.act | ajouter le bot à un fil dont il ne voit pas le parent (`Entrée`, ou `skip`) | 4 : le bot relu comme membre du fil |
+| UR-228 5.1, 5.5 | timeout de 5 min au bot, puis fil privé sans lui (`Entrée`) | 5.1r, 5.6 : `communication_disabled_until` |
+| UR-228 5.2 | lever le timeout | `GUILD_MEMBER_UPDATE` du bot (`AboutTheBot`) |
+| UR-228 5.10 | écrire dans le fil (`Entrée`) | 5 : le message relu |
+| UR-231 1.h, 5.h | lancer la commande dans un fil, puis dans un post avec ce post en option | `INTERACTION_CREATE` |
+| UR-231 3 | tenter de cliquer le bouton d'un fil archivé (`Entrée`) | rien : 3.r juge l'absence d'`INTERACTION_CREATE`, à lire avec ce que l'utilisateur a vu |
+
+**Permissions du bot** (un seul rôle, sans `ADMINISTRATOR`) : `VIEW_CHANNEL`, `MANAGE_CHANNELS`,
+`SEND_MESSAGES`, `SEND_MESSAGES_IN_THREADS`, `READ_MESSAGE_HISTORY`, `CREATE_PUBLIC_THREADS`,
+`MANAGE_THREADS`, `MANAGE_ROLES` (sauf UR-226) ; plus `CREATE_PRIVATE_THREADS` (UR-223, UR-228),
+`PIN_MESSAGES` (UR-223), `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` (UR-225),
+`MANAGE_WEBHOOKS` (UR-231), `ATTACH_FILES` (UR-226). UR-225 et UR-231 veulent une `$G1`
+Community ; UR-228 un `$Operator` propriétaire ou administrateur.
+
+**Coûts d'un run sans `--steps`.**
+
+| Point | Requêtes, durée de `plan` | Créations | Gestes, `IDENTIFY` |
+| --- | --- | --- | --- |
+| UR-223 | 39, environ 20 s | 3 salons, 6 fils | 0, 0 |
+| UR-225 | 32, environ 16 s | 5 forums, 2 emojis | 0, 0 |
+| UR-226 | 5, environ 3 s | 1 salon | 0, 0 |
+| UR-228 | 46, environ 7 min | 3 rôles, 5 salons | 5, 1 |
+| UR-231 | 35, environ 25 s | 3 salons, 1 commande, 1 webhook | 3, 1 |
+
+**À défaire à la main** : UR-228 seul, « remove the timeout of the bot », listé dès 5.1 jusqu'à la
+levée (5.2) ou l'échéance (5.8).
 
 ### Effets qui restent après un run (MP-02A)
 

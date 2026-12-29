@@ -360,7 +360,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   stickers, sur tout le catalogue.
 - **Fils** : pas de `Cleanup` sur un fil, et `sweep` ne les liste pas ; on le crée sous un salon ou un
   forum de la run, avec qui il part. `PUT`/`DELETE …/thread-members/{user_id}` hors `@me` est refusé
-  par la garde : `NotAutomated`. Détail : `probe.md`, « Fils (MP-THREAD-01) ».
+  par la garde : `NotAutomated`. Aides communes dans `UrThreads` (salons, fils, webhook,
+  `NotAdministrator`, `DenyManageThreads`) et, pour retirer au bot un accès par des rôles de la run,
+  `UrBotView`. Détail : `probe.md`, « Fils (MP-THREAD-01) » et « Fils, cas limites ».
+- **Attente réelle longue ou volume** (une heure d'archivage, 51 fils) : des étapes d'un numéro à
+  part, **toutes** `.OnRequest()`, coûts par `CostsOf`, lancées par `--steps N`.
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de
   `SecretRef`) ; `ProbeJson.FromLiteral(unJsonObject.ToJsonString())` pour un corps construit ou trop
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans
@@ -450,7 +454,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   w.Scope(channel).InOrder(Dispatch.Named(…).Where("pinned", Json.Is(true))).Never(…).Or(…))` s'ajoute à
   n'importe quelle étape ; `w.AnyOrder(a, b)` exige des events différents dans un ordre quelconque (ordre
   non stable chez Discord : ne contrôle pas un seul des deux, et donne à chaque alternative tous les faits
-  attendus, sinon elle masque un dispatch manquant) ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
+  attendus, sinon elle masque un dispatch manquant) ; `w.AtMostOnce(d)` fait d'un second dispatch
+  correspondant un `mismatch` (« un seul event »), toujours avec l'`InOrder` qui attend le premier ;
+  `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
   la voie brute (`Frames.Identify(TokenKind.Bot, …)`, `ExpectOp`, `ExpectClose`, `Frame.Quiet`, `Collect`).
   Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;

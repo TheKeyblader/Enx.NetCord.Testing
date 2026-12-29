@@ -74,6 +74,11 @@ internal sealed class ScenarioCatalog
             new Ur214HiddenChannels(),
             new Ur215ThreadRefusals(),
             new Ur216InvitePermissions(),
+            new Ur223ThreadArchivalEdgeCases(),
+            new Ur225ForumEdgeCases(),
+            new Ur226MissingFileComponent(),
+            new Ur228ThreadListSync(),
+            new Ur231ArchivedThreadTokens(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>
