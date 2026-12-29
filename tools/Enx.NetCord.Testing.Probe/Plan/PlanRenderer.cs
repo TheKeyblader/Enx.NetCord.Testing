@@ -197,7 +197,8 @@ internal static partial class PlanRenderer
 
         if (step.Needs is { Count: > 0 } needs)
         {
-            lines.Add($"{Indent}sent only with a value for {string.Join(", ", needs.Select(n => n.Label))}");
+            var done = step.Trigger == StepTrigger.Human ? "asked" : "sent";
+            lines.Add($"{Indent}{done} only with a value for {string.Join(", ", needs.Select(n => n.Label))}");
         }
 
         if (step.Undos is { } undos)

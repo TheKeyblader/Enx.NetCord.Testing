@@ -2631,7 +2631,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-215 — Fils : refus et message de départ (`test-manuel`, complète UR-204)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Statut** : Ouvert (sonde prête : `run UR-215`, MP-RUN-19)
 - **Origine** : M4-REST-01A (`db1cdb9`)
 - **Concerne** : overwrites, invitations, webhooks et création de fil sur un fil ; réponse et transfert du message de départ ; lot de positions ; `50024`, `50035`, `50021`
 - **Hypothèse / décision** : un fil est refusé partout où un salon de guilde est exigé ; le message de départ se comporte comme un message système.
@@ -2681,7 +2681,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-221 — Fils : membres, cas limites (`test-manuel`, complète UR-205)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Statut** : Ouvert (étapes 1, 2, 7 et 8 jouées par `run UR-205`, MP-RUN-19 ; 3 à 6 à la main)
 - **Origine** : M4-REST-01B (`96fdda6f`) ; ADR 0020 § 3, T9 et T12
 - **Concerne** : les six routes `…/thread-members`, les réponses d'interaction dans un fil ; `50024`, `50013`, `10007` ; `ThreadMemberTests`
 - **Hypothèse / décision** : l'auteur d'un message entre dans le fil, mais pas une application qui y répond à une interaction ; ces routes refusent un salon qui n'est pas un fil par `50024` ; ajouter quelqu'un qui ne voit pas le salon parent réussit.
@@ -2700,7 +2700,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-204 — Fils : création (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-204`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; hypothèses T1 à T8, T34 de [`rest-validation.md`](technical/rest-validation.md), « Fils »
 - **Concerne** : les deux `POST` de fils ; `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE` ; `160004`, `50068`, `50021`, `50013`
 - **Procédure** (`$CH1`, capture Gateway) :
@@ -2717,7 +2717,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-205 — Fils : membres (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-205`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T9, T11 à T14, T22, T29, T31, T32
 - **Concerne** : les six routes `thread-members` ; `THREAD_MEMBERS_UPDATE`, `THREAD_CREATE` ; `10007`, `10013`, `30033`
 - **Procédure** :
@@ -2734,7 +2734,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-206 — Fils : archivage, verrou et permissions (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-206`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T15 à T20, T30, T33
 - **Concerne** : `PATCH /channels/{channel_id}` d'un fil, messages, réactions, pins ; `50083`, `160005`, `50013`
 - **Procédure** :
@@ -2751,7 +2751,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-207 — Fils : suppression et forums (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-207`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T21, T24 à T26
 - **Concerne** : `DELETE /channels/{channel_id}`, posts, `available_tags` ; `THREAD_DELETE` ; `10087`, `40061`, `40067`, `30047`, `30048`
 - **Procédure** :
@@ -2766,7 +2766,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-208 — Fils : webhooks (`test-manuel`, complète UR-186 et UR-187)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-208`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T27, T28
 - **Concerne** : exécution et messages de webhook ; `10008`, `10087`, `40067`
 - **Procédure** :
@@ -2780,7 +2780,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-209 — Permissions d'un salon : ce que le bot peut y accorder (`test-manuel`, complète UR-192 et UR-193)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-209`, `a39fb839`)
+- **Statut** : Ouvert (scénario prêt : `run UR-209`, `051d0516`)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 5 ; hypothèses HO1 à HO5 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT /channels/{channel_id}/permissions/{overwrite_id}`, `PATCH /channels/{channel_id}` ; `50013` ; M4-REST-05C
 - **Hypothèse** : seuls les bits ajoutés à ce que l'overwrite porte déjà sont jugés ; le bot peut accorder ce qu'il a dans la guilde **ou** dans la catégorie parente ; un overwrite du salon qui lui donne `MANAGE_ROLES` lève toute limite (documenté), que cet overwrite vise le bot, un de ses rôles ou `@everyone` (supposé).
@@ -2796,7 +2796,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-212 — Permissions d'un salon : cas limites (`test-manuel`, complète UR-209)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-212`, `b7f7fd41`)
+- **Statut** : Ouvert (scénario prêt : `run UR-212`, `785f0a64`)
 - **Origine** : M4-REST-05C (`1ab7401` à `2106df7`) ; hypothèses HO6 à HO10 de [`rest-validation.md`](technical/rest-validation.md)
 - **Concerne** : `PUT`/`DELETE /channels/{channel_id}/permissions/{overwrite_id}`, `POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /guilds/{guild_id}/members/{user_id}` ; `50003`, `50013`
 - **Procédure** :
@@ -2814,7 +2814,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-210 — Mentions sans `MENTION_EVERYONE`, op 4 et events réservés (`test-manuel`)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-210`, `0864d69f` ; mentions (1, 2, 3.b à 3.f) à la main)
+- **Statut** : Ouvert (scénario prêt : `run UR-210`, `e2ba4446` ; mentions (1, 2, 3.b à 3.f) à la main)
 - **Origine** : PAR-PERM-03, [ADR 0019](adr/0019-permissions.md) § 2 et § 7 ; HM1 à HM4, HG1 à HG4
 - **Concerne** : routes de messages, exécution d'un webhook, réponses d'interaction ; `op 4`, `GUILD_BAN_*`, `INVITE_*` ; M1-REST-03C, PAR-PERM-02, PAR-PERM-04, M4-REST-05E
 - **Hypothèse / décision** : sans `MENTION_EVERYONE`, le message part sans erreur, mais ne mentionne ni `@everyone` ni un rôle non mentionnable. La permission est celle du bot, du bot créateur pour un webhook entrant, et l'`app_permissions` pour une interaction (ce dernier cas ne vient que du changelog de 2022).
@@ -2842,7 +2842,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-213 — Permissions des messages : refus selon le contenu (`test-manuel`, complète UR-210)
 
-- **Statut** : Ouvert (scénario prêt : `run UR-213`, `683ec601`)
+- **Statut** : Ouvert (scénario prêt : `run UR-213`, `effb91e8`)
 - **Origine** : M1-REST-03C (`c1de33b`) ; hypothèses HM5 à HM9 de [`rest-validation.md`](technical/rest-validation.md), « Permissions des messages »
 - **Concerne** : routes `/channels/{channel_id}/messages` ; `50013`, `160002`, `50173` ; `MessagePermissionTests`
 - **Procédure**, avec un bot sans `ADMINISTRATOR`, la permission visée étant refusée par un overwrite du salon :

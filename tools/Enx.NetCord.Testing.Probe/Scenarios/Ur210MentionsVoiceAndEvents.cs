@@ -146,7 +146,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario
             .Step("3.a", "you use the command where the bot has no SEND_TTS_MESSAGES")
             .Human(
-                $"in {channel} of $G1, use the command /probe-ur210-say-…",
+                $"in the channel probe-ur210-tts-… of $G1, use the command /probe-ur210-say-…",
                 HumanCompletion
                     .Event(
                         Dispatch
@@ -200,7 +200,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario
             .Step("2.0", "you create a webhook in the channel that denies the bot SEND_TTS_MESSAGES")
             .Human(
-                $"in $G1, right-click the channel {channel} > Edit Channel > Integrations > Webhooks > New Webhook (one only)",
+                $"in $G1, right-click the channel probe-ur210-tts-… > Edit Channel > Integrations > Webhooks > New Webhook (one only)",
                 HumanCompletion.Event(Dispatch.Named("WEBHOOKS_UPDATE").Where("channel_id", Json.Is(channel))).On(bot)
             );
         scenario
@@ -286,7 +286,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario
             .Step("4.join", "you join the channel of one place")
             .Human(
-                $"join the voice channel {full} of $G1 with your own account, and stay until the run ends",
+                $"join the voice channel probe-ur210-full-… of $G1 with your own account, and stay until the run ends",
                 HumanCompletion
                     .Event(Dispatch.Named(VoiceUpdate).Where("user_id", Json.Is(operatorUser)).Where("channel_id", Json.Is(full)))
                     .On(bot)
@@ -365,7 +365,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
         scenario
             .Step("6.join", "$Second joins another voice channel")
             .Human(
-                $"with the account $Second, join the voice channel {other} of $G1",
+                $"with the account $Second, join the voice channel probe-ur210-wait-… of $G1",
                 HumanCompletion.Event(there.Where("channel_id", Json.Is(other))).By(HumanActor.Second).On(bot)
             )
             .Capture("guild_id", out var waiting);

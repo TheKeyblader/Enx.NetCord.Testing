@@ -38,6 +38,13 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
     /// <summary>How an instruction shows a reference: the name of a created resource, else its label (never an ID).</summary>
     public string Name(Ref reference) => _names.GetValueOrDefault(reference) ?? reference.Label;
 
+    /// <summary>
+    /// What the user knows a reference by: the name of a created resource or the alias of a configured one, or
+    /// <see langword="null"/> (a capture, whose label says nothing to them).
+    /// </summary>
+    public string? KnownName(Ref reference) =>
+        _names.GetValueOrDefault(reference) ?? (reference.Kind == RefKind.Configured ? reference.Label : null);
+
     /// <summary>The identifier of this run, put in the names of the temporary resources.</summary>
     public string RunId { get; } = runId;
 

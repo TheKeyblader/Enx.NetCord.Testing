@@ -53,8 +53,10 @@ internal sealed class HumanStepRunner(
             return new HumanResult(false, why, null);
         }
 
-        // A gesture that names something without a value cannot be told apart from another one, nor be shown: it is not asked.
-        if (human.Instruction.References.Concat(completion.References()).FirstOrDefault(r => state.TryResolve(r) is null) is { } missing)
+        // A gesture that names something without a value cannot be told apart from another one, nor be shown: it is not asked. Nor
+        // is one whose step declares it needs a value: the gesture would mean something else.
+        var needed = human.Instruction.References.Concat(completion.References()).Concat(step.Needs ?? []);
+        if (needed.FirstOrDefault(r => state.TryResolve(r) is null) is { } missing)
         {
             return new HumanResult(false, $"not asked: {missing.Label} has no value (its step, setup or key is missing)", null);
         }
@@ -96,7 +98,9 @@ internal sealed class HumanStepRunner(
                 )
                 {
                     Write("ignored", "a gesture made in another channel", frame.JournalSeq);
-                    say($"  that was in another channel: do it in {state.Name(channel)}");
+                    // Never the label of a capture, which the user cannot find, nor the ID of the channel used.
+                    var there = state.KnownName(channel) is { } name ? $"in {name}" : "where the instruction says";
+                    say($"  that was in another channel: do it {there}");
                 }
                 else
                 {
