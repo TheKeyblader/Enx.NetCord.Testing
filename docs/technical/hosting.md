@@ -194,11 +194,21 @@ Chaque `PostConfigure` finit par sceller l'instance d'options (`OptionsSeal<T>`,
 | Options | Propriétés scellées |
 | --- | --- |
 | `GatewayClientOptions` | `WebSocketConnectionProvider`, `Compression`, `Hostname`, `RestClientConfiguration`, `Token`, `PublicKey` |
-| `ShardedGatewayClientOptions` | les mêmes, avec les valeurs **et** les fabriques du provider et de la compression |
+| `ShardedGatewayClientOptions` | les mêmes, avec les valeurs **et** les fabriques du provider et de la compression ; `ReconnectStrategy`, `RateLimiterProvider` et `LatencyTimer`, valeurs et fabriques ; `TotalShardCount`, `ShardRange`, `MaxConcurrency` |
 | `RestClientOptions` | `RequestHandler`, `Hostname`, `RateLimitManager`, `Token`, `PublicKey` |
 
-Les réglages du bot et les seams de temps ne sont pas scellés : ils peuvent changer après `AddFakeDiscord`. Le sceau
-est vérifié deux fois :
+Les réglages du bot (intents, présence, cache…) ne sont pas scellés : ils peuvent changer après `AddFakeDiscord`, comme
+les seams de temps d'un client **non shardé**. Ceux d'un client shardé, et son nombre de shards, sont scellés sans être
+le transport, parce que le branchement en calcule une valeur :
+
+- une valeur de temps posée après coup rencontrerait la fabrique du fake, et NetCord lèverait « Cannot specify both
+  '…' and '…Factory' at the same time. » alors que le bot n'a posé aucune fabrique ;
+- un `TotalShardCount` posé après coup garderait le `MaxConcurrency` calculé avant lui (1), donc 5 s réelles entre deux
+  shards.
+
+Le refus précède l'erreur de NetCord : la validation a lieu avant que les options servent à construire le client.
+
+Le sceau est vérifié deux fois :
 
 - **à la création des options** (`IValidateOptions<T>`, après tous les `PostConfigure`) : elles ne sont jamais données
   à un client, même résolu entre `Build()` et le démarrage. La garde lève elle-même, au lieu de rendre un échec que les
@@ -206,12 +216,12 @@ est vérifié deux fois :
 - **au démarrage du host** (« Cycle de vie ») : un `IOptions<T>` remplacé par le bot n'est ni post-configuré ni validé,
   et une instance peut avoir été modifiée depuis.
 
-Refus : `InvalidOperationException` « The NetCord options of the host no longer carry the transport of the fake
+Refus : `InvalidOperationException` « The NetCord options of the host no longer carry the wiring of the fake
 ({culprit}): something configured them after AddFakeDiscord. Call AddFakeDiscord last. », où `{culprit}` est
 `{type}.{propriété}` ou `ITokenFactory`.
 
-Un `AddDiscordGateway` posé après `AddFakeDiscord` est branché et attendu si son délégué ne touche pas au transport,
-refusé sinon. Un `IOptions<IDiscordOptions>` propre au bot n'est pas jugé : seul le contrôle de signature HTTP le lit.
+Un `AddDiscordGateway` posé après `AddFakeDiscord` est branché et attendu si son délégué ne touche à aucune propriété
+scellée, refusé sinon. Un `IOptions<IDiscordOptions>` propre au bot n'est pas jugé : seul le contrôle de signature HTTP le lit.
 
 ### Cycle de vie (`IHostedLifecycleService`)
 
@@ -222,12 +232,20 @@ refusé sinon. Un `IOptions<IDiscordOptions>` propre au bot n'est pas jugé : se
   donc relu que si `AddDiscordRest` a été appelé : le `RestClient` d'un host Gateway est `client.Rest`, couvert par
   `RestClientConfiguration`.
 - **`StartingAsync` : garde**, avant tout service. Dans l'ordre : sceau des options de chaque client ; `ITokenFactory`
-  résolue, qui doit être le `HostWiring` ; puis `Token` des `GatewayClient`, `ShardedGatewayClient` et `RestClient` du
-  conteneur, qui doit être l'instance `discord.Token`. Ce dernier contrôle vise un client **enregistré à la main**, que
-  les options ne décrivent pas : `InvalidOperationException` « The {client} of the host does not belong to the fake: it
-  was registered by hand, not by NetCord.Hosting, and would reach the real Discord. Build it with
-  FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient. ». Il construit les clients du host,
-  ce que les services de NetCord.Hosting feraient juste après, et rien ne se connecte.
+  résolue, qui doit être le `HostWiring` ; puis `Token` de **tous** les `GatewayClient`, `ShardedGatewayClient` et
+  `RestClient` enregistrés sans clé (`GetServices<T>()`, donc aussi un client masqué par un enregistrement ultérieur),
+  qui doit être l'instance `discord.Token`. Ce dernier contrôle vise un client **enregistré à la main**, que les options
+  ne décrivent pas : `InvalidOperationException` « A {client} of the host cannot be recognized as wired to the fake: it
+  was registered by hand, without the token instance of the fake, and might reach the real Discord. Build it with
+  FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient. ». Le jeton est le seul indice public :
+  un client REST branché sur le fake mais **anonyme** (`new RestClient(discord.CreateRestClientConfiguration())`) ou à
+  `BearerToken` est refusé aussi, alors qu'il n'irait pas chez Discord. L'enregistrer avec une clé, que la garde ne lit
+  pas, ou le construire hors du conteneur.
+- **Les clients sont construits dès `StartingAsync`** par ce contrôle, sans rien connecter : leurs options sont lues
+  avant le `StartAsync` de tout service hébergé. Un service du bot qui y charge un réglage du client (intents, présence
+  lus d'une base) arrive trop tard, même enregistré avant `AddDiscord…`, alors qu'il serait à temps en production.
+  Charger ces réglages dans la configuration, avant `Build()`. Tous les services étant lus à la racine, un client
+  enregistré `Scoped` y est refusé par le conteneur si `ValidateScopes` est actif.
 - **`StartedAsync` : prêt.** Pour chaque `GatewayClientOptions` et `ShardedGatewayClientOptions` lues, sauf
   `AutoStartStop` faux : `discord.Gateway.WaitForReadyAsync(client, cancellationToken)`. Son exception (close codes
   compris) sort telle quelle. Un host REST seul n'attend rien ; un client enregistré à la main, que le host ne démarre
@@ -240,20 +258,24 @@ refusé sinon. Un `IOptions<IDiscordOptions>` propre au bot n'est pas jugé : se
   (ADR 0009, § 7).
 - Les quatre autres méthodes ne font rien : l'arrêt est celui de NetCord.Hosting (`CloseAsync`, close 1000). Le fake
   reste utilisable ensuite, un autre host peut s'y brancher. Un fake fermé **avant** le host ne bloque pas son arrêt.
+- **Second `StopAsync`** du même host : `InvalidOperationException`, comme en production. NetCord refuse de fermer un
+  client qui n'est pas connecté, et son service ne le vérifie pas ; le fake n'y change rien. Un host que le test arrête
+  lui-même se libère ensuite par `Dispose`, sans second arrêt.
 
 ### Tests (`tests/Enx.NetCord.Testing.Tests/Hosting/`)
 
 Tous passent par un vrai `IHost` ou `WebApplication`. `HostingTestSupport.CreateBuilder` part de
 `Host.CreateEmptyApplicationBuilder`, sans `appsettings.json` : ses surveillances de fichiers sont une ressource limitée
-de la machine, et les tests sont parallèles.
+de la machine, et les tests sont parallèles. Une exception voulue : `GatewayHostTests.StartAsync_BotWithAMinimalCommand_IsReadyAndRunsIt`,
+l'exemple de la XML doc, part de `Host.CreateApplicationBuilder` comme le ferait un développeur.
 
 | Classe | Couvre |
 | --- | --- |
-| `GatewayHostTests` | `hosting:gateway`, `services:minimal-api` : module et commande minimale exécutés par `DispatchAsync`, un seul `PUT` des commandes (aucun si `AutoRegisterCommands` est faux), exception rendue par le *result handler*, commande texte, commandes de test sur le client du host, identité et réglages, hosts et fakes en parallèle |
+| `GatewayHostTests` | `hosting:gateway`, `services:minimal-api` : module et commande minimale exécutés par `DispatchAsync`, un seul `PUT` des commandes (aucun si `AutoRegisterCommands` est faux), exception rendue par le *result handler*, bouton (`AddComponentInteractions`), commande texte, commandes de test sur le client du host, identité et réglages, hosts et fakes en parallèle |
 | `ShardedGatewayHostTests` | `hosting:sharded` : un shard par défaut sans `GET /gateway/bot`, trois shards sans attente réelle, `Disconnect` d'un shard, valeur ou fabrique du bot, erreurs de NetCord conservées |
 | `RestHostTests` | REST seul ; bot HTTP sur `TestServer` : commandes enregistrées, et l'endpoint accepte un `PING` signé par le fake, refuse (401) la clé étrangère. La livraison des interactions est à M5-02 |
-| `HostGuardTests` | chaque refus et son message ; chaque propriété scellée modifiée après coup, aucun service démarré |
-| `HostLifetimeTests` | 4014, annulation, `StartupTimeout`, `AutoStartStop` faux, arrêt, fake fermé avant le host ou avant son démarrage |
+| `HostGuardTests` | chaque refus et son message ; chaque propriété scellée modifiée après coup, aucun service démarré, `ServicesStartConcurrently` compris ; client masqué, client anonyme ; remède du `WebhookClient` |
+| `HostLifetimeTests` | 4014, annulation, `StartupTimeout`, `AutoStartStop` faux, arrêt, second arrêt, fake fermé avant le host ou avant son démarrage |
 | `HostingOptionsDriftTests` | garde de dérive : propriétés publiques des trois types d'options, et types qui implémentent `IDiscordOptions` |
 
 `StartAsync_StartupTimeout_BoundsAHostStartedWithoutToken` est le seul à dépendre d'un minuteur réel (1 ms), celui du
@@ -409,6 +431,16 @@ implémenter ») et l'état de livraison dans `state.md` (« Interactions dans l
 
 ## Limites et pistes
 
+- **Clients que la garde ne voit pas.** Elle couvre les clients de NetCord.Hosting, et les `GatewayClient`,
+  `ShardedGatewayClient` et `RestClient` enregistrés sans clé, masqués compris. Lui échappent, et peuvent atteindre le
+  vrai Discord :
+  1. un **`WebhookClient`** : sans `Client` dans sa configuration, il crée son propre `RestClient`, au transport réel, et
+     ne l'expose pas. Il n'est donc pas refusé. Remède, à la charge du bot :
+     `new WebhookClient(id, token, new WebhookClientConfiguration { Client = rest })`, avec le `RestClient` du host ;
+  2. un client enregistré **avec une clé** (`AddKeyedSingleton`) ;
+  3. un client construit **hors du conteneur**, par exemple dans un module ;
+  4. un client qui porte `discord.Token` **sans la configuration du fake** (`new RestClient(discord.Token)`) : son jeton
+     le fait passer pour branché, et rien de public ne dit son transport.
 - **Exception d'un handler du host** : non relancée par `DispatchAsync` (§ 1). Piste, si le besoin se confirme : un
   `ILoggerProvider` du package qui transmet les erreurs de la catégorie de `GatewayClient` au journal de la
   configuration rendue par le cœur, lequel les attribue déjà au flot de la frame.
