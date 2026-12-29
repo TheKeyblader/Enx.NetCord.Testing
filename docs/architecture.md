@@ -42,7 +42,7 @@ AOT sont des contraintes de toutes les couches.
 | --- | --- | --- |
 | `Enx.NetCord.Testing` | `NetCord` | État, REST, Gateway, interactions bas niveau, seed, enregistrements, assertions agnostiques |
 | `Enx.NetCord.Testing.Services` | + `NetCord.Services` | Harnais modules : enregistrement des commandes contre le fake, exécution avec contextes NetCord, résultats |
-| `Enx.NetCord.Testing.Hosting` | + `NetCord.Hosting*`, `Microsoft.AspNetCore.*` (FrameworkReference) | `UseFakeDiscord(...)` pour `IHostBuilder`/`IServiceCollection`, signature Ed25519, helpers `WebApplicationFactory` |
+| `Enx.NetCord.Testing.Hosting` | + `NetCord.Hosting` (ni ASP.NET ni harnais Services : [ADR 0010](adr/0010-hosting-integration.md), § 5) | `AddFakeDiscord(...)` / `UseFakeDiscord(...)` pour `IServiceCollection`/`IHostBuilder` ; la signature Ed25519 et la voie HTTP sont dans le cœur |
 
 ## Couches
 
@@ -212,12 +212,16 @@ sans second modèle d'interaction : il compose l'API publique du cœur.
 
 ### Hosting (package dédié)
 
-Prévu : `services.AddFakeDiscord(discord)` / `builder.UseFakeDiscord(discord)`, un `PostConfigure` des
-options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour brancher le fake dans un
-`IHost` ; la signature Ed25519 des interactions HTTP est à décider (M5-ADR-10).
+`services.AddFakeDiscord(discord)` / `builder.UseFakeDiscord(discord)`, appelé après les `AddDiscord…` du bot,
+pose par `PostConfigure` les seams du fake dans les options NetCord (REST, Gateway, shardé), son jeton (par
+`ITokenFactory` : le client du host est reconnu par les barrières et les commandes de test) et sa clé publique ;
+`host.StartAsync()` rend la main quand le bot est prêt. Le host est le harnais : ses modules s'exécutent par
+`DispatchAsync` ou, pour un bot HTTP, par `request.PostAsync(httpClient, uri)`, voie du **cœur** signée en Ed25519
+par une implémentation managée.
 
-- Décision et détail : à venir (M5-ADR-10) ; `docs/technical/hosting.md` sera créé avec elle. Rien
-  n'est livré.
+- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; à implémenter par M5-02A, M5-01A, M5-01,
+  M5-02 et M5-03). Rien n'est livré.
+- Détail : [`hosting.md`](technical/hosting.md).
 
 ## Transverse
 
