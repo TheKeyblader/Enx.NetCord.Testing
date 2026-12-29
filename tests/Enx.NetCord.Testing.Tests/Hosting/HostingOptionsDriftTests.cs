@@ -23,7 +23,7 @@ public sealed class HostingOptionsDriftTests
         nameof(GatewayClientOptions.RestClientConfiguration),
     ];
 
-    /// <summary>The bot's when set, otherwise the fake's; for a sharded client, a value or a factory.</summary>
+    /// <summary>The bot's when set, otherwise the fake's; for a sharded client, a value or a factory, verified at the start of the host.</summary>
     private static readonly string[] GatewayTime =
     [
         nameof(GatewayClientOptions.ReconnectStrategy),

@@ -43,7 +43,18 @@ internal sealed class HostWiring(FakeDiscord discord)
         (nameof(ShardedGatewayClientOptions.Hostname), options => options.Hostname),
         (nameof(ShardedGatewayClientOptions.RestClientConfiguration), options => options.RestClientConfiguration),
         (nameof(ShardedGatewayClientOptions.Token), options => options.Token),
-        (nameof(ShardedGatewayClientOptions.PublicKey), options => options.PublicKey)
+        (nameof(ShardedGatewayClientOptions.PublicKey), options => options.PublicKey),
+        // Not the transport, but computed from what the bot had set: changed later, a time seam would meet the factory of the fake, which NetCord
+        // refuses with an error that hides the cause, and the shard count would leave a MaxConcurrency that costs five real seconds per bucket.
+        (nameof(ShardedGatewayClientOptions.ReconnectStrategyFactory), options => options.ReconnectStrategyFactory),
+        (nameof(ShardedGatewayClientOptions.ReconnectStrategy), options => options.ReconnectStrategy),
+        (nameof(ShardedGatewayClientOptions.RateLimiterProviderFactory), options => options.RateLimiterProviderFactory),
+        (nameof(ShardedGatewayClientOptions.RateLimiterProvider), options => options.RateLimiterProvider),
+        (nameof(ShardedGatewayClientOptions.LatencyTimerFactory), options => options.LatencyTimerFactory),
+        (nameof(ShardedGatewayClientOptions.LatencyTimer), options => options.LatencyTimer),
+        (nameof(ShardedGatewayClientOptions.TotalShardCount), options => options.TotalShardCount),
+        (nameof(ShardedGatewayClientOptions.ShardRange), options => options.ShardRange),
+        (nameof(ShardedGatewayClientOptions.MaxConcurrency), options => options.MaxConcurrency)
     );
 
     private readonly OptionsSeal<RestClientOptions> _rest = new(
@@ -62,7 +73,7 @@ internal sealed class HostWiring(FakeDiscord discord)
     /// <returns>The exception to throw.</returns>
     public static InvalidOperationException NoLongerWired(string culprit) =>
         new(
-            $"The NetCord options of the host no longer carry the transport of the fake ({culprit}): something configured them after "
+            $"The NetCord options of the host no longer carry the wiring of the fake ({culprit}): something configured them after "
                 + "AddFakeDiscord. Call AddFakeDiscord last."
         );
 

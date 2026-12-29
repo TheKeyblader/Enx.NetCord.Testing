@@ -68,6 +68,20 @@ public sealed class ShardedGatewayHostTests
 
     [Fact]
     [Parity("hosting:sharded")]
+    public async Task UseFakeDiscord_ShardedHostBuilder_WiresTheSameWay()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var host = new HostBuilder().UseDiscordShardedGateway(options => options.TotalShardCount = 2).UseFakeDiscord(discord).Build();
+
+        await host.StartAsync(Ct);
+
+        var client = host.Services.GetRequiredService<ShardedGatewayClient>();
+        Assert.Equal([WebSocketStatus.Ready, WebSocketStatus.Ready], client.Select(shard => shard.Status));
+        Assert.Same(discord.Token, client.Token);
+    }
+
+    [Fact]
+    [Parity("hosting:sharded")]
     public async Task Disconnect_OneShardOfTheHost_ReconnectsItAlone()
     {
         await using var discord = FakeDiscord.Create();

@@ -36,9 +36,20 @@ public static class FakeDiscordHostingExtensions
     /// says what was not idle.
     /// </para>
     /// <para>
-    /// Nothing reaches the real Discord: a host whose NetCord options were configured again after this call, or that holds a client built by hand
-    /// without the fake, refuses to start with an <see cref="InvalidOperationException"/>. One host is wired to one fake; several hosts may share a
-    /// fake. Dispose the host before the fake.
+    /// The clients of NetCord.Hosting never reach the real Discord: when something changes their wiring after this call, the host refuses to start
+    /// with an <see cref="InvalidOperationException"/>. For a sharded client, that includes its shard count and its time seams. The host also refuses
+    /// a <c>GatewayClient</c>, <c>ShardedGatewayClient</c> or <c>RestClient</c> that the bot registers itself, without a key, and that does not carry
+    /// the <see cref="FakeDiscord.Token"/> instance of the fake: build it with <see cref="FakeDiscord.CreateGatewayClient"/>,
+    /// <see cref="FakeDiscord.CreateShardedGatewayClient"/> or <see cref="FakeDiscord.CreateRestClient"/>.
+    /// </para>
+    /// <para>
+    /// No other client is verified. A <c>WebhookClient</c> reaches the real Discord unless it is given the REST client of the host:
+    /// <c>new WebhookClient(id, token, new WebhookClientConfiguration { Client = rest })</c>. Neither a client registered with a key, nor one built
+    /// outside the container, nor one that has the token of the fake without a configuration of the fake, is detected.
+    /// </para>
+    /// <para>
+    /// This verification builds the clients, so it reads their options before any hosted service of the bot starts: a setting that a service loads
+    /// in its <c>StartAsync</c> comes too late. One host is wired to one fake; several hosts may share a fake. Dispose the host before the fake.
     /// </para>
     /// <para>
     /// The exception of a module does not reach the test: as in production, NetCord.Hosting logs it and answers with its message. Read the

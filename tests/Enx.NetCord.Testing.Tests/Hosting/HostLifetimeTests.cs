@@ -153,6 +153,21 @@ public sealed class HostLifetimeTests
         Assert.Equal([guild.Id], second.Services.GetRequiredService<GatewayClient>().Cache.Guilds.Keys);
     }
 
+    [Theory(Timeout = GuardMilliseconds)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopAsync_Twice_FailsAsInProduction(bool sharded)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var discord = FakeDiscord.Create();
+        using var host = BuildHost(discord, sharded);
+        await host.StartAsync(ct);
+        await host.StopAsync(ct);
+
+        // NetCord refuses to close a client that is not connected; the fake adds nothing.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StopAsync(ct));
+    }
+
     [Fact(Timeout = GuardMilliseconds)]
     public async Task Dispose_HostNotStopped_LeavesTheBarrierUsable()
     {

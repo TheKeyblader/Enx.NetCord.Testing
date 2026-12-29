@@ -12,7 +12,9 @@ using NetCord.Hosting;
 using NetCord.Hosting.Gateway;
 using NetCord.Hosting.Services.ApplicationCommands;
 using NetCord.Hosting.Services.Commands;
+using NetCord.Hosting.Services.ComponentInteractions;
 using NetCord.Rest;
+using NetCord.Services.ComponentInteractions;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Hosting;
@@ -102,6 +104,32 @@ public sealed class GatewayHostTests
         var result = await discord.Interactions.SlashCommand("boom", alice, general.Id).DispatchAsync(Ct);
 
         result.ShouldHaveRespondedWithMessage(message => message.Content == HostedCommandModule.Failure);
+    }
+
+    [Fact]
+    [Parity("hosting:gateway")]
+    [Parity("services:minimal-api")]
+    public async Task DispatchAsync_Button_RunsTheComponentInteractionOfTheHost()
+    {
+        await using var discord = FakeDiscord.Create();
+        var (_, general, alice) = HostingTestSupport.Seed(discord);
+        var panel = general.Message(
+            "Vote",
+            discord.ApplicationId,
+            options: new() { Components = [new ActionRowProperties([new ButtonProperties("vote:2", "Two", ButtonStyle.Primary)])] }
+        );
+        var builder = HostingTestSupport.CreateBuilder();
+        builder
+            .Services.AddDiscordGateway()
+            .AddComponentInteractions<ButtonInteraction, ButtonInteractionContext>()
+            .AddFakeDiscord(discord);
+        using var host = builder.Build();
+        host.AddComponentInteraction("vote", (int choice) => $"Voted {choice}");
+        await host.StartAsync(Ct);
+
+        var result = await discord.Interactions.Button("vote:2", alice, panel).DispatchAsync(Ct);
+
+        result.ShouldHaveRespondedWithMessage(message => message.Content == "Voted 2");
     }
 
     [Fact]

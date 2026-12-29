@@ -4,6 +4,8 @@ using Microsoft.Extensions.Options;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.Compression;
+using NetCord.Gateway.LatencyTimers;
+using NetCord.Gateway.ReconnectStrategies;
 using NetCord.Gateway.WebSockets;
 using NetCord.Hosting;
 using NetCord.Hosting.Gateway;
@@ -136,6 +138,15 @@ public sealed class HostGuardTests
             { "ShardedGatewayClientOptions.RestClientConfiguration", Sharded(o => o.RestClientConfiguration = null) },
             { "ShardedGatewayClientOptions.Token", Sharded(o => o.Token = "x") },
             { "ShardedGatewayClientOptions.PublicKey", Sharded(o => o.PublicKey = null) },
+            { "ShardedGatewayClientOptions.ReconnectStrategy", Sharded(o => o.ReconnectStrategy = new ReconnectStrategy()) },
+            { "ShardedGatewayClientOptions.ReconnectStrategyFactory", Sharded(o => o.ReconnectStrategyFactory = null) },
+            { "ShardedGatewayClientOptions.RateLimiterProvider", Sharded(o => o.RateLimiterProvider = NullRateLimiterProvider.Instance) },
+            { "ShardedGatewayClientOptions.RateLimiterProviderFactory", Sharded(o => o.RateLimiterProviderFactory = _ => null) },
+            { "ShardedGatewayClientOptions.LatencyTimer", Sharded(o => o.LatencyTimer = new LatencyTimer()) },
+            { "ShardedGatewayClientOptions.LatencyTimerFactory", Sharded(o => o.LatencyTimerFactory = _ => null) },
+            { "ShardedGatewayClientOptions.TotalShardCount", Sharded(o => o.TotalShardCount = 3) },
+            { "ShardedGatewayClientOptions.ShardRange", Sharded(o => o.ShardRange = 0..1) },
+            { "ShardedGatewayClientOptions.MaxConcurrency", Sharded(o => o.MaxConcurrency = null) },
             { "RestClientOptions.RequestHandler", Rest(o => o.RequestHandler = null) },
             { "RestClientOptions.Hostname", Rest(o => o.Hostname = "discord.com") },
             { "RestClientOptions.RateLimitManager", Rest(o => o.RateLimitManager = new RateLimitManager()) },
@@ -176,6 +187,58 @@ public sealed class HostGuardTests
         var error = Assert.Throws<InvalidOperationException>(host.Services.GetRequiredService<RestClient>);
 
         Assert.Equal(NoLongerWired("RestClientOptions.RequestHandler"), error.Message);
+    }
+
+    [Fact]
+    public async Task GetRequiredService_ShardedTimeSeamConfiguredAfterTheFake_NamesTheCauseBeforeNetCord()
+    {
+        // NetCord would say "Cannot specify both 'LatencyTimer' and 'LatencyTimerFactory'", and the bot never set the factory.
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder
+            .Services.AddDiscordShardedGateway()
+            .AddFakeDiscord(discord)
+            .ConfigureDiscordShardedGateway(options => options.LatencyTimer = new LatencyTimer());
+        using var host = builder.Build();
+
+        var error = Assert.Throws<InvalidOperationException>(host.Services.GetRequiredService<ShardedGatewayClient>);
+
+        Assert.Equal(NoLongerWired("ShardedGatewayClientOptions.LatencyTimer"), error.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_ShardCountConfiguredAfterTheFake_IsRefusedInsteadOfWaiting()
+    {
+        // The MaxConcurrency computed for one shard would cost ten real seconds.
+        await using var discord = FakeDiscord.Create();
+        var builder = HostingTestSupport.CreateBuilder();
+        builder
+            .Services.AddDiscordShardedGateway()
+            .AddFakeDiscord(discord)
+            .ConfigureDiscordShardedGateway(options => options.TotalShardCount = 3);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired("ShardedGatewayClientOptions.TotalShardCount"), error.Message);
+        Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task StartAsync_ServicesStartedConcurrently_AreNotStartedWhenTheGuardRefuses()
+    {
+        await using var discord = FakeDiscord.Create();
+        var (before, after) = (new StartProbe(), new StartProbe());
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.Configure<HostOptions>(options => options.ServicesStartConcurrently = true);
+        builder.Services.AddSingleton<IHostedService>(before).AddDiscordGateway().AddFakeDiscord(discord);
+        builder.Services.AddSingleton<IHostedService>(after).ConfigureDiscordGateway(options => options.Hostname = null);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NoLongerWired("GatewayClientOptions.Hostname"), error.Message);
+        Assert.False(before.Started);
+        Assert.False(after.Started);
+        Assert.Empty(discord.Recorded.GatewayFrames);
     }
 
     [Fact]
@@ -276,12 +339,56 @@ public sealed class HostGuardTests
 
         var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
 
-        Assert.Equal(
-            "The RestClient of the host does not belong to the fake: it was registered by hand, not by NetCord.Hosting, and would reach the real "
-                + "Discord. Build it with FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient.",
-            error.Message
-        );
+        Assert.Equal(NotRecognized("RestClient"), error.Message);
         Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task StartAsync_ForeignClientHiddenByThatOfTheHost_IsRefused()
+    {
+        // GetService only returns the last one; a service that asks for all of them, or that captured this one, would use it.
+        await using var discord = FakeDiscord.Create();
+        using var hidden = new RestClient(new BotToken(discord.Token.RawToken));
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddSingleton(hidden).AddDiscordGateway().AddFakeDiscord(discord);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NotRecognized("RestClient"), error.Message);
+        Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task StartAsync_WiredClientWithoutToken_IsRefusedAsUnrecognized()
+    {
+        // It would reach the fake, but nothing public tells it: the message does not claim the contrary.
+        await using var discord = FakeDiscord.Create();
+        using var anonymous = new RestClient(discord.CreateRestClientConfiguration());
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord).AddSingleton(anonymous);
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NotRecognized("RestClient"), error.Message);
+    }
+
+    [Fact]
+    public async Task WebhookClient_GivenTheRestClientOfTheHost_ReachesTheFake()
+    {
+        // The remedy the documentation gives: the guard cannot see the client a WebhookClient uses.
+        await using var discord = FakeDiscord.Create();
+        var (_, general, _) = HostingTestSupport.Seed(discord);
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.Services.AddDiscordRest().AddFakeDiscord(discord);
+        using var host = builder.Build();
+        await host.StartAsync(Ct);
+        var rest = host.Services.GetRequiredService<RestClient>();
+        var webhook = await rest.CreateWebhookAsync(general.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+
+        using var client = new WebhookClient(webhook.Id, webhook.Token, new WebhookClientConfiguration { Client = rest });
+        await client.ExecuteAsync("Hello", cancellationToken: Ct);
+
+        discord.Recorded.ShouldHaveRequestedOnce("POST /webhooks/{webhook_id}/{webhook_token}");
     }
 
     [Fact]
@@ -302,8 +409,12 @@ public sealed class HostGuardTests
     // ----- Support --------------------------------------------------------------------------
 
     private static string NoLongerWired(string culprit) =>
-        $"The NetCord options of the host no longer carry the transport of the fake ({culprit}): something configured them after AddFakeDiscord. "
+        $"The NetCord options of the host no longer carry the wiring of the fake ({culprit}): something configured them after AddFakeDiscord. "
         + "Call AddFakeDiscord last.";
+
+    private static string NotRecognized(string client) =>
+        $"A {client} of the host cannot be recognized as wired to the fake: it was registered by hand, without the token instance of the fake, and "
+        + "might reach the real Discord. Build it with FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient.";
 
     private static Action<IServiceCollection> Gateway(Action<GatewayClientOptions> configure) =>
         services => services.ConfigureDiscordGateway(configure);

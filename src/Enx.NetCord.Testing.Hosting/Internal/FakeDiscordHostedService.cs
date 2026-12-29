@@ -33,10 +33,10 @@ internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvid
             throw HostWiring.NoLongerWired(nameof(ITokenFactory));
         }
 
-        // A client registered by hand ignores the options: its token tells whether the fake wired it.
-        VerifyClient<GatewayClient>(client => client.Token);
-        VerifyClient<ShardedGatewayClient>(client => client.Token);
-        VerifyClient<RestClient>(client => client.Token);
+        // A client registered by hand ignores the options: its token is all that tells whether the fake wired it.
+        VerifyClients<GatewayClient>(client => client.Token);
+        VerifyClients<ShardedGatewayClient>(client => client.Token);
+        VerifyClients<RestClient>(client => client.Token);
         return Task.CompletedTask;
     }
 
@@ -84,14 +84,16 @@ internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvid
             )
             .Select(options => options.Value);
 
-    private void VerifyClient<TClient>(Func<TClient, IToken?> tokenOf)
+    /// <summary>Verifies every client registered without a key, including one that a later registration hides.</summary>
+    private void VerifyClients<TClient>(Func<TClient, IToken?> tokenOf)
         where TClient : class
     {
-        if (services.GetService<TClient>() is { } client && !ReferenceEquals(tokenOf(client), wiring.Discord.Token))
+        if (services.GetServices<TClient>().Any(client => !ReferenceEquals(tokenOf(client), wiring.Discord.Token)))
         {
             throw new InvalidOperationException(
-                $"The {typeof(TClient).Name} of the host does not belong to the fake: it was registered by hand, not by NetCord.Hosting, and would "
-                    + "reach the real Discord. Build it with FakeDiscord.CreateGatewayClient, CreateShardedGatewayClient or CreateRestClient."
+                $"A {typeof(TClient).Name} of the host cannot be recognized as wired to the fake: it was registered by hand, without the token "
+                    + "instance of the fake, and might reach the real Discord. Build it with FakeDiscord.CreateGatewayClient, "
+                    + "CreateShardedGatewayClient or CreateRestClient."
             );
         }
     }
