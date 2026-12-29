@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -160,16 +161,17 @@ public sealed class ThreadLazyArchivalTests
         AssertArchived(rendered);
     }
 
-    // Writing in a due thread is not an activity that keeps it: it was already archived when the message came.
+    // A due thread is archived before the message is written, which then unarchives it (hypothesis T28, UR-208).
     [Theory]
     [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
     [Parity("POST /interactions/{interaction_id}/{interaction_token}/callback")]
     [InlineData("followup")]
     [InlineData("response")]
-    public async Task MessageOfAnInteraction_InADueThread_DoesNotKeepItActive(string way)
+    public async Task MessageOfAnInteraction_InADueThread_ArchivesItThenUnarchivesIt(string way)
     {
         await using var f = ThreadTestContext.Create();
         var thread = f.General.Thread("topic", f.Alice, options: new SeededThreadOptions { AutoArchiveDuration = 60 }).Id;
+        using var subscription = f.Discord.State.SubscribeGateway();
         f.Clock.Advance(TimeSpan.FromMinutes(60) - TimeSpan.FromSeconds(1));
 
         if (way == "followup")
@@ -193,8 +195,23 @@ public sealed class ThreadLazyArchivalTests
         }
 
         var read = await f.GetThreadAsync(thread);
-        Assert.True(read.Metadata.Archived);
-        Assert.Equal(Start.AddHours(1), read.Metadata.ArchiveTimestamp);
+        Assert.False(read.Metadata.Archived);
+        Assert.Equal(f.Clock.GetUtcNow(), read.Metadata.ArchiveTimestamp);
+
+        var updates = new List<ThreadUpdated>();
+        while (subscription.Reader.TryRead(out var change))
+        {
+            if (change is ThreadUpdated update)
+            {
+                updates.Add(update);
+            }
+        }
+
+        Assert.Collection(
+            updates,
+            update => Assert.Equal((true, Start.AddHours(1)), (update.Thread.Thread!.Archived, update.Thread.Thread.ArchiveTimestamp)),
+            update => Assert.Equal((false, true), (update.Thread.Thread!.Archived, update.Unarchived))
+        );
     }
 
     // The thread of a response is part of the picture of the interaction: a wait on it wakes when it changes.

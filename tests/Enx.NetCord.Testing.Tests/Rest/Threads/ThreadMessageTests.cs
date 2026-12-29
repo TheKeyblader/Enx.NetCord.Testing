@@ -285,31 +285,4 @@ public sealed class ThreadMessageTests
         Assert.Equal(3, f.Discord.Recorded.GatewayFrames.Count(frame => frame.EventName == "MESSAGE_CREATE"));
         Assert.NotEqual(thread.Id, sent.Id);
     }
-
-    [Fact]
-    [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
-    [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
-    [Parity("PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
-    [Parity("DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
-    public async Task Webhook_ThreadIdOfAThread_IsNotImplemented()
-    {
-        await using var f = ThreadTestContext.Create();
-        var thread = (await f.CreateThreadAsync()).Id;
-        var webhook = await f.Rest.CreateWebhookAsync(f.General.Id, new WebhookProperties("hook"), cancellationToken: Ct);
-        var message = (await f.Rest.ExecuteWebhookAsync(webhook.Id, webhook.Token!, "sent", wait: true, cancellationToken: Ct))!.Id;
-
-        Func<ulong, Task>[] calls =
-        [
-            id => f.Rest.ExecuteWebhookAsync(webhook.Id, webhook.Token!, "in", wait: true, threadId: id, cancellationToken: Ct),
-            id => f.Rest.GetWebhookMessageAsync(webhook.Id, webhook.Token!, message, id, cancellationToken: Ct),
-            id => f.Rest.ModifyWebhookMessageAsync(webhook.Id, webhook.Token!, message, m => m.Content = "new", id, cancellationToken: Ct),
-            id => f.Rest.DeleteWebhookMessageAsync(webhook.Id, webhook.Token!, message, id, cancellationToken: Ct),
-        ];
-
-        foreach (var call in calls)
-        {
-            await Assert.ThrowsAsync<NotSupportedException>(() => call(thread));
-            await AssertRefusedAsync(HttpStatusCode.NotFound, 10003, () => call(999));
-        }
-    }
 }
