@@ -66,7 +66,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] MP-PERM-02 — Scénario de sonde d'UR-214 (salons non vus) — discord-prober — M4-REST-05E, MP-PERM-01
 - [~] (gateway-implementer ; APPROVE, corrections en cours) M4-REST-05E — (inverser `SeedPermissionOverwriteTests.MessageCreate_ChannelTheBotCannotSee_IsStillDispatched` et faire retirer la « limite actuelle » des guides 03 et 07) ADR 0019 § 7 : obfuscation des salons non vus, silence de leurs events, `CONNECT` et `user_limit` de l'op 4, events de ban et d'invitation réservés aux permissions documentées — gateway-implementer — M4-REST-05C
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
-- [~] (rest-implementer) PAR-PERM-02 — Permissions de mention (`MENTION_EVERYONE`, rôle `mentionable`) d'un webhook entrant créé par le bot (`message.mdx` @391bea7) ; à livrer après M1-REST-03C — rest-implementer — M1-REST-03C, PAR-PERM-03
+- [~] (rest-implementer ; en relecture) PAR-PERM-02 — Permissions de mention (`MENTION_EVERYONE`, rôle `mentionable`) d'un webhook entrant créé par le bot (`message.mdx` @391bea7) ; à livrer après M1-REST-03C — rest-implementer — M1-REST-03C, PAR-PERM-03
 - [ ] M4-ADR-19-ACC — Passer l'ADR 0019 à « Acceptée » et marquer 04B, 04D et 04K de l'ADR 0004 « remplacé en partie par l'ADR 0019 » (statuts seulement) — architect — UR-188 à UR-191
 - [ ] M4-REST-06 — Polls (create via message, voters, expire) + events vote — rest-implementer — M1-REST-03
 - [ ] M4-REST-07 — Scheduled events, stage instances, auto-moderation rules — rest-implementer — M1-REST-06
@@ -75,7 +75,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-10B — `50074` (suppression du salon des règles ou des mises à jour d'une guilde `COMMUNITY`) et `50086` (ADR 0018 § 6) — rest-implementer — M4-REST-10
 - [ ] M4-REST-10C — `ROLE_ICONS`, `ENHANCED_ROLE_COLORS`, stickers Lottie avec `VERIFIED`/`PARTNERED` (ADR 0018 § 6) — rest-implementer — M4-REST-10, MP-UR176
 - [ ] M4-REST-10D — `features` appliqué par `PATCH /guilds/{guild_id}` (les quatre modifiables), preview d'une guilde `DISCOVERABLE` par un non-membre — rest-implementer — M4-REST-10, MP-UR176
-- [ ] MP-ALIGN-07 — Passer en anciennes réponses les deux derniers attendus « current fake » : UR-016 3 et UR-019 9 — discord-prober — PAR-REST-04B, PAR-REST-07B
+- [ ] MP-ALIGN-07 — Passer en anciennes réponses les deux derniers attendus « current fake » : UR-016 3 et UR-019 9 ; `probe.md`, ligne UR-016 (`max_members`) — discord-prober — PAR-REST-04B, PAR-REST-07B
 - [ ] PAR-ERR-APP — Commandes et emojis d'une application étrangère : `403 50001` d'un côté, `10002`/`20012` de l'autre ; aligner après observation d'UR-048 1.a — rest-implementer — MP-RUN (UR-048)
 - [ ] M4-ADR-10-ACC — Passer l'ADR 0018 à « Acceptée » (seul le statut change) après la réponse à UR-172 à UR-175 — architect — réponse de l'utilisateur
 - [ ] M4-CDN-01 — CDN fake servant les pièces jointes (messages et interactions : `InteractionEntity.Attachments`, URL `ephemeral-attachments` fictives depuis M2-01) — rest-implementer — M2-01, M1-REST-03D
