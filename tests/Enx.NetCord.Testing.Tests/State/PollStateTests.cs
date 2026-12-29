@@ -225,8 +225,8 @@ public sealed class PollStateTests
         Assert.Empty(state.FindOpenPolls());
     }
 
-    // The index names open polls of present messages only, whatever removed the message. The sixth removal, that of an interaction message,
-    // can only hold a poll once M4-REST-06C lets an interaction create one.
+    // The index names open polls of present messages only, whatever removed the message. The sixth removal, that of an interaction message
+    // through its token, is covered by InteractionPollTests.DeleteThroughTheToken_MessageWithAnOpenPoll_LeavesNothingToEnd.
     [Theory]
     [InlineData("delete")]
     [InlineData("bulk")]
