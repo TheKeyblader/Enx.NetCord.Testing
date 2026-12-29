@@ -1073,7 +1073,10 @@ internal static class SeedGuard
         return Unwrap(result);
     }
 
-    private static InvalidOperationException Describe(StateFailure failure)
+    /// <summary>The seed-style error of a refusal of the state.</summary>
+    /// <param name="failure">The refusal.</param>
+    /// <returns>The exception to throw.</returns>
+    public static InvalidOperationException Describe(StateFailure failure)
     {
         var message = failure.Kind switch
         {
