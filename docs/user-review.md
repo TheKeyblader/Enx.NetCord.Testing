@@ -2631,7 +2631,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-215 — Fils : refus et message de départ (`test-manuel`, complète UR-204)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Statut** : Ouvert (sonde prête : `run UR-215`, MP-RUN-19)
 - **Origine** : M4-REST-01A (`db1cdb9`)
 - **Concerne** : overwrites, invitations, webhooks et création de fil sur un fil ; réponse et transfert du message de départ ; lot de positions ; `50024`, `50035`, `50021`
 - **Hypothèse / décision** : un fil est refusé partout où un salon de guilde est exigé ; le message de départ se comporte comme un message système.
@@ -2645,6 +2645,31 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-223 — Fils : archivage, cas limites (`test-manuel`, complète UR-206)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à UR-206 dans un lot suivant)
+- **Origine** : M4-REST-01C (`29dc4190`, `031ad6e8`) ; ADR 0020 § 5
+- **Concerne** : `PATCH` d'un fil, pins, saisie, `…/thread-members`, listes de fils archivés ; `50083`, `160005`, `50035`
+- **Hypothèse / décision** : retirer un pin est refusé comme épingler ; le verrou refuse l'ajout d'un membre, pas l'arrivée, le départ ni le retrait ; l'auteur du message de renommage n'entre pas dans le fil.
+- **Procédure** :
+  1. Fil archivé : retirer un pin, puis `POST …/typing`.
+  2. Fil verrouillé, bot sans `MANAGE_THREADS` : ajouter un membre ; puis rejoindre, quitter, retirer un membre.
+  3. Renommer un fil dont le bot n'est pas membre ; relire ses membres.
+  4. Salon de plus de 50 fils archivés : liste publique sans `limit`.
+  5. Au moins 3 fils privés archivés : `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord avec `BatchSize = 2`.
+- **Résultat attendu (fake)** : 1 ⇒ 400 `50083`, puis 204 et le fil reste archivé ; 2 ⇒ 403 `160005`, puis 204 (le retrait exige `MANAGE_THREADS` ou le créateur) ; 3 ⇒ le bot n'y est pas ; 4 ⇒ 50 fils et `has_more: true` ; 5 ⇒ `50035` à la deuxième page, car NetCord appelle la liste privée avec un ID comme curseur (à signaler à NetCord si confirmé).
+- **Si différent** : `State/FakeDiscordState.Thread{Archival,Updates,Lists}.cs`.
+- **Réponse** : _(à remplir)_
+
+### UR-224 — Fils : `thread.Archive()` sur un fil déjà échu lève une exception (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-01C (`cc40025e`) ; ADR 0020
+- **Concerne** : seed, `SeededThread.Archive`
+- **Hypothèse / décision** : après avoir avancé l'horloge au-delà de la durée d'archivage, le fil s'est déjà archivé seul ; `Archive()` lève alors `InvalidOperationException`, comme pour tout fil déjà archivé.
+- **Alternatives** : ne rien faire dans ce cas, plus souple mais qui masque un geste sans effet.
+- **Réponse** : _(à remplir)_
+
 ### UR-222 — NetCord : `GetGuildThreadUsersAsync` peut boucler sans fin (`info`)
 
 - **Statut** : Ouvert
@@ -2656,7 +2681,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-221 — Fils : membres, cas limites (`test-manuel`, complète UR-205)
 
-- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Statut** : Ouvert (étapes 1, 2, 7 et 8 jouées par `run UR-205`, MP-RUN-19 ; 3 à 6 à la main)
 - **Origine** : M4-REST-01B (`96fdda6f`) ; ADR 0020 § 3, T9 et T12
 - **Concerne** : les six routes `…/thread-members`, les réponses d'interaction dans un fil ; `50024`, `50013`, `10007` ; `ThreadMemberTests`
 - **Hypothèse / décision** : l'auteur d'un message entre dans le fil, mais pas une application qui y répond à une interaction ; ces routes refusent un salon qui n'est pas un fil par `50024` ; ajouter quelqu'un qui ne voit pas le salon parent réussit.
@@ -2675,7 +2700,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-204 — Fils : création (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-204`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; hypothèses T1 à T8, T34 de [`rest-validation.md`](technical/rest-validation.md), « Fils »
 - **Concerne** : les deux `POST` de fils ; `THREAD_CREATE`, `THREAD_MEMBERS_UPDATE` ; `160004`, `50068`, `50021`, `50013`
 - **Procédure** (`$CH1`, capture Gateway) :
@@ -2692,7 +2717,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-205 — Fils : membres (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-205`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T9, T11 à T14, T22, T29, T31, T32
 - **Concerne** : les six routes `thread-members` ; `THREAD_MEMBERS_UPDATE`, `THREAD_CREATE` ; `10007`, `10013`, `30033`
 - **Procédure** :
@@ -2709,7 +2734,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-206 — Fils : archivage, verrou et permissions (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-206`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T15 à T20, T30, T33
 - **Concerne** : `PATCH /channels/{channel_id}` d'un fil, messages, réactions, pins ; `50083`, `160005`, `50013`
 - **Procédure** :
@@ -2726,7 +2751,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-207 — Fils : suppression et forums (`test-manuel`)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-207`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T21, T24 à T26
 - **Concerne** : `DELETE /channels/{channel_id}`, posts, `available_tags` ; `THREAD_DELETE` ; `10087`, `40061`, `40067`, `30047`, `30048`
 - **Procédure** :
@@ -2741,7 +2766,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-208 — Fils : webhooks (`test-manuel`, complète UR-186 et UR-187)
 
-- **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)
+- **Statut** : Ouvert (sonde prête : `run UR-208`, MP-RUN-19)
 - **Origine** : M4-ADR-20 ; T27, T28
 - **Concerne** : exécution et messages de webhook ; `10008`, `10087`, `40067`
 - **Procédure** :
@@ -2855,7 +2880,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M5-ADR-10 (`0118c45`), ADR 0010
 - **Concerne** : `AddFakeDiscord`, `host.StartAsync()`, `DispatchAsync`, `PostAsync`
-- **Hypothèse / décision** : (1) `AddFakeDiscord` s'appelle en dernier ; un oubli ou un mauvais ordre lève une exception au lieu de laisser le bot joindre le vrai Discord. (2) `host.StartAsync()` rend la main quand le bot est prêt ; un intent privilégié non activé fait échouer le démarrage. (3) Avec le vrai host, l'exception d'un handler va dans ses journaux et n'est pas relancée par `DispatchAsync` (limite des options de NetCord). (4) En HTTP, l'attente s'arrête à la réponse ; la suite s'attend par `WaitForAsync`. Une signature valide suivie d'un statut d'erreur lève une exception. (5) Pendant une livraison HTTP, un followup ou une édition envoyé par le bot attend que sa réponse soit enregistrée, sinon il serait refusé à tort (`10015`). Limite : un bot qui attend un followup **avant** de répondre reste bloqué jusqu'à l'annulation du test ou au délai du `HttpClient`, puis reçoit un message qui nomme la faute ; Discord, lui, refuse aussitôt.
+- **Hypothèse / décision** : (1) `AddFakeDiscord` s'appelle en dernier ; un oubli ou un mauvais ordre lève une exception au lieu de laisser le bot joindre le vrai Discord. (2) `host.StartAsync()` rend la main quand le bot est prêt ; un intent privilégié non activé fait échouer le démarrage. (3) Avec le vrai host, l'exception d'un handler va dans ses journaux et n'est pas relancée par `DispatchAsync` (limite des options de NetCord). (4) En HTTP, l'attente s'arrête à la réponse ; la suite s'attend par `WaitForAsync`. Une signature valide suivie d'un statut d'erreur lève une exception. (5) Pendant une livraison HTTP, un followup ou une édition envoyé par le bot attend que sa réponse soit enregistrée, sinon il serait refusé à tort (`10015`). Limite : un bot qui attend un followup **avant** de répondre reste bloqué jusqu'à l'annulation du test ou au délai du `HttpClient`, puis reçoit un message qui nomme la faute ; Discord, lui, refuse aussitôt. (6) M5-01 : un host qui contient aussi un client NetCord construit à la main, sans le jeton du fake, refuse de démarrer. Un bot qui a volontairement un second client doit le remplacer dans ses tests. (7) Limite : la garde ne reconnaît un client qu'à son jeton et ne voit ni un `WebhookClient` construit sans client REST, ni un client enregistré avec une clé, ni un `RestClient` construit avec le jeton du fake mais sans sa configuration ; ceux-là contacteraient le vrai Discord. Documenté, non refusé.
 - **Alternatives** : (2) laisser le test appeler `WaitForReadyAsync` ; (4) un middleware de suivi, absent en production ; (5) remplacer le parseur de NetCord côté serveur, ce qui n'exercerait plus la vérification de signature.
 - **Réponse** : _(à remplir)_
 

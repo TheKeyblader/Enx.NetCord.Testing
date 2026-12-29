@@ -38,7 +38,8 @@ UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, 
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
-UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-209, UR-210, UR-212, UR-213.
+UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
+UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-215.
 
 ## Commandes
 
@@ -1089,7 +1090,7 @@ dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'�
 | `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` | `user_id` | idem |
 | `GUILD_CREATE` | `members[].user.id`, `presences[].user.id`, `voice_states[].user_id` | l'élément |
 | `GUILD_MEMBERS_CHUNK` | `members[].user.id`, `presences[].user.id` | l'élément |
-| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`) | l'élément |
+| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`), `removed_member_ids[]` (ID nus) | l'élément |
 
 - Un élément n'est gardé que si l'ID est une **chaîne** connue à ce chemin **et** que tout autre
   compte qu'il nomme est connu. Forme inattendue (liste qui n'en est pas une, élément sans ID,
@@ -1267,6 +1268,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
 | Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212, UR-213 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
+| Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1369,6 +1371,12 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-192 | 4.k (`NotAutomated`) ; 3, 9.a et 10 si le bot ou `@everyone` a la permission (0.c à 0.e) ; 2, 7, 8, 4 et 6 hors geste passé (5 gestes) ; exige la préparation de « Permissions (MP-UR192) » | aucun connu : seul le 400 `50013` d'un lot de positions a été observé (UR-024). Les attendus sont les réponses du fake ; « the fake before M4-REST-05B » (7, 9.a) et « the fake before M4-REST-05C » (1, 5, 11.b, 11.c, 12.a, 12.b, 13) nomment les anciennes |
 | UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; en 2.a à 2.d et 2.f, l'attendu applique au rôle géré de `$OtherBot` la règle que le fake n'a que pour celui de son bot (H5 de `rest-validation.md`) |
 | UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 3.b si le témoin 3.0 n'est pas passé (pas de `SEND_MESSAGES`) ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
+| UR-204 | 7.c à 7.b pour un bot administrateur ou à plusieurs rôles (7.0, 7.guard) ; 7.a et 7.b si le témoin 7.w n'est pas `match` ; 2.r et 4.ar si 2 et 4.a ne le sont pas | aucun connu, jamais observé : ADR 0020, T1 à T8 et T34 |
+| UR-205 (avec UR-221) | 2.x, 3.x, 4.b, 5, 7.a, 221.3 à 221.6 (`NotAutomated`) ; hors geste passé ou expiré (4 gestes) ; 1.r, si 1.b ne lit pas `member_count` 0 ; 2.a et 2.r si 1 échoue ; de 221.8 à la fin si 221.8w n'est pas `match` ; 221.7a et 221.7b si le pin ne fait pas de `$Operator` un membre (221.8r) | aucun connu, jamais observé. 1 se joue sur un fil que le bot a créé puis quitté ; les messages système d'ajout et de retrait ont `$Operator` pour auteur |
+| UR-206 | 7 (`NotAutomated`) ; 5.g hors geste passé (1 geste) ; 3.a à 3.h, 5 et 6 pour un bot administrateur ou à plusieurs rôles ; 1.a à 2.r si 1 n'archive pas ; 3.f à 3.h si 3.er n'est pas `match` ; 5.0 à 5.e sans Community ; 5.c, 5.a, 5.b, 5.d et 5.e si 5.0r ne relit pas l'overwrite ; 6 et la suite si 6.w n'est pas `match` | aucun connu, jamais observé. 3 attend `160005` (code supposé) ; l'autre lecture, `50083`, est nommée |
+| UR-207 | aucun ; 3 à 5 sans Community ; 5.r si 5.c n'est pas `match` | aucun connu, jamais observé. 3.c nomme `30048` à la place de `50035` |
+| UR-208 | aucun ; 3 et 4 sans Community | aucun connu, jamais observé : T27 et T28 |
+| UR-215 | 4 (`NotAutomated`) ; un refus dont le témoin n'est pas `match` (1.a : 1.w1r) ; 3.r si 3 n'est pas `match` | aucun connu, jamais observé |
 | UR-209 | hors geste passé ou expiré (2 gestes) ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont HO1 à HO5 |
 | UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
@@ -1936,6 +1944,91 @@ partent avec le salon ; rien n'est écrit dans `$Join`. Après un processus tué
 porte `probe-ur128…`, et le portail est à vérifier. `@everyone` notifie les membres de `$G1`. Le texte
 tapé par l'opérateur (celui que donnent les consignes) reste dans le JSONL, comme pour tout compte
 connu : n'y rien taper de personnel.
+
+### Fils (MP-THREAD-01)
+
+`Ur204ThreadCreation`, `Ur205ThreadMembers` (qui porte aussi UR-221, étapes `221.*`),
+`Ur206ThreadArchiving`, `Ur207ThreadDeletionAndForums`, `Ur208ThreadWebhooks` et
+`Ur215ThreadRefusals` ; gestes REST communs dans `UrThreads` (`Channel`, `Message`, `FromMessage`,
+`PublicThread`). L'attendu principal est celui d'ADR 0020 et des hypothèses T de
+`rest-validation.md`, « Fils », que le fake le livre déjà ou non.
+
+**Gardes, nettoyage, `sweep`.** Aucune exception n'est ajoutée et aucune garde n'est assouplie.
+
+- `TargetPolicy` : l'ID d'un fil est autorisé comme tout ID capturé d'une réponse ou d'un geste
+  (`AllowCaptured`). Un fil n'est jamais un salon temporaire de préparation
+  (`TrustTemporaryChannel`) : aucune mention réelle ne peut y être écrite.
+- `SideEffectRoutes` refuse `PUT` et `DELETE …/thread-members/{user_id}` dès que l'ID n'est pas
+  `@me`, celui du bot ou un ID inconnu compris. Ces cas restent `NotAutomated`.
+- Nettoyage : un fil ne porte aucun `Cleanup`. Il part avec son salon parent, toujours un salon de
+  la run (temporaire, second salon ou forum, chacun avec son `Cleanup`).
+- `sweep` ne liste pas les fils : `GET /guilds/{guild_id}/channels` ne les rend pas. Après un
+  processus tué, il supprime le salon parent `probe-urNNN…`, et les fils avec lui.
+- `ThirdPartyFilter` des frames : `THREAD_MEMBERS_UPDATE.removed_member_ids`, liste d'ID nus, est
+  filtrée élément par élément comme `added_members` (`GatewayFrames`, `MemberLists`).
+
+**À la main.**
+
+| Point | Étapes `NotAutomated` | Raison |
+| --- | --- | --- |
+| UR-205 | 2.x, 3.x, 4.b | `thread-members` d'un autre ID que le bot |
+| UR-205 | 5 | un compte doit quitter la guilde puis y être réinvité, pour observer l'absence d'un event |
+| UR-205 | 7.a | le bot devrait se refuser `VIEW_CHANNEL`, et ne pourrait plus le reprendre ni supprimer le salon |
+| UR-221 | 221.3 à 221.6 | `thread-members` d'un autre ID que le bot, ou le bot par son ID |
+| UR-206 | 7 | une heure d'attente réelle |
+| UR-215 | 4 | le sélecteur est un écran du client, qu'aucune route ne lit |
+
+**Gestes** (tous de `$Operator`) : UR-205 en a quatre (ajouter le bot à un fil privé, l'en retirer,
+lancer une commande dans un fil, épingler un message), UR-206 un (5.6 : créer un fil privé et y
+ajouter le bot). Les gestes d'ajout et de retrait attendent le `THREAD_MEMBERS_UPDATE` qui nomme le
+bot ; la frame ne nomme pas d'acteur. Le pin (221.8) attend son message système : `MESSAGE_CREATE`
+de type 6, de `$Operator`, qui cite le message demandé. Le `THREAD_MEMBERS_UPDATE` de `$Operator`
+n'est pas la complétion, puisque c'est ce que le point cherche ; il est jugé par la fenêtre du geste.
+
+**Permission refusée.** Comme pour « Permissions : overwrites » : un overwrite d'un salon temporaire
+vise le bot, jamais son rôle. UR-206 ne la rend jamais : le verrou archivé (3.a à 3.d) et le verrou
+actif (3.e à 3.h) ont chacun leur salon, et le `Needs` de l'overwrite relu retient ce qui en dépend.
+3.a, l'envoi, passe après 3.b à 3.d : accepté, il désarchiverait le fil.
+
+**Ce qui retient quoi.** Une réponse 204 ou un refus ne donne rien à capturer. Ce qui en dépend
+tient à une relecture dont la valeur n'est capturée que si elle montre l'état voulu
+(`CaptureIfMatched`, puis `Needs`) :
+
+- UR-205 1.b (`member_count` 0) retient 1.r seulement : 1, l'envoi, part toujours. Les docs disent ce
+  compte « approximatif » : en retard, il laisse 1.r sans conclusion ;
+- UR-206 3.er (le dernier message du fil est inchangé : l'envoi de 3.e n'a rien écrit) retient 3.f à
+  3.h ; 5.0r retient 5.c, 5.a, 5.b, 5.d et 5.e ;
+- UR-215 1.w1r retient 1.a. L'overwrite de 1.w1 ne refuse que `SEND_TTS_MESSAGES`, sans effet sur la
+  run : la relecture a une valeur à montrer. Le bot doit avoir cette permission pour la refuser.
+
+Ou à une `Precondition` placée en fin de scénario, qui ne retient que ce qu'elle prouve : UR-205
+221.8w, UR-206 6.w, UR-207 5.c, UR-215 3.
+
+**Verdict à lire avec les précédents.** UR-205 3.r (« still archived ») reste `match` si 3.b et 3.c
+sont refusées : il ne dit que quitter ou rejoindre ne désarchive pas un fil que si elles ont rendu 204.
+
+**Fenêtres.** Une préparation dont le dispatch tromperait la fenêtre suivante a la sienne : UR-204
+1.0b, UR-205 6.b, UR-207 1.0b.
+
+**Consignes.** Seules les ressources de `setup` ont un nom à l'écran (`RunState.Name`) : un fil ou un
+salon créé par une étape est écrit en toutes lettres (`probe-ur205-private-…`), sa `Ref` restant dans
+la complétion, qui retient le geste si elle n'est pas capturée. `InstructionTests` refuse toute autre
+`Ref` dans une consigne du catalogue, hors la liste connue d'UR-194, UR-209, UR-210, UR-212 et
+UR-213 (les reformuler changerait leur `plan_hash`). Le rappel « that was in another channel » de
+`HumanStepRunner` montre encore l'étiquette d'un fil capturé.
+
+**Au journal.** UR-208 3.r juge `owner_id` contre l'ID du webhook sur la réponse reçue, mais le
+journal l'écrit `third-party#n` (un webhook n'est pas un compte connu) : l'analyse lit le verdict
+(`match` : le webhook ; « another owner » : un autre), pas la valeur.
+
+**Préparation.** Le détail est la note de coût de `plan`. UR-204 et UR-206 veulent un bot non
+administrateur avec un seul rôle. UR-205 veut l'intent `GUILD_MEMBERS` et un `$Operator` avec
+`MANAGE_THREADS` et `PIN_MESSAGES`. UR-206 (5), UR-207 (3 à 5) et UR-208 (3, 4) veulent une `$G1` Community (forum).
+
+**Coûts.** Salons créés : UR-204 2, UR-205 1 (et une commande de guilde), UR-206 5, UR-207 3, UR-208
+2, UR-215 1. Un `IDENTIFY` au plus par scénario, aucun pour UR-215.
+
+**À défaire à la main** : rien.
 
 ### Effets qui restent après un run (MP-02A)
 
