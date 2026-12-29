@@ -2678,7 +2678,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   2. Recommencer sur un salon sans aucun fil.
   3. Lui donner `MANAGE_THREADS` dans un salon déjà vu qui a un fil privé dont il n'est pas membre.
   4. Lui retirer `VIEW_CHANNEL` sur le parent, puis le faire ajouter au fil par un modérateur.
-- **Résultat attendu (fake)** : 1 ⇒ `CHANNEL_UPDATE` puis un seul `THREAD_LIST_SYNC`, dont `members` ne contient que l'adhésion du bot ; 2 ⇒ le même event, `threads` vide ; 3 ⇒ un `THREAD_LIST_SYNC` avec le fil privé ; 4 ⇒ aucun event.
+  5. Bot avec `MANAGE_THREADS` : le mettre en timeout, créer un fil privé sans lui, puis laisser échoir le timeout et écrire dans le fil. Refaire en levant le timeout avant l'échéance.
+- **Résultat attendu (fake)** : 1 ⇒ `CHANNEL_UPDATE` puis un seul `THREAD_LIST_SYNC`, dont `members` ne contient que l'adhésion du bot ; 2 ⇒ le même event, `threads` vide ; 3 ⇒ un `THREAD_LIST_SYNC` avec le fil privé ; 4 ⇒ aucun event ; 5 ⇒ fil non annoncé pendant le timeout ; à l'échéance, rien, puis les messages du fil arrivent sans `THREAD_CREATE` ; à la levée, `GUILD_MEMBER_UPDATE` puis `THREAD_LIST_SYNC` avec le fil.
 - **Si différent** : `State/FakeDiscordState.BotView.cs` et `Gateway/Dispatch/ThreadDispatches.cs`.
 - **Réponse** : _(à remplir)_
 
