@@ -36,7 +36,6 @@ internal sealed partial class FakeDiscordState
                 return resolved.Failure;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             if (CheckGuildUserUnderLock(thread.GuildId!.Value, userId) is { } unknown)
             {
                 return unknown;
@@ -75,7 +74,6 @@ internal sealed partial class FakeDiscordState
                 return resolved.Failure;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             if (!thread.Thread!.Members.Remove(userId))
             {
                 return false;
@@ -111,7 +109,6 @@ internal sealed partial class FakeDiscordState
                 return resolved.Failure;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             if (CheckChannelPermissionsUnderLock(caller, thread, RoutePermissions.SendMessage) is { } missing)
             {
                 return missing;
@@ -181,7 +178,6 @@ internal sealed partial class FakeDiscordState
                 return resolved.Failure;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             if (
                 !(thread.Kind == ChannelKind.PrivateThread && IsOwnThreadOfBot(thread))
                 && CheckChannelPermissionsUnderLock(caller, thread, RoutePermissions.ManageThreads) is { } missing

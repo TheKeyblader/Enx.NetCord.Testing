@@ -76,6 +76,79 @@ public sealed class ProbeHttpHandlerTests
         Assert.Equal("bot", rig.Journal.Of("rest").Single()["auth"]!.GetValue<string>());
     }
 
+    // MP-UR088: the invites that were there before the run reach neither the caller nor the journal, and no code is written in clear.
+    [Fact]
+    public async Task SendAsync_ListOfInvites_KeepsThoseOfTheRunOnly_WithTheirCodeMasked()
+    {
+        var channel = "700000000000000001";
+        var rig = new Rig(_ =>
+            StubHandler.Reply(
+                HttpStatusCode.OK,
+                """[{"code":"theirCode1","channel":{"id":"700000000000000002"}},{"code":"ownCode123","channel":{"id":"700000000000000001"}}]"""
+            )
+        );
+        rig.Runtime.Policy.Record(HttpMethod.Post, $"/guilds/{Ids.G1}/channels", GuardPayload.Of("{}"), null, $$"""{"id":"{{channel}}"}""");
+
+        var response = await rig.SendAsync(Get($"/guilds/{Ids.G1}/invites"));
+
+        Assert.DoesNotContain("theirCode1", response.BodyText, StringComparison.Ordinal);
+        Assert.Contains("ownCode123", response.BodyText, StringComparison.Ordinal);
+        Assert.DoesNotContain("theirCode1", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("700000000000000002", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ownCode123", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.Contains("<redacted:invite#1>", rig.Journal.Text, StringComparison.Ordinal);
+    }
+
+    // A code of 7 characters cannot be registered: it is masked in the body and in the path, and the answer is left as it came.
+    [Fact]
+    public async Task SendAsync_ShortInviteCodeAndVanityCode_AreMaskedWhereTheySit()
+    {
+        var rig = new Rig(_ =>
+            StubHandler.Reply(HttpStatusCode.OK, """{"code":"abc1234","guild":{"id":"1","vanity_url_code":"my-server"}}""")
+        );
+
+        // The route of a request is written with the labels of its holes, its path with their values.
+        var response = await rig.SendAsync(
+            new(HttpMethod.Get, "/invites/abc1234", "/invites/{code}", [], [], null, ProbeAuth.Bot, "1", false, null, false)
+        );
+
+        Assert.Contains("abc1234", response.BodyText, StringComparison.Ordinal);
+        Assert.Contains("my-server", response.BodyText, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc1234", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("my-server", rig.Journal.Text, StringComparison.Ordinal);
+        var entry = Assert.Single(rig.Journal.Of("rest"));
+        Assert.Equal("/invites/<redacted:invite>", entry["path"]!.GetValue<string>());
+        Assert.Equal("<redacted:invite>", entry["response_body"]!["code"]!.GetValue<string>());
+        Assert.Equal("<redacted:vanity-code>", entry["response_body"]!["guild"]!["vanity_url_code"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SendAsync_AuditLogChangeOfACode_IsMasked()
+    {
+        var body =
+            """{"audit_log_entries":[{"changes":[{"key":"code","new_value":"abc1234"},{"key":"vanity_url_code","old_value":"my-server"}]}]}""";
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.OK, body));
+
+        var response = await rig.SendAsync(Get("/guilds/1/audit-logs"));
+
+        Assert.Equal(body, response.BodyText);
+        Assert.DoesNotContain("abc1234", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("my-server", rig.Journal.Text, StringComparison.Ordinal);
+    }
+
+    // The code of an error is a number, and an unset vanity code stays null: neither is rewritten.
+    [Fact]
+    public async Task SendAsync_AnErrorAndANullVanityCode_AreWrittenAsTheyCame()
+    {
+        var body = """{"code":10006,"message":"Unknown Invite","guild":{"vanity_url_code":null}}""";
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.NotFound, body));
+
+        await rig.SendAsync(Get("/invites/abcdefgh12"));
+
+        var entry = Assert.Single(rig.Journal.Of("rest"));
+        Assert.Equal(body, entry["response_body"]!.ToJsonString());
+    }
+
     [Fact]
     public async Task SendAsync_AuthNone_SendsNoAuthorizationHeader()
     {

@@ -4,8 +4,9 @@ using NetCord;
 namespace Enx.NetCord.Testing.State;
 
 // What the Gateway tells the bot depends on what the bot sees of a guild (ADR 0019, § 7): a channel it does not see is obfuscated, what
-// happens in it is not told, and a few events need a permission. All of it is decided here, in the commit that publishes the fact: the
-// Gateway translates the queued facts without reading the state or a permission. Permissions are computed in FakeDiscordState.Permissions.cs.
+// happens in it is not told, nor its threads (ADR 0020, § 8), and a few events need a permission. All of it is decided here, in the commit
+// that publishes the fact: the Gateway translates the queued facts without reading the state or a permission. Permissions are computed in
+// FakeDiscordState.Permissions.cs.
 internal sealed partial class FakeDiscordState
 {
     /// <summary>The name of a channel the bot does not see (<c>change-log.mdx</c>, "Channel Obfuscation is Now Live for All Bots").</summary>
@@ -24,15 +25,28 @@ internal sealed partial class FakeDiscordState
     /// Opens the commit of an operation that publishes a fact of a guild channel, or that may change what the bot sees of the guild: a role,
     /// the roles of a member, an overwrite, a parent, a voice state. Until the end of the commit its facts are held, in order; then each
     /// channel fact takes the form the bot is entitled to, judged on the state as committed, and every channel the bot sees or stops
-    /// seeing without a <see cref="ChannelUpdated"/> of its own gets one, after the others. Call it right after taking the lock, with
-    /// <see langword="using"/>: an operation that writes channels in several steps would otherwise judge them half-written.
+    /// seeing without a <see cref="ChannelUpdated"/> of its own gets one, after the others, then one <see cref="ThreadAccessGained"/> tells
+    /// the threads it gained access to. Call it right after taking the lock, with <see langword="using"/>: an operation that writes channels
+    /// in several steps would otherwise judge them half-written. An operation on a thread alone does not need it: it changes the view of no
+    /// channel, and its facts are judged when they are published (<see cref="IsUnseenThreadFactUnderLock"/>).
     /// </summary>
+    /// <remarks>
+    /// The due threads of the guild are archived first, before the view changes: the archival is judged on what the bot saw until then, and a
+    /// <see cref="ThreadAccessGained"/> lists only threads that are still active.
+    /// </remarks>
     /// <param name="guildId">The guild, or <see langword="null"/> (a private channel, an unknown channel): nothing to track.</param>
     /// <returns>The commit to dispose under the lock, or <see langword="null"/> when nothing is tracked or a commit is already open.</returns>
-    private BotViewCommit? TrackBotViewUnderLock(ulong? guildId) =>
-        _botViewCommit is null && guildId is { } id && _guilds.TryGetValue(id, out var guild)
-            ? _botViewCommit = new BotViewCommit(this, guild)
-            : null;
+    private BotViewCommit? TrackBotViewUnderLock(ulong? guildId)
+    {
+        if (_botViewCommit is not null || guildId is not { } id || !_guilds.TryGetValue(id, out var guild))
+        {
+            return null;
+        }
+
+        DateTimeOffset? now = null;
+        ArchiveDueThreadsUnderLock(guild, ref now);
+        return _botViewCommit = new BotViewCommit(this, guild);
+    }
 
     /// <summary><see cref="TrackBotViewUnderLock"/> for the guild of a channel. Call only under the lock.</summary>
     private BotViewCommit? TrackBotViewOfChannelUnderLock(ulong channelId) =>
@@ -52,13 +66,15 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether a fact is committed and numbered, but not told to the bot: what happens in a private channel it is not part of
-    /// (<see cref="IsBotAbsentChannelFactUnderLock"/>), the content of a channel it does not see (<see cref="ContentChannelOf"/>; hypothesis),
-    /// and an event reserved to a permission the bot does not have (the applied value). Judged when the fact is published: the invites of a
-    /// deleted channel are, before the channel leaves the state. Call only under the lock.
+    /// (<see cref="IsBotAbsentChannelFactUnderLock"/>), the content of a channel it does not see (<see cref="ContentChannelOf"/>; hypothesis,
+    /// UR-214), a thread it does not see (<see cref="IsUnseenThreadFactUnderLock"/>), and an event reserved to a permission the bot does not
+    /// have (the applied value). Judged when the fact is published: the invites of a deleted channel and a deleted thread are, before they
+    /// leave the state. Call only under the lock.
     /// </summary>
     private bool IsWithheldFromBotUnderLock(StateChange change) =>
         IsBotAbsentChannelFactUnderLock(change)
         || (ContentChannelOf(change) is { } id && _channels.TryGetValue(id, out var channel) && IsUnseenByBotUnderLock(channel))
+        || IsUnseenThreadFactUnderLock(change)
         || change switch
         {
             BanAdded added => LacksEventPermissionUnderLock(added.Ban.GuildId, channelId: null, BanEventPermissions),
@@ -73,6 +89,22 @@ internal sealed partial class FakeDiscordState
                 deleted.Invite.ChannelId,
                 InviteEventPermissions
             ),
+            _ => false,
+        };
+
+    /// <summary>
+    /// Whether a fact tells a thread the bot does not see (<c>threads.mdx</c>: "Clients will not be informed of a thread through the gateway if
+    /// they do not have permission to view that thread"): the rule of the messages of the thread and of <see cref="GuildProjection.Threads"/>.
+    /// The removal of the bot from a thread is always told ("Losing Access to Channels"). Call only under the lock, with the thread in the state.
+    /// </summary>
+    private bool IsUnseenThreadFactUnderLock(StateChange change) =>
+        change switch
+        {
+            ThreadCreated created => IsUnseenByBotUnderLock(_channels[created.Thread.Id]),
+            ThreadUpdated updated => IsUnseenByBotUnderLock(_channels[updated.Thread.Id]),
+            ThreadDeleted deleted => IsUnseenByBotUnderLock(_channels[deleted.Thread.Id]),
+            ThreadMembersUpdated updated => !(_botId is { } botId && updated.RemovedIds.Contains(botId))
+                && IsUnseenByBotUnderLock(_channels[updated.Thread.Id]),
             _ => false,
         };
 
@@ -137,13 +169,16 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// One commit during which the facts are held (<see cref="TrackBotViewUnderLock"/>). It knows what the bot saw before; at its end it
     /// queues the facts, then a <see cref="ChannelUpdated"/> for each channel whose view changed unannounced: by ascending ID, the
-    /// categories last (a category follows its channel: <c>channel.mdx</c>, "Obfuscated Channels"; the order is a hypothesis).
+    /// categories last (a category follows its channel: <c>channel.mdx</c>, "Obfuscated Channels"; the order is a hypothesis, UR-214). Last, one
+    /// <see cref="ThreadAccessGained"/> for the channels whose threads the bot sees more of than before (<see cref="ThreadAccess"/>): the
+    /// client knows the channels by then.
     /// </summary>
     private sealed class BotViewCommit : IDisposable
     {
         private readonly FakeDiscordState _state;
         private readonly GuildEntity _guild;
         private readonly HashSet<ulong> _unseenBefore;
+        private readonly Dictionary<ulong, ThreadAccess> _threadAccessBefore;
         private readonly bool _wasMember;
         private readonly bool _sawEveryChannel;
         private readonly List<StateChange> _held = [];
@@ -155,6 +190,9 @@ internal sealed partial class FakeDiscordState
             _wasMember = IsBotMember();
             _sawEveryChannel = SeesEveryChannel();
             _unseenBefore = _sawEveryChannel ? [] : [.. guild.ChannelIds.Where(id => state.IsUnseenByBotUnderLock(state._channels[id]))];
+
+            // Nothing to gain for an administrator, nor for a bot that is not there.
+            _threadAccessBefore = _wasMember && !_sawEveryChannel ? ThreadAccessByChannel() : [];
         }
 
         internal void Hold(StateChange change) => _held.Add(change);
@@ -196,6 +234,49 @@ internal sealed partial class FakeDiscordState
                 var update = new ChannelUpdated(_state.NextChangeNumber(), _state.SeenByBotUnderLock(channel));
                 _state._subscriber?.Write(update);
             }
+
+            PublishGainedThreadAccess();
+        }
+
+        // A channel created in the commit has no thread and is not compared. A channel without an active thread is listed too: a client drops
+        // the threads it kept from before the loss of access (gateway-events.mdx, "Thread List Sync").
+        private void PublishGainedThreadAccess()
+        {
+            if (_threadAccessBefore.Count == 0)
+            {
+                return;
+            }
+
+            ImmutableArray<ulong> gained =
+            [
+                .. ThreadAccessByChannel()
+                    .Where(pair => _threadAccessBefore.TryGetValue(pair.Key, out var before) && pair.Value > before)
+                    .Select(pair => pair.Key)
+                    .Order(),
+            ];
+            if (gained.IsEmpty)
+            {
+                return;
+            }
+
+            ImmutableArray<ChannelSnapshot> threads =
+            [
+                .. _state
+                    .ActiveThreadsUnderLock(_guild)
+                    .Where(thread => gained.Contains(thread.ParentId!.Value) && !_state.IsUnseenByBotUnderLock(thread))
+                    .Select(_state.SnapshotOfChannelUnderLock),
+            ];
+            _state._subscriber?.Write(new ThreadAccessGained(_state.NextChangeNumber(), _guild.Id, gained, threads));
+        }
+
+        // The channels that can have threads. Call only while the bot is a member of the guild.
+        private Dictionary<ulong, ThreadAccess> ThreadAccessByChannel()
+        {
+            var bot = _state.BotMemberUnderLock(_guild);
+            return _guild
+                .ChannelIds.Select(id => _state._channels[id])
+                .Where(channel => ChannelTraits.Of(channel.Kind).Family is ChannelFamily.Text or ChannelFamily.Forum)
+                .ToDictionary(channel => channel.Id, channel => _state.ThreadAccessUnderLock(_guild, channel, bot));
         }
 
         // A created or changed channel is told as the bot sees it once the commit is over, a deleted one as the bot last saw it.

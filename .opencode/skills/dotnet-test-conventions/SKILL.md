@@ -41,6 +41,10 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
     vérifie la forme de l'objet NetCord et **se termine par `ContractAssert.Conforms(discord, "METHOD /path")`**
     (valide toutes les tentatives du journal contre le schéma de la spec épinglée et exige que la route ait été
     atteinte). Ajouter le cas d'erreur principal (`Unknown *`, `[Parity("<code>")]`).
+  - **Gateway** : les scénarios vont dans `Conformance/Gateway/` (`[Parity("<EVENT>")]`, vrai `GatewayClient`,
+    barrières sous garde de 5 s). La spec ne décrit aucun payload Gateway : les champs sont vérifiés contre
+    `events/gateway-events.mdx`, et un objet REST contenu dans un `d` (salon, membre) est validé en mode strict contre
+    son schéma par `ThreadShape.Conforms(valeur, "ThreadResponse")`, après retrait des champs propres à la Gateway.
   - La garde `ConformanceTests_EveryImplementedOperation_HasAScenarioTaggedWithItsKey` **échoue** sans ce scénario ;
     un test `Skip`/`SkipUnless`/`SkipWhen` ne compte pas, et un scénario de conformité ne doit **pas** appeler
     `Assert.Skip()` à l'exécution (non détectable par la garde : le test passerait pour une couverture sans en être une). L'extrait couvre toutes les opérations de la spec : aucun fichier de `Contract/` à toucher.

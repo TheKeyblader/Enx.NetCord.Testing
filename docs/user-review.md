@@ -1225,7 +1225,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-088 — Invitations : bornes, réutilisation, codes et events (`test-manuel`)
 
-- **Statut** : Ouvert
+- **Statut** : Ouvert (sonde prête : `run UR-088`, MP-RUN-20)
 - **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`), M3-03F (`feat/M3-03F`, `dabef4d`)
 - **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE`/`CHANNEL_DELETE` (`gateway.md`) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `Gateway/InviteDispatchTests`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
 - **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ un `INVITE_DELETE` par invitation vivante, en ordre de création, avant `CHANNEL_DELETE` ; invitation réutilisée ⇒ aucun `INVITE_CREATE` (M3-03F) ; `approximate_presence_count` = présences posées par le seed, sans le bot (M3-07C, UR-151).
@@ -2645,6 +2645,60 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-231 — Fils : interactions et éditions dans un fil archivé, `applied_tags` d'un post (`test-manuel`, complète UR-208)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01F (`da5cd53e`, `1d6e4757`) ; ADR 0020
+- **Concerne** : `50083` ; `callback:4`, `callback:7`, `rule:followups`, `field:channel` ; messages de webhook
+- **Hypothèse / décision** : une route à jeton ne juge pas le verrou d'un fil ; un envoi désarchive le fil, une édition dans un fil archivé est refusée, une suppression passe ; aucune interaction ne peut naître dans un fil archivé.
+- **Procédure** :
+  1. Lancer une commande dans un fil, l'archiver et le verrouiller, puis envoyer un followup.
+  2. Archiver de nouveau, modifier la réponse, puis supprimer le followup.
+  3. Cliquer un bouton dans un fil archivé.
+  4. Modifier, puis supprimer, un message de webhook dans un fil archivé.
+  5. Lancer une commande dans un post tagué, avec ce post en option de salon ; relever le payload brut.
+- **Résultat attendu (fake)** : 1 ⇒ fil désarchivé, toujours verrouillé ; 2 et 4 ⇒ 400 `50083`, puis 204 ; 3 ⇒ clic impossible ; 5 ⇒ `applied_tags` présent dans `channel`, absent de `resolved.channels`.
+- **Si différent** : `IsInArchivedThreadUnderLock`, `CheckTakesInteractions`, `EditWebhookMessage` ; `ThreadChannelPayloadTests` pour 5.
+- **Réponse** : _(à remplir)_
+
+### UR-229 — Seed : DM refusés, invitations, emojis d'une autre guilde (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : lot ADR-SEED (`bb96c01e`, `388cd86a`, `58dbd615`) ; amendements 04S et 04H de l'ADR 0004, 19B de l'ADR 0019 ; rien n'est encore implémenté
+- **Concerne** : `Seed.SetAcceptsDirectMessages`, `channel.Invite`, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite`, contenu des messages
+- **Hypothèse / décision** : (1) refuser les DM se règle par utilisateur, par un geste (`Seed.SetAcceptsDirectMessages(userId, false)`) ; l'ouverture du DM réussit, l'envoi rend 403 `50007`. (2) `general.Invite(inviterId, options)` rend le code ; un membre entre par `InviteCode`, ce qui compte une utilisation. (3) Sans `USE_EXTERNAL_EMOJIS`, l'emoji d'une autre guilde devient `:nom:` dans le texte, sans refus.
+- **Alternatives** : (1) réglage par guilde, comme sur Discord, ou option à la création ; (2) `guild.Invite(...)`, ou compteur réglé à la main ; (3) refuser le message, ou ne rien juger.
+- **Réponse** : _(à remplir)_
+
+### UR-230 — DM refusés, invitation épuisée, emoji externe (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : lot ADR-SEED ; complète UR-088
+- **Concerne** : `50007`, `50278` ; `INVITE_DELETE`, `GUILD_MEMBER_ADD` ; `USE_EXTERNAL_EMOJIS`
+- **Procédure** :
+  1. Un compte ferme ses DM pour la seule guilde commune : ouvrir le DM, envoyer un message valide, puis un corps invalide ; modifier un ancien message, réagir, saisir ; répondre à une commande lancée dans ce DM. Refaire avec un compte sans guilde commune.
+  2. Un compte entre par une invitation à une seule utilisation (bot avec `MANAGE_CHANNELS`, intents `GUILD_INVITES` et `GUILD_MEMBERS`) ; puis par une invitation illimitée.
+  3. Bot sans `USE_EXTERNAL_EMOJIS` : emoji d'une autre de ses guildes dans `content`, un embed, un bouton, un Text Display, par envoi, édition, webhook du bot et réponse d'interaction ; puis un emoji d'application et un ID inexistant.
+- **Résultat attendu (fake prévu)** : 1 ⇒ ouverture 200, envoi 403 `50007`, `50035` d'abord pour le corps invalide, le reste accepté ; 2 ⇒ `INVITE_DELETE` avant `GUILD_MEMBER_ADD`, invitation absente des listes ; `uses` augmente de un pour l'illimitée ; 3 ⇒ 200 et `:nom:` dans `content` et le Text Display ; relever le reste.
+- **Si différent** : amendements 04S, 04H et 19B, et leurs consignes de `docs/technical/state.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-228 — Fils : retour de l'accès et `THREAD_LIST_SYNC` (`test-manuel`, complète UR-205 et UR-214)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01G (`b2acf56f`) ; ADR 0020
+- **Concerne** : `THREAD_LIST_SYNC`, `channel-visibility`, `THREAD_MEMBERS_UPDATE`
+- **Hypothèse / décision** : l'event part à chaque gain d'accès, même sans fil actif ; gagner `MANAGE_THREADS` dans un salon déjà vu compte comme un gain d'accès ; le bot ajouté à un fil dont il ne voit pas le parent n'en est pas prévenu.
+- **Procédure** (bot non administrateur) :
+  1. Lui rendre `VIEW_CHANNEL` sur un salon qui a un fil public et un fil privé dont il est membre ; relever l'ordre des events et le `d` brut.
+  2. Recommencer sur un salon sans aucun fil.
+  3. Lui donner `MANAGE_THREADS` dans un salon déjà vu qui a un fil privé dont il n'est pas membre.
+  4. Lui retirer `VIEW_CHANNEL` sur le parent, puis le faire ajouter au fil par un modérateur.
+  5. Bot avec `MANAGE_THREADS` : le mettre en timeout, créer un fil privé sans lui, puis laisser échoir le timeout et écrire dans le fil. Refaire en levant le timeout avant l'échéance.
+- **Résultat attendu (fake)** : 1 ⇒ `CHANNEL_UPDATE` puis un seul `THREAD_LIST_SYNC`, dont `members` ne contient que l'adhésion du bot ; 2 ⇒ le même event, `threads` vide ; 3 ⇒ un `THREAD_LIST_SYNC` avec le fil privé ; 4 ⇒ aucun event ; 5 ⇒ fil non annoncé pendant le timeout ; à l'échéance, rien, puis les messages du fil arrivent sans `THREAD_CREATE` ; à la levée, `GUILD_MEMBER_UPDATE` puis `THREAD_LIST_SYNC` avec le fil.
+- **Si différent** : `State/FakeDiscordState.BotView.cs` et `Gateway/Dispatch/ThreadDispatches.cs`.
+- **Réponse** : _(à remplir)_
+
 ### UR-227 — Exemple : deux façons de tester, modules déclarés deux fois (`décision`)
 
 - **Statut** : Ouvert
@@ -2937,7 +2991,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-216 — Permissions des invitations (`test-manuel`, complète UR-088)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-UR088)
+- **Statut** : Ouvert (sonde prête : `run UR-216`, MP-RUN-20)
 - **Origine** : M4-REST-03C (`9675c0f`) ; hypothèses HI1 à HI4 de [`rest-validation.md`](technical/rest-validation.md), « Permissions »
 - **Concerne** : `POST` et `GET /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `DELETE /invites/{code}` ; `50013` ; `InvitePermissionTests`
 - **Hypothèse / décision** : refus `50013`, avant le corps et le type de salon. HI1 : `MANAGE_ROLES` pour `role_ids` se juge dans la guilde, pas par un overwrite ; une liste vide n'exige rien. HI2 : « higher permissions » désigne la hiérarchie des rôles, pas leurs bits ; `@everyone` et les ID inconnus sont ignorés. HI3 : `DELETE` avec le seul `MANAGE_CHANNELS` d'un salon non vu répond `50013`, non `50001`. HI4 : la liste de la guilde inclut les salons non vus.
@@ -2952,7 +3006,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-214 — Salons que le bot ne voit pas : ce que la Gateway envoie (`test-manuel`)
 
-- **Statut** : Ouvert (scénario de sonde prévu : MP-PERM-02)
+- **Statut** : Ouvert (sonde prête : `run UR-214`, MP-RUN-20)
 - **Origine** : M4-REST-05E (`e51e080`) ; ADR 0019 § 7
 - **Concerne** : `channel-visibility`, `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` ; `ChannelVisibilityTests`
 - **Hypothèse / décision** : un salon non vu arrive masqué (documenté) ; ses messages, réactions, pins et saisies ne sont pas envoyés ; `VOICE_STATE_UPDATE`, `WEBHOOKS_UPDATE` et `INTERACTION_CREATE` le sont toujours.

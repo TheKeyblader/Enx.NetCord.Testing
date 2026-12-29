@@ -509,7 +509,7 @@ De même pour ce que le bot n'a pas le droit de voir (ADR 0019, § 7) : l'état 
 guilde non vu, ni un ban ou une invitation dont le bot n'a pas la permission, et le fait d'un salon non vu porte déjà le
 salon **masqué**, dans `GUILD_CREATE` comme dans `CHANNEL_*`. La traduction l'écrit comme un autre ; NetCord en fait un
 `ObfuscatedGuildChannel` dans son cache. Un `CHANNEL_UPDATE` de plus part quand la vue d'un salon se perd ou revient, après
-les dispatchs du geste qui en est la cause. Règles : [`state.md`](state.md), « Ce que la Gateway dit au bot ».
+les dispatchs du geste qui en est la cause ; au retour, un `THREAD_LIST_SYNC` le suit. Règles : [`state.md`](state.md), « Ce que la Gateway dit au bot ».
 
 ### Intents (`EventIntents`)
 
@@ -522,8 +522,8 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | Event | Avec guilde | Sans guilde |
 | --- | --- | --- |
 | `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_DELETE`, `GUILD_ROLE_*` | `GUILDS` | (toujours de guilde) |
-| `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE` | `GUILDS` | (toujours de guilde) |
-| `THREAD_LIST_SYNC` †, `STAGE_INSTANCE_*` †, `VOICE_CHANNEL_STATUS_UPDATE` †, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
+| `THREAD_CREATE`, `_UPDATE`, `_DELETE`, `THREAD_MEMBER_UPDATE`, `THREAD_LIST_SYNC` | `GUILDS` | (toujours de guilde) |
+| `STAGE_INSTANCE_*` †, `VOICE_CHANNEL_STATUS_UPDATE` †, `VOICE_CHANNEL_START_TIME_UPDATE` † | `GUILDS` | (toujours de guilde) |
 | `THREAD_MEMBERS_UPDATE` | `GUILD_MEMBERS` ; `GUILDS` **ou** `GUILD_MEMBERS` si le bot lui-même est ajouté ou retiré (« Caveats ») | (toujours de guilde) |
 | `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` | `GUILD_MEMBERS` (privilégié) | (toujours de guilde) |
 | `GUILD_MEMBER_UPDATE` | `GUILD_MEMBERS` ; **aucun** pour le bot lui-même (`gateway.mdx`, « Caveats ») | (toujours de guilde) |
@@ -954,10 +954,9 @@ reçoit tout ce que sa propre formule lui donne (`gateway.mdx`, « Sharding »).
 
 ## Fils
 
-Décision : [ADR 0020](../adr/0020-threads.md), § 8 (proposée). Livré par M4-REST-01E : la traduction des quatre faits et
-`GUILD_CREATE.threads`. Reste à implémenter : les fils non vus et `THREAD_LIST_SYNC` (01G, plus bas). Faits et
-instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md),
-« Fils ».
+Décision : [ADR 0020](../adr/0020-threads.md), § 8 (proposée). Livré par M4-REST-01E, la traduction des quatre faits et
+`GUILD_CREATE.threads`, et par M4-REST-01G, les fils non vus et `THREAD_LIST_SYNC`. Faits et
+instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils ».
 
 ### Traduction (`ThreadDispatches`)
 
@@ -967,10 +966,9 @@ instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`re
 | `ThreadUpdated` | `THREAD_UPDATE` : l'objet fil ; puis, si `Unarchived` et `Thread.BotMember` non nul, `THREAD_MEMBER_UPDATE` : le membre de fil du bot et `guild_id` (ordre documenté, `threads.mdx`, « Unarchiving a Thread ») |
 | `ThreadDeleted` | `THREAD_DELETE` : `id`, `guild_id`, `parent_id`, `type`, rien d'autre |
 | `ThreadMembersUpdated` | si le bot est dans `Added` et que `IsCreation` est faux : `THREAD_CREATE` sans `newly_created`, avec `member` ; puis `THREAD_MEMBERS_UPDATE` (le `THREAD_CREATE` est documenté, `gateway-events.mdx`, « Thread Create » ; son rang avant `THREAD_MEMBERS_UPDATE` est T32) |
+| `ThreadAccessGained` | `THREAD_LIST_SYNC` (plus bas) |
 
-- **Fil privé dont le bot n'est pas membre** (`IsUntold` : `Thread.BotMember` nul) : aucun dispatch, sauf le
-  `THREAD_MEMBERS_UPDATE` qui retire le bot. C'est tout ce que le fait dit de la vue ; ses limites sont dans « Fils non
-  vus ».
+- **Fil que le bot ne voit pas** : son fait n'arrive pas jusqu'ici (« Fils non vus »).
 - **Objet fil** : le DTO REST (`ThreadWire`, celui de `GET /channels/{channel_id}`), avec `guild_id`. Les compteurs et
   `last_message_id` n'ont pas d'event : aucun `THREAD_UPDATE` pour un message envoyé ou supprimé.
 - **Ordres qui en résultent** : envoi dans un fil archivé ⇒ `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE` si le bot est déjà
@@ -998,44 +996,53 @@ instantanés : [`state.md`](state.md), « Fils » ; hypothèses T1 à T39 : [`re
 - **Cache de NetCord** (`Guild.ActiveThreads`) : `THREAD_CREATE` ajoute, un `THREAD_UPDATE` archivé retire, un désarchivage
   remet, `THREAD_DELETE` retire. Le retrait du bot d'un fil n'y change rien, `CurrentUser` compris.
 
-### Fils non vus et `THREAD_LIST_SYNC` — à implémenter (01G)
+### Fils non vus
 
-La traduction ne connaît pas les permissions. Deux écarts restent donc jusqu'à ce lot :
+Un fil est vu avec son parent ; un fil privé demande en plus que le bot en soit membre ou ait `MANAGE_THREADS` dans le
+parent. L'état en juge à la publication du fait et ne met pas en file celui d'un fil non vu ([`state.md`](state.md), « Ce
+que la Gateway dit au bot ») : la traduction ne connaît pas les permissions. La même règle filtre `GUILD_CREATE.threads` et
+les events des messages du fil, si bien que l'un ne va jamais sans l'autre :
 
-- un `THREAD_*` de tout fil dont le bot ne voit pas le **parent** part quand même (nom et ID du fil compris), fil privé
-  rejoint compris : le bot qui perd `VIEW_CHANNEL` sur le parent reçoit encore le `THREAD_UPDATE` d'un archivage, alors que
-  les docs n'autorisent que le `THREAD_MEMBERS_UPDATE` de son propre retrait (« Losing Access to Channels ») ;
-- un `THREAD_*` d'un fil **privé** que le bot voit par `MANAGE_THREADS` sans en être membre ne part pas, alors que
-  `GUILD_CREATE.threads` et les events de ses messages le montrent. Le bot administrateur, celui que le seed crée par
-  défaut, est dans ce cas : son cache NetCord ne suit ni la création, ni l'archivage, ni la suppression d'un tel fil.
+- parent non vu : rien, même si le bot est membre du fil, public ou privé, ou qu'il y est ajouté à ce moment-là. Un post
+  suit de même son forum ;
+- fil privé vu par `MANAGE_THREADS`, bot administrateur du seed compris, sans en être membre : tout part ;
+- **exception documentée** : le `THREAD_MEMBERS_UPDATE` qui **retire le bot** d'un fil part toujours (`threads.mdx`,
+  « Losing Access to Channels » : « they will not receive any new Gateway events unless they are removed from the thread, in
+  which case they will receive a Thread Members Update ») ; sans `GUILD_MEMBERS`, il ne nomme que lui ;
+- bot **ajouté** à un fil dont il ne voit pas le parent : les docs se contredisent (« Syncing for the current user » :
+  « always sent when the current user is added to or removed from a thread »). Le fake suit la section la plus précise et se
+  tait (hypothèse, UR-228) ;
+- perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (documenté, même section). NetCord garde donc
+  dans `ActiveThreads` des fils périmés, comme avec Discord, jusqu'au `THREAD_LIST_SYNC` suivant.
 
-Le second est un écart à l'ADR 0020, § 8, qui dit : « D'ici 01G, la Gateway envoie tous les fils ». Raison : cette phrase
-ferait fuiter le nom et les membres d'un fil privé vers un bot qui n'a pas le droit de le voir. Un event manquant est
-préféré à une fuite, et le fait ne permet pas de distinguer les deux cas. L'écart disparaît avec 01G.
+### `THREAD_LIST_SYNC` (`ThreadDispatches.ListSyncOf`)
 
-Le lot retire `IsUntold` de `ThreadDispatches` au profit d'un jugement dans l'état. Il applique aux fils le mécanisme posé
-pour les salons non vus ([`state.md`](state.md), « Ce que la Gateway dit au bot ») : la vue d'un fil dans
-`IsUnseenByBotUnderLock`, ses faits dans `ContentChannelOf` ou `IsWithheldFromBotUnderLock`, et la comparaison
-avant/après de `BotViewCommit`, à étendre aux salons nouvellement vus pour `THREAD_LIST_SYNC` :
+Produit par le fait `ThreadAccessGained`, à la fin d'un geste qui rend au bot la vue de salons (overwrite, rôle donné,
+rôle retiré ou supprimé s'il portait un refus, permissions d'un rôle, déplacement avec `lock_permissions`) ou qui lui donne
+`MANAGE_THREADS` dans un salon déjà vu. Intent `GUILDS`, un seul event par guilde et par geste.
 
-- un fil non vu (`IsViewedUnderLock` : parent non vu, même si le bot est membre du fil, privé ou public ; ou fil privé sans
-  le bot ni `MANAGE_THREADS`) est absent de `GUILD_CREATE.threads` et n'a aucun event, ni les siens ni ceux de ses
-  messages, **à une exception près**. Le bot ajouté à un fil privé le voit : son `THREAD_CREATE` et son `THREAD_MEMBERS_UPDATE` partent ;
-- **exception documentée** : le `THREAD_MEMBERS_UPDATE` qui **retire le bot** d'un fil part toujours, même quand le bot
-  ne voit plus le fil (`threads.mdx`, « Syncing for the current user » : « always sent when the current user is added to
-  or removed from a thread » ; « Losing Access to Channels » : « they will not receive any new Gateway events unless
-  they are removed from the thread, in which case they will receive a Thread Members Update »). Le filtre de 01G laisse
-  donc passer tout `ThreadMembersUpdated` dont `RemovedIds` contient le bot ; sans `GUILD_MEMBERS`, le `d` ne nomme que
-  lui, comme en 01E ;
-- la vue d'un fil supprimé se lit **avant** son retrait de l'état : à la publication de `ThreadDeleted`, le fil n'y est
-  plus et `IsUnseenByBotUnderLock` ne peut plus le juger ;
-- deux tests fixent ces écarts, et ce lot inverse leurs assertions : `ThreadDispatchTests.KnownGaps_OfTheView_UntilTheStateJudgesIt`
-  (les deux) et `ThreadBotViewTests.ThreadFacts_AreTranslatedAndLeaveTheViewOfChannelsAlone` (le `THREAD_CREATE` d'un fil
-  dont le parent n'est pas vu) ;
-- perdre la vue ne retire pas le bot du fil et ne produit aucun event de fil (même section) ;
-- gagner la vue d'un salon produit `THREAD_LIST_SYNC` (`GUILDS`) : `guild_id`, `channel_ids` (les parents nouvellement
-  vus), `threads` (leurs fils actifs vus), `members` (les adhésions du bot à ces fils). NetCord le range par
-  `SyncGuildActiveThreads`.
+| Champ | Valeur |
+| --- | --- |
+| `guild_id` | la guilde |
+| `channel_ids` | les salons texte, d'annonces, forum et media gagnés, par ID croissant, **ceux sans fil actif compris** ; jamais omis |
+| `threads` | les fils actifs de ces salons que le bot voit désormais, par ID croissant : l'objet fil, sans `member` (hypothèse) |
+| `members` | les adhésions du bot à ces fils : `id`, `user_id`, `join_timestamp`, `flags` |
+
+- **Rang** : en dernier, après l'event de la cause et les `CHANNEL_UPDATE` en clair (hypothèse, UR-228) : le client connaît
+  alors le salon.
+- **Sans fil actif**, l'event part quand même, `threads` vide : les docs admettent ces salons dans `channel_ids`, « so you
+  know to clear that data ». NetCord (`SyncGuildActiveThreads`) remplace les fils des salons cités : sans l'event, un fil
+  archivé ou supprimé pendant la perte de vue resterait dans son cache.
+- **`MANAGE_THREADS` gagné** : les docs ne parlent que de l'accès à un salon, avec le rôle de modérateur pour exemple. Le fake
+  y voit un gain, puisque les events des fils privés commencent alors à arriver (hypothèse, UR-228). Tous les salons où la
+  permission est gagnée sont cités, leurs fils déjà connus compris.
+- **Bot ajouté à un fil privé** : `THREAD_CREATE` puis `THREAD_MEMBERS_UPDATE` (« Traduction »), jamais `THREAD_LIST_SYNC` ;
+  un modérateur, qui voyait déjà le fil, les reçoit aussi (documenté, « Gaining Access to Private Threads »).
+- **Fils échus** : archivés avant le geste, donc absents de la liste, sans `THREAD_UPDATE` puisque le bot ne les voyait pas.
+- Arrivée du bot dans la guilde : `GUILD_CREATE.threads` suffit.
+
+Tests : `ThreadDispatchTests` (vue, contenu, cache, intent, `RESUME`, shard), `ChannelVisibilityTests` (rang et
+`channel_ids` pour chaque geste).
 
 ## Sondages — à implémenter (M4-REST-06B)
 
@@ -1109,6 +1116,8 @@ a mis son cache à jour et appelé les handlers, un handler qui n'attend que le 
 (invariant du pipeline REST : aucun appel REST du fake ne se suspend, hors délai d'interception).
 Un handler qui se suspend pour de bon (`Task.Delay`, `Task.Run`, I/O, délai d'une interception, 429
 `shared` intercepté, après lequel NetCord attend en temps réel) continue après la barrière.
+Une requête à une route à jeton retenue pendant une livraison HTTP ([`hosting.md`](hosting.md), « Livraison en cours »)
+n'est pas vue par `FlushAsync`, qui n'en dépend pas : son handler tourne dans le serveur web, pas dans un dispatch.
 
 **Appel depuis un handler : non pris en charge** (`FlushAsync`, `WaitForReadyAsync`, `DispatchAsync`). La boucle
 de lecture de NetCord (`WebSocketClient.ReadAsync`) exécute le handler jusqu'à sa première vraie suspension, sans
@@ -1444,11 +1453,12 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | bot ajouté : `THREAD_CREATE` avant `THREAD_MEMBERS_UPDATE` (T32) ; listes vides omises ; aucun event de fil quand un membre quitte la guilde (T22) | hypothèse : à confirmer | UR-205 |
 | envoi dans un fil archivé, renommage : ordre des events (T16, T19) ; auteur d'un renommage ou d'un pin | hypothèse : à confirmer | UR-206, UR-221, UR-223 |
 | fil supprimé : `THREAD_DELETE` seul ; salon parent supprimé : aucun `THREAD_DELETE` (T21) | hypothèse : à confirmer | UR-207 |
+| fil non vu : aucun event, sauf le retrait du bot ; aucun event de fil à la perte de la vue ; `THREAD_LIST_SYNC` au gain | documenté (`threads.mdx`, « Details about Thread Access and Syncing ») | — |
+| `THREAD_LIST_SYNC` : après les `CHANNEL_UPDATE` ; envoyé sans aucun fil actif ; aussi pour `MANAGE_THREADS` gagné ; `threads` sans `member` | hypothèse : à confirmer | UR-228 |
+| bot ajouté à un fil dont il ne voit pas le parent : aucun event | hypothèse (docs contradictoires) : à confirmer | UR-228 |
 
 ## À implémenter
 
-- **M4-REST-01G** : fils non vus et `THREAD_LIST_SYNC` ([ADR 0020](../adr/0020-threads.md)) : « Fils non vus et
-  `THREAD_LIST_SYNC` ».
 - **M4-REST-06B** : `MESSAGE_POLL_VOTE_ADD` et `MESSAGE_POLL_VOTE_REMOVE` ([ADR 0021](../adr/0021-polls.md), § 8) :
   « Sondages ».
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B

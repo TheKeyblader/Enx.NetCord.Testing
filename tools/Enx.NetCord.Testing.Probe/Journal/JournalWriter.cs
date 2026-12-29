@@ -51,6 +51,9 @@ internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimePr
                 {
                     fields["third_party"] = removed;
                 }
+
+                // Vanity codes and short invite codes, which no registry can hold (the filtered fields are a copy).
+                PathMasks.Mask(fields);
             }
 
             var seq = ++_seq;

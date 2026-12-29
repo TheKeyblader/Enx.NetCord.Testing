@@ -75,7 +75,7 @@ internal static partial class BodySanitizer
         }
 
         // Images first: they are what makes a body long, and a truncated head must not hold the start of one.
-        var replaced = Replace(node);
+        var replaced = Replace(node) | PathMasks.Mask(node);
         if (!truncated)
         {
             return node;

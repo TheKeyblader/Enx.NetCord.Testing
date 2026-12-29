@@ -160,7 +160,7 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 - **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
   le signal des interactions pour un fait sur un message d'interaction (voir plus bas). Après ce signal, il écarte
   les faits que le bot ne reçoit pas (`IsWithheldFromBotUnderLock` : salon privé sans le bot, contenu d'un salon non vu,
-  event réservé ; « Ce que la Gateway dit au bot ») : ils sont
+  fil non vu, event réservé ; « Ce que la Gateway dit au bot ») : ils sont
   numérotés mais pas mis en file, si bien que les numéros reçus sont croissants, pas forcément consécutifs. Dans une
   opération qui ouvre un suivi de la vue du bot (`TrackBotViewUnderLock`), le fait est retenu jusqu'à la fin du commit. Le fait
   écrit passe d'abord par `WithGatewayContextUnderLock` (`FakeDiscordState.GatewayContext.cs`), qui le complète, sous le
@@ -942,8 +942,8 @@ les messages d'un fil, ses membres, l'archivage, le verrou, les listes, les perm
 et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
-**Ordre des lots.** 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`) suit 01D et peut
-courir avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
+**Ordre des lots.** Il ne reste que 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`). 01E et
+01G sont livrés : les faits d'un fil que le bot voit sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
 `GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
@@ -1007,7 +1007,9 @@ Types et bloc : `State/Threads.cs`. Opérations : `State/FakeDiscordState.Thread
 ### Fil vu et permissions
 
 `IsViewedUnderLock` renvoie vers `IsThreadViewedUnderLock` pour un fil : le parent est vu par ce membre, et, pour un fil
-privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Un fil n'est jamais vocal : vu et accessible se
+privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Le jugement sur le parent est `ThreadAccessUnderLock`,
+qui rend un `ThreadAccess` croissant : `None` (parent non vu), `Joined` (fils publics, et privés dont le membre est), `All`
+(`MANAGE_THREADS`) ; le gain d'accès du bot le relit (« Ce que la Gateway dit au bot », « Fils »). Un fil n'est jamais vocal : vu et accessible se
 confondent. L'accès (`GuildAccess.ResolveChannel`) rend `MissingAccess` pour un fil non vu. `Fixture` n'est jamais jugé.
 
 Un fil n'a pas d'overwrite : les fonctions de calcul reçoivent le fil et lisent ceux du parent
@@ -1135,8 +1137,8 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   mutation (avant le message système) et `Added` porte un `ThreadMemberDetails` par membre : l'adhésion au fil et celle
   de la guilde avec son utilisateur (`MemberDetails`), sans présence. `IsCreation` distingue l'arrivée du propriétaire à
   la création. Le bot qui entre par un fait se lit dans `Thread.BotMember`.
-- Les quatre écritures, et `CreateMessage` et `PinMessage` dans un fil, ouvrent `TrackBotViewUnderLock` : le bot peut
-  entrer dans un fil privé ou en sortir par chacune. Le suivi ne compare encore que les salons : 01G y ajoute les fils.
+- Le bot peut entrer dans un fil privé ou en sortir par chacune des quatre écritures, et y entrer par `CreateMessage` et
+  `PinMessage`. Chaque fait est jugé à sa publication (« Ce que la Gateway dit au bot », « Fils »), sans suivi de la vue.
   Dans un fil privé que le bot ne voit pas, un `Pin` seedé à son nom l'y fait entrer : la modification et la date du pin,
   publiées avant l'entrée, lui sont tues, le message système non.
 
@@ -1164,10 +1166,12 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
     les quatre opérations par jeton d'interaction (`ResolveInteractionTokenUnderLock`), la lecture, la modification et
     la suppression d'un message de webhook entrant (`ResolveWebhookMessageUnderLock`) et la photographie
     `GetInteractionOutcome`, qui **écrit** donc elle aussi ;
-  - les listes de fils et les projections ci-dessous.
+  - les listes de fils et les projections ci-dessous ;
+  - toute opération qui peut changer ce que le bot voit (`TrackBotViewUnderLock` : rôles, rôles d'un membre, positions de
+    salons, états vocaux), avant qu'elle n'écrive.
 
   Restent sans passe, parce qu'ils ne montrent ni n'écrivent aucun fil : l'exécution d'un webhook entrant (message neuf
-  du salon), les opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
+  du salon), les autres opérations de guilde, de membre et de rôle (un membre qui part quitte ses fils, archivés ou non), et les
   lectures d'inspection réservées aux tests (`FindChannel`, `FindMessage`), qui rendent l'état tel qu'il est écrit.
 - **Helper des opérations.** `GuildAccess.ResolveChannel` sert aussi `ResolveChannelScope`, qui ne doit rien écrire : la
   passe n'y entre pas. `ResolveOperationChannelUnderLock(caller, channelId, ref DateTimeOffset? now)` la lance pour la
@@ -2821,6 +2825,73 @@ handler lève).
   `_REMOVE`, ce qu'admet `emoji.mdx` (hypothèse, UR-077). `ReactionEmojiCleared` ne le porte pas : son event garde le nom.
 - `ReactionEmoji.TryParse` ne juge que la forme.
 
+### Emojis externes dans le texte d'un message — à implémenter (PAR-PERM-06A, 06B)
+
+Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
+(statut « Proposé »). Rien n'est livré : tout texte est aujourd'hui gardé tel qu'il est envoyé. La règle suit celle des mentions
+(« Permissions de mention », dans « Messages, pins et réactions ») : même porteur, mêmes opérations, aucun refus.
+
+**Règle** (sous le verrou, `FakeDiscordState.Messages.cs` ; le motif à côté d'`EmojiRules`, en `[GeneratedRegex]`) :
+
+- Motif : `<`, `a` facultatif, `:`, un nom (jeu de caractères et longueur d'`EmojiRules`), `:`, un ID décimal, `>`. Une
+  occurrence dont l'ID ne se lit pas en `ulong` ou n'est pas dans `_emojis` reste telle quelle.
+- **Externe** : `EmojiEntity.GuildId` non nul et différent de la guilde du salon ; dans un salon privé (pas de guilde), tout
+  emoji de guilde. Un emoji d'application (`ApplicationId`) ne l'est jamais.
+- **Remplacement** : `:nom:`, avec le nom **écrit dans le texte** (pas `EmojiEntity.Name`), pour la forme animée aussi. Tout le
+  texte est balayé, blocs de code compris.
+- **Textes** : ceux de `MentionTextsOf`. Message ordinaire : `content`. Message `IS_COMPONENTS_V2` : le `content` de chaque
+  Text Display, à toute profondeur, ce qui demande de réécrire le tableau de composants gardé (une aide de
+  `MessageComponents`, par `Utf8JsonWriter`, sans réflexion). Rien d'autre du message n'est lu.
+- **Où** : à la création, dans `BuildMessageUnderLock`, que `CreateMessage` et `CreatePost` partagent ; la permission s'y lit
+  dans `permissionChannel`, comme `tts` et les mentions (le salon, ou le forum pour le premier message d'un post).
+- **Quand** : avant que l'entité ne garde le texte, donc avant `ApplyMentions` (les deux balisages ne se recouvrent pas). Les
+  bornes de longueur et le contrôle de vide sont jugés sur le texte **envoyé** ; la réduction raccourcit toujours et ne vide
+  jamais. À l'édition, la condition est celle des mentions : le texte n'est rejugé que si l'édition l'envoie (`content`, ou
+  `components` d'un message V2 après elle). Un texte gardé n'est jamais relu quand une permission change.
+- **Paramètre** : la permission est fournie par l'opération qui écrit, comme `mayMentionEveryone` ; un petit type commun aux
+  deux (par exemple `MessageWritePermissions(MentionEveryone, ExternalEmojis)`) évite un second booléen positionnel sur
+  `ApplyMentions`, `RebuildEditedMentions`, `ApplyInteractionEditUnderLock`, `CreateResponseUnderLock` et
+  `UpdateSourceMessageUnderLock`.
+- **Découpage** : 06B dépend de 06A, qui change la signature d'`ApplyInteractionEditUnderLock`, partagée par l'édition d'un
+  webhook entrant et par les interactions. 06A laisse les appelants d'interaction **exemptés** (ils passent « permis ») ; 06B
+  y met le bit d'`app_permissions`.
+
+| Opération qui écrit | Porteur | Tâche |
+| --- | --- | --- |
+| route de salon : `CreateMessage` (envoi, réponse, contenu propre d'un forward), `EditMessage` | appelant `Bot` : valeur **calculée** du salon, relue à chaque appel ; `Fixture` et salon privé exemptés | 06A |
+| création d'un post de forum : `CreatePost` (premier message, `BuildMessageUnderLock`) | appelant `Bot` : valeur **calculée** du forum (`permissionChannel`) ; `Fixture` exempté | 06A |
+| jeton d'un webhook entrant : `ExecuteWebhook`, `EditWebhookMessage` | `WebhookPermissionsUnderLock(webhook, channel)` : le créateur s'il est un bot (aucune permission s'il n'est plus membre) ; créateur non bot exempté | 06A |
+| interaction : callback 4, callback 7, followup, éditions par son jeton | bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
+
+- `app_permissions` ([`interactions.md`](interactions.md), « Permissions d'écriture ») : `BotDmPermissions` et
+  `ResponsePermissions` ont le bit, `PrivateChannelPermissions` ne l'a pas. Une réponse d'interaction dans un group DM ou un DM
+  entre utilisateurs voit donc un emoji de guilde réduit ; dans le DM du bot, il est gardé.
+- Le snapshot d'un forward copie le texte source sans le rejuger. Un doublon de nonce rend l'ancien message, sans rien réécrire.
+- Journal : `Recorded.Requests` garde le corps **envoyé** ; le corps de la réponse montre le texte réduit.
+- **Non jugés**, laissés tels quels : ID inconnu du fake ; emoji que le bot ne peut pas utiliser alors qu'il a la permission
+  (guilde sans lui, `Available` faux, `RoleIds`), au contraire d'une réaction ; embeds ; `emoji` d'un bouton, d'une option de
+  menu, d'un sondage. Écarts connus, à noter dans les lignes de parité.
+
+**Tests attendus.** 06A, `Rest/Messages/ExternalEmojiPermissionTests` : envoi et édition par un vrai `RestClient`, permission
+retirée par `botPermissions` et par un overwrite ; forme animée ; emoji de la guilde du salon, d'application, ID inconnu gardés ;
+Text Display d'un message V2 ; salon privé exempté ; permission rendue ensuite, texte toujours réduit ; édition sans `content`,
+texte intact ; `MESSAGE_CREATE` reçu réduit par un vrai `GatewayClient` ; webhook créé par le bot et webhook `Fixture` ; seed
+exempté ; premier message d'un post de forum, permission retirée par un overwrite du forum ; réponse d'interaction encore
+intacte après 06A. 06B, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM du bot,
+group DM ; application sans utilisateur bot (`@everyone`). À reprendre : la fin de « Autres bits du même porteur »
+(« Permissions de mention ») et la phrase de [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
+
+| | Règle retenue | Statut |
+| --- | --- | --- |
+| HE1 | sans la permission, le message part et l'emoji externe devient `:nom:` ; ni refus ni emoji gardé | hypothèse (docs muettes ; rapports de tiers) |
+| HE2 | le nom rendu est celui du texte ; blocs de code compris | hypothèse |
+| HE3 | porteur des mentions : bot, bot créateur du webhook, `app_permissions` | la permission est documentée pour ces deux derniers (`change-log.mdx`, 2022-06-29) ; son effet est supposé |
+| HE4 | salon privé : exempté par une route de salon ; par une interaction, `app_permissions` décide | valeurs d'`app_permissions` documentées ; effet supposé |
+| HE5 | emoji inconnu ou inutilisable, embeds, `emoji` des composants et d'un sondage : non jugés | écart assumé, à sonder |
+| HE6 | un texte gardé n'est pas rejugé ; une édition ne rejuge que le texte qu'elle envoie | hypothèse |
+
+Point utilisateur à attribuer (test manuel) pour HE1 à HE6.
+
 ### Seed des emojis et stickers
 
 | Méthode | Opération | Faits | Refus propres |
@@ -3715,6 +3786,160 @@ auteur et par appelant).
 | un tiers envoie un sticker d'une autre guilde, ou un sticker de guilde en salon privé ; le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde | hypothèse (docs de l'API muettes sur ce qu'un utilisateur envoie) | UR-184 |
 | ID répété gardé ; copie figée après renommage ou suppression | hypothèse (règles de l'opération) | UR-179, UR-180 |
 
+### DM refusés par un utilisateur — à implémenter (M1-06K)
+
+Décision : [amendement 04S de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04s--utilisateur-qui-refuse-les-dm-du-bot)
+(statut « Proposé »). Un geste du seed, un booléen par utilisateur, un refus de plus dans `CreateMessage`. Rien n'est livré.
+
+**Surface publique** : `DiscordSeed.SetAcceptsDirectMessages(ulong userId, bool accepts)`, qui délègue à
+`SeedGuard.SetAcceptsDirectMessages(fake, userId, accepts)`.
+
+| Étape | Refus |
+| --- | --- |
+| `fake.ThrowIfDisposed()` | `ObjectDisposedException` |
+| `userId == fake.ApplicationId` | `ArgumentException`, `userId` : « The bot does not send direct messages to itself: pass another user. » |
+| `State.SetAcceptsDirectMessages(userId, accepts)` rend `UnknownUser` | `InvalidOperationException` par `SeedGuard.Unwrap` (description générique de l'utilisateur absent) |
+
+**État** :
+
+- `UserEntity.RefusesBotDirectMessages` (`bool`, faux à la création). Il n'entre ni dans `UserSnapshot` ni dans un DTO : rien
+  ne l'écrit sur le fil.
+- `SetAcceptsDirectMessages(userId, accepts)` (`FakeDiscordState.Users.cs`), sans `StateCaller` : le seed seul l'appelle, comme
+  `GetOrCreateUserDmChannel`. Sous le verrou : `UnknownUser`, sinon la valeur est écrite. **Aucun fait**, aucun numéro de
+  changement, ni horloge ni ID, que la valeur change ou non. Le bot n'y est pas refusé (le seed l'a déjà fait).
+- `StateFailureKind.CannotSendMessagesToUser`, **distinct** de `CannotMessageUser` (le 400 de l'ouverture d'un DM avec un bot) :
+  `DiscordError.FromStateFailure` le rend par la fabrique existante `DiscordError.CannotSendMessagesToUser()` (403 `50007`
+  « Cannot send messages to this user »), dont le commentaire « No route of the fake produces it » est à reprendre.
+- **`CreateMessage`** : le refus vaut pour `caller == StateCaller.Bot`, dans un salon de type DM (1) dont le bot fait partie
+  (`!BotAbsent`) et dont l'unique destinataire a `RefusesBotDirectMessages`. Place : après l'accès au salon,
+  `CannotSendInNonTextChannel`, l'auteur et `NotChannelRecipient` ; **avant** le nonce imposé (un doublon de nonce ne rend donc pas
+  l'ancien message), la référence d'une réponse, `ResolveForward`, les stickers, les pins et toute allocation. Le corps est déjà
+  jugé par le validateur de la route (`50035`, `50006`) : le refus le suit. `ResourceId` = l'ID du destinataire.
+- **Non jugés** : `StateCaller.Fixture` (seed, message du bot compris) ; un group DM ; un salon `BotAbsent` (déjà `50001`) ;
+  `GetOrCreateDmChannel` (l'ouverture réussit, le salon est créé ou retrouvé) ; `ListMessages`, `GetMessage`, `EditMessage`,
+  `DeleteMessage`, `AddReaction`, `PinMessage`, `TriggerTyping` ; les messages d'une interaction (`CreateResponseUnderLock`,
+  `CreateInteractionFollowup`, `ApplyInteractionEditUnderLock`, `UpdateSourceMessageUnderLock`), qui ne passent pas par
+  `CreateMessage`.
+- Le pipeline ne change pas : un salon privé n'a pas de permission de route, et la tentative entre au journal avec son 403. Une
+  règle `Intercept` de la route est consommée avant le refus, comme pour tout refus d'état.
+
+**Tests attendus** : `Rest/Messages/DirectMessageRefusalTests` (par un vrai `RestClient` : ouverture réussie, 403 `50007` pour un
+message, une réponse et un forward, rien d'écrit ni d'ID consommé, corps invalide ⇒ `50035` d'abord, édition, suppression,
+réaction, pin et saisie acceptés, envoi rétabli dans le même salon ; `[Parity("50007")]`), `Facade/SeedDirectMessagesTests`
+(arguments, utilisateur inconnu, valeur répétée, aucun fait ni entrée de journal, message seedé de l'utilisateur et du bot
+acceptés), un test d'interaction (callback 4 et followup dans ce DM acceptés), `State/MessageStateTests` (`Fixture` et group DM
+non jugés). À reprendre dans la même tâche : la ligne `DiscordSeed.SetAcceptsDirectMessages` du tableau de « Seed », « l'option
+« DM refusé » d'un utilisateur » de « Hors du seed », la phrase sur `50007` de [`rest-validation.md`](rest-validation.md),
+« Permissions des messages » ; parité : `50007` d'`errors.md`, `POST /channels/{channel_id}/messages` et
+`POST /users/@me/channels` de `rest.md`, qui restent 🟡 « à confirmer ».
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (un geste, par utilisateur, sans option de création) | décision à valider | à attribuer |
+| l'ouverture du DM réussit pour un utilisateur qui refuse ; l'envoi rend 403 `50007` | code documenté ; lieu et statut : hypothèse (rapports de tiers) | à attribuer |
+| refus après la forme du corps, avant le nonce et la référence | hypothèse | à attribuer |
+| édition, suppression, réaction, pin et saisie non refusés ; écritures par jeton d'interaction non refusées | hypothèse | à attribuer |
+| `50278` jamais produit ; group DM non concerné | décision (aucune source sur leur emploi) | à attribuer |
+
+### Invitations par le seed — à implémenter (M4-REST-03D, 03E)
+
+Décision : [amendement 04H de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04h--invitations-par-le-seed)
+(statut « Proposé »). Rien n'est livré ; l'état des invitations tel qu'il est : « Invitations », plus haut. M4-REST-03D
+(rest-implementer) : état et seed, tout ce qui suit sauf la ligne de la traduction Gateway ; M4-REST-03E (gateway-implementer,
+après 03D) : `uses` à 0 dans `INVITE_CREATE` (« Lectures et Gateway »).
+
+**Surface publique** :
+
+```csharp
+// Seed/SeededInviteOptions.cs
+public sealed class SeededInviteOptions { MaxAge; MaxUses; Uses; Temporary; CreatedAt; }   // five init-only properties
+
+// SeededTextChannel, SeededVoiceChannel, SeededForumChannel
+public string Invite(ulong inviterId, SeededInviteOptions? options = null);
+// SeededMemberOptions
+public string? InviteCode { get; init; }
+// SeededGuild
+public void DeleteInvite(string code);
+```
+
+`SeededCategory`, `SeededThread` et `SeededDMChannel` n'ont pas la méthode : la route n'y crée pas d'invitation.
+
+**`SeedGuard.CreateInvite(fake, channelId, inviterId, options)`**, arguments avant l'état (un seul refus rendu, `paramName`
+`options`) :
+
+| Étape | Refus | Message |
+| --- | --- | --- |
+| `MaxAge` négatif, non entier en secondes ou au-delà de `FakeDiscordState.MaxInviteMaxAge` | `ArgumentOutOfRangeException` | « An invite lasts a whole number of seconds, from 0 (it never expires) to 5184000. » |
+| `MaxUses` hors de 0 à `MaxInviteMaxUses` | `ArgumentOutOfRangeException` | « An invite is limited to 100 uses at most; 0 means unlimited. » |
+| `Uses` négatif | `ArgumentOutOfRangeException` | « An invite cannot have been used a negative number of times. » |
+| `MaxUses > 0` et `Uses >= MaxUses` | `ArgumentException` | « An invite used {uses} times out of {maxUses} no longer exists: seed fewer uses, then let a member join through it. » |
+
+Puis `fake.ThrowIfDisposed()` et `CreateChannelInvite(StateCaller.Fixture, …)`. `MaxAge` nul vaut `DefaultInviteMaxAge`.
+
+**État** (`State/Invites.cs`, `FakeDiscordState.Invites.cs`) :
+
+- `CreateInviteInput` gagne `Uses = 0` et `CreatedAt = null` (rangé en UTC ; nul = l'horloge). Le seed passe `Unique: true` :
+  jamais de réutilisation. `IsSimilarInvite` ne change pas : un `POST` du bot sans `unique` peut donc rendre une invitation
+  seedée **du bot**, de mêmes réglages et encore utilisable.
+- `CreateChannelInvite` : l'inviteur inconnu ⇒ `UnknownUser`, pour tout appelant, après le salon et avant la cible (par REST
+  c'est toujours le bot : inatteignable). Une invitation déjà échue (`IsExpiredAt(now)` avec le `CreatedAt` donné) ⇒
+  `StateFailureKind.InviteAlreadyExpired`, propre au seed, sans fabrique `DiscordError`, avant toute allocation ; message du
+  seed : « An invite created at {createdAt:O} that lasts {maxAge} seconds is already expired at the clock of this fake. ».
+  Un `CreatedAt` **postérieur** à l'horloge est accepté, sans contrôle : `created_at` le rend tel quel et `ExpiresAt` court
+  depuis lui. Le code vient de `NextInviteCode(now)` : **un ID du générateur est consommé**, comme par la route. `Fixture` saute les
+  permissions ; les refus de type de `ResolveInvitableChannel` restent pour tout appelant.
+- **Adhésion par une invitation** : `AddMemberInput` et l'entrée de `CreateUserAndMember` gagnent `InviteCode`. Contrôle commun,
+  sous le verrou, **après** les refus existants (accès, `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, rôles, administrateur
+  en timeout) et avant toute écriture ou allocation : `PurgeExpiredInvitesUnderLock(now)`, puis invitation absente ou d'une
+  autre guilde ⇒ `UnknownInvite`. Écriture, dans le commit de l'adhésion : `Uses + 1` ; si `MaxUses > 0` et `Uses == MaxUses`,
+  l'invitation sort de `_invites`. Faits, dans l'ordre : `UserCreated` (utilisateur nouveau), `InviteDeleted` (épuisement
+  seulement, avec le `Uses` final), `MemberAdded`. Aucune route ne passe `InviteCode`. `MemberEntity` ne garde pas le code :
+  `source_invite_code`, `join_source_type` et `inviter_id` de `POST /guilds/{guild_id}/members-search` ne changent pas.
+- **`DeleteInvite`** reçoit la guilde attendue du seed (`expectedGuildId`, nul par REST) : invitation d'une autre guilde ⇒
+  `UnknownInvite`. `Fixture` passe l'accès et la permission.
+- `InviteEntity.Uses` n'est plus « toujours 0 » : commentaires de `Invites.cs` et paragraphe « Invitations » à reprendre.
+
+**Seed, côté membre et révocation** :
+
+| Cas | Type | Message |
+| --- | --- | --- |
+| `InviteCode` vide | `ArgumentException`, `options` | « An invite code is not empty: leave InviteCode null for a member who joins without an invite. » |
+| `InviteCode` donné pour le bot (`Member(discord.ApplicationId, options)`) | `ArgumentException`, `options` | « The bot does not join a guild through an invite: leave InviteCode null. » |
+| `UnknownInvite` à l'adhésion ou à `DeleteInvite` | `InvalidOperationException` | « Invite '{code}' is not a live invite of guild {guildId}: it does not exist, belongs to another guild, has expired or was used up. » |
+| `DeleteInvite(null)` | `ArgumentNullException` | — |
+
+Un refus à l'adhésion ne crée ni utilisateur ni membre et ne consomme aucun ID.
+
+**Lectures et Gateway** : `uses` réel dans `GET /channels/{channel_id}/invites` et `GET /guilds/{guild_id}/invites` (masqué
+sans `MANAGE_GUILD`, comme aujourd'hui) ; `approximate_member_count` suit l'adhésion. `InviteDeleted` passe par la règle de
+permission existante (« Ce que la Gateway dit au bot »), sans code Gateway. **`INVITE_CREATE` (M4-REST-03E,
+gateway-implementer)** : `InviteDispatches.CreateOf` écrit aujourd'hui `invite.Uses` ; il doit écrire la constante `0`
+(`gateway-events.mdx` : « always will be 0 »), seule ligne de code Gateway du lot, avec son test (vrai `GatewayClient`,
+invitation seedée à `Uses = 41` : l'event porte 0, la liste REST 41) et la note de [`gateway.md`](gateway.md), « Invitations ».
+Tant que 03E n'est pas livrée, l'event d'une invitation seedée déjà utilisée porte son compteur : écart à noter par 03D dans la
+ligne `INVITE_CREATE` de la parité.
+
+**Tests attendus** : `Facade/SeedInviteTests` (chaque réglage relu par un vrai `RestClient`, les six types de salon, bornes,
+invitation née épuisée ou échue, inviteur inconnu, inviteur non membre, invitation du bot réutilisée par son `POST`, un ID
+consommé, rien au journal, guilde sans le bot), `Facade/SeedInviteJoinTests` (`uses` + 1 par les deux `Member`, dernière
+utilisation, invitation inconnue, d'une autre guilde, échue après avance de l'horloge : rien de créé ; bot refusé ; banni refusé
+d'abord ; `source_invite_code` toujours `null` à `members-search`), `Facade/SeedInviteGatewayTests` (vrai `GatewayClient` :
+`INVITE_CREATE` aux réglages seedés, `uses` mis à part (03E), `INVITE_DELETE` avant `GUILD_MEMBER_ADD` à l'épuisement,
+`DeleteInvite`, rien sans `MANAGE_CHANNELS`), `State/InviteStateTests` (dont un `CreatedAt` futur, accepté). Parité : notes des
+trois routes d'invitations de `rest.md` et d'`INVITE_CREATE`, `INVITE_DELETE`, `GUILD_MEMBER_ADD` de `gateway.md`, sans changer
+leur statut.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (poignées de salon, code rendu, `InviteCode` d'un membre, `DeleteInvite` sur la guilde) | décision à valider | à attribuer |
+| la dernière utilisation supprime l'invitation et envoie `INVITE_DELETE` | hypothèse (rapports de tiers, docs muettes) | à attribuer |
+| `INVITE_DELETE` avant `GUILD_MEMBER_ADD` | hypothèse | à attribuer |
+| `uses` d'`INVITE_CREATE` vaut toujours 0, même pour une invitation seedée déjà utilisée | documenté (`gateway-events.mdx`, « Invites ») | — |
+| `CreatedAt` postérieur à l'horloge accepté | décision | — |
+| l'adhésion ne garde pas l'invitation : `source_invite_code` reste `null` | décision (source d'adhésion non modélisée) | — |
+| bornes de la route appliquées au seed, dont `max_age` ≤ 5184000 | hypothèse héritée de la route | UR-088 |
+| `temporary` rendu, jamais appliqué | décision (aucune connexion d'utilisateur n'est modélisée) | — |
+
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré** : le calcul, le rôle géré du bot
@@ -4023,12 +4248,12 @@ lock (_gate)
 - Un suivi déjà ouvert n'est pas rouvert (`null`). Opérations qui en ouvrent un : `CreateGuildChannel`, `UpdateChannel`,
   `DeleteChannel`, `UpdateChannelPositions`, `SetChannelOverwrite`, `DeleteChannelOverwrite`, `UpdateGuildRole`,
   `DeleteGuildRole`, `UpdateGuildMember`, `ChangeMemberRole`, `SetVoiceState`, `JoinVoiceChannel`, `LeaveVoiceChannel`,
-  `EndVoiceStatesOfSession` ; et, pour les fils, `JoinThread`, `LeaveThread`, `AddThreadMember`, `RemoveThreadMember`,
-  `CreateMessage` et `PinMessage` (ces deux-là dans un fil seulement). **Toute opération nouvelle de ce genre doit le
-  faire** : un fait de salon publié hors d'un suivi part en clair.
+  `EndVoiceStatesOfSession`. **Toute opération nouvelle de ce genre doit le faire** : un fait de salon publié hors d'un suivi
+  part en clair, et un gain d'accès n'est pas dit.
 - Pas de suivi à l'arrivée ni au départ du bot : `GUILD_CREATE` et `GUILD_DELETE` disent la guilde entière. Le départ, qui
   retire le rôle géré et ses overwrites sans fait, ne laisse donc rien à dire ; le retour relit l'état.
-- Un timeout ne change pas la vue (`VIEW_CHANNEL` reste) ; un propriétaire et un administrateur voient tout.
+- Un timeout ne change pas la vue des **salons** (`VIEW_CHANNEL` reste), mais celle des fils privés (« Fils », plus bas) ; un
+  propriétaire et un administrateur voient tout.
 
 **Silence** (`IsWithheldFromBotUnderLock`, lu par `Publish`). Le contenu d'un salon non vu (`ContentChannelOf` : messages,
 réactions, pins, saisie) n'est pas mis en file (hypothèse : aucune source ne le dit). Le reste passe :
@@ -4061,14 +4286,31 @@ bot ne l'a pas au moment du fait :
 À appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
 (`VIEW_AUDIT_LOG`) et les events d'Auto Moderation (`MANAGE_GUILD`).
 
-**Fils.** Le contenu d'un fil suit sa vue sans règle propre : `IsUnseenByBotUnderLock` renvoie, par `IsViewedUnderLock`,
-à `IsThreadViewedUnderLock` (parent vu et, pour un fil privé, bot membre ou `MANAGE_THREADS` dans le parent), et
-`ContentChannelOf` rend l'ID du fil (`ThreadBotViewTests`). `ThreadCreated`, `ThreadMembersUpdated` et `ThreadDeleted`
-ne sont pas tus, ni `ThreadUpdated` : ils sont mis en file quelle que soit la vue. La traduction tait elle-même un fil privé
-dont le bot n'est pas membre, seul signe que le fait en donne ([`gateway.md`](gateway.md), « Fils »). Reste à faire (01G) :
-`BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas, et 01G l'étend pour `THREAD_LIST_SYNC`
-([`gateway.md`](gateway.md), « Fils non vus ») ; la vue d'un fil supprimé ne se juge plus à la publication de
-`ThreadDeleted`, le fil n'étant plus dans l'état : la lire avant son retrait.
+**Fils.** Une seule question, `IsUnseenByBotUnderLock` (donc `IsThreadViewedUnderLock`, « Fil vu et permissions »), pour les
+trois choses qui montrent un fil : `GuildProjection.Threads`, son contenu (`ContentChannelOf` rend l'ID du fil) et ses faits
+(`IsUnseenThreadFactUnderLock`). `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted` et `ThreadMembersUpdated` d'un fil non vu
+ne sont pas mis en file (documenté, `threads.mdx`), sauf un `ThreadMembersUpdated` dont `RemovedIds` contient le bot
+(documenté, « Losing Access to Channels »).
+
+- La vue se juge **à la publication** : `DeleteChannel` publie `ThreadDeleted` avant de retirer le fil de l'état ; l'entrée du
+  bot est écrite avant son fait, qui part donc ; dans un même message qui désarchive un fil privé non vu et y fait entrer le
+  bot, le `ThreadUpdated` est tu et le `ThreadMembersUpdated` non.
+- Les opérations d'un fil n'ouvrent pas de suivi : elles ne changent la vue d'aucun salon.
+- **Gain d'accès** (`ThreadAccessGained(Number, GuildId, ChannelIds, Threads)`, `THREAD_LIST_SYNC`). `BotViewCommit` relève à
+  l'ouverture le `ThreadAccess` du bot dans chaque salon des familles `Text` et `Forum`, et le compare à la fin, après ses
+  `ChannelUpdated`. Tout salon où il a **augmenté** est dans `ChannelIds`, même sans fil actif : `None` à `Joined` ou `All`
+  (vue gagnée), `Joined` à `All` (`MANAGE_THREADS` gagné ; hypothèse, UR-228). `Threads` : leurs fils actifs vus, avec
+  `BotMember`. Ni un salon créé dans le commit, qui n'a pas de fil, ni une perte ne donnent de fait ; rien non plus pour un
+  bot qui arrive, part, ou était déjà administrateur.
+- **Fils échus** : `TrackBotViewUnderLock` lance la passe d'archivage avant d'ouvrir le suivi, donc sur la vue d'avant le
+  geste, et la liste ne contient que des fils encore actifs.
+- **Timeout du bot** (hypothèse, UR-228 ; `ThreadDispatchTests`). `CutByTimeout` retire `MANAGE_THREADS`, donc `All` devient
+  `Joined` pour un bot ni propriétaire ni administrateur : un fil privé dont il n'est pas membre n'est plus vu, et celui créé
+  pendant le timeout n'est pas annoncé. Deux fins possibles :
+  - **levé avant l'échéance** (`SetMemberTimeout(bot, null)`) : l'opération est suivie, `Joined` redevient `All`, un
+    `THREAD_LIST_SYNC` part ;
+  - **échu** : l'horloge seule n'ouvre aucun commit, donc rien ne part, et le geste suivant se compare à une vue déjà rendue.
+    Les events du fil arrivent de nouveau, sans que le bot ait reçu son `THREAD_CREATE`.
 
 ## Hypothèses et observations
 
@@ -4179,7 +4421,10 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-01F, 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E livrés) : 01F webhooks et interactions ; 01G : [`gateway.md`](gateway.md) |
+| M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
+| M4-REST-03D, 03E | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` ; 03E : `uses` à 0 dans `INVITE_CREATE` (« Invitations par le seed ») |
+| PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
+| M4-REST-01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E et 01G livrés) : webhooks et interactions |
 | M4-REST-06A, 06C | sondages ([ADR 0021](../adr/0021-polls.md)), « Sondages » : 06A votes, fin, message de résultat, passe des échéances, `520003`, seed ; 06C sondage d'une interaction ; 06B : [`gateway.md`](gateway.md) |
 
 ## Tests
@@ -4201,8 +4446,8 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `SeedMemberGatewayTests`, `SeedRoleTests`, `SeedRoleGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedMessageStickersTests`, `SeedMessageStickersGatewayTests`, `SeedPermissionOverwriteTests`,
 `SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
-Pour ce que la Gateway dit au bot (salon masqué, silence, events réservés, op 4) : `Gateway/ChannelVisibilityTests`, avec un
-vrai `GatewayClient`.
+Pour ce que la Gateway dit au bot, avec un vrai `GatewayClient` : `Gateway/ChannelVisibilityTests` (salon masqué, silence,
+events réservés, op 4) et `Gateway/ThreadDispatchTests` (fils vus et non vus, gain d'accès).
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).

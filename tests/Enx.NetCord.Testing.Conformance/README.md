@@ -8,6 +8,8 @@ produced is validated against the **Discord OpenAPI spec** pinned in `docs/parit
 | Path | Role |
 | --- | --- |
 | `Rest/*ConformanceTests.cs` | One scenario per operation (and its main `Unknown *` error), through the NetCord API. |
+| `Gateway/*ConformanceTests.cs` | Events received by the real `GatewayClient`, their `d` checked against `events/gateway-events.mdx` (and the channel object inside against the spec schema, since the spec has no Gateway payload). |
+| `ThreadShape.cs` | Documented fields of a thread and of a thread member, shared by the REST and Gateway thread scenarios. |
 | `Contract/openapi-contract.json` | Checked-in extract of the pinned spec: 2xx response schemas of **every** operation + the `$ref` closure + the error envelopes (`ErrorResponse`, and `RatelimitedResponse` for 429). Embedded in the assembly; CI needs no checkout of `discord-api-spec`. |
 | `Contract/extract-openapi-contract.py` | Generates the extract (offline, reproducible; the spec SHA is in the extract's `source` object). |
 | `Contract/JsonSchemaValidator.cs` | Small **strict** validator for the subset of JSON Schema the spec uses (undeclared properties are rejected). It **throws** on an unsupported keyword. |

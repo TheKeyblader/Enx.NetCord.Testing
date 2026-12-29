@@ -178,6 +178,11 @@ internal sealed class GatewaySession
     {
         var spec = step.Dispatches!;
         var expectedText = DispatchEvaluator.Text(spec.Expectation);
+        if (spec.Since is { } origin && mark is null)
+        {
+            return Inconclusive($"the window opens at step {origin}, which did not run: nothing is judged");
+        }
+
         if (!_handles.TryGetValue(spec.Handle, out var connected) || !connected.Connected || mark is null)
         {
             return Inconclusive(
@@ -210,6 +215,14 @@ internal sealed class GatewaySession
             verdict = Verdict.Inconclusive;
             reason =
                 $"a connection ended during the window ({string.Join(", ", closes.Select(c => "close " + (c.Code?.ToString(CultureInfo.InvariantCulture) ?? "without a code") + ", seq " + c.JournalSeq.ToString(CultureInfo.InvariantCulture)))}): {reason}";
+        }
+
+        // A window opened at an earlier step spans a gesture: a dispatch lost with a connection would read as never sent.
+        // An alternative too: it often names exactly that silence.
+        if (spec.Since is not null && closes.Count > 0 && (spec.Expectation.Forbidden.Count > 0 || verdict != Verdict.Match))
+        {
+            verdict = Verdict.Inconclusive;
+            reason = "a connection ended since the window opened: a dispatch that must not be received may have been lost with it";
         }
 
         // An absence is proved only on frames that were read: one that cannot be read (no op, no t) may be the forbidden dispatch.
@@ -888,7 +901,8 @@ internal sealed class GatewaySession
     }
 
     // What may be written of a payload: a value quoted out of its object is read from this, never from the frame itself.
-    private JsonNode? Shown(JsonNode? payload) => _journal.ThirdParties is { } thirdParties ? thirdParties.Filter(payload) : payload;
+    private JsonNode? Shown(JsonNode? payload) =>
+        PathMasks.Masked(_journal.ThirdParties is { } thirdParties ? thirdParties.Filter(payload) : payload);
 
     private string RenderFrame(RawFrame frame, RunState state)
     {
