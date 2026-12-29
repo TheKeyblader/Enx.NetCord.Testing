@@ -56,7 +56,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-ADR-19-ACC — Passer l'ADR 0019 à « Acceptée » et marquer 04B, 04D et 04K de l'ADR 0004 « remplacé en partie par l'ADR 0019 » (statuts seulement) — architect — UR-188 à UR-191
 - [ ] M4-REST-06D — `PermissionNote` et `assertions.md` : `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (salon non vu) — rest-implementer — M4-REST-06B, M5-ERGO-01B
 - [ ] DOC-ARCH-02 — `architecture.md` et `docs/technical/README.md` : sondages (06A à 06C) et `discord.Messages` (12E) livrés ; joindre `docs/technical/interactions.md`, `RestMessageProjection` et `SignalWait` « partagé avec `discord.Messages` » — architect — M4-REST-06C, M5-ERGO-01B
-- [~] (interactions-implementer) M4-REST-06C — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
+- [~] (rest-implementer, après la relecture de M4-REST-06C, même branche) DOC-POLL-02 — Retouches hors du périmètre de 06C : `rest-validation.md` (« Sondages », « Champs hérités », « Champs d'une exécution », tableau `IS_COMPONENTS_V2`, « À implémenter »), doc de `CheckLegacyFields`, commentaire de `PollStateTests.cs` — rest-implementer — M4-REST-06C
+- [~] (interactions-implementer ; en relecture) M4-REST-06C — ADR 0021 : `poll` du callback 4, d'un followup et de `@original` différé, refus d'un éphémère, `520003` du callback 7 et des éditions par jeton — interactions-implementer — M4-REST-06A
 - [~] (discord-prober, lot MP-POLL-01) MP-POLL-01 — Scénarios de sonde d'UR-233 (P1 à P23) et d'UR-104 — discord-prober — M4-ADR-21
 - [ ] PAR-ERR-POLL — `errors.md` : `520001`, `520003`, `520006` ; ➖ justifiés de `520000`, `520002`, `520004` — parity-auditor — M4-ADR-21
 - [ ] M4-T-06 — Conformité de l'objet sondage et du message de type 46 — test-engineer — M4-REST-06A
