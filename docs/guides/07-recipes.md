@@ -208,8 +208,14 @@ Assert.False(sent.MentionEveryone);
 Assert.Empty(sent.MentionedRoleIds);
 ```
 
-**Limite actuelle** : la Gateway ne tient pas encore compte de ces permissions (M4-REST-05E). Un bot
-connecté reçoit aussi les events des salons qu'il ne voit pas.
+Les réponses d'interaction, les followups et les messages des webhooks créés par le bot sont filtrés de la
+même façon, sans erreur : mentions sans `MENTION_EVERYONE`, `tts` sans `SEND_TTS_MESSAGES` (rendu `false`).
+Une interaction est jugée sur les permissions qu'elle avait à sa création
+([`interactions.md`](../technical/interactions.md), « Permissions d'écriture »). Un webhook créé par un
+utilisateur n'est pas filtré.
+
+La Gateway tient aussi compte des permissions : les events d'un salon que le bot ne voit pas ne lui sont pas
+envoyés ([ce que le bot voit](03-gateway.md#ce-que-le-bot-voit)).
 
 ## Réagir avec un emoji personnalisé
 
