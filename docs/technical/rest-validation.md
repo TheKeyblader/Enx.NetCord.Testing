@@ -978,7 +978,7 @@ confirmer (UR-186) là où aucune source ne les établit ; ceux des fils relève
 | `GET`/`DELETE …/{webhook_token}` | ID | `10015` ; jeton ⇒ 401 `50027` |
 | `PATCH …/{webhook_token}` | ID, seul ; puis `name`, `avatar` (`channel_id` ignoré) | `10015` ; `50027` |
 | `POST …/{webhook_token}` | ID, `wait`, `thread_id`, `with_components` ; 413 `40005` ; message ; champs du webhook ; vide ⇒ `50006` | `10015` ; `50027` ; `thread_id` avec `thread_name` ⇒ `220002` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; sans `thread_id`, forum ou media sans `thread_name` ⇒ `220001`, autre salon avec `thread_name` ⇒ `220003` ; tags d'un post : `10087`, `40067`. Un fil archivé n'est pas un refus : l'envoi le désarchive |
-| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; message absent, ou `thread_id` qui n'est pas son salon (absent pour un message d'un fil) ⇒ `10008` ; puis, à l'édition, fil archivé ⇒ `50083`, pièce inconnue, composants, `50006`. La suppression passe dans un fil archivé |
+| `…/{webhook_token}/messages/{message_id}` | ID, `thread_id` ; corps d'un `PATCH` | `10015` ; `50027` ; `thread_id` qui n'est pas un fil du salon ⇒ `10003` ; message absent, ou `thread_id` qui n'est pas son salon (absent pour un message d'un fil) ⇒ `10008` ; puis, à l'édition, message à sondage ⇒ `520003`, fil archivé ⇒ `50083`, pièce inconnue, composants, `50006`. La suppression passe dans un fil archivé |
 
 - **Nom** (`name` d'un webhook, `username` d'un message ; `CheckName`) : 1 à 80 (`BASE_TYPE_BAD_LENGTH`), puis ni
   « clyde » ni « discord », casse ignorée : `USERNAME_INVALID_CONTAINS` « Username cannot contain "x" ». La règle est
@@ -1191,7 +1191,7 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | --- | --- | --- |
 | 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` | UR-104 |
 | `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
-| un `poll` envoyé à l'édition d'un message sans sondage est ignoré ; un message à sondage ne se modifie pas (`520003`, « Sondages ») | `poll.mdx` | UR-104, UR-233 |
+| un `poll` envoyé à l'édition d'un message sans sondage est ignoré, sauf quand l'édition par jeton complète une réponse différée ; un message à sondage ne se modifie pas (`520003`, « Sondages ») | `poll.mdx` | UR-104, UR-233 |
 | forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
 | forward illisible : statut 403 de `160014`, jugé après l'accès au salon source, l'existence du message et son type | statut et ordre non documentés | UR-128 |
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
