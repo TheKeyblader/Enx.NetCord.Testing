@@ -42,9 +42,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario.Step("4.b", "add an unknown ID to the thread").NotAutomated(ByHand);
         scenario
             .Step("5", "a member of the thread leaves the guild")
-            .NotAutomated(
-                "it takes an account out of the guild and invites it back, to observe that one event is absent: do it by hand"
-            );
+            .NotAutomated("it takes an account out of the guild and invites it back, to observe that one event is absent: do it by hand");
         AddedByAnother(scenario, bot, g1, channel, operatorUser);
         InteractionInAThread(scenario, bot, g1, channel, command);
         OnATextChannel(scenario, channel);
@@ -85,14 +83,12 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Json($$"""{"content": "probe ur205 joins"}""")
             .CaptureIfMatched("id", out var written)
             .Expect(Expect.Status(200))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(Added(thread, scenario.Bot), Created(thread, 0))
-                        .Or("the message comes first", other => other.InOrder(Created(thread, 0), Added(thread, scenario.Bot)))
-                        .Or("writing does not join", other => other.InOrder(Created(thread, 0)).Never(Members))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(Added(thread, scenario.Bot), Created(thread, 0))
+                    .Or("the message comes first", other => other.InOrder(Created(thread, 0), Added(thread, scenario.Bot)))
+                    .Or("writing does not join", other => other.InOrder(Created(thread, 0)).Never(Members))
             );
         scenario
             .Step("1.r", "read the bot as a member of the thread: it is one again")
@@ -110,8 +106,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Needs(written)
             .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Removed(thread, scenario.Bot)));
         Leave(scenario, "2.b", "leave again: nothing changes", thread).ExpectDispatches(bot, window => Silent(window, guild, thread));
-        Join(scenario, "2.c", "join", thread)
-            .ExpectDispatches(bot, window => window.Scope(guild).InOrder(Added(thread, scenario.Bot)));
+        Join(scenario, "2.c", "join", thread).ExpectDispatches(bot, window => window.Scope(guild).InOrder(Added(thread, scenario.Bot)));
         Join(scenario, "2.d", "join again: nothing changes", thread).ExpectDispatches(bot, window => Silent(window, guild, thread));
         scenario
             .Step("2.r", "read the messages of the thread: no system message for who joins or leaves on their own")
@@ -140,25 +135,21 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Expect(Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)));
         Leave(scenario, "3.b", "leave the archived thread", thread)
             .Needs(archived)
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(Removed(thread, scenario.Bot))
-                        .Or("no event on an archived thread", other => other.Never(Members))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(Removed(thread, scenario.Bot))
+                    .Or("no event on an archived thread", other => other.Never(Members))
             );
         Join(scenario, "3.c", "join the archived thread", thread)
             .Needs(archived)
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(Added(thread, scenario.Bot))
-                        .Never("THREAD_UPDATE")
-                        .Or("joining unarchives", other => other.InOrder(Dispatch.Named("THREAD_UPDATE")))
-                        .Or("no event on an archived thread", other => other.Never(Members))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(Added(thread, scenario.Bot))
+                    .Never("THREAD_UPDATE")
+                    .Or("joining unarchives", other => other.InOrder(Dispatch.Named("THREAD_UPDATE")))
+                    .Or("no event on an archived thread", other => other.Never(Members))
             );
         scenario
             .Step("3.r", "read the thread: still archived")
@@ -192,18 +183,15 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
                 HumanCompletion.Event(Added(secret, scenario.Bot)).On(bot)
             )
             .Capture("id", out var added)
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(AddedTo(secret), Added(secret, scenario.Bot))
-                        .Or("the members first", other => other.InOrder(Added(secret, scenario.Bot), AddedTo(secret)))
-                        .Or(
-                            "THREAD_CREATE with newly_created",
-                            other => other.InOrder(Dispatch.Named("THREAD_CREATE").Where("newly_created", Json.Is(true)))
-                        )
-                        .Or("no THREAD_CREATE", other => other.InOrder(Added(secret, scenario.Bot)).Never("THREAD_CREATE"))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(AddedTo(secret), Added(secret, scenario.Bot))
+                    .Or("the members first", other => other.InOrder(Added(secret, scenario.Bot), AddedTo(secret)))
+                    .Or("THREAD_CREATE with newly_created", other =>
+                        other.InOrder(Dispatch.Named("THREAD_CREATE").Where("newly_created", Json.Is(true)))
+                    )
+                    .Or("no THREAD_CREATE", other => other.InOrder(Added(secret, scenario.Bot)).Never("THREAD_CREATE"))
             );
         SystemMessage(scenario, "6.r", "read the system message of the addition (type 1)", secret, 1, operatorUser, added);
 
@@ -225,13 +213,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
     }
 
     // UR-221, step 1: a response and a followup of an interaction in a thread the bot is not in.
-    private static void InteractionInAThread(
-        ScenarioBuilder scenario,
-        GatewayHandle bot,
-        Ref guild,
-        Ref channel,
-        Ref command
-    )
+    private static void InteractionInAThread(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref command)
     {
         var app = scenario.Application;
         var quiet = PublicThread(scenario, "221.1a", "a public thread for the command", channel, "ur221");
@@ -322,10 +304,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Observe("system message", "[0]");
 
     private static StepBuilder Leave(ScenarioBuilder scenario, string number, string title, Ref thread) =>
-        scenario
-            .Step(number, title)
-            .Rest(HttpMethod.Delete, $"/channels/{thread}/thread-members/@me")
-            .Expect(Expect.Status(204));
+        scenario.Step(number, title).Rest(HttpMethod.Delete, $"/channels/{thread}/thread-members/@me").Expect(Expect.Status(204));
 
     private static StepBuilder Join(ScenarioBuilder scenario, string number, string title, Ref thread) =>
         scenario.Step(number, title).Rest(HttpMethod.Put, $"/channels/{thread}/thread-members/@me").Expect(Expect.Status(204));

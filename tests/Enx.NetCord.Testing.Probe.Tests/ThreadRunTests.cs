@@ -15,6 +15,7 @@ public sealed class ThreadRunTests
     [Theory]
     [InlineData("UR-204")]
     [InlineData("UR-205")]
+    [InlineData("UR-206")]
     [InlineData("UR-215")]
     public async Task Run_EveryAnswerAsExpected_EveryRequestAndWindowMatches(string id)
     {
@@ -25,7 +26,9 @@ public sealed class ThreadRunTests
         Assert.Equal([], requests.Select(step => step.Number).Where(number => run.RestVerdict(number) != "match"));
         Assert.Equal(
             [],
-            run.Plan.Steps.Where(step => step.Dispatches is not null).Select(step => step.Number).Where(n => run.WindowVerdict(n) != "match")
+            run.Plan.Steps.Where(step => step.Dispatches is not null)
+                .Select(step => step.Number)
+                .Where(n => run.WindowVerdict(n) != "match")
         );
         Assert.Equal([], run.Plan.Steps.Where(step => step.Human is not null).Select(step => step.Number).Except(run.Asked));
     }
@@ -40,9 +43,8 @@ public sealed class ThreadRunTests
     [InlineData("5.r", "5")]
     public async Task Run_Ur215_AWitnessRefused_WhatItProvesIsNotAsked(string witness, string dependent)
     {
-        var run = await ThreadRun.PlayAsync(
-            "UR-215",
-            arrange: replica => replica.Overrides[witness] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+        var run = await ThreadRun.PlayAsync("UR-215", arrange: replica =>
+            replica.Overrides[witness] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
         );
 
         Assert.DoesNotContain(dependent, run.Sent);
@@ -53,10 +55,7 @@ public sealed class ThreadRunTests
     [Fact]
     public async Task Run_Ur204_TheDenialDoesNotBite_TheEmptyNameIsNotAsked()
     {
-        var run = await ThreadRun.PlayAsync(
-            "UR-204",
-            arrange: replica => replica.Overrides["7.w"] = Replies.Json(201, """{"type":11}""")
-        );
+        var run = await ThreadRun.PlayAsync("UR-204", arrange: replica => replica.Overrides["7.w"] = Replies.Json(201, """{"type":11}"""));
 
         Assert.DoesNotContain("7.a", run.Sent);
         Assert.DoesNotContain("7.b", run.Sent);
@@ -75,10 +74,30 @@ public sealed class ThreadRunTests
         Assert.Contains("221.2a", run.Sent);
     }
 
+    // A denial that was not written back holds back what rests on it: nothing is deleted on the strength of a permission kept.
+    [Theory]
+    [InlineData("3.0g", "3.a,3.b,3.c,3.d")]
+    [InlineData("3.1h", "3.e,3.f,3.g,3.h")]
+    public async Task Run_Ur206_TheDenialFails_WhatRestsOnItIsNotSent(string denial, string dependents)
+    {
+        var run = await ThreadRun.PlayAsync(
+            "UR-206",
+            arrange: replica =>
+            {
+                replica.Overrides[denial] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
+                replica.Overrides[denial + "r"] = Replies.Json(200, """{"permission_overwrites":[]}""");
+            }
+        );
+
+        Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
+        Assert.Contains("6", run.Sent);
+    }
+
     // No thread is deleted by its own ID at the end: the channels of the run take them with them.
     [Theory]
     [InlineData("UR-204", 2)]
     [InlineData("UR-205", 1)]
+    [InlineData("UR-206", 5)]
     [InlineData("UR-215", 1)]
     public async Task Run_TheCleanup_DeletesTheChannelsOfTheRun_NotTheirThreads(string id, int channels)
     {
@@ -97,9 +116,8 @@ public sealed class ThreadRunTests
     {
         var run = await ThreadRun.PlayAsync("UR-205");
 
-        Assert.All(
-            run.Requests.Where(request => request.Method != HttpMethod.Get && request.Path.Contains("/thread-members/")),
-            request => Assert.EndsWith("/thread-members/@me", request.Path)
+        Assert.All(run.Requests.Where(request => request.Method != HttpMethod.Get && request.Path.Contains("/thread-members/")), request =>
+            Assert.EndsWith("/thread-members/@me", request.Path)
         );
     }
 }
