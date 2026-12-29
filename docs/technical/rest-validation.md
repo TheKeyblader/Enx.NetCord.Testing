@@ -1740,6 +1740,11 @@ un destinataire qui refuse les DM. **À implémenter (M1-06K)**, amendement 04S 
 le DM d'un utilisateur qui refuse ses messages ⇒ 403 `50007`, après la forme du corps ; place dans l'opération et tableau
 d'hypothèses : [`state.md`](state.md), « DM refusés par un utilisateur ».
 
+`USE_EXTERNAL_EMOJIS` n'est jugé que pour une réaction. **À implémenter (PAR-PERM-06A, 06B)**, amendement 19B de l'ADR
+0019 : sans cette permission, l'emoji d'une autre guilde écrit dans `content` ou un Text Display est réduit à `:nom:`, sans
+erreur, à la création comme à l'édition ; porteur, textes lus et hypothèses HE1 à HE6 : [`state.md`](state.md), « Emojis
+externes dans le texte d'un message ».
+
 ### Overwrites de salon
 
 Décision : [ADR 0019](../adr/0019-permissions.md), § 5 ; opérations et ordre des écritures : [`state.md`](state.md),

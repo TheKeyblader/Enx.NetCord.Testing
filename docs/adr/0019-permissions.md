@@ -7,6 +7,9 @@
   PAR-PERM-04, M2-11B, M2-13E, M4-REST-03C
 - **Points utilisateur** (`docs/user-review.md`) : UR-024 (observé), UR-001, UR-004, UR-019, UR-027, UR-030, UR-123 ; à
   attribuer : défaut du bot, API de seed, ordre des refus, hypothèses à sonder
+- **Amendements** :
+  - [19B — `USE_EXTERNAL_EMOJIS` dans le texte d'un message](#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
+    (**Proposé**, 2026-12-29)
 
 > Cette ADR porte la décision. Modèle interne, table des permissions par route, ordre des refus, messages et statut de
 > chaque hypothèse : [`state.md`](../technical/state.md), « Permissions », [`rest-pipeline.md`](../technical/rest-pipeline.md),
@@ -328,3 +331,69 @@ async Task SendMessage_ChannelOverwrites_DecideWhatTheBotMayDo()     // needs M4
   hypothèses (`discord-prober`), la recette « permissions » des guides (`docs-writer`), les tests de conformité des
   objets salon et rôle (`test-engineer`), PAR-PERM-04 (mentions écrites par une interaction,
   `interactions-implementer`), PAR-PERM-06 (`USE_EXTERNAL_EMOJIS` dans le contenu d'un message).
+
+---
+
+## Amendement 19B — `USE_EXTERNAL_EMOJIS` dans le texte d'un message
+
+- **Statut** : Proposé
+- **Date** : 2026-12-29
+- **Tâche** : PAR-PERM-06, agent `architect` (implémentation : PAR-PERM-06A, PAR-PERM-06B)
+
+### Contexte
+
+M4-REST-05D juge `USE_EXTERNAL_EMOJIS` pour une réaction (403 `50013`). Reste l'emoji d'une autre guilde **écrit** dans un
+message (`<:name:id>`, `reference.mdx`, « Message Formatting »), que le fake garde sans regarder d'où il vient. Sources,
+`discord-api-docs` @ `391bea74` : `permissions.mdx` (« Allows the usage of custom emojis from other servers ») ; `emoji.mdx`
+(non requise pour un emoji d'application) ; `change-log.mdx`, 2022-06-29 (avec `MENTION_EVERYONE` et `SEND_TTS_MESSAGES`, l'une
+des trois permissions qui comptent pour une réponse d'interaction et pour un webhook créé par le bot) ;
+`receiving-and-responding.mdx` (`app_permissions` d'un salon privé). Aucune ne dit ce que devient le message.
+
+### Décision
+
+**Un filtre, jamais un refus** : la règle des mentions (§ 2), étendue à un troisième bit. Le change-log range cette permission
+avec les deux que le fake filtre déjà, et les tiers rapportent un emoji affiché `:name:`, pas une erreur. *Rejetés* : le refus
+403 `50013` d'une réaction (une réponse d'interaction échouerait pour un emoji) ; ne rien juger.
+
+- **Réduction.** Sans la permission, `<:name:id>` et `<a:name:id>` d'un emoji externe deviennent `:name:`, avec le nom tel
+  qu'il est écrit. Le message part, sans erreur ni changement de statut. L'état garde le texte **réduit** : la réponse, les
+  relectures et la Gateway le rendent ainsi.
+- **Emoji externe** : un emoji **connu du fake** qui appartient à une autre guilde que celle du salon ; dans un salon privé,
+  tout emoji de guilde. Jamais un emoji de la guilde du salon, ni un emoji de l'application (documenté).
+- **Porteur** : celui des mentions, selon l'opération qui écrit. Le bot, valeur calculée du salon, par une route de salon ; le
+  bot qui a créé le webhook, par le jeton d'un webhook entrant ; l'`app_permissions` de l'interaction, gardée à sa création, par
+  ses callbacks et son jeton, salon privé compris (le DM du bot a le bit, un autre salon privé ne l'a pas : documenté).
+  Exemptés : un webhook créé par un utilisateur, le seed, une route de salon dans un salon privé.
+- **Texte jugé** : celui que le fake lit pour les mentions, `content` et les Text Display d'un message Components V2, à chaque
+  écriture de ce texte (création, modification qui l'envoie) et avec la permission du moment. Un texte déjà gardé n'est pas
+  rejugé quand la permission change.
+- **Laissé tel quel**, faute de source : l'emoji dont l'ID est inconnu du fake, ou que le bot ne peut pas utiliser (guilde sans
+  lui, `available` faux, rôles réservés) ; les embeds ; l'`emoji` d'un bouton, d'une option de menu ou d'un sondage. Les
+  réactions gardent leur refus.
+
+```csharp
+async Task SendMessage_EmojiOfAnotherGuildWithoutThePermission_IsReducedToItsName()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test", botPermissions: 0);     // the bot has what @everyone grants
+    var (general, wave) = (guild.TextChannel("general"), guild.Emoji("wave"));
+    var party = discord.Seed.Guild("Emojis").Emoji("party");
+    general.SetPermissionOverwrite(guild.Id, deny: Permissions.UseExternalEmojis);
+    using var rest = discord.CreateRestClient();
+    var message = await rest.SendMessageAsync(general.Id, $"<:party:{party}> <:wave:{wave}>");
+    Assert.Equal($":party: <:wave:{wave}>", message.Content);      // sent without error; the guild's own emoji is kept
+}
+```
+
+### Conséquences
+
+- Aucune API publique. Pour la première fois, l'état garde un texte qui diffère de celui de la requête. Le bot administrateur
+  par défaut n'y voit rien ; changent : un bot restreint, et une réponse d'interaction dans un group DM ou un DM entre
+  utilisateurs (application installée par l'utilisateur), où un emoji de guilde est réduit.
+- Tout est hypothèse, sauf l'exemption des emojis d'application et la valeur d'`app_permissions` : en corriger une change une
+  ligne de table, pas la règle du porteur. Parité : notes des routes de messages, d'`execute_webhook` et des callbacks, sans
+  promotion. Consignes et hypothèses : [`state.md`](../technical/state.md), « Emojis externes dans le texte d'un message — à
+  implémenter (PAR-PERM-06A, 06B) ».
+- Tâches : PAR-PERM-06A (rest-implementer : la règle, les routes de salon, le webhook entrant) ; PAR-PERM-06B
+  (interactions-implementer : les écritures d'une interaction) ; un scénario de sonde (discord-prober). Point utilisateur à
+  attribuer : test manuel (réduction ou refus, embeds et composants, emoji inconnu).

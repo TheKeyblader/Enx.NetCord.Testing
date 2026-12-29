@@ -2494,6 +2494,66 @@ handler lève).
   `_REMOVE`, ce qu'admet `emoji.mdx` (hypothèse, UR-077). `ReactionEmojiCleared` ne le porte pas : son event garde le nom.
 - `ReactionEmoji.TryParse` ne juge que la forme.
 
+### Emojis externes dans le texte d'un message — à implémenter (PAR-PERM-06A, 06B)
+
+Décision : [amendement 19B de l'ADR 0019](../adr/0019-permissions.md#amendement-19b--use_external_emojis-dans-le-texte-dun-message)
+(statut « Proposé »). Rien n'est livré : tout texte est aujourd'hui gardé tel qu'il est envoyé. La règle suit celle des mentions
+(« Permissions de mention », dans « Messages, pins et réactions ») : même porteur, mêmes opérations, aucun refus.
+
+**Règle** (sous le verrou, `FakeDiscordState.Messages.cs` ; le motif à côté d'`EmojiRules`, en `[GeneratedRegex]`) :
+
+- Motif : `<`, `a` facultatif, `:`, un nom (jeu de caractères et longueur d'`EmojiRules`), `:`, un ID décimal, `>`. Une
+  occurrence dont l'ID ne se lit pas en `ulong` ou n'est pas dans `_emojis` reste telle quelle.
+- **Externe** : `EmojiEntity.GuildId` non nul et différent de la guilde du salon ; dans un salon privé (pas de guilde), tout
+  emoji de guilde. Un emoji d'application (`ApplicationId`) ne l'est jamais.
+- **Remplacement** : `:nom:`, avec le nom **écrit dans le texte** (pas `EmojiEntity.Name`), pour la forme animée aussi. Tout le
+  texte est balayé, blocs de code compris.
+- **Textes** : ceux de `MentionTextsOf`. Message ordinaire : `content`. Message `IS_COMPONENTS_V2` : le `content` de chaque
+  Text Display, à toute profondeur, ce qui demande de réécrire le tableau de composants gardé (une aide de
+  `MessageComponents`, par `Utf8JsonWriter`, sans réflexion). Rien d'autre du message n'est lu.
+- **Quand** : avant que l'entité ne garde le texte, donc avant `ApplyMentions` (les deux balisages ne se recouvrent pas). Les
+  bornes de longueur et le contrôle de vide sont jugés sur le texte **envoyé** ; la réduction raccourcit toujours et ne vide
+  jamais. À l'édition, la condition est celle des mentions : le texte n'est rejugé que si l'édition l'envoie (`content`, ou
+  `components` d'un message V2 après elle). Un texte gardé n'est jamais relu quand une permission change.
+- **Paramètre** : la permission est fournie par l'opération qui écrit, comme `mayMentionEveryone` ; un petit type commun aux
+  deux (par exemple `MessageWritePermissions(MentionEveryone, ExternalEmojis)`) évite un second booléen positionnel sur
+  `ApplyMentions`, `RebuildEditedMentions`, `ApplyInteractionEditUnderLock`, `CreateResponseUnderLock` et
+  `UpdateSourceMessageUnderLock`.
+
+| Opération qui écrit | Porteur | Tâche |
+| --- | --- | --- |
+| route de salon : `CreateMessage` (envoi, réponse, contenu propre d'un forward), `EditMessage` | appelant `Bot` : valeur **calculée** du salon, relue à chaque appel ; `Fixture` et salon privé exemptés | 06A |
+| jeton d'un webhook entrant : `ExecuteWebhook`, `EditWebhookMessage` | `WebhookPermissionsUnderLock(webhook, channel)` : le créateur s'il est un bot (aucune permission s'il n'est plus membre) ; créateur non bot exempté | 06A |
+| interaction : callback 4, callback 7, followup, éditions par son jeton | bit `USE_EXTERNAL_EMOJIS` d'`InteractionSnapshot.AppPermissions`, telle que gardée, salon privé compris | 06B |
+
+- `app_permissions` ([`interactions.md`](interactions.md), « Permissions d'écriture ») : `BotDmPermissions` et
+  `ResponsePermissions` ont le bit, `PrivateChannelPermissions` ne l'a pas. Une réponse d'interaction dans un group DM ou un DM
+  entre utilisateurs voit donc un emoji de guilde réduit ; dans le DM du bot, il est gardé.
+- Le snapshot d'un forward copie le texte source sans le rejuger. Un doublon de nonce rend l'ancien message, sans rien réécrire.
+- Journal : `Recorded.Requests` garde le corps **envoyé** ; le corps de la réponse montre le texte réduit.
+- **Non jugés**, laissés tels quels : ID inconnu du fake ; emoji que le bot ne peut pas utiliser alors qu'il a la permission
+  (guilde sans lui, `Available` faux, `RoleIds`), au contraire d'une réaction ; embeds ; `emoji` d'un bouton, d'une option de
+  menu, d'un sondage. Écarts connus, à noter dans les lignes de parité.
+
+**Tests attendus.** 06A, `Rest/Messages/ExternalEmojiPermissionTests` : envoi et édition par un vrai `RestClient`, permission
+retirée par `botPermissions` et par un overwrite ; forme animée ; emoji de la guilde du salon, d'application, ID inconnu gardés ;
+Text Display d'un message V2 ; salon privé exempté ; permission rendue ensuite, texte toujours réduit ; édition sans `content`,
+texte intact ; `MESSAGE_CREATE` reçu réduit par un vrai `GatewayClient` ; webhook créé par le bot et webhook `Fixture` ; seed
+exempté. 06B, `Interactions/ExternalEmojiWriteTests` : callback 4, callback 7, followup, édition d'`@original` ; DM du bot,
+group DM ; application sans utilisateur bot (`@everyone`). À reprendre : la fin de « Autres bits du même porteur »
+(« Permissions de mention ») et la phrase de [`rest-validation.md`](rest-validation.md), « Permissions des messages ».
+
+| | Règle retenue | Statut |
+| --- | --- | --- |
+| HE1 | sans la permission, le message part et l'emoji externe devient `:nom:` ; ni refus ni emoji gardé | hypothèse (docs muettes ; rapports de tiers) |
+| HE2 | le nom rendu est celui du texte ; blocs de code compris | hypothèse |
+| HE3 | porteur des mentions : bot, bot créateur du webhook, `app_permissions` | la permission est documentée pour ces deux derniers (`change-log.mdx`, 2022-06-29) ; son effet est supposé |
+| HE4 | salon privé : exempté par une route de salon ; par une interaction, `app_permissions` décide | valeurs d'`app_permissions` documentées ; effet supposé |
+| HE5 | emoji inconnu ou inutilisable, embeds, `emoji` des composants et d'un sondage : non jugés | écart assumé, à sonder |
+| HE6 | un texte gardé n'est pas rejugé ; une édition ne rejuge que le texte qu'elle envoie | hypothèse |
+
+Point utilisateur à attribuer (test manuel) pour HE1 à HE6.
+
 ### Seed des emojis et stickers
 
 | Méthode | Opération | Faits | Refus propres |
@@ -3997,6 +4057,7 @@ Aucun ne change une décision.
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
 | M4-REST-03D | amendement 04H de l'ADR 0004 : `Invite` sur les poignées de salon, `SeededMemberOptions.InviteCode`, `guild.DeleteInvite` (« Invitations par le seed ») |
+| PAR-PERM-06A, 06B | amendement 19B de l'ADR 0019 : emoji d'une autre guilde réduit à `:nom:` sans `USE_EXTERNAL_EMOJIS` (« Emojis externes dans le texte d'un message ») |
 | M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01G (01E livré) : [`gateway.md`](gateway.md) |
 
 ## Tests
