@@ -148,16 +148,18 @@ défaut ont le même) ; laisser le test attendre `READY` lui-même (une ligne qu
   documenté) est l'absence de réponse inline : le bot répond par REST.
 - **Une livraison en cours retient les routes à jeton.** De la création de l'interaction jusqu'à ce que `PostAsync`
   ait **réglé** la réponse de l'endpoint (appliquée, refusée, absente, ou envoi échoué), une requête du bot à une
-  route à jeton de cette interaction, **encore sans réponse**, attend cette issue, sans horloge, puis est jugée
-  comme toujours. `defer` puis followup, ou réponse puis `ModifyResponseAsync`, enchaînés sans suspension,
+  route à jeton de cette interaction, **encore sans réponse**, attend, sans horloge, la première de deux choses :
+  une réponse initiale acceptée, par l'entrée inline **ou** par la route de callback, ou cette issue ; puis elle
+  est jugée comme toujours. `defer` puis followup, ou réponse puis `ModifyResponseAsync`, enchaînés sans suspension,
   réussissent donc dans l'ordre où le bot les écrit. N'attendent jamais : la route de callback (un bot peut
   répondre par REST), une interaction déjà répondue, les autres voies. C'est, avec le délai d'interception, la
   seconde exception à l'invariant « un appel REST se termine sans suspension » de l'ADR 0009, § 7 ; la garantie
   de `FlushAsync` n'en dépend pas : un handler HTTP n'est pas un handler de dispatch.
-- **Handler qui attend une route à jeton avant d'avoir répondu.** Discord lui rendrait `10015` aussitôt ; ici il
-  ne peut plus répondre, et la livraison ne finit que par le jeton du test, le `HttpClient.Timeout` du test
-  (100 s par défaut) ou la fermeture du fake. L'appel retenu reçoit alors le `10015` de l'ADR 0007, et `PostAsync`
-  lève en nommant les requêtes retenues et la faute. Jamais de blocage muet ; toujours passer le jeton du test.
+- **Handler qui attend une route à jeton avant d'avoir répondu**, ou, pour un endpoint écrit à la main, avant
+  d'avoir **terminé** sa réponse HTTP. Discord lui rendrait `10015` aussitôt ; ici il ne peut plus répondre, et la
+  livraison ne finit que par le jeton du test, le `HttpClient.Timeout` du test (100 s par défaut) ou la fermeture
+  du fake. L'appel retenu reçoit alors le `10015` de l'ADR 0007, et `PostAsync` lève en nommant la faute et toute
+  requête retenue pendant la livraison, même annulée depuis. Jamais de blocage muet ; toujours passer le jeton du test.
 - **Barrière de la voie** (ADR 0007, § 4) : `PostAsync` rend la photographie quand la réponse est réglée. Un appel
   retenu, libéré à cet instant, peut ne pas y figurer : ce que le bot fait **après** avoir répondu s'attend par
   `Interactions.WaitForAsync`.
@@ -220,7 +222,7 @@ public sealed class FakeDiscord
 public abstract class InteractionRequest
 {
     /// <summary>Creates the interaction and POSTs its signed payload to the bot's HTTP endpoint; a 2xx body is the inline response.</summary>
-    /// <remarks>Until the response is settled, the bot's requests to the token routes of this unanswered interaction wait for it.</remarks>
+    /// <remarks>Until the response is settled, the bot's requests to the token routes of this unanswered interaction wait for it: an endpoint must complete its HTTP response before it awaits one.</remarks>
     /// <exception cref="InvalidOperationException">The endpoint answered a validly signed request with a non-success status, or never answered while the bot waited on a token route.</exception>
     public Task<InteractionResult> PostAsync(HttpClient client, [StringSyntax(StringSyntaxAttribute.Uri)] string requestUri,
         HttpInteractionOptions? options = null, CancellationToken cancellationToken = default);
@@ -297,7 +299,8 @@ async Task Ping_OverSignedHttp_RepliesInline()                      // an ASP.NE
 - Le cœur porte ~150 lignes de cryptographie, figées par une RFC et prouvées deux fois (vecteurs de la RFC,
   libsodium). Si la BCL offre un jour Ed25519, le signataire se remplace sans changer l'API.
 - **Limites assumées.** Pas de relance de l'exception d'un handler du host ; la barrière HTTP s'arrête à la réponse ;
-  un handler qui attend une route à jeton avant de répondre n'a son `10015` qu'à la fin de la livraison ; un bot
+  un handler qui attend une route à jeton avant d'avoir répondu, ou terminé sa réponse, n'a son `10015` qu'à la fin
+  de la livraison ; un bot
   qui répond deux fois, inline **et** par la route de callback, voit l'une refusée selon l'ordre d'arrivée, comme
   chez Discord ; deux fakes de même ID d'application signent de la même clé ; libsodium reste nécessaire aux tests
   HTTP, par NetCord.
