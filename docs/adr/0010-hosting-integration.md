@@ -4,9 +4,9 @@
 - **Date** : 2026-12-29
 - **Auteur** : agent `architect`
 - **Tâches liées** : M5-ADR-10 ; M5-01 (découpée : M5-01A, M5-01), M5-02 (découpée : M5-02A, M5-02), M5-03 ;
-  à créer : PAR-SEAM-05
-- **Points utilisateur** (`docs/user-review.md`) : à attribuer (signature managée, voie HTTP dans le cœur, package
-  sans ASP.NET, attente de `READY` au démarrage, exceptions des handlers du host, payload du `PING`)
+  à créer : M5-00, PAR-SEAM-05
+- **Points utilisateur** (`docs/user-review.md`) : UR-217 (signature managée, clé dérivée), UR-218 (API publique,
+  packages, webhook events), UR-219 (démarrage, erreurs, attente), UR-220 (forme des requêtes HTTP de Discord)
 
 > Cette ADR porte la décision. Seams lus fichier par fichier, règles de recopie des options, messages d'erreur,
 > algorithme de signature, hypothèses et consignes par lot : [`docs/technical/hosting.md`](../technical/hosting.md)
@@ -14,12 +14,10 @@
 
 ## Contexte
 
-Un bot NetCord réel est un `IHost` : `AddDiscordGateway()`, des modules ajoutés par `AddApplicationCommands()`,
-parfois un endpoint ASP.NET qui reçoit les interactions en HTTP. Les ADR [0004](0004-fake-discord-public-api.md),
-[0007](0007-interaction-model.md) (§ 3 et § 4), [0008](0008-services-harness.md) et [0009](0009-gateway-fake.md)
-(§ 7, § 9, § 11) renvoient ici quatre questions : comment brancher ce host sans le réécrire, comment le fake
-reconnaît un client que NetCord.Hosting a construit, comment signer une interaction HTTP, et ce que devient le
-harnais Services devant un host qui enregistre lui-même ses modules.
+Un bot NetCord réel est un `IHost`, parfois avec un endpoint ASP.NET qui reçoit les interactions en HTTP. Les ADR
+[0004](0004-fake-discord-public-api.md), [0007](0007-interaction-model.md) (§ 3, § 4), [0008](0008-services-harness.md)
+et [0009](0009-gateway-fake.md) (§ 7, § 9, § 11) renvoient ici quatre questions : brancher ce host sans le réécrire,
+reconnaître un client construit par NetCord.Hosting, signer une interaction HTTP, situer le harnais Services.
 
 **Vérifié** dans `netcord` @ `92e737c` (`Hosting/**` et les fichiers cités sont identiques au tag `1.0.0-beta.30`,
 la version de `Directory.Packages.props`) :
@@ -30,20 +28,22 @@ la version de `Directory.Packages.props`) :
 - Le jeton est construit par `ConfigurationHelper.ParseToken`, qui consulte d'abord un service **public**,
   `ITokenFactory`. Chaque `AddDiscord…` enregistre `IOptions<IDiscordOptions>` (`Token`, `PublicKey`).
 - `GatewayClientHostedService` attend `client.StartAsync()` ; `ApplicationCommandServiceHostedService` enregistre
-  toutes les commandes au démarrage, par **un** `RegisterCommandsAsync` global, avec le `RestClient` du conteneur.
+  au démarrage les commandes de chaque service (sauf `AutoRegisterCommands` à faux), par **un**
+  `RegisterCommandsAsync` global, avec le `RestClient` du conteneur.
 - `NetCord.Hosting.Services` transforme l'exception d'un module en résultat, que son *result handler* journalise
   et renvoie à l'utilisateur en message : elle n'atteint jamais le journal du client.
 - HTTP (`NetCord.Hosting.AspNetCore`) : en-têtes `X-Signature-Ed25519` et `X-Signature-Timestamp`, vérification de
   `timestamp ‖ corps` par `HttpEventValidator` ; en-tête absent ou signature fausse ⇒ 401 ; NetCord répond seul
-  `PONG` à un `PING` ; `PingInteraction` déréférence `user` et `entitlements`.
+  `PONG` à un `PING` ; `PingInteraction` déréférence `user` et `entitlements`. Le répondeur écrit le corps, appelle
+  `CompleteAsync()`, puis **rend la main au module**, qui continue pendant que la réponse voyage.
 - `HttpEventValidator` appelle **libsodium par P/Invoke**, et le paquet `NetCord` **ne livre pas** cette
   bibliothèque : son guide demande au bot de l'installer (paquet NuGet `libsodium` ou bibliothèque du système).
-- BCL : le pack de référence `Microsoft.NETCore.App.Ref` 10.0.16 (et 11.0.1) n'a **aucun** type Ed25519 ; le nom
-  n'y apparaît que dans des identifiants de `CompositeMLDsaAlgorithm`.
+- BCL : le pack de référence `Microsoft.NETCore.App.Ref` 10.0.16 (et 11.0.1) n'a **aucun** type Ed25519.
 
-**Supposé** (à prouver par les tests des lots, liste dans `hosting.md`) : le comportement de `TestServer`
-(`Content-Length` transmis, réponse rendue dès qu'elle est complète) ; l'ordre et la propagation des exceptions
-d'`IHostedLifecycleService` ; côté Discord, la forme du `PING`, de l'horodatage et du `User-Agent`.
+**Vérifié** dans les sources .NET 10 (`Host.StartAsync`, `Microsoft.AspNetCore.TestHost`) : l'ordre et les
+exceptions d'`IHostedLifecycleService`, `HostOptions.StartupTimeout`, le `Content-Length` transmis par `TestServer`,
+et sa réponse, publiée au client **sur un autre fil** que celui du handler. **Supposé** : côté Discord, la forme du
+`PING`, de l'horodatage et du `User-Agent` (UR-220).
 
 ## Options
 
@@ -51,12 +51,11 @@ d'`IHostedLifecycleService` ; côté Discord, la forme du `PING`, de l'horodatag
 
 - **A — `PostConfigure` des options NetCord.** Le host construit ses clients par le code de NetCord.Hosting ; le
   fake n'y pose que ses seams. Limite : pas de seam pour le journal.
-- **B — Remplacer les descripteurs** de `RestClient`, `GatewayClient` et `ShardedGatewayClient` par des fabriques
-  qui appellent `discord.CreateGatewayClient(…)`. Il faudrait recopier chaque propriété des options vers une
-  configuration et réécrire les journaux de NetCord.Hosting, qui sont internes : le host testé ne serait plus
-  celui de production.
-- **C — `InternalsVisibleTo`** du cœur vers le package Hosting, plutôt qu'une API publique de branchement :
-  rejeté, comme pour le harnais (ADR 0008, § 1) ; deux versions désassorties casseraient à l'exécution.
+- **B — Remplacer les descripteurs** des trois clients par des fabriques qui appellent `discord.CreateGatewayClient(…)`.
+  Il faudrait recopier chaque propriété des options et réécrire les journaux de NetCord.Hosting, qui sont
+  internes : le host testé ne serait plus celui de production.
+- **C — `InternalsVisibleTo`** du cœur vers le package Hosting, au lieu d'une API publique : deux versions
+  désassorties casseraient à l'exécution (ADR 0008, § 1).
 
 ### Signature Ed25519
 
@@ -65,16 +64,27 @@ d'`IHostedLifecycleService` ; côté Discord, la forme du `PING`, de l'horodatag
 | Coût | ~40 lignes | ~150 lignes (transcription de la RFC 8032, § 6) et ses vecteurs de test | ~30 lignes |
 | Portabilité | celle de libsodium, que rien dans nos dépendances ne livre | toute plateforme .NET, AOT compris | toute plateforme |
 | Clé publique | calculée par libsodium : un bot **Gateway** en aurait besoin pour démarrer | calculée sans bibliothèque native | sans objet |
-| Risque | appel natif dans le cœur ; casse si NetCord change de vérificateur | une erreur de calcul, vue aussitôt : libsodium vérifie chaque signature dans les tests | ne teste plus la vérification du bot ; lie le fake à ASP.NET |
+| Risque | appel natif dans le cœur ; casse si NetCord change de vérificateur | une erreur de calcul, vue aussitôt : libsodium vérifie chaque signature dans les tests. Ni canal caché ni clé à protéger : elle est jetable, dérivée d'un ID public | ne teste plus la vérification du bot ; lie le fake à ASP.NET |
 | Fidélité | vraie signature | vraie signature | aucune |
 
-L'argument habituel contre une cryptographie écrite à la main (canaux cachés, protection de la clé) ne joue pas :
-la clé est jetable, dérivée d'un ID public, et ne signe que des requêtes de test.
+### Réponse inline puis route à jeton
+
+Un module qui répond inline puis enchaîne un followup atteint le fake **avant** que le test ait lu la réponse HTTP :
+la route à jeton verrait une interaction sans réponse et rendrait `10015`.
+
+- **A — Retenir la route à jeton** tant que la livraison HTTP n'a pas rendu son issue. Sans horloge ; un appel REST
+  peut alors se suspendre, et un handler fautif (route à jeton **avant** de répondre) n'est jugé qu'à la fin.
+- **B — Lire la réponse plus tôt côté test** (`ResponseHeadersRead`, `HttpMessageHandler` du fake). **Ne supprime
+  pas la course** : `TestServer` réveille toujours le client sur un autre fil, pendant que le module poursuit de
+  façon synchrone jusqu'à son appel REST ; un vrai socket, pareil.
+- **C — Appliquer la réponse côté serveur**, par un `IHttpInteractionParser` du fake dans le pipeline du bot.
+  Supprime la course et rend `10015` aussitôt, mais remplace le parseur de production (vérification comprise),
+  impose ASP.NET et ne couvre pas un endpoint écrit à la main.
 
 ## Décision
 
-**Branchement A, par une API publique du cœur ; signature B.** La voie HTTP vit dans le **cœur** et ne demande
-qu'un `HttpClient` ; le package Hosting ne dépend pas d'ASP.NET.
+**Branchement A, par une API publique du cœur ; signature B ; route à jeton retenue (A).** La voie HTTP vit dans
+le **cœur** et ne demande qu'un `HttpClient` ; le package Hosting ne dépend pas d'ASP.NET.
 
 ### 1. Brancher un host
 
@@ -91,22 +101,20 @@ d'options NetCord, qu'ils servent ou non, et applique le tableau de l'ADR 0009, 
   branchée (`CreateGatewayClientConfiguration`…, « API publique ») et la recopie dans les options. La stratégie de
   reconnexion sans délai y naît **avec** le provider de son client, comme dans la fabrique.
 - **À appeler en dernier**, après les `AddDiscord…` du bot : le `PostConfigure` du fake passe alors après le
-  délégué du bot. L'appel lève `InvalidOperationException` si aucun `AddDiscord…` ne le précède (le host n'utilise
-  pas NetCord.Hosting : un client construit à la main se branche par `discord.CreateGatewayClient`), ou si un
-  **autre** fake est déjà branché ; le même fake deux fois est sans effet. Un host, un fake ; plusieurs hosts
-  peuvent partager un fake.
-- **Garde au démarrage.** Avant qu'aucun service hébergé ne démarre, le host vérifie que les options finales et la
-  fabrique de jetons sont toujours celles du fake, et refuse de démarrer sinon : un `ConfigureDiscordGateway`
-  ajouté après coup ne peut pas renvoyer le bot vers le vrai Discord.
+  délégué du bot. L'appel lève `InvalidOperationException` si aucun `AddDiscord…` ne le précède (un client
+  construit à la main se branche par `discord.CreateGatewayClient`), ou si un **autre** fake est déjà branché ; le
+  même fake deux fois est sans effet. Un host, un fake ; plusieurs hosts peuvent partager un fake.
+- **Garde au démarrage.** Avant qu'aucun service hébergé ne démarre, le host vérifie, pour chaque client NetCord
+  que le conteneur sait fournir (liste lue **au démarrage** : un client ajouté après `AddFakeDiscord` y est), que
+  ses options finales et la fabrique de jetons sont toujours celles du fake, et refuse de démarrer sinon : rien
+  d'ajouté après coup ne peut renvoyer le bot vers le vrai Discord.
 - **Journal.** Le client du host garde le journal de NetCord.Hosting. L'amendement 09D de l'ADR 0009 ne s'y
   applique donc pas : `DispatchAsync` rend la photographie, et l'exception d'un handler va aux journaux du host.
 - **Reste au développeur** : offrir un point où ajouter des services avant `Build()` (une méthode qui rend le
-  builder, ou `WebApplicationFactory` pour une application web) ; disposer le host avant le fake ; remplacer ses
-  propres services par ceux du test.
+  builder, ou `WebApplicationFactory` pour une application web) ; disposer le host avant le fake.
 
-**Rejeté :** l'option B ; brancher sans contrôle d'ordre (un oubli enverrait le jeton réel sur le réseau) ;
-intercepter un `Program.cs` à instructions de premier niveau d'un host non web (réécrire `HostFactoryResolver`,
-par réflexion).
+**Rejeté :** les options B et C ; brancher sans contrôle d'ordre (un oubli enverrait le jeton réel sur le réseau) ;
+intercepter un `Program.cs` à instructions de premier niveau d'un host non web (`HostFactoryResolver`, réflexion).
 
 ### 2. Le client Gateway du host
 
@@ -117,7 +125,9 @@ par réflexion).
 - **`host.StartAsync()` rend la main quand le bot est prêt.** Une fois tous les services hébergés démarrés, le
   branchement attend `WaitForReadyAsync` pour le client (ou chaque shard) que le host démarre lui-même. Un intent
   privilégié non activé fait échouer `StartAsync` avec son close code. Les commandes sont alors enregistrées sur
-  le fake : `discord.Recorded` montre le `PUT` du host. Sans `AutoStartStop`, rien n'est attendu.
+  le fake : `discord.Recorded` montre le `PUT` du host. Sans `AutoStartStop`, rien n'est attendu. L'attente suit
+  le jeton du démarrage, que le host annule à `HostOptions.StartupTimeout` : c'est la borne d'un host que le test
+  ne démarre pas lui-même (`WebApplicationFactory`).
 - **Shardé** : mêmes défauts que la fabrique (amendement 09C, 15) : un shard sans `TotalShardCount`, un seul lot
   sans `MaxConcurrency`, donc ni `GET /gateway/bot` ni 5 secondes réelles.
 
@@ -131,29 +141,39 @@ défaut ont le même) ; laisser le test attendre `READY` lui-même (une ligne qu
   dans `IDiscordOptions.PublicKey`, à la place de celle du bot.
 - **Troisième voie de l'ADR 0007, § 3 : `request.PostAsync(client, requestUri)`.** L'interaction est créée dans
   l'état, puis les **mêmes octets** que les autres voies partent en `POST`, avec les deux en-têtes de signature et
-  l'horodatage de l'horloge du fake. Le `HttpClient` est celui du test : `TestServer`, `WebApplicationFactory`, ou
-  tout autre. Le fake ne dépend ni de `Microsoft.AspNetCore.TestHost` ni de NetCord.Hosting.AspNetCore : un
-  endpoint écrit sans eux se teste de même.
+  l'horodatage de l'horloge du fake. Le `HttpClient` est celui du test (`TestServer`, `WebApplicationFactory`, tout
+  autre) : le fake ne dépend ni de TestHost ni de NetCord.Hosting.AspNetCore, un endpoint écrit sans eux se teste de même.
 - **Réponse inline.** Un statut 2xx avec un corps est l'entrée inline de l'ADR 0007 : même validateur, même
   mutation, `Callback.Entry` vaut `Inline`, un refus se lit dans `RejectedCallbacks`. Un 2xx sans corps (le 202
   documenté) est l'absence de réponse inline : le bot répond par REST.
-- **Barrière de la voie** (ADR 0007, § 4) : `PostAsync` rend la photographie quand la réponse HTTP est lue et
-  appliquée. Ce que le bot fait **après** avoir répondu (followup après un `defer`) s'attend par
+- **Une livraison en cours retient les routes à jeton.** De la création de l'interaction jusqu'à ce que `PostAsync`
+  ait **réglé** la réponse de l'endpoint (appliquée, refusée, absente, ou envoi échoué), une requête du bot à une
+  route à jeton de cette interaction, **encore sans réponse**, attend cette issue, sans horloge, puis est jugée
+  comme toujours. `defer` puis followup, ou réponse puis `ModifyResponseAsync`, enchaînés sans suspension,
+  réussissent donc dans l'ordre où le bot les écrit. N'attendent jamais : la route de callback (un bot peut
+  répondre par REST), une interaction déjà répondue, les autres voies. C'est, avec le délai d'interception, la
+  seconde exception à l'invariant « un appel REST se termine sans suspension » de l'ADR 0009, § 7 ; la garantie
+  de `FlushAsync` n'en dépend pas : un handler HTTP n'est pas un handler de dispatch.
+- **Handler qui attend une route à jeton avant d'avoir répondu.** Discord lui rendrait `10015` aussitôt ; ici il
+  ne peut plus répondre, et la livraison ne finit que par le jeton du test, le `HttpClient.Timeout` du test
+  (100 s par défaut) ou la fermeture du fake. L'appel retenu reçoit alors le `10015` de l'ADR 0007, et `PostAsync`
+  lève en nommant les requêtes retenues et la faute. Jamais de blocage muet ; toujours passer le jeton du test.
+- **Barrière de la voie** (ADR 0007, § 4) : `PostAsync` rend la photographie quand la réponse est réglée. Un appel
+  retenu, libéré à cet instant, peut ne pas y figurer : ce que le bot fait **après** avoir répondu s'attend par
   `Interactions.WaitForAsync`.
 - **`PING` : `discord.Interactions.PingAsync(client, requestUri)`.** C'est la vérification que Discord fait de
   l'endpoint, pas le geste d'un utilisateur : pas de requête fluente. L'interaction de type 1 existe dans l'état ;
   seul `PONG` y est accepté (règle de l'ADR 0007, § 5).
 - **Erreurs de signature.** `HttpInteractionOptions.Signature` vaut `Valid`, `Invalid` (bien formée, d'une autre
   clé : le contrôle de routine de Discord) ou `Missing`. Hors `Valid`, le statut se lit dans
-  `InteractionResult.EndpointStatusCode` (401 attendu) et le corps n'est jamais pris pour une réponse. Avec
-  `Valid`, un statut hors 2xx est une faute de montage : `InvalidOperationException` qui donne le statut, et pour
-  401 la cause probable (le host ne vérifie pas avec la clé de ce fake).
-- **libsodium reste requis par NetCord** pour vérifier : le projet de test d'un bot HTTP référence le paquet
-  `libsodium`, comme le bot. Nos projets de `tests/` et de `samples/` aussi, eux seuls.
+  `InteractionResult.EndpointStatusCode` (401 attendu) et le corps n'est jamais pris pour une réponse. Avec `Valid`,
+  un statut hors 2xx est une faute de montage : `InvalidOperationException` (statut ; pour 401, la clé publique).
+- **libsodium reste requis par NetCord** pour vérifier : un bot HTTP référence déjà le paquet `libsodium`, et son
+  projet de test le reçoit par lui. Nos projets de `tests/` et de `samples/` le référencent, eux seuls.
 
-**Rejeté :** les options A et C ; une paire de clés aléatoire ; `PING` comme `InteractionRequest` (ni voie directe
-ni Gateway ne le livrent) ; un middleware ASP.NET qui dirait au fake quand le handler a fini (il imposerait
-ASP.NET au package et un maillon que la production n'a pas).
+**Rejeté :** les options A et C de la signature, B et C de la course ; une paire de clés aléatoire ; `PING` comme
+`InteractionRequest` (ni voie directe ni Gateway ne le livrent) ; un middleware ASP.NET qui dirait au fake quand
+le handler a fini (un maillon que la production n'a pas) ; un délai de garde réel dans le fake.
 
 ### 4. Les modules du host
 
@@ -162,19 +182,18 @@ Le host **est** le harnais : il a ses modules, son conteneur, ses scopes, son *r
 - Bot Gateway : `request.DispatchAsync()` ; bot HTTP : `request.PostAsync(…)` ; commande texte : un message seedé,
   puis `FlushAsync`. Les commandes enregistrées au démarrage remplissent le registre : les requêtes sont validées
   contre elles et portent leur vrai `data.id` (ADR 0007, § 1).
-- Le test lit ce que voit l'utilisateur (`InteractionResult`, `discord.Recorded`, l'état). Il n'a pas
-  l'`IExecutionResult` : l'exception d'un module devient le message d'échec du *result handler*, comme en production.
-- `discord.Services()` reste l'outil des tests de **modules** (NetCord.Services nu, exception relancée, verdict de
-  NetCord). Les deux ne se cumulent pas sur un même fake : chacun enregistre les commandes, et un `PUT` remplace
-  la liste.
+- Le test lit ce que voit l'utilisateur (`InteractionResult`, `discord.Recorded`, l'état), pas l'`IExecutionResult` :
+  l'exception d'un module devient le message d'échec du *result handler*, comme en production.
+- `discord.Services()` reste l'outil des tests de **modules** (NetCord.Services nu, exception relancée). Les deux
+  ne se cumulent pas sur un même fake : chacun enregistre les commandes, et un `PUT` remplace la liste.
 
 ### 5. Packages et périmètre
 
-- `Enx.NetCord.Testing.Hosting` dépend du cœur et de `NetCord.Hosting`, plus les abstractions
-  `Microsoft.Extensions.*` qu'il emploie. **Pas** de `FrameworkReference` ASP.NET, ni NetCord.Hosting.Services, ni
-  NetCord.Hosting.AspNetCore, ni le harnais Services. Aucune réflexion : compatible AOT.
-- Le cœur ne gagne aucune dépendance. `tests/` et `samples/` reçoivent `Microsoft.AspNetCore.TestHost` et
-  `libsodium`, qui ne sont pas des dépendances de `src/`.
+- `Enx.NetCord.Testing.Hosting` référence le cœur et `NetCord.Hosting`, rien d'autre : les abstractions
+  `Microsoft.Extensions.*` qu'il emploie viennent par ce paquet. **Pas** de `FrameworkReference` ASP.NET, ni
+  NetCord.Hosting.Services, ni NetCord.Hosting.AspNetCore, ni le harnais Services. Aucune réflexion : compatible AOT.
+- Le cœur ne gagne aucune dépendance. `tests/` et `samples/` reçoivent `Microsoft.AspNetCore.TestHost`,
+  `Microsoft.AspNetCore.Mvc.Testing` (`WebApplicationFactory`) et `libsodium`, jamais `src/` : lot M5-00.
 - **Hors périmètre** : les *webhook events* HTTP (`hosting:webhook-events`, à décider à part) ; la relance des
   exceptions d'un handler du host ; un `verify_key` de l'application (à poser avec sa route).
 
@@ -201,7 +220,8 @@ public sealed class FakeDiscord
 public abstract class InteractionRequest
 {
     /// <summary>Creates the interaction and POSTs its signed payload to the bot's HTTP endpoint; a 2xx body is the inline response.</summary>
-    /// <exception cref="InvalidOperationException">The endpoint answered a validly signed request with a non-success status.</exception>
+    /// <remarks>Until the response is settled, the bot's requests to the token routes of this unanswered interaction wait for it.</remarks>
+    /// <exception cref="InvalidOperationException">The endpoint answered a validly signed request with a non-success status, or never answered while the bot waited on a token route.</exception>
     public Task<InteractionResult> PostAsync(HttpClient client, [StringSyntax(StringSyntaxAttribute.Uri)] string requestUri,
         HttpInteractionOptions? options = null, CancellationToken cancellationToken = default);
 }
@@ -244,14 +264,11 @@ async Task Ping_ThroughTheRealHost_RepliesPong()                    // a Gateway
     await using var discord = FakeDiscord.Create();
     var guild = discord.Seed.Guild("Test");
     var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
-
-    var builder = SampleBotHost.CreateBuilder();                    // the bot's own registrations
+    var builder = SampleBotHost.CreateBuilder(args: []);            // the bot's own registrations
     builder.Services.AddFakeDiscord(discord);                       // last
     using var host = SampleBotHost.Build(builder);                  // adds the modules, as Program.cs does
     await host.StartAsync(ct);                                      // connected, READY, commands registered on the fake
-
     var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(ct);
-
     Assert.Equal("Pong!", result.Response!.Content);
     discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError, host.Services.GetRequiredService<GatewayClient>());
     await discord.Gateway.FlushAsync(ct);                           // the host's client reconnected and resumed
@@ -265,11 +282,9 @@ async Task Ping_OverSignedHttp_RepliesInline()                      // an ASP.NE
     await using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
         web.ConfigureTestServices(services => services.AddFakeDiscord(discord)));
     using var http = app.CreateClient();
-
     var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).PostAsync(http, "/interactions", cancellationToken: ct);
     Assert.Equal(InteractionCallbackEntry.Inline, result.Callback!.Entry);
     Assert.Equal("Pong!", result.Response!.Content);
-
     var forged = await discord.Interactions.PingAsync(http, "/interactions", new() { Signature = HttpInteractionSignature.Invalid }, ct);
     Assert.Equal(HttpStatusCode.Unauthorized, forged.EndpointStatusCode);
 }
@@ -280,19 +295,19 @@ async Task Ping_OverSignedHttp_RepliesInline()                      // an ASP.NE
 - Le host testé est celui de production, construit par NetCord.Hosting ; le test n'ajoute qu'une ligne. Le prix :
   il faut l'appeler en dernier, et le bot doit laisser le test atteindre ses services avant `Build()`.
 - Le cœur porte ~150 lignes de cryptographie, figées par une RFC et prouvées deux fois (vecteurs de la RFC,
-  vérification par libsodium). Une signature coûte quelques millisecondes. Si la BCL offre un jour Ed25519, le
-  signataire se remplace sans changer l'API.
+  libsodium). Si la BCL offre un jour Ed25519, le signataire se remplace sans changer l'API.
 - **Limites assumées.** Pas de relance de l'exception d'un handler du host ; la barrière HTTP s'arrête à la réponse ;
-  deux fakes de même ID d'application signent de la même clé, comme ils ont le même jeton ; libsodium reste
-  nécessaire aux tests HTTP, par NetCord.
+  un handler qui attend une route à jeton avant de répondre n'a son `10015` qu'à la fin de la livraison ; un bot
+  qui répond deux fois, inline **et** par la route de callback, voit l'une refusée selon l'ordre d'arrivée, comme
+  chez Discord ; deux fakes de même ID d'application signent de la même clé ; libsodium reste nécessaire aux tests
+  HTTP, par NetCord.
 - **Passages rendus caducs.** Cette ADR fait foi sur le rejet d'une configuration branchée publique (ADR 0008,
-  § 2 : le besoin est nouveau, NetCord.Hosting construit lui-même le client ; le contrat est « une configuration
-  par client »), sur « pas de requête publique pour `PING` » (ADR 0007, § 3), sur « un client du host suivra le § 9
-  amendé » (amendement 09D), sur la ligne Hosting d'`architecture.md` (ASP.NET, helpers `WebApplicationFactory`) et
-  sur le gotcha de signature d'`AGENTS.md`.
-- **Parité.** Aucune ligne promue ici. Les lots mettent à jour `interaction:1`, `callback:1`,
-  `harness:direct-http-transport`, `services:minimal-api`, `hosting:gateway`, `hosting:sharded` et
-  `hosting:http-interactions` ; `hosting:webhook-events` reste ⬜.
-- **Tâches.** M5-02A (signature, cœur), M5-01A (API de branchement du cœur, `PublicKey`), M5-01 (package Hosting),
-  M5-02 (voie HTTP), M5-03 (samples), PAR-SEAM-05 (seams Hosting surveillés dans `sources.md`). Agents, fichiers,
-  dépendances et tests : [`hosting.md`](../technical/hosting.md), « Lots ».
+  § 2 : le besoin est nouveau, NetCord.Hosting construit lui-même le client), sur « pas de requête publique pour
+  `PING` » (ADR 0007, § 3), sur l'invariant REST de l'ADR 0009, § 7 (une exception de plus), sur « un client du host
+  suivra le § 9 amendé » (amendement 09D), sur la ligne Hosting d'`architecture.md` et sur le gotcha de signature
+  d'`AGENTS.md`.
+- **Parité.** Aucune ligne promue ici. Les lots mettent à jour `interaction:1`, `callback:1`, `services:minimal-api`,
+  `harness:direct-http-transport` et les lignes `hosting:*` ; `hosting:webhook-events` reste ⬜.
+- **Tâches.** M5-00 (paquets, `csproj`, `.slnx`), M5-02A (signature, cœur), M5-01A (API de branchement du cœur,
+  `PublicKey`), M5-01 (package Hosting), M5-02 (voie HTTP), M5-03 (samples), PAR-SEAM-05 (seams Hosting surveillés
+  dans `sources.md`). Agents, fichiers, dépendances et tests : [`hosting.md`](../technical/hosting.md), « Lots ».

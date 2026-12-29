@@ -217,10 +217,11 @@ pose par `PostConfigure` les seams du fake dans les options NetCord (REST, Gatew
 `ITokenFactory` : le client du host est reconnu par les barrières et les commandes de test) et sa clé publique ;
 `host.StartAsync()` rend la main quand le bot est prêt. Le host est le harnais : ses modules s'exécutent par
 `DispatchAsync` ou, pour un bot HTTP, par `request.PostAsync(httpClient, uri)`, voie du **cœur** signée en Ed25519
-par une implémentation managée.
+par une implémentation managée ; tant que cette livraison est en cours, les routes à jeton de l'interaction attendent
+sa réponse inline.
 
-- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; à implémenter par M5-02A, M5-01A, M5-01,
-  M5-02 et M5-03). Rien n'est livré.
+- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; à implémenter par M5-00, M5-02A, M5-01A,
+  M5-01, M5-02 et M5-03). Rien n'est livré.
 - Détail : [`hosting.md`](technical/hosting.md).
 
 ## Transverse

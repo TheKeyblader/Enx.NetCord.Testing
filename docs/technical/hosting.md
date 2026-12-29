@@ -9,21 +9,48 @@ telle que le code est livré, et retire sa ligne du tableau des lots. « § N »
 
 ## Lots
 
+Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouvrent déjà (`.opencode/agents/`) : rien
+à y changer. Ce qu'aucun implementer ne peut écrire (paquets, `csproj` de tests, `.slnx`) est réuni dans M5-00.
+
 | Lot | Agent | Contenu | Écrit dans | Dépend de |
 | --- | --- | --- | --- | --- |
-| M5-02A | `interactions-implementer` | signature Ed25519 managée, paire de clés d'un fake | `Interactions/Http/`, tests | M5-ADR-10 |
-| M5-01A | `gateway-implementer` | API de branchement du cœur : `Token`, `PublicKey`, `Create…Configuration` | `FakeDiscord.cs`, `Gateway/GatewayClientFactory.cs`, tests, [`gateway.md`](gateway.md) | M5-02A |
-| M5-01 | `interactions-implementer` | package Hosting : `AddFakeDiscord`, `UseFakeDiscord`, gardes, cycle de vie | `src/Enx.NetCord.Testing.Hosting/**`, tests `Hosting/` | M5-01A |
-| M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode` | `Interactions/**`, `State/**`, tests, [`interactions.md`](interactions.md), [`state.md`](state.md) | M5-02A, M5-01A ; M5-01 pour les tests sur un host |
-| M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/**` | M5-01, M5-02 |
+| M5-00 | désigné par l'orchestrateur | paquets, `csproj`, `.slnx`, squelette du sample HTTP : « Lot préparatoire » | les sept fichiers de « Lot préparatoire », rien d'autre | M5-ADR-10 |
+| M5-02A | `interactions-implementer` | signature Ed25519 managée, paire de clés d'un fake | `src/Enx.NetCord.Testing/Interactions/Http/`, `tests/Enx.NetCord.Testing.Tests/Interactions/Http/`, ce fichier | M5-00 |
+| M5-01A | `gateway-implementer` | API de branchement du cœur : `Token`, `PublicKey`, `Create…Configuration` | `src/Enx.NetCord.Testing/FakeDiscord.cs`, `Gateway/GatewayClientFactory.cs`, `tests/Enx.NetCord.Testing.Tests/{Gateway,Facade}/`, [`gateway.md`](gateway.md) (« Fabriques », « À implémenter ») ; **pas** ce fichier | M5-02A |
+| M5-01 | `interactions-implementer` | package Hosting : `AddFakeDiscord`, `UseFakeDiscord`, gardes, cycle de vie | `src/Enx.NetCord.Testing.Hosting/` (code ; le `csproj` est celui de M5-00), `tests/Enx.NetCord.Testing.Tests/Hosting/`, ce fichier (dont la section de M5-01A), `docs/parity/interactions.md` | M5-00, M5-01A |
+| M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode`, retenue des routes à jeton | `src/Enx.NetCord.Testing/{Interactions,State,Serialization}/`, `Rest/Routes/{Webhooks,Interactions}/`, `tests/Enx.NetCord.Testing.Tests/{Interactions/Http,Rest/Interactions,Architecture}/`, ce fichier, [`interactions.md`](interactions.md), [`state.md`](state.md), `docs/parity/{interactions,errors}.md` | M5-02A, M5-01A, M5-01 |
+| M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | M5-01, M5-02 |
 | PAR-SEAM-05 | `parity-auditor` | seams Hosting dans « Seams NetCord surveillés » de `sources.md` | `docs/parity/sources.md` | M5-01 |
 
-M5-02A précède M5-01A parce que `PublicKey` appelle le signataire ; M5-01A et M5-02 ne touchent pas les mêmes
-fichiers. Les lots qui écrivent dans `State/` suivent la règle n° 2 d'`AGENTS.md`.
+- M5-02A précède M5-01A parce que `PublicKey` appelle le signataire. M5-02 dépend **fermement** de M5-01 : ses tests
+  passent par un host, et les deux lots écrivent dans ce fichier.
+- **Section de M5-01A.** Le `gateway-implementer` n'écrit pas ici : il décrit ce qu'il livre dans `gateway.md`. M5-01,
+  qui consomme cette API, remplace alors « API de branchement du cœur » par un renvoi à `gateway.md`.
+- M5-02 n'a besoin d'aucun fichier du pipeline REST : `RouteBinding` se construit avec un `RestRouteHandler`
+  asynchrone depuis `WebhookRoutes`.
+- Les lots qui écrivent dans `State/` ou `FakeDiscord.cs` suivent la règle n° 2 d'`AGENTS.md`.
 
-Projets de test : `tests/Enx.NetCord.Testing.Tests` reçoit une référence au package Hosting, `Microsoft.Extensions.Hosting`,
-`NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `Microsoft.AspNetCore.TestHost`, `libsodium` et le
-`FrameworkReference` `Microsoft.AspNetCore.App`. Ces paquets ne sont **jamais** des dépendances de `src/` (§ 5).
+### Lot préparatoire — à implémenter (M5-00)
+
+Aucun code de la lib ; le build et `dotnet test` restent verts à lui seul. Sept fichiers :
+
+| Fichier | Changement exact |
+| --- | --- |
+| `Directory.Packages.props` | trois `PackageVersion` de plus : `Microsoft.AspNetCore.TestHost` et `Microsoft.AspNetCore.Mvc.Testing` en `10.0.14` (le train des `Microsoft.Extensions.*` déjà épinglés ; la restauration le confirme), `libsodium` en `1.0.22` (la version que NetCord épingle pour ses tests, `netcord` @ `92e737c`) |
+| `src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj` | la `ProjectReference` vers `Enx.NetCord.Testing.Services` devient `../Enx.NetCord.Testing/Enx.NetCord.Testing.csproj` ; retirer les `PackageReference` `NetCord.Hosting.Services` et `NetCord.Hosting.AspNetCore` et le `FrameworkReference` ; reste `NetCord.Hosting` |
+| `tests/Enx.NetCord.Testing.Tests/Enx.NetCord.Testing.Tests.csproj` | un `ItemGroup` de plus : `PackageReference` `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `Microsoft.AspNetCore.TestHost`, `libsodium` ; `FrameworkReference` `Microsoft.AspNetCore.App`. Les trois `ProjectReference` restent. Pas de `Microsoft.Extensions.Hosting` : le framework partagé ASP.NET le fournit, une référence directe y serait redondante (NU1510) |
+| `samples/SampleHttpBot/SampleHttpBot.csproj` (nouveau) | `Sdk="Microsoft.NET.Sdk.Web"` ; `PackageReference` `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `libsodium` |
+| `samples/SampleHttpBot/Program.cs` (nouveau) | squelette qui compile : `WebApplication.CreateBuilder(args)`, `Build()`, `Run()`, et `public partial class Program;` ; M5-03 l'écrit |
+| `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` (nouveau) | `Import` de `tests/TestProject.props` ; `ProjectReference` vers `SampleHttpBot`, le cœur et le package Hosting ; `PackageReference` `Microsoft.AspNetCore.Mvc.Testing` ; aucun test (M5-03) |
+| `Enx.NetCord.Testing.slnx` | deux `Project` de plus dans `/samples/` : `samples/SampleHttpBot/SampleHttpBot.csproj`, `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` |
+
+- `libsodium` et les paquets ASP.NET ne sont **jamais** des dépendances de `src/` (§ 5). Le projet de test du sample
+  reçoit `libsodium` par sa référence au bot, qui le référence comme tout bot HTTP.
+- Hors de M5-00, parce que leur agent peut l'écrire : la `ProjectReference` de `samples/SampleBot.Tests` vers le
+  package Hosting (M5-03).
+- Contrôle du lot : `dotnet build -c Release`, `dotnet test`, `dotnet tool run csharpier check .`. Le projet de
+  tests du sample est vide jusqu'à M5-03 : VSTest doit n'en donner qu'un avertissement (« No test is available ») ;
+  s'il faisait échouer `dotnet test`, le responsable le signale plutôt que d'ajouter un test factice.
 
 ## Seams NetCord vérifiés
 
@@ -37,9 +64,9 @@ Référence `netcord` @ `92e737c` ; `Hosting/**` et les fichiers cités sont ide
 | Options shardées | `Gateway/ShardedGatewayClientOptions.cs` | chaque seam sous deux formes, valeur et fabrique par shard ; les deux à la fois ⇒ `InvalidOperationException` « Cannot specify both … » ; `MaxConcurrency`, `ShardRange`, `TotalShardCount` ; pas de journal |
 | Options REST | `Rest/RestClientOptions.cs` | `Token` facultatif, `PublicKey`, `Hostname`, `Version`, `RequestHandler`, `DefaultRequestProperties`, `RateLimitManager` |
 | Démarrage | `Gateway/GatewayClientHostedService.cs`, `ShardedGatewayClientHostedService.cs` | `StartAsync` inscrit les handlers puis attend `client.StartAsync()` si `AutoStartStop` (vrai par défaut) ; `StopAsync` appelle `CloseAsync` |
-| Commandes | `Hosting/NetCord.Hosting.Services/ApplicationCommands/ApplicationCommandServiceHostedService.cs` | au démarrage, un `ApplicationCommandServiceManager` et **un** `RegisterCommandsAsync` global, avec le `RestClient` du conteneur, dont le jeton doit être `IEntityToken` |
+| Commandes | `Hosting/NetCord.Hosting.Services/ApplicationCommands/ApplicationCommandServiceHostedService.cs` | au démarrage, un `ApplicationCommandServiceManager` des services dont `AutoRegisterCommands` n'est pas faux (aucun : rien n'est envoyé) et **un** `RegisterCommandsAsync` global, avec le `RestClient` du conteneur, dont le jeton doit être `IEntityToken` |
 | Exécution | `…/ApplicationCommands/ApplicationCommandInteractionHandler.cs`, `ApplicationCommandResultHandler.cs` | un scope par interaction, pré-exécution, `service.ExecuteAsync`, puis *result handler* : un `IFailResult` est journalisé et renvoyé par `SendResponseAsync(Message(failResult.Message))` ; le même handler sert Gateway, shardé et HTTP |
-| HTTP | `Hosting/NetCord.Hosting.AspNetCore/HttpEventParser.cs`, `IHttpInteractionParser.cs`, `IHttpInteractionProcessor.cs` | `PublicKey` absent ⇒ `InvalidOperationException` ; lit `X-Signature-Ed25519`, `X-Signature-Timestamp` et **`request.ContentLength`** octets ; valide `timestamp ‖ corps` ; en-tête absent ou signature fausse ⇒ 401 ; `PingInteraction` ⇒ `Pong` écrit par NetCord ; type inconnu ⇒ 400 ; le répondeur écrit le callback dans le corps puis `CompleteAsync` |
+| HTTP | `Hosting/NetCord.Hosting.AspNetCore/HttpEventParser.cs`, `IHttpInteractionParser.cs`, `IHttpInteractionProcessor.cs` | `PublicKey` absent ⇒ `InvalidOperationException` ; lit `X-Signature-Ed25519`, `X-Signature-Timestamp` et **`request.ContentLength`** octets ; valide `timestamp ‖ corps` ; en-tête absent ou signature fausse ⇒ 401 ; `PingInteraction` ⇒ `Pong` écrit par NetCord ; type inconnu ⇒ 400 ; le répondeur (`HttpInteractionParser.GetData`) copie le callback dans le corps, appelle `Response.CompleteAsync()` et **rend la main au module**, qui poursuit sans attendre que le client ait lu |
 | Validateur | `NetCord/Rest/HttpEventValidator.cs`, `NetCord/Libsodium.cs`, `NetCord/NetCord.csproj` | clé de 64 caractères hexadécimaux, signature de 128 ; `crypto_sign_ed25519_verify_detached` par `LibraryImport("libsodium")` ; **aucune** `PackageReference` vers libsodium (`Documentation/guides/installing-native-dependencies.md` : à la charge du bot) |
 | `PING` | `NetCord/PingInteraction.cs`, `NetCord/IInteraction.cs` | le constructeur déréférence `user` (ou `member` avec `guild_id`) et énumère `entitlements` : un `PING` sans eux fait lever NetCord |
 | Sans Hosting.AspNetCore | `NetCord/Rest/HttpInteractionFactory.cs` | `Create(octets, répondeur, client)` et `HttpEventValidator` sont publics : un endpoint écrit à la main suit le même protocole |
@@ -48,21 +75,29 @@ BCL : `Microsoft.NETCore.App.Ref` 10.0.16 et 11.0.1 (`System.Security.Cryptograp
 
 ## Hypothèses
 
+H1 à H3 sont **vérifiées dans les sources .NET 10** (`dotnet/runtime` et `dotnet/aspnetcore`, tag `v10.0.0`) ; leurs
+tests restent, comme gardes de dérive.
+
 | # | Point | Statut | Lot qui le prouve ou le consigne |
 | --- | --- | --- | --- |
-| H1 | `IHostedLifecycleService` : `StartingAsync` de tous les services avant tout `StartAsync`, `StartedAsync` après tous ; une exception de `StartedAsync` sort de `host.StartAsync()` | supposé (docs .NET) | M5-01, test |
-| H2 | `TestServer` transmet `Content-Length` d'un `ByteArrayContent` | supposé | M5-02, test |
-| H3 | `TestServer` rend la réponse au client dès `CompleteAsync`, avant la fin du handler | supposé | M5-02, test (handler qui répond puis envoie un followup) |
-| H4 | `X-Signature-Timestamp` : secondes Unix en décimal | hypothèse (non documenté) | UR à attribuer |
-| H5 | `User-Agent: Discord-Interactions/1.0 (+https://discord.com)` | hypothèse (non documenté) | UR à attribuer |
-| H6 | Payload du `PING` : `id`, `application_id`, `type`, `token`, `version`, `user` (utilisateur système de Discord), `entitlements: []`, `authorizing_integration_owners: {}`, `app_permissions`, `attachment_size_limit` | hypothèse ; `overview.mdx` ne montre que `type` | UR à attribuer |
-| H7 | Corps d'une réponse hors 2xx jamais lu ; 2xx sans corps = pas de réponse inline | 202 sans corps documenté (`receiving-and-responding.mdx`) ; le reste : hypothèse | UR à attribuer |
+| H1 | `IHostedLifecycleService` : `StartingAsync` de tous les services, puis tous les `StartAsync`, puis `StartedAsync` ; une exception de l'un sort de `host.StartAsync()` (seule : telle quelle ; plusieurs, avec `ServicesStartConcurrently` : `AggregateException`) ; le jeton passé aux services est annulé à `HostOptions.StartupTimeout` | vérifié (`Microsoft.Extensions.Hosting/src/Internal/Host.cs`, `StartAsync`) | M5-01, test |
+| H2 | `TestServer` transmet `Content-Length` d'un `ByteArrayContent` | vérifié (`Hosting/TestHost/src/ClientHandler.cs` : lit `Content.Headers.ContentLength`, recopie les en-têtes du contenu) | M5-02, test |
+| H3 | `TestServer` publie la réponse à la première écriture du corps ou à `CompleteAsync`, avant la fin du handler, et **réveille le client sur un autre fil** (`TaskCompletionSource` à `RunContinuationsAsynchronously`) | vérifié (`Hosting/TestHost/src/HttpContextBuilder.cs`) ; c'est la course que règle « Livraison en cours » | M5-02, tests de la retenue |
+| H4 | `X-Signature-Timestamp` : secondes Unix en décimal | hypothèse (non documenté) | UR-220 |
+| H5 | `User-Agent: Discord-Interactions/1.0 (+https://discord.com)` | hypothèse (non documenté) | UR-220 |
+| H6 | Payload du `PING` : `id`, `application_id`, `type`, `token`, `version`, `user` (utilisateur système de Discord), `entitlements: []`, `authorizing_integration_owners: {}`, `app_permissions`, `attachment_size_limit` | hypothèse ; `overview.mdx` ne montre que `type` | UR-220 |
+| H7 | Corps d'une réponse hors 2xx jamais lu ; 2xx sans corps = pas de réponse inline | 202 sans corps documenté (`receiving-and-responding.mdx`) ; le reste : hypothèse | UR-220 |
 | H8 | Contrôle de routine de Discord : signature bien formée d'une autre clé | documenté sans détail (`overview.mdx`) | — |
+| H9 | Une route à jeton reçue alors que la réponse inline n'est pas encore traitée ⇒ `10015` chez Discord ; le fake la retient à la place tant que la livraison est en cours | `10015` avant toute réponse : ADR 0007, § 5 ; l'ordre réseau, lui, n'est pas reproductible : décision du fake | UR-219 |
+
+Points utilisateur : UR-217 (signature managée, clé dérivée), UR-218 (API publique, packages, webhook events), UR-219
+(démarrage, erreurs, attente), UR-220 (forme des requêtes HTTP de Discord).
 
 ## API de branchement du cœur — à implémenter (M5-01A)
 
 Cinq membres publics de `FakeDiscord` (§ « API publique »), sans logique nouvelle : ils ouvrent ce que les fabriques
-font déjà.
+font déjà. Le `gateway-implementer` rend compte de ce lot dans `gateway.md` ; cette section est remplacée par un
+renvoi dans M5-01 (« Lots »).
 
 | Membre | Rend |
 | --- | --- |
@@ -83,7 +118,7 @@ font déjà.
 - Tests : les configurations rendues donnent des clients équivalents à ceux des fabriques (connexion, `READY`, REST,
   reconnexion sans délai, barrière) ; la garde `GatewayConfigurationTests.ConfigurationTypes_PublicProperties_AreAllKnownToTheFactory`
   reste la seule liste de propriétés.
-- Le lot retire de `gateway.md` (« À implémenter ») le renvoi « M5-01 … M5-ADR-10 » et décrit les membres dans
+- Le lot retire de `gateway.md` (« À implémenter ») ce qu'il livre du renvoi « M5-01A, M5-01 » et décrit les membres dans
   « Fabriques ».
 
 ## Signature Ed25519 — à implémenter (M5-02A)
@@ -110,9 +145,11 @@ Pas de temps constant : la clé est jetable (§ « Options »).
 
 ## Package Hosting — à implémenter (M5-01)
 
-Projet : références au cœur et à `NetCord.Hosting`, rien d'autre (retirer la référence au harnais Services,
-`NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore` et le `FrameworkReference`). Une classe publique,
-`FakeDiscordHostingExtensions`, namespace `Enx.NetCord.Testing` ; le reste est interne.
+Projet (réduit par M5-00) : références au cœur et à `NetCord.Hosting`, rien d'autre. Aucune `PackageReference`
+`Microsoft.Extensions.*` : `IHostedLifecycleService`, `IPostConfigureOptions<T>`, `IServiceCollection` et
+`IServiceProviderIsService` viennent par `NetCord.Hosting` (`Microsoft.Extensions.Hosting.Abstractions`,
+`Options.ConfigurationExtensions`, `Options.DataAnnotations`). Une classe publique, `FakeDiscordHostingExtensions`,
+namespace `Enx.NetCord.Testing` ; le reste est interne.
 
 ### `AddFakeDiscord(services, discord)`
 
@@ -128,8 +165,7 @@ Dans l'ordre :
    CreateRestClient instead. » ;
 4. enregistrements : l'instance du fake (singleton donné : le conteneur ne la dispose pas) ; un `ITokenFactory`
    qui rend `discord.Token` quel que soit le texte ; un `IPostConfigureOptions<T>` par type d'options ; le service
-   de cycle de vie. Les clients présents à cet instant (`GatewayClient`, `ShardedGatewayClient`, `RestClient`
-   parmi les descripteurs) sont notés pour lui.
+   de cycle de vie. Aucune liste de clients n'est notée ici : elle est lue au démarrage (« Cycle de vie »).
 
 `UseFakeDiscord(builder, discord)` est `builder.ConfigureServices((_, services) => services.AddFakeDiscord(discord))` :
 ses refus sortent de `Build()`.
@@ -155,14 +191,26 @@ Le journal de la configuration rendue n'a pas de place dans les options : il est
 
 ### Cycle de vie (`IHostedLifecycleService`)
 
-- **`StartingAsync` : garde.** Pour chaque client noté, relit `IOptions<T>.Value` et compare ce que le
+- **Clients du host, lus au démarrage.** `IServiceProviderIsService.IsService` pour `GatewayClient`,
+  `ShardedGatewayClient` et `RestClient` : la liste est celle du conteneur **construit**, donc un client ajouté
+  après `AddFakeDiscord` y est. Repli pour un conteneur tiers qui n'offre pas ce service : les trois types sont
+  tenus pour présents (relire des options inutilisées est sans effet).
+- **`StartingAsync` : garde.** Pour chaque client du host, relit `IOptions<T>.Value` (`RestClientOptions` dès que
+  `RestClient` est un service, qu'il vienne d'`AddDiscordRest` ou du client Gateway) et compare ce que le
   `PostConfigure` y a posé (provider ou fabrique, `Hostname`, `RequestHandler`, `RestClientConfiguration`, `Token`,
   `PublicKey`) ; vérifie que l'`ITokenFactory` résolue est celle du fake. Sinon `InvalidOperationException` « The
   NetCord options of the host no longer carry the transport of the fake ({type}.{property}): something configured
-  them after AddFakeDiscord. Call AddFakeDiscord last. ». Rien n'est encore connecté.
-- **`StartedAsync` : prêt.** Pour `GatewayClient` puis `ShardedGatewayClient`, s'ils sont notés et que
+  them after AddFakeDiscord. Call AddFakeDiscord last. ». Rien n'est encore connecté. Un `AddDiscordGateway` posé
+  après `AddFakeDiscord` passe la garde si son délégué ne touche pas au transport, et la déclenche sinon.
+- **`StartedAsync` : prêt.** Pour `GatewayClient` puis `ShardedGatewayClient`, s'ils sont des services et que
   `AutoStartStop` vaut vrai : `discord.Gateway.WaitForReadyAsync(client, cancellationToken)`. Son exception
   (close codes compris) sort telle quelle. Un host REST seul n'attend rien.
+- **Borne de l'attente.** Le jeton reçu est celui de `host.StartAsync(ct)` lié à `HostOptions.StartupTimeout`
+  (infini par défaut ; H1). Un test qui démarre le host passe son jeton. Un host que le test ne démarre pas
+  lui-même (`WebApplicationFactory`, sans jeton) se borne par
+  `services.Configure<HostOptions>(o => o.StartupTimeout = …)` : c'est le garde-fou du développeur, hors du fake,
+  qui n'a pas de délai réel. À l'annulation, le message de `WaitForReadyAsync` dit ce qui n'est pas au repos
+  (ADR 0009, § 7) ; l'écrire dans la XML doc d'`AddFakeDiscord`.
 - Les quatre autres méthodes ne font rien : l'arrêt est celui de NetCord.Hosting (`CloseAsync`).
 
 ### Tests (`tests/Enx.NetCord.Testing.Tests/Hosting/`)
@@ -171,8 +219,12 @@ Host Gateway : prêt au retour de `StartAsync`, `PUT` des commandes dans `Record
 (`hosting:gateway`, `services:minimal-api` avec `host.AddSlashCommand`), commande texte par message seedé,
 `Disconnect(code, clientDuHost)` puis reprise, exception d'un module rendue en message par le *result handler*.
 Jeton de la configuration ignoré : `client.Token` est `discord.Token`. Seams de temps du bot gardés. Refus : appel
-avant `AddDiscordGateway`, host sans NetCord.Hosting, deux fakes, `ConfigureDiscordGateway` posé après (garde), intent
-privilégié non activé (4014 dans le message). `AutoStartStop` faux. Shardé (`hosting:sharded`) : un shard par défaut
+avant `AddDiscordGateway`, host sans NetCord.Hosting, deux fakes, `ConfigureDiscordGateway` posé après (garde),
+**client ajouté après** (`AddDiscordRest`, `AddFakeDiscord`, puis `AddDiscordGateway(o => o.Hostname = …)` : garde ;
+le même sans toucher au transport : branché et attendu), intent privilégié non activé (4014 dans le message),
+jeton de démarrage annulé pendant l'attente (message de la barrière ; annulé par le test, sans délai réel).
+`AutoStartStop` faux. `AutoRegisterCommands` faux :
+aucun `PUT`. Shardé (`hosting:sharded`) : un shard par défaut
 sans `GET /gateway/bot`, trois shards sans attente réelle, `Disconnect` sur un shard. Host REST seul : `RestClient`
 branché, `IOptions<IDiscordOptions>.Value.PublicKey`. Fake fermé avant le host : pas de blocage. **Garde de dérive** :
 les propriétés publiques des trois types d'options comparées à la liste connue de la recopie.
@@ -190,42 +242,108 @@ les propriétés publiques des trois types d'options comparées à la liste conn
    `Missing` sans aucun des deux en-têtes ;
 5. `POST` : `ByteArrayContent` (`Content-Type: application/json`, `Content-Length` fixé), `X-Signature-Ed25519` en
    hexadécimal minuscule, `X-Signature-Timestamp`, `User-Agent` (H5) ; `SendAsync` avec `ResponseContentRead`. Une
-   exception du transport, dont celle que `TestServer` relance de l'application, sort telle quelle ;
+   exception du transport, dont celle que `TestServer` relance de l'application, sort telle quelle, sauf appels
+   retenus (« Livraison en cours ») ;
 6. statut noté **avec l'interaction** (observation, comme `HandlerFaults` : ni fait ni dispatch, mais elle réveille
    les attentes) : `InteractionResult.EndpointStatusCode`, aussi rendu par `GetResult` ;
-7. `Valid` et statut hors 2xx ⇒ `InvalidOperationException` « The interactions endpoint answered {status} to the
+7. `Valid`, 2xx et corps non vide ⇒ entrée inline existante `(interactionId, contentType, octets)`, multipart
+   compris ; 2xx et corps vide ⇒ rien (le bot répond par REST). Hors 2xx ou hors `Valid`, le corps n'est jamais lu ;
+8. **règlement de la livraison**, dans un `finally` qui couvre les étapes 5 à 7 : les appels retenus sont libérés ;
+9. `Valid` et statut hors 2xx ⇒ `InvalidOperationException` « The interactions endpoint answered {status} to the
    validly signed interaction {id}. », suivie pour 401 de « The host does not verify signatures with the public key
    of this fake: call AddFakeDiscord(discord), or give the bot discord.PublicKey. » ;
-8. `Valid`, 2xx et corps non vide ⇒ entrée inline existante `(interactionId, contentType, octets)`, multipart
-   compris ; corps vide ⇒ rien. Hors `Valid`, le corps n'est jamais lu ;
-9. `TakeResult`.
+10. `TakeResult`.
 
 - **`PING` dans l'état** : interaction de type 1 ; la règle `rule:callback-type` y accepte 1 seul, tout autre type
   est refusé 400 `50035` « Value must be one of (1,). », gardé dans `RejectedCallbacks`. Les routes à jeton lui
   appliquent leurs règles ordinaires. Payload : H6 ; `user` et `entitlements` sont nécessaires à NetCord.
-- **Barrière** : le retour de `SendAsync`. Un bot qui répond puis continue (followup) s'attend par
-  `Interactions.WaitForAsync` (H3) ; l'écrire dans la XML doc de `PostAsync`.
+- **Barrière** : la réponse réglée. Un appel retenu est libéré à cet instant et reprend sur le pool : il peut finir
+  après le retour de `PostAsync`. Tout ce que le bot fait après avoir répondu s'attend par
+  `Interactions.WaitForAsync(id, r => …)` ; l'écrire dans la XML doc de `PostAsync`.
 - **Délai de 3 s** : inchangé, comparé sur l'horloge du fake à l'entrée inline.
-- Tests (`Interactions/Http/`, un host `TestServer` avec NetCord.Hosting.AspNetCore) : slash, composant, modal et
-  autocomplétion en inline (`Callback.Entry` `Inline`, aucun callback dans `Recorded`, `Interaction.Guild` `null`) ;
-  `defer` puis followup attendu ; réponse par REST et 202 (`Entry` `Rest`) ; `PING` ⇒ `Pong` (`interaction:1`,
-  `callback:1`) ; endpoint qui répond 4 à un `PING` ⇒ refus « (1,) » (le test de M2-T-04, par la voie HTTP) ;
-  `Invalid` et `Missing` ⇒ 401, rien d'appliqué ; clé d'un autre fake ⇒ exception avec la cause ; route inconnue ⇒
-  exception ; horloge avancée de 3 s dans le handler ⇒ `10062` dans `RejectedCallbacks` ; endpoint écrit avec
-  `HttpEventValidator` et `HttpInteractionFactory` seuls ; même fake, mêmes octets de signature
+
+### Livraison en cours : retenue des routes à jeton
+
+Pourquoi : le répondeur de NetCord rend la main au module dès `CompleteAsync()`, et `TestServer` réveille le test
+sur un autre fil (H3). Sans retenue, le followup qui suit un `defer` arrive avant l'étape 7 et reçoit `10015`.
+
+- **État.** L'interaction de voie `InteractionDelivery.Http` naît **en livraison** : un drapeau, un signal
+  (`TaskCompletionSource` à `RunContinuationsAsynchronously`, créé par une fabrique unique, comme
+  `NewInteractionObservation` : la garde `Architecture/AsynchronousContinuationsTests` le contrôle) et la liste des
+  appels retenus (`METHOD template`). Les voies directe et Gateway, transport `Http` de `ExecuteAsync` compris, ne
+  sont jamais en livraison : leur réponse inline est appliquée dans le répondeur, avant le retour au handler.
+- **Qui est retenu.** Une requête à l'une des sept routes à jeton que `ResolveInteractionTokenUnderLock` refuserait
+  `NotAcknowledged` alors que son interaction est en livraison. Donc jamais : un jeton inconnu ou expiré (`50027`),
+  une interaction déjà répondue (par l'entrée inline ou par la route de callback), une requête refusée par sa forme
+  (la validation précède le handler), la route de callback `POST /interactions/{id}/{token}/callback`.
+- **Où.** Dans les handlers de `WebhookRoutes`, pour un webhook qui est l'application : une opération d'état rend
+  le signal ou `null` sous le verrou, en inscrivant l'appel ; le handler l'attend **hors du verrou**
+  (`WaitAsync(cancellationToken)` : l'annulation de l'appel REST le désinscrit et sort en
+  `OperationCanceledException`), puis appelle l'opération d'état ordinaire, qui rejuge tout avec une horloge relue.
+  Les liaisons concernées se construisent avec un `RestRouteHandler` asynchrone (`new RouteBinding(…)`) : ni
+  `RouteBinding.cs` ni `RestPipeline.cs` ne changent.
+- **Règlement** (étape 8) : sous le verrou, le drapeau tombe, le signal est complété, le signal de réveil des
+  attentes est levé. L'entrée inline est appliquée **avant** : un appel libéré voit la réponse, ou son absence
+  (corps vide, callback refusé, statut hors 2xx, envoi échoué, annulation) et reçoit alors le `10015` ordinaire.
+  `Close()` règle toutes les livraisons en cours.
+- **Journal.** Une tentative retenue n'entre dans `Recorded` et dans `InteractionResult.Requests` qu'à sa fin,
+  comme toute tentative.
+- **Invariant REST** (ADR 0009, § 7). Seconde suspension possible d'un appel REST, après le délai d'interception.
+  `FlushAsync` ne la voit pas et n'en dépend pas : le handler d'une interaction HTTP tourne dans le serveur web, pas
+  dans un handler de dispatch. Le lot la décrit dans `interactions.md`, « Routes à jeton » ; [`gateway.md`](gateway.md)
+  (« Barrières ») est hors de son périmètre : il y demande une ligne par « Tâches à créer », pour le
+  `gateway-implementer`.
+- **Handler qui attend une route à jeton avant de répondre.** Il ne peut plus répondre : `SendAsync` ne revient
+  que par le jeton du test, `HttpClient.Timeout` (100 s par défaut, délai du `HttpClient` du test et non du fake)
+  ou `Close()`. L'étape 8 libère alors l'appel, qui reçoit `10015`. Si des appels étaient retenus quand l'envoi
+  échoue, `PostAsync` lève à la place de l'exception d'origine, gardée en `InnerException` :
+  `OperationCanceledException` (jeton du test annulé) ou `InvalidOperationException` (tout autre échec), message
+  « The interactions endpoint did not answer the interaction {id}, and {n} request(s) of the bot were waiting for
+  its inline response: {METHOD template, …}. The handler called a token route before responding; Discord answers
+  404 10015 Unknown Webhook there. discord.Interactions.GetResult({id}) reads the outcome. ». Sans appel retenu,
+  l'exception d'origine sort telle quelle (étape 5).
+- **Double réponse.** Un bot qui répond inline **et** par la route de callback est en faute dans les deux ordres :
+  la première arrivée est appliquée, l'autre refusée (`40060`, dans `RejectedCallbacks` pour l'entrée inline).
+  L'ordre d'arrivée n'est pas fixé par le fake, comme chez Discord ; aucun test du dépôt ne l'affirme.
+
+### Tests (`tests/Enx.NetCord.Testing.Tests/Interactions/Http/`)
+
+Un host `TestServer` avec NetCord.Hosting.AspNetCore, branché par `AddFakeDiscord`.
+
+- Voie : slash, composant, modal et autocomplétion en inline (`Callback.Entry` `Inline`, aucun callback dans
+  `Recorded`, `Interaction.Guild` `null`) ; réponse par REST et 202 (`Entry` `Rest`) ; `PING` ⇒ `Pong`
+  (`interaction:1`, `callback:1`) ; endpoint qui répond 4 à un `PING` ⇒ refus « (1,) » (le test de M2-T-04, par la
+  voie HTTP) ; `Invalid` et `Missing` ⇒ 401, rien d'appliqué ; clé d'un autre fake ⇒ exception avec la cause ; route
+  inconnue ⇒ exception ; horloge avancée de 3 s dans le handler ⇒ `10062` dans `RejectedCallbacks` ; endpoint écrit
+  avec `HttpEventValidator` et `HttpInteractionFactory` seuls ; même fake, mêmes octets de signature
   (`hosting:http-interactions`, `harness:direct-http-transport`).
-- Le lot décrit la voie dans `interactions.md` (« Voies de livraison », « À implémenter ») et l'observation dans
-  `state.md` (« Interactions dans l'état »).
+- Retenue, **handler qui enchaîne sans se suspendre** : `await RespondAsync(defer)` puis `await FollowupAsync(…)` ;
+  `await RespondAsync(message)` puis `await ModifyResponseAsync(…)`. Le followup rend 200, le test l'attend par
+  `WaitForAsync`.
+- Retenue, **preuve qui ne dépend pas de l'ordonnancement** : un `DelegatingHandler` du test, posé sur
+  `TestServer.CreateHandler()`, garde la réponse jusqu'à ce que l'état montre un appel retenu (lecture interne,
+  attendue par le signal de réveil), puis la laisse passer : le followup aboutit, jamais `10015`.
+- Non retenus : bot qui répond par la route de callback puis envoie un followup avant de rendre 202 (aucune
+  attente) ; followup lancé sans `await` puis réponse inline (le followup aboutit après elle) ; callback inline
+  refusé puis followup ⇒ `10015`.
+- Faute du bot : handler qui attend un followup avant de répondre ; le test annule son propre jeton quand l'état
+  montre l'appel retenu (sans délai réel) ⇒ `OperationCanceledException` au message ci-dessus, et le handler a reçu
+  `10015`. Variante : `Close()` du fake pendant la retenue ⇒ rien ne reste bloqué.
+
+Le lot décrit la voie et la retenue dans `interactions.md` (« Voies de livraison », « Routes à jeton », « À
+implémenter ») et l'état de livraison dans `state.md` (« Interactions dans l'état »).
 
 ## Samples — à implémenter (M5-03)
 
-- `samples/SampleBot` : sortir de `Program.cs` un `SampleBotHost` (`CreateBuilder(args)` : les enregistrements ;
-  `Build(builder)` : le host et ses modules), que `Program.cs` et les tests appellent. `SampleBot.Tests` teste ce
-  host par `AddFakeDiscord`, sans réenregistrer les modules ; garder un test de module par `discord.Services()`
-  pour montrer les deux usages (§ 4).
-- Bot HTTP : un second sample ASP.NET minimal (`AddDiscordRest`, `AddHttpApplicationCommands`,
-  `UseHttpInteractions("/interactions")`), testé par `WebApplicationFactory<Program>` et `PostAsync`, avec le paquet
-  `libsodium` dans le projet de test.
+- `samples/SampleBot` : sortir de `Program.cs` un `SampleBotHost` (`CreateBuilder(string[] args)` : les
+  enregistrements ; `Build(builder)` : le host et ses modules), que `Program.cs` appelle avec ses `args` et les
+  tests avec `[]`. `SampleBot.Tests` (qui reçoit une `ProjectReference` vers le package Hosting) teste ce host par
+  `AddFakeDiscord`, sans réenregistrer les modules ; garder un test de module par `discord.Services()` pour montrer
+  les deux usages (§ 4).
+- Bot HTTP : `samples/SampleHttpBot` et `samples/SampleHttpBot.Tests`, dont M5-00 a posé les projets et le `.slnx`.
+  ASP.NET minimal (`AddDiscordRest`, `AddHttpApplicationCommands`, `UseHttpInteractions("/interactions")`), testé
+  par `WebApplicationFactory<Program>` et `PostAsync`, dont un module qui fait `defer` puis followup, attendu par
+  `WaitForAsync`.
 
 ## Parité
 
@@ -241,6 +359,7 @@ les propriétés publiques des trois types d'options comparées à la liste conn
   `ILoggerProvider` du package qui transmet les erreurs de la catégorie de `GatewayClient` au journal de la
   configuration rendue par le cœur, lequel les attribue déjà au flot de la frame.
 - **Fin du handler HTTP** inconnue du fake (§ 3) : une barrière plus forte demanderait un maillon dans le pipeline
-  ASP.NET du bot.
+  ASP.NET du bot. Le même maillon (option C de la course, rejetée) rendrait `10015` aussitôt au handler qui appelle
+  une route à jeton avant de répondre ; à reconsidérer si ce délai de diagnostic gêne.
 - **`verify_key`** : quand `GET /applications/@me` sera lié, il rendra `discord.PublicKey`.
 - **`Program.cs` à instructions de premier niveau** d'un host non web : non intercepté (§ 1).
