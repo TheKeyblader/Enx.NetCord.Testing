@@ -12,6 +12,12 @@ public sealed class ThreadsConformanceTests
 {
     private const string CreateKey = "POST /channels/{channel_id}/threads";
     private const string CreateFromMessageKey = "POST /channels/{channel_id}/messages/{message_id}/threads";
+    private const string JoinKey = "PUT /channels/{channel_id}/thread-members/@me";
+    private const string LeaveKey = "DELETE /channels/{channel_id}/thread-members/@me";
+    private const string AddKey = "PUT /channels/{channel_id}/thread-members/{user_id}";
+    private const string RemoveKey = "DELETE /channels/{channel_id}/thread-members/{user_id}";
+    private const string GetMemberKey = "GET /channels/{channel_id}/thread-members/{user_id}";
+    private const string ListKey = "GET /channels/{channel_id}/thread-members";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -88,5 +94,43 @@ public sealed class ThreadsConformanceTests
 
         Assert.Equal((HttpStatusCode.BadRequest, 160004), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, CreateFromMessageKey);
+    }
+
+    [Theory]
+    [Parity(JoinKey)]
+    [Parity(LeaveKey)]
+    [Parity(AddKey)]
+    [Parity(RemoveKey)]
+    [Parity(GetMemberKey)]
+    [Parity(ListKey)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GuildThreadUsers_EveryRoute_ConformsToTheContract(bool withMember)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        var thread = guild.TextChannel("general").Thread("t", alice);
+        using var rest = discord.CreateRestClient();
+
+        await rest.JoinGuildThreadAsync(thread.Id, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, JoinKey);
+        await rest.AddGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, AddKey);
+        await rest.GetGuildThreadUserAsync(thread.Id, bob, withMember, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, GetMemberKey);
+        await foreach (var _ in rest.GetGuildThreadUsersAsync(thread.Id, new() { WithGuildUsers = withMember }).WithCancellation(Ct)) { }
+
+        ContractAssert.Conforms(discord, ListKey);
+        await rest.DeleteGuildThreadUserAsync(thread.Id, bob, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, RemoveKey);
+        await rest.LeaveGuildThreadAsync(thread.Id, cancellationToken: Ct);
+        ContractAssert.Conforms(discord, LeaveKey);
+
+        // The system messages of the addition and of the removal.
+        await foreach (var _ in rest.GetMessagesAsync(thread.Id).WithCancellation(Ct)) { }
+
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages");
     }
 }

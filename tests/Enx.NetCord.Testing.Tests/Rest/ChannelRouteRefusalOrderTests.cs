@@ -106,6 +106,27 @@ public sealed class ChannelRouteRefusalOrderTests
         string? body
     ) => AssertChannelErrorsAsync(method, suffix, body);
 
+    [Theory]
+    [Parity("GET /channels/{channel_id}/thread-members")]
+    [Parity("GET /channels/{channel_id}/thread-members/{user_id}")]
+    [Parity("PUT /channels/{channel_id}/thread-members/{user_id}")]
+    [Parity("DELETE /channels/{channel_id}/thread-members/{user_id}")]
+    [Parity("PUT /channels/{channel_id}/thread-members/@me")]
+    [Parity("DELETE /channels/{channel_id}/thread-members/@me")]
+    [Parity("10003")]
+    [Parity("50001")]
+    [InlineData("GET", "/thread-members", null)]
+    [InlineData("GET", "/thread-members/1", null)]
+    [InlineData("PUT", "/thread-members/1", null)]
+    [InlineData("DELETE", "/thread-members/1", null)]
+    [InlineData("PUT", "/thread-members/@me", null)]
+    [InlineData("DELETE", "/thread-members/@me", null)]
+    public Task ThreadMemberRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(
+        string method,
+        string suffix,
+        string? body
+    ) => AssertChannelErrorsAsync(method, suffix, body);
+
     // --- The form of the IDs of the path comes before the channel (UR-014, E7) ---------------------------------------------------------
 
     [Theory]

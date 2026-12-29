@@ -2645,6 +2645,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-222 — NetCord : `GetGuildThreadUsersAsync` peut boucler sans fin (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-01B (`79854eba`) ; vérifié dans `QueryPaginationAsyncEnumerable.cs` (NetCord)
+- **Concerne** : `GET /channels/{channel_id}/thread-members` ; `ThreadMemberTests`
+- **Constat** : NetCord redemande une page tant qu'il en reçoit une de `BatchSize` éléments (100 par défaut). Or, d'après les docs, Discord ne pagine cette route qu'avec `with_member=true` avant l'API v11. Sans `WithGuildUsers`, un fil d'exactement `BatchSize` membres renvoie donc la même liste à chaque appel, sans fin. Le fake suit les docs et reproduit la boucle.
+- **À faire** : rien dans le fake. Dans un bot, passer `WithGuildUsers = true` évite le problème. À toi de voir si tu veux le signaler à NetCord, de préférence après l'étape 7 d'UR-221, qui le confirme.
+- **Réponse** : _(à remplir)_
+
 ### UR-221 — Fils : membres, cas limites (`test-manuel`, complète UR-205)
 
 - **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
