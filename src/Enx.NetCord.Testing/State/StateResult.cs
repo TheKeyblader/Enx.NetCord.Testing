@@ -309,6 +309,9 @@ internal enum StateFailureKind
 
     /// <summary>A thread cannot be started from a message of this type: 400 <c>50068</c> (the status and the types are hypotheses).</summary>
     InvalidMessageType,
+
+    /// <summary>The thread already has 1000 members: 400 <c>30033</c> (the status is a hypothesis).</summary>
+    MaxThreadMembers,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

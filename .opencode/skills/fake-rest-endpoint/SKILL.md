@@ -247,6 +247,9 @@ route » ; table par route : [`rest-validation.md`](../../../docs/technical/rest
   overwrites par le parent (`OverwrittenChannelUnderLock`), et parcourt `guild.ThreadIds` en plus de
   `ChannelIds` si elle doit atteindre les fils. Un instantané qui doit montrer `member` vient de
   `SnapshotOfChannelUnderLock`, pas de `ToSnapshot()`.
+- **Membres d'un fil** ([`state.md`](../../../docs/technical/state.md), « Membres ») : une opération nouvelle qui fait
+  écrire un utilisateur dans un salon appelle `JoinAsAuthorUnderLock` avant de publier le message (sauf webhook et
+  interaction, qui n'ajoutent personne) ; tout retrait d'un membre de guilde appelle `RemoveFromThreadsUnderLock`.
 - **L'opération d'état rejuge** avec la même constante, sous son verrou, après l'accès et avant sa cible
   (`CheckChannelPermissionsUnderLock`, `CheckPermissionsUnderLock`, ou l'argument `required` de `TryGetMessage`,
   `ResolveRole` et `ResolveMember`). Une permission qui dépend du corps ou de la cible n'est jugée que là (modèle :

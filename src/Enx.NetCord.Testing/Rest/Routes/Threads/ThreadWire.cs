@@ -1,4 +1,5 @@
 using System.Globalization;
+using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -52,15 +53,27 @@ internal static class ThreadWire
 
     /// <summary>Projects the membership of a user in a thread.</summary>
     /// <param name="member">The membership.</param>
+    /// <param name="guildMember">The membership of the guild to write as <c>member</c>, or <see langword="null"/>.</param>
     /// <returns>The DTO.</returns>
-    public static ThreadMemberResponse ToMember(ThreadMemberSnapshot member) =>
+    public static ThreadMemberResponse ToMember(ThreadMemberSnapshot member, GuildMemberResponse? guildMember = null) =>
         new()
         {
             Id = Id(member.ThreadId),
             UserId = Id(member.UserId),
             JoinTimestamp = Instant(member.JoinedAt),
             Flags = member.Flags,
+            Member = guildMember,
         };
+
+    /// <summary>Projects a member as the member routes read it, with its membership of the guild under <c>with_member=true</c>.</summary>
+    /// <param name="member">The member.</param>
+    /// <param name="withMember">Whether to write <c>member</c>.</param>
+    /// <returns>The DTO.</returns>
+    public static ThreadMemberResponse ToMember(ThreadMemberDetails member, bool withMember)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return ToMember(member.Thread, withMember ? MemberWire.ToMember(member.Guild) : null);
+    }
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 

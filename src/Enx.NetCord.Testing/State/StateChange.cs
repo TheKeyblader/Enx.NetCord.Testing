@@ -101,7 +101,7 @@ internal sealed record ThreadCreated(long Number, ChannelSnapshot Thread) : Stat
 internal sealed record ThreadMembersUpdated(
     long Number,
     ChannelSnapshot Thread,
-    ImmutableArray<ThreadMemberAddition> Added,
+    ImmutableArray<ThreadMemberDetails> Added,
     ImmutableArray<ulong> RemovedIds,
     bool IsCreation
 ) : StateChange(Number);

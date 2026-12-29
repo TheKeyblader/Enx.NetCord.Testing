@@ -44,10 +44,13 @@ internal sealed record ThreadMembership(DateTimeOffset JoinedAt, int Flags = 0);
 /// <param name="Flags">The thread member flags.</param>
 internal sealed record ThreadMemberSnapshot(ulong ThreadId, ulong UserId, DateTimeOffset JoinedAt, int Flags);
 
-/// <summary>A member a thread gained, as <c>THREAD_MEMBERS_UPDATE</c> shows it: the thread membership and the guild one, with its user.</summary>
+/// <summary>
+/// A member of a thread with their membership of the guild and their user: what <c>THREAD_MEMBERS_UPDATE</c> shows of an added member, and
+/// what <c>with_member=true</c> reads.
+/// </summary>
 /// <param name="Thread">The membership of the thread.</param>
 /// <param name="Guild">The membership of the guild.</param>
-internal sealed record ThreadMemberAddition(ThreadMemberSnapshot Thread, MemberDetails Guild);
+internal sealed record ThreadMemberDetails(ThreadMemberSnapshot Thread, MemberDetails Guild);
 
 /// <summary>The detached thread block of a <see cref="ChannelSnapshot"/>.</summary>
 internal sealed record ThreadSnapshot(

@@ -2645,6 +2645,34 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-222 — NetCord : `GetGuildThreadUsersAsync` peut boucler sans fin (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-01B (`79854eba`) ; vérifié dans `QueryPaginationAsyncEnumerable.cs` (NetCord)
+- **Concerne** : `GET /channels/{channel_id}/thread-members` ; `ThreadMemberTests`
+- **Constat** : NetCord redemande une page tant qu'il en reçoit une de `BatchSize` éléments (100 par défaut). Or, d'après les docs, Discord ne pagine cette route qu'avec `with_member=true` avant l'API v11. Sans `WithGuildUsers`, un fil d'exactement `BatchSize` membres renvoie donc la même liste à chaque appel, sans fin. Le fake suit les docs et reproduit la boucle.
+- **À faire** : rien dans le fake. Dans un bot, passer `WithGuildUsers = true` évite le problème. À toi de voir si tu veux le signaler à NetCord, de préférence après l'étape 7 d'UR-221, qui le confirme.
+- **Réponse** : _(à remplir)_
+
+### UR-221 — Fils : membres, cas limites (`test-manuel`, complète UR-205)
+
+- **Statut** : Ouvert (scénario de sonde à joindre à MP-THREAD-01)
+- **Origine** : M4-REST-01B (`96fdda6f`) ; ADR 0020 § 3, T9 et T12
+- **Concerne** : les six routes `…/thread-members`, les réponses d'interaction dans un fil ; `50024`, `50013`, `10007` ; `ThreadMemberTests`
+- **Hypothèse / décision** : l'auteur d'un message entre dans le fil, mais pas une application qui y répond à une interaction ; ces routes refusent un salon qui n'est pas un fil par `50024` ; ajouter quelqu'un qui ne voit pas le salon parent réussit.
+- **Procédure** :
+  1. Dans un fil que le bot n'a pas rejoint, lancer une commande, répondre, envoyer un followup ; `GET …/thread-members/<bot>`.
+  2. `GET` et `PUT …/thread-members` sur un salon texte.
+  3. `PUT` d'un membre de la guilde qui ne voit pas le salon parent.
+  4. Sans `MANAGE_THREADS` : `DELETE …/thread-members/<ID du bot>` sur un fil public, puis `PUT` avec ce même ID et lecture des messages.
+  5. Sans `SEND_MESSAGES_IN_THREADS` : `PUT` d'un utilisateur inconnu.
+  6. Sur un fil privé non `invitable` d'autrui : `PUT` d'une personne déjà membre.
+  7. Fil de quelques membres : `GET …/thread-members?limit=1`, puis avec `with_member=true` en plus.
+  8. Un tiers non membre du fil y épingle un message ; relire les membres.
+- **Résultat attendu (fake)** : 1 ⇒ 404 `10007` ; 2 ⇒ 400 `50024` ; 3 ⇒ 204 ; 4 ⇒ 403 `50013`, puis 204 sans message système ; 5 et 6 ⇒ 403 `50013` ; 7 ⇒ tous les membres, puis un seul (documenté : seule `with_member=true` pagine avant l'API v11) ; 8 ⇒ il est devenu membre.
+- **Si différent** : `State/FakeDiscordState.ThreadMembers.cs` ; pour 1, T9 de l'ADR 0020 (`JoinAsAuthorUnderLock` dans les réponses d'interaction).
+- **Réponse** : _(à remplir)_
+
 ### UR-204 — Fils : création (`test-manuel`)
 
 - **Statut** : Ouvert (à lancer après MP-THREAD-01 ou à la main)

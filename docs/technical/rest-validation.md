@@ -1407,9 +1407,9 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 
 ## Fils (M4-REST-01)
 
-Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A)** : la création en texte et en annonces, depuis
-un message ou non, `GET` et `DELETE` d'un fil, les refus des messages qui ne supposent ni archivage ni verrou. Les
-lignes 01B, 01C, 01D et 01F restent **à implémenter** ; chaque lot récrit ici ce qu'il livre.
+Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A, 01B)** : la création en texte et en annonces, depuis
+un message ou non, `GET` et `DELETE` d'un fil, les six routes de membres, les refus des messages qui ne supposent ni
+archivage ni verrou. Les lignes 01C, 01D et 01F restent **à implémenter** ; chaque lot récrit ici ce qu'il livre.
 Modèle, opérations et faits : [`state.md`](state.md), « Fils ». Code : `Rest/Routes/Threads/` (`ThreadRoutes`,
 `ThreadValidators`, `ThreadWire`) ; le `PATCH` et le `DELETE` d'un fil restent dans `Routes/Channels/`.
 
@@ -1447,12 +1447,12 @@ toute énumération (« Lecture d'une énumération »). `rate_limit_per_user` h
 | 01D | la même, parent forum ou media (`ChannelScope.IsForumLike`) | JSON ou multipart ; `name`, `message` requis ; `message` lu par `MessageFormReaders.TryReadBody`, comme un envoi ; `applied_tags` 5 IDs au plus | — (même liaison) | `SEND_MESSAGES` dans le forum, sinon 403 `50013`, après le corps (T34) ; tags : `10087`, `40067`, `50013` (T25) ; 201 : le fil, `member` et `message` |
 | 01A | `GET /channels/{channel_id}` d'un fil | — | — | le fil, avec `member` si le bot en est membre |
 | 01A | `DELETE /channels/{channel_id}` d'un fil | — | `MANAGE_THREADS` (`threadPermissions`) | 200 : le fil tel qu'il était |
-| 01B | `PUT …/thread-members/@me` | — | — | fil privé non vu : déjà 403 `50001` à la portée ; `30033` ; 204 |
-| 01B | `PUT …/thread-members/{user_id}` | — | `SEND_MESSAGES` (lue `SEND_MESSAGES_IN_THREADS`) | `10013`, `10007` (T12) ; fil verrouillé sans `MANAGE_THREADS` : `160005` ; fil privé non `invitable`, bot ni créateur ni `MANAGE_THREADS` : 403 `50013` (T13) ; `30033` ; 204 ; un ajout réel crée un message de type 1 dans le fil (T31) |
+| 01B | `PUT …/thread-members/@me` | — | — | fil privé non vu : déjà 403 `50001` à la portée ; hors d'un fil, 400 `50024` (les six routes) ; `30033` ; 204 |
+| 01B | `PUT …/thread-members/{user_id}` | — | `SEND_MESSAGES` (lue `SEND_MESSAGES_IN_THREADS`) | `10013`, `10007` (T12) ; fil verrouillé sans `MANAGE_THREADS` : `160005` (**01C**) ; fil privé non `invitable`, bot ni créateur ni `MANAGE_THREADS` : 403 `50013`, même pour un membre du fil (T13) ; `30033` ; 204 ; l'ajout réel d'un autre que le bot crée un message de type 1 dans le fil (T31) |
 | 01B | `DELETE …/thread-members/@me` | — | — | 204, membre ou non (T12) |
-| 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013` ; 204, membre ou non (T12) ; un retrait réel crée un message de type 2 dans le fil (T31) |
-| 01B | `GET …/thread-members/{user_id}` | `with_member` booléen | — | non membre du fil : 404 `10007` (T12) |
-| 01B | `GET …/thread-members` | `with_member` ; `after` Snowflake ; `limit` 1-100 | — | par ID d'utilisateur croissant ; `limit` par défaut 100 (T14) |
+| 01B | `DELETE …/thread-members/{user_id}` | — | — | `MANAGE_THREADS`, ou créateur d'un fil privé, sinon 403 `50013`, même pour l'ID du bot ; 204, membre ou non, ID inconnu compris (T12) ; le retrait réel d'un autre que le bot crée un message de type 2 dans le fil (T31) |
+| 01B | `GET …/thread-members/{user_id}` | `with_member` booléen | — | non membre du fil, ID inconnu compris : 404 `10007` (T12) |
+| 01B | `GET …/thread-members` | `with_member` ; `after` Snowflake ; `limit` 1-100 | — | par ID d'utilisateur croissant ; paginée sous `with_member=true` seulement, `limit` par défaut 100 ; sinon liste entière, `after` et `limit` validés puis ignorés (T14) |
 | 01C | `PATCH /channels/{channel_id}` d'un fil | schéma `Thread`, ci-dessous | `None` (`threadPermissions`, déjà déclaré) | ci-dessous |
 | 01C | `GET /guilds/{guild_id}/threads/active` | — | — | `{threads, members}` ; fils actifs vus, ID décroissant |
 | 01C | `GET …/threads/archived/public` | `before` date ISO 8601 (`TryReadDateTime` ; sans fuseau : UTC, c'est ce qu'écrit NetCord) ; `limit` 2-100 (spec) | `READ_MESSAGE_HISTORY` | `50024` hors texte, annonces, forum, media ; `{threads, members, has_more}` ; `archive_timestamp` décroissant, unique par parent et à la seconde (T23, T35) |
@@ -1518,12 +1518,12 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T6 | `type` absent : 12 en texte (documenté), 10 en annonces ; `type` hors du parent ⇒ 400 `50035` `BASE_TYPE_CHOICES` |
 | T7 | durée par défaut : `default_auto_archive_duration` du parent, sinon 1440 ; slowmode : `default_thread_rate_limit_per_user` du parent, sinon 0 |
 | T8 | seuls les messages de type 0, 19, 20 et 23 ouvrent un fil ; les autres ⇒ 400 `50068` |
-| T9 | l'auteur d'un message devient membre du fil (bot par REST, tiers par le seed), avec un `THREAD_MEMBERS_UPDATE` ; ni un webhook ni une réponse d'interaction n'ajoutent de membre ; une mention n'ajoute personne (écart connu : Discord ajoute les mentionnés) |
+| T9 | l'auteur d'un message devient membre du fil (bot par REST, tiers par le seed), avec un `THREAD_MEMBERS_UPDATE` ; ni un webhook ni une réponse d'interaction n'ajoutent de membre (UR-221) ; qui épingle entre, comme auteur du message système (UR-221) ; une mention n'ajoute personne (écart connu : Discord ajoute les mentionnés) |
 | T10 | `message_count` et `total_message_sent` ne comptent ni le message de départ ni le premier message d'un post ; ils comptent les messages système du fil |
 | T11 | les quatre écritures de membres sur un fil archivé ⇒ 204, le fil reste archivé (`threads.mdx` ; `channel.mdx` dit encore « requires the thread is not archived », et `50083` cite « adding a user to the thread ») |
-| T12 | ajout : utilisateur inconnu ⇒ 404 `10013`, hors de la guilde ⇒ 404 `10007` ; `GET` d'un non-membre ⇒ 404 `10007` (les docs disent « 404 ») ; départ ou retrait d'un non-membre ⇒ 204 ; `30033` ⇒ 400 |
+| T12 | ajout : utilisateur inconnu ⇒ 404 `10013`, hors de la guilde ⇒ 404 `10007` ; `GET` d'un non-membre ⇒ 404 `10007` (les docs disent « 404 ») ; départ ou retrait d'un non-membre ⇒ 204 ; `30033` ⇒ 400 (UR-205) ; salon qui n'est pas un fil ⇒ 400 `50024` ; ajouter quelqu'un qui ne voit pas le parent réussit (UR-221) |
 | T13 | ajout sans pouvoir écrire dans le fil, ou dans un fil privé non `invitable` par un bot ni créateur ni `MANAGE_THREADS` ⇒ 403 `50013` |
-| T14 | liste des membres : ID d'utilisateur croissant, 100 par défaut, `after` et `limit` appliqués avec ou sans `with_member` ; la restriction à l'intent privilégié `GUILD_MEMBERS` de l'application n'est **pas** appliquée (code inconnu) |
+| T14 | liste des membres : ID d'utilisateur croissant ; sous `with_member=true`, paginée, 100 par défaut (documentés, `channel.mdx` et changelog « Thread Member Details and Pagination ») ; sans lui, avant l'API v11, liste entière et `after` et `limit` sans effet (documenté), mais toujours validés (hypothèse, UR-221) ; le fake sert la v10 et ne lit pas la version de l'URL ; la restriction à l'intent privilégié `GUILD_MEMBERS` de l'application n'est **pas** appliquée (code inconnu). NetCord redemande sans fin une liste non paginée longue d'exactement sa taille de page (100 par défaut) |
 | T15 | fil archivé : modifier un message, épingler, ajouter une réaction ⇒ 400 `50083`, message « Thread is archived » ; retirer une réaction, saisir et supprimer sont acceptés sans désarchiver, **sauf** dans un fil aussi verrouillé (T30) |
 | T16 | envoyer dans un fil archivé le désarchive : `THREAD_UPDATE`, `THREAD_MEMBER_UPDATE` (documentés, dans cet ordre), puis `THREAD_MEMBERS_UPDATE` de l'auteur, puis `MESSAGE_CREATE` ; fil archivé et verrouillé, bot sans `MANAGE_THREADS` ⇒ 403 `160005` (les docs ont retiré la clause, PAR-REST-12) |
 | T17 | fil actif verrouillé, bot sans `MANAGE_THREADS` : envoi, modification d'un message, nom, tags ⇒ 403 `160005` (refus documenté, code supposé) ; supprimer un message, ajouter et retirer une réaction y restent permis (documenté) |
@@ -1911,4 +1911,4 @@ et pour 0 → 5 dans une guilde avec `NEWS`.
 | --- | --- |
 | PAR-REST-07B | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
-| M4-REST-01B à 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A livré) : membres, `PATCH` d'un fil et son schéma `Thread`, listes, tags de forum, webhooks et interactions |
+| M4-REST-01C, 01D, 01F | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A et 01B livrés) : `PATCH` d'un fil et son schéma `Thread`, listes, tags de forum, webhooks et interactions |

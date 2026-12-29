@@ -295,6 +295,7 @@ internal sealed partial class FakeDiscordState
         if (_members.Remove(key, out var member))
         {
             guild.MemberUserIds.Remove(userId);
+            RemoveFromThreadsUnderLock(guild, userId);
             Publish(new MemberRemoved(NextChangeNumber(), member.ToSnapshot(), user));
         }
 

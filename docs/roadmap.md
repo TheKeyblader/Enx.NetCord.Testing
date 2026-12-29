@@ -37,8 +37,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M4 — Couverture REST étendue
 
 - [ ] M4-REST-01H — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
-- [~] (rest-implementer) M4-REST-01B — ADR 0020 : six routes de membres, auteur qui rejoint, messages système 1 et 2, `30033`, seed des membres — rest-implementer — M4-REST-01A
-- [ ] M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
+- [~] (rest-implementer, lot M4-REST-01C) M1-REST-05D — `PinMessage` : allouer l'ID du message système avant de marquer le pin et de publier ses faits (à joindre à M4-REST-01C) — rest-implementer — M4-REST-01B
+- [~] (rest-implementer) M4-REST-01C — ADR 0020 : `PATCH` d'un fil, `50083`, `160005`, fil archivé et verrouillé, désarchivage à l'envoi, passe d'archivage, trois listes, `GuildProjection.Threads`, seed d'archivage ; absorbe la part « fils » de PAR-REST-10 et PAR-REST-12 — rest-implementer — M4-REST-01B
 - [ ] M4-REST-01D — ADR 0020 : tags et drapeaux de forum, post multipart, `applied_tags`, `PINNED`, seed `Tag` et `Post` — rest-implementer — M4-REST-01C
 - [ ] M4-REST-01E — (`docs/technical/gateway.md`, « Fils » : renvoi à « Fils (M4-REST-01) », T1 à T39, contenu d'un fil non vu déjà tu ; visibilité d'un fil supprimé à lire avant son retrait) ADR 0020 : traduction des quatre faits en `THREAD_*`, `GUILD_CREATE.threads`, forme de `THREAD_MEMBERS_UPDATE` ; rien dans `State/` (peut courir avec 01D) — gateway-implementer — M4-REST-01C
 - [ ] M4-REST-01F — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
@@ -52,7 +52,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
 - [ ] M4-ADR-04H — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
 - [ ] MP-UR088 — Scénarios de sonde d'UR-088 et UR-216 (invitations et leurs permissions) — discord-prober — M4-REST-03C
-- [ ] M4-REST-03C-A — `docs/architecture.md`, partie REST : ajouter M4-REST-03C aux lots de permissions livrés ; à joindre au prochain lot d'architecte — architect — M4-REST-03C
 - [ ] PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [ ] MP-PERM-02 — Scénario de sonde d'UR-214 (salons non vus) — discord-prober — M4-REST-05E, MP-PERM-01
@@ -74,9 +73,8 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M5 — Hosting
 
-- [~] (general) M5-00 — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
-- [ ] M5-02A — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
-- [ ] M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
+- [ ] M5-DOC-01 — `docs/architecture.md` et `docs/technical/README.md` : lots M5 (M5-02A et suivants) et fils (M4-REST-01B et suivants) livrés ; un seul lot, après M5-02 — architect — M5-02
+- [~] (gateway-implementer ; en relecture) M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [ ] M5-01 — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
 - [ ] M5-02 — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
 - [ ] M5-03 — Sample : host complet testé (gateway + HTTP) ; faire tourner `samples/SampleBot.Tests` sur le host réel du bot (`Program.cs`), pour ne plus enregistrer les modules deux fois (`SampleBotHarness`, relecture M2-T-01) — test-engineer — M5-02

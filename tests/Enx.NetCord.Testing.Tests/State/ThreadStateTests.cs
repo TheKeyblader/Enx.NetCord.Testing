@@ -142,6 +142,148 @@ public sealed class ThreadStateTests
         Assert.Equal(origin.Id, Create(state, input).Id);
     }
 
+    [Fact]
+    public void ThreadMemberWrites_PublishWhoCameAndWhoLeftBeforeTheSystemMessage()
+    {
+        var state = NewState();
+        var (_, thread, _, bob) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+
+        state.JoinThread(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        state.LeaveThread(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        state.AddThreadMember(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        state.RemoveThreadMember(StateCaller.Fixture, thread, bob).ValueOrThrow();
+
+        Assert.Collection(
+            Drain(subscription),
+            c => AssertCame(c, bob),
+            c => AssertLeft(c, bob),
+            c => AssertCame(c, bob),
+            c => Assert.Equal(1, Assert.IsType<MessageCreated>(c).Message.Type),
+            c => AssertLeft(c, bob),
+            c => Assert.Equal(2, Assert.IsType<MessageCreated>(c).Message.Type)
+        );
+    }
+
+    [Fact]
+    public void CreateMessage_ByAUserOutsideTheThread_PublishesTheirArrivalBeforeTheMessage()
+    {
+        var state = NewState();
+        var (_, thread, _, bob) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(thread, bob, "a")).ValueOrThrow();
+
+        Assert.Collection(Drain(subscription), c => AssertCame(c, bob), c => Assert.IsType<MessageCreated>(c));
+    }
+
+    [Fact]
+    public void ThreadMemberWrites_WithoutEffect_PublishNothing()
+    {
+        var state = NewState();
+        var (_, thread, owner, bob) = SeedMembers(state);
+        using var subscription = state.SubscribeGateway();
+
+        Assert.False(state.JoinThread(StateCaller.Fixture, thread, owner).Value);
+        Assert.False(state.AddThreadMember(StateCaller.Fixture, thread, owner).Value);
+        Assert.False(state.LeaveThread(StateCaller.Fixture, thread, bob).Value);
+        Assert.False(state.RemoveThreadMember(StateCaller.Fixture, thread, bob).Value);
+        Assert.False(state.RemoveThreadMember(StateCaller.Fixture, thread, 999).Value);
+
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    public void CreateMessage_DeduplicatedByItsNonce_BringsNobodyIn()
+    {
+        var state = NewState();
+        var (_, thread, _, bob) = SeedMembers(state);
+        var input = new CreateMessageInput(thread, bob, "a", Nonce: "n", EnforceNonce: true);
+        state.CreateMessage(StateCaller.Fixture, input).ValueOrThrow();
+        state.LeaveThread(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+
+        state.CreateMessage(StateCaller.Fixture, input).ValueOrThrow();
+
+        Assert.Empty(Drain(subscription));
+        Assert.False(state.GetThreadMember(StateCaller.Fixture, thread, bob).IsSuccess);
+    }
+
+    [Fact]
+    public void RemoveGuildMember_InAThread_LeavesItWithoutAThreadFact()
+    {
+        var state = NewState();
+        var (guild, thread, _, bob) = SeedMembers(state);
+        state.JoinThread(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+
+        state.RemoveGuildMember(StateCaller.Fixture, guild, bob).ValueOrThrow();
+
+        Assert.IsType<MemberRemoved>(Assert.Single(Drain(subscription)));
+        Assert.Equal(StateFailureKind.UnknownMember, state.GetThreadMember(StateCaller.Fixture, thread, bob).Failure.Kind);
+    }
+
+    [Theory]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("message")]
+    public void ThreadMemberWrites_GeneratorFails_WriteNothing(string gesture)
+    {
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(ids: new ScriptedGenerator(now => failing ? throw new InvalidOperationException("no more") : ids.Next(now)));
+        var (_, thread, _, bob) = SeedMembers(state);
+        var wasMember = gesture == "remove";
+        if (wasMember)
+        {
+            state.JoinThread(StateCaller.Fixture, thread, bob).ValueOrThrow();
+        }
+
+        using var subscription = state.SubscribeGateway();
+        failing = true;
+
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            _ = gesture switch
+            {
+                "add" => state.AddThreadMember(StateCaller.Fixture, thread, bob).IsSuccess,
+                "remove" => state.RemoveThreadMember(StateCaller.Fixture, thread, bob).IsSuccess,
+                _ => state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(thread, bob, "a")).IsSuccess,
+            };
+        });
+
+        Assert.Empty(Drain(subscription));
+        Assert.Equal(wasMember, state.GetThreadMember(StateCaller.Fixture, thread, bob).IsSuccess);
+    }
+
+    private static void AssertCame(StateChange change, ulong userId)
+    {
+        var members = Assert.IsType<ThreadMembersUpdated>(change);
+        Assert.False(members.IsCreation);
+        Assert.Equal(userId, Assert.Single(members.Added).Thread.UserId);
+        Assert.Empty(members.RemovedIds);
+    }
+
+    private static void AssertLeft(StateChange change, ulong userId)
+    {
+        var members = Assert.IsType<ThreadMembersUpdated>(change);
+        Assert.False(members.IsCreation);
+        Assert.Empty(members.Added);
+        Assert.Equal(userId, Assert.Single(members.RemovedIds));
+    }
+
+    // A public thread of its owner, with the bot and another user in the guild but not in the thread.
+    private static (ulong Guild, ulong Thread, ulong Owner, ulong Other) SeedMembers(FakeDiscordState state)
+    {
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var (guild, channel, owner) = Seed(state);
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot)).ValueOrThrow();
+        var bob = state.CreateUser(new CreateUserInput("bob")).Id;
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bob)).ValueOrThrow();
+        var thread = Create(state, new CreateThreadInput(channel.Id, "topic", owner.Id, Public: true));
+        return (guild.Id, thread.Id, owner.Id, bob);
+    }
+
     private static ChannelSnapshot Create(FakeDiscordState state, CreateThreadInput input) =>
         state.CreateThread(StateCaller.Fixture, input).Value;
 }
