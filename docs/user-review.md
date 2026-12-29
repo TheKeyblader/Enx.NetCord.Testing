@@ -2650,7 +2650,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : PAR-INT-HTTP-03 (`3258aaf3`)
 - **Concerne** : `interaction:5`, `component:19` ; tests `ModalSubmitTests`
-- **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
+- **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Les groupes `image`, `video` et `audio` sont recopiés des docs, qui préviennent qu'ils changeront (« Do not hardcode ») : à comparer à chaque synchro. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
 - **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`.
 - **Résultat attendu** : `a.PDF`, le fichier renommé, `a.tar.gz` et tout fichier avec `[]` acceptés ; `a.txt` et `a.heic` refusés avant l'envoi de l'interaction.
 - **Si différent** : `ModalSubmissions.CheckFileTypes`.
