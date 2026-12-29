@@ -220,7 +220,9 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             $$"""{"name": "probe-ur210-muted-<run>", "type": 0, "permission_overwrites": [{"id": {{scenario.Bot}}, "type": 1, "deny": "2048"}]}"""
         );
         var (mute, muteToken) = Webhook(scenario, "2.3", "the bot creates a webhook there", muted);
+        // 0.c succeeded only if the bot has SEND_TTS_MESSAGES (it denies it there): without it, a false here would say nothing.
         Execute(scenario, "2.b", "with tts true, SEND_TTS_MESSAGES granted and SEND_MESSAGES denied", mute, muteToken)
+            .Needs(channel)
             .Expect(Tts(true).Or("filtered without SEND_MESSAGES", Tts(false)));
 
         scenario
@@ -395,6 +397,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
                 $"in $G1, right-click the member $OtherBot > Ban, and confirm",
                 HumanCompletion.Event(Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(banned))).On(bot)
             )
+            .Capture("guild_id", out var removed)
             .Leaves(unban)
             .ExpectDispatches(bot, window =>
                 window
@@ -405,11 +408,15 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             );
         scenario
             .Step("5.b", "you unban it")
-            .Human($"unban $OtherBot (Server Settings > Bans > Revoke Ban), then press Enter", HumanCompletion.Enter())
-            .Undoes(unban)
+            .Human(
+                $"unban $OtherBot (Server Settings > Bans > Revoke Ban), then press Enter (type skip if you did not ban it)",
+                HumanCompletion.Enter()
+            )
+            // Enter proves nothing: the entry to undo by hand stays listed. The scope is the guild read from the ban, so that the
+            // window judges nothing when there was none.
             .ExpectDispatches(bot, window =>
                 window
-                    .Scope(guild)
+                    .Scope(removed)
                     .Never("GUILD_BAN_REMOVE")
                     .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
                     .Or("GUILD_BAN_REMOVE sent anyway", other => other.InOrder(Dispatch.Named("GUILD_BAN_REMOVE")))

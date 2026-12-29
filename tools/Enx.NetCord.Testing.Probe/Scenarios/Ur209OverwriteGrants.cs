@@ -1,3 +1,4 @@
+using System.Globalization;
 using Enx.NetCord.Testing.Probe.Model;
 using NetCord.Gateway;
 using static Enx.NetCord.Testing.Probe.Scenarios.UrPermissions;
@@ -112,7 +113,7 @@ internal sealed class Ur209OverwriteGrants : IProbeScenario
             .Step("A.1", "you allow the role of the bot Manage Messages on the category probe-ur209-grant")
             .Human(
                 $"in $G1, right-click the category {category} > Edit Category > Permissions: add the ROLE of the bot, set Manage Messages to ALLOW (the green check) and Save Changes",
-                ChannelUpdate(category).On(bot)
+                Allowed(category, botRole, ManageMessages).On(bot)
             );
         scenario
             .Step("A.2", "guard: the category allows the role of the bot MANAGE_MESSAGES")
@@ -170,7 +171,7 @@ internal sealed class Ur209OverwriteGrants : IProbeScenario
             .Step("B.1", "you allow the role of the bot Manage Permissions on the channel probe-ur209-manage")
             .Human(
                 $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes",
-                ChannelUpdate(channel).On(bot)
+                Allowed(channel, botRole, ManageRoles).On(bot)
             );
         scenario
             .Step("B.2", "guard: the channel allows the role of the bot MANAGE_ROLES")
@@ -253,6 +254,12 @@ internal sealed class Ur209OverwriteGrants : IProbeScenario
         return channel;
     }
 
-    private static EventCompletion ChannelUpdate(Ref channel) =>
-        HumanCompletion.Event(Dispatch.Named("CHANNEL_UPDATE").Where("id", Json.Is(channel)));
+    // Adding the role to the permissions of a channel is an update of its own: only the wanted allow ends the gesture.
+    private static EventCompletion Allowed(Ref channel, Ref role, ulong permission) =>
+        HumanCompletion.Event(
+            Dispatch
+                .Named("CHANNEL_UPDATE")
+                .Where("id", Json.Is(channel))
+                .Where("permission_overwrites", Json.Item(role, "allow", Json.Is(permission.ToString(CultureInfo.InvariantCulture))))
+        );
 }

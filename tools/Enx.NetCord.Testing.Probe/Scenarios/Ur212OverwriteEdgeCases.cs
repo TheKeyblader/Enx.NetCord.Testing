@@ -30,7 +30,10 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
 
         DeclareCostsAndDeviations(scenario);
 
-        var manageRolesOff = scenario.UndoByHand("turn Manage Roles back on for the role of the bot in $G1, and Save Changes", first: true);
+        var manageRolesOff = scenario.UndoByHand(
+            "turn Manage Roles back on for the role of the bot in $G1, Save Changes, then run sweep twice",
+            first: true
+        );
         var foreignOverwrite = scenario.UndoByHand(
             "remove the @everyone \"Embed Links\" deny you set on a channel of $G2 for UR-212 (Edit Channel > Permissions)"
         );
@@ -52,7 +55,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         Voice(scenario, bot, g1, second, mute);
         LockPermissions(scenario, bot, g1, botRole, plain, manageRolesOff);
         WithoutBotUser(scenario, bot, operatorUser, foreignOverwrite);
-        AdministratorOverwrite(scenario, bot, g1, second);
+        AdministratorOverwrite(scenario, bot, g1, botRole, second);
 
         scenario.Step("9.disconnect", "close the Gateway connection").Disconnect(bot);
     }
@@ -83,7 +86,15 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
             Cost.Note("if the run stopped after 5.role, run sweep twice: the role of the run denies the bot the channel it would delete"),
             "5.role"
         );
+        scenario.CostsOf(
+            Cost.Note(
+                "if the run is killed after 4.a, the command probe-ur212-here-… stays in $G2, which sweep does not read without the bot: authorize the bot there, run sweep, then remove it and authorize the application with applications.commands alone again"
+            ),
+            "4.a"
+        );
         scenario.Deviation("the steps are played in the order 1, 2, 3, 5, 6, 7, 4, 8");
+        scenario.Deviation("4: that you denied Embed Links to @everyone is not proven, the bot cannot read a channel of $G2");
+        scenario.Deviation("8: if probe-ur212-zero is offered and used, nothing is recorded about probe-ur212-eight");
         scenario.Deviation("2.b is added: the control, a channel created in the same category without the field");
         scenario.Deviation(
             "5 and 6: 5.a (MUTE_MEMBERS denied) is played in $V1, then 6 moves $Second to $V2; 5.0 is added there, the control that the bot can mute $Second, before 5.b denies CONNECT"
@@ -258,6 +269,11 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
                     .Or("muted: CONNECT does not take MUTE_MEMBERS", Expect.Status(200))
                     .Or("the channel is not reachable", Expect.Status(403).Code(50001))
             );
+        // Before step 7 takes MANAGE_ROLES away: a run stopped there could no longer take this role back, nor delete $V2.
+        scenario
+            .Step("5.off", "take the role back")
+            .Rest(HttpMethod.Delete, $"/guilds/{guild}/members/{scenario.Bot}/roles/{connect}")
+            .Expect(Expect.Status(204));
     }
 
     // Step 7: lock_permissions with the parent the channel already has.
@@ -307,16 +323,23 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
             .Step("7.on", "you give Manage Roles back")
             .Human($"in the same role of the bot of $G1: turn Manage Roles back ON and click Save Changes", RoleUpdate(botRole).On(bot));
         scenario
+            .Step("7.back", "rename a role of the run: the bot has MANAGE_ROLES again")
+            .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{plain}")
+            .Needs(without)
+            .Json($$"""{"name": "probe-ur212-back-<run>"}""")
+            .CaptureIfMatched("id", out var restored)
+            .Expect(Expect.Status(200))
+            .Undoes(manageRolesOff);
+        scenario
             .Step("7.b", "the same with MANAGE_ROLES")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/channels")
-            .Needs(without)
+            .Needs(restored)
             .Json($$"""[{"id": {{child}}, "parent_id": {{category}}, "lock_permissions": true}]""")
-            .Expect(Expect.Status(204).Or("refused", Expect.Status(403).Code(50013)))
-            .Undoes(manageRolesOff);
+            .Expect(Expect.Status(204).Or("refused", Expect.Status(403).Code(50013)));
         scenario
             .Step("7.c", "read the channel: its list is unchanged")
             .Rest(HttpMethod.Get, $"/channels/{child}")
-            .Needs(without)
+            .Needs(restored)
             .Expect(
                 Expect
                     .Status(200)
@@ -354,7 +377,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("4.b", "you deny @everyone Embed Links in a channel of $G2 and use the command there")
             .Human(
-                $"in $G2, pick a channel > Edit Channel > Permissions: set Embed Links of @everyone to DENY (red cross), Save Changes; then, in that channel, use the command /probe-ur212-here-…",
+                $"in $G2, pick a channel > Edit Channel > Permissions: set Embed Links of @everyone to DENY (red cross), Save Changes; then, in that channel, use the command /probe-ur212-here-… (It will fail on screen: that is expected.)",
                 HumanCompletion
                     .Event(
                         Dispatch
@@ -369,7 +392,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
     }
 
     // Step 8: an overwrite that allows ADMINISTRATOR.
-    private static void AdministratorOverwrite(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second)
+    private static void AdministratorOverwrite(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref botRole, Ref second)
     {
         var channel = Channel(
             scenario,
@@ -383,9 +406,21 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
             .Step("8.a", "you allow the role of the bot Manage Permissions on that channel")
             .Human(
                 $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes",
-                HumanCompletion.Event(Dispatch.Named("CHANNEL_UPDATE").Where("id", Json.Is(channel))).On(bot)
-            )
-            .Capture("id", out var manageable);
+                // Adding the role to the permissions of a channel is an update of its own: only the wanted allow ends the gesture.
+                HumanCompletion
+                    .Event(
+                        Dispatch
+                            .Named("CHANNEL_UPDATE")
+                            .Where("id", Json.Is(channel))
+                            .Where("permission_overwrites", Json.Item(botRole, "allow", Json.Is("268435456")))
+                    )
+                    .On(bot)
+            );
+        scenario
+            .Step("8.a1", "guard: the channel allows the role of the bot MANAGE_ROLES")
+            .Rest(HttpMethod.Get, $"/channels/{channel}")
+            .CaptureIfMatched("id", out var manageable)
+            .Expect(Expect.Status(200).WithBody("permission_overwrites", Json.Item(botRole, "allow", Json.Is("268435456"))));
         Command(scenario, "8.b", guild, app, "open", "");
         Command(scenario, "8.c", guild, app, "zero", ", \"default_member_permissions\": \"0\"");
         Command(scenario, "8.d", guild, app, "eight", ", \"default_member_permissions\": \"8\"");
@@ -404,7 +439,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("8.g", "$Second uses a restricted command of the channel if one is offered, the open one otherwise")
             .Human(
-                $"with the account $Second, in {channel}, type / and look for probe-ur212: if probe-ur212-zero or probe-ur212-eight is offered, use it (zero first); otherwise use probe-ur212-open",
+                $"with the account $Second, in {channel}, type / and look for probe-ur212: if probe-ur212-zero or probe-ur212-eight is offered, use it (zero first); otherwise use probe-ur212-open. It will fail on screen: that is expected.",
                 // Waited for in the channel the guard read: without the overwrite, the gesture shows nothing.
                 HumanCompletion
                     .Event(
