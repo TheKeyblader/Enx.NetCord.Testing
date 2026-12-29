@@ -904,7 +904,7 @@ Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables
 Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A)** : le modèle, la création dans un salon texte ou
 d'annonces, la lecture et la suppression, les messages d'un fil, les permissions et le seed. Les sous-sections marquées
 01B, 01C, 01D et 01F restent **à implémenter** : chaque lot récrit ici ce qu'il livre, au présent. Refus REST, messages
-et hypothèses T1 à T35 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
+et hypothèses T1 à T37 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
 **Ordre des lots.** 01B, 01C et 01D se suivent dans cet ordre. 01E (`Gateway/**`) peut courir avec 01D ; 01F
@@ -970,7 +970,9 @@ privé, le membre est dans le fil ou a `MANAGE_THREADS` dans le parent. Un fil n
 confondent. L'accès (`GuildAccess.ResolveChannel`) rend `MissingAccess` pour un fil non vu. `Fixture` n'est jamais jugé.
 
 Un fil n'a pas d'overwrite : les fonctions de calcul reçoivent le fil et lisent ceux du parent
-(`OverwrittenChannelUnderLock`), y compris pour les permissions d'une application installée sans bot.
+(`OverwrittenChannelUnderLock`), y compris pour les permissions d'une application installée sans bot et le `tts` de ses
+interactions (`MaySendTtsUnderLock`). Les filtres de mentions et de `tts` des routes de salon et des interactions n'ont
+ainsi aucune règle propre aux fils (`ThreadPermissionTests`, `ThreadInteractionPermissionTests`).
 
 - **Valeur calculée** (`ChannelPermissionsUnderLock`, celle qui est **rendue** : `app_permissions`,
   `member.permissions`, salons résolus) : celle du parent, telle quelle, bit `SEND_MESSAGES` compris. Rien ne change dans
@@ -3658,9 +3660,13 @@ bot ne l'a pas au moment du fait :
 À appliquer de même par la tâche qui produira l'event, dans `IsWithheldFromBotUnderLock` : `GUILD_AUDIT_LOG_ENTRY_CREATE`
 (`VIEW_AUDIT_LOG`) et les events d'Auto Moderation (`MANAGE_GUILD`).
 
-**Fils (M4-REST-01E, 01G).** Points d'entrée : `IsUnseenByBotUnderLock` pour la vue d'un fil, `ContentChannelOf` pour son
-contenu. `BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas : 01G l'étend pour
-`THREAD_LIST_SYNC` ([`gateway.md`](gateway.md), « Fils non vus »).
+**Fils.** Le contenu d'un fil suit sa vue sans règle propre : `IsUnseenByBotUnderLock` renvoie, par `IsViewedUnderLock`,
+à `IsThreadViewedUnderLock` (parent vu et, pour un fil privé, bot membre ou `MANAGE_THREADS` dans le parent), et
+`ContentChannelOf` rend l'ID du fil (`ThreadBotViewTests`). `ThreadCreated`, `ThreadMembersUpdated` et `ThreadDeleted`
+ne sont pas tus : mis en file quelle que soit la vue, et pas encore traduits (01E). Reste à faire (01E, 01G) :
+`BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas, et 01G l'étend pour `THREAD_LIST_SYNC`
+([`gateway.md`](gateway.md), « Fils non vus ») ; la vue d'un fil supprimé ne se juge plus à la publication de
+`ThreadDeleted`, le fil n'étant plus dans l'état : la lire avant son retrait.
 
 ## Hypothèses et observations
 

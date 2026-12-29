@@ -470,7 +470,11 @@ internal sealed partial class FakeDiscordState
         var bits = owners.GuildInstall is null
             ? userPermissions
             : BotChannelPermissionsUnderLock(guild, channel)
-                ?? ((everyone & AdministratorPermission) != 0 ? AllPermissions : ApplyEveryoneOverwrite(everyone, guild, channel));
+                ?? (
+                    (everyone & AdministratorPermission) != 0
+                        ? AllPermissions
+                        : ApplyEveryoneOverwrite(everyone, guild, OverwrittenChannelUnderLock(channel))
+                );
         return (bits & (ulong)Permissions.SendTtsMessages) != 0;
     }
 

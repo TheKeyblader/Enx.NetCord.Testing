@@ -162,6 +162,28 @@ public sealed class ThreadPermissionTests
         Assert.Single(message.Attachments);
     }
 
+    // The role says the opposite of the overwrite of the parent, so that only the parent gives the expected answer.
+    [Theory]
+    [Parity(SendKey)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendMessage_InAThread_MentionsAndTtsFollowTheOverwritesOfTheParent(bool allowed)
+    {
+        const Permissions Filtered = Permissions.MentionEveryone | Permissions.SendTtsMessages;
+        await using var f = ThreadTestContext.CreatePlain(allowed ? PublicWriter : PublicWriter | Filtered);
+        var thread = f.General.Thread("topic", f.Alice);
+        f.General.SetPermissionOverwrite(f.Guild.Id, allow: allowed ? Filtered : 0, deny: allowed ? 0 : Filtered);
+
+        var message = await f.Rest.SendMessageAsync(
+            thread.Id,
+            new MessageProperties { Content = "@everyone", Tts = true },
+            cancellationToken: Ct
+        );
+
+        Assert.Equal(allowed, message.MentionEveryone);
+        Assert.Equal(allowed, message.IsTts);
+    }
+
     [Fact]
     [Parity(SendKey)]
     public async Task SendMessage_InAThreadByTheAdministratorBot_IsNotJudged()

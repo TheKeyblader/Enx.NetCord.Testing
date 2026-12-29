@@ -96,14 +96,40 @@ public sealed class ThreadMessageTests
         );
 
         Assert.Equal(first, reply.ReferencedMessage!.Id);
-        var exception = await Assert.ThrowsAsync<RestException>(() =>
+        // UR-215: the starter message is replied to and forwarded as a system message is.
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50035, () =>
             f.Rest.SendMessageAsync(
                 thread.Id,
                 new MessageProperties { Content = "3", MessageReference = MessageReferenceProperties.Reply(origin) },
                 cancellationToken: Ct
             )
         );
-        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
+        await AssertRefusedAsync(HttpStatusCode.BadRequest, 50021, () =>
+            f.Rest.SendMessageAsync(
+                f.General.Id,
+                new MessageProperties { MessageReference = MessageReferenceProperties.Forward(thread.Id, origin) },
+                cancellationToken: Ct
+            )
+        );
+    }
+
+    // UR-215: a thread has no position.
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/channels")]
+    public async Task ModifyGuildChannelPositions_OfAThread_IsIgnored()
+    {
+        await using var f = ThreadTestContext.Create();
+        var thread = await f.CreateThreadAsync();
+
+        await f.Rest.ModifyGuildChannelPositionsAsync(
+            f.Guild.Id,
+            [new GuildChannelPositionProperties(thread.Id) { Position = 3 }],
+            cancellationToken: Ct
+        );
+
+        var read = await f.GetThreadAsync(thread.Id);
+        Assert.Equal(f.General.Id, read.ParentId);
+        Assert.False(f.LastResponse().TryGetProperty("position", out _));
     }
 
     [Fact]
@@ -199,6 +225,7 @@ public sealed class ThreadMessageTests
     [Parity("50024")]
     public async Task Thread_TakesNoOverwriteInviteNorWebhook()
     {
+        // UR-215; the creation of a thread in a thread is in ThreadCreationTests.
         await using var f = ThreadTestContext.Create();
         var id = (await f.CreateThreadAsync()).Id;
 

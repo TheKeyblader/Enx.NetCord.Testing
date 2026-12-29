@@ -240,8 +240,8 @@ internal sealed partial class FakeDiscordState
     /// webhook's ones), it has no member and every mention it writes counts unless <c>allowed_mentions</c> says otherwise
     /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). The bot that created the webhook limits what it writes, without
     /// refusing (<see cref="WebhookPermissionsUnderLock"/>): its mentions and its <c>tts</c>. Refusals, in order: the webhook and token,
-    /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> (no thread exists yet, M4-REST-01:
-    /// <see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
+    /// both <c>thread_id</c> and <c>thread_name</c>, a <c>thread_id</c> that is not a thread of the webhook's channel
+    /// (<see cref="StateFailureKind.UnknownChannel"/>), then the forum or media channel without a thread
     /// (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
     /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>). Publishes <see cref="MessageCreated"/>.
     /// </summary>
@@ -336,9 +336,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Reads a message the webhook sent. Refusals, in order: the webhook and token, a <c>thread_id</c> (no thread exists yet:
-    /// <see cref="StateFailureKind.UnknownChannel"/>), then <see cref="StateFailureKind.UnknownMessage"/>. A message sent before the webhook
-    /// moved is still read.
+    /// Reads a message the webhook sent. Refusals, in order: the webhook and token, a <c>thread_id</c> (a webhook does not reach threads
+    /// yet: <see cref="StateFailureKind.UnknownChannel"/>), then <see cref="StateFailureKind.UnknownMessage"/>. A message sent before the
+    /// webhook moved is still read.
     /// </summary>
     internal StateResult<MessageSnapshot> GetWebhookMessage(ulong webhookId, string token, ulong? messageId, ulong? threadId)
     {

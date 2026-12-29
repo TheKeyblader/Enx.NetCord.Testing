@@ -1545,6 +1545,8 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T33 | dans un fil, les permissions implicites d'un envoi (`MENTION_EVERYONE`, `SEND_TTS_MESSAGES`, `ATTACH_FILES`, `EMBED_LINKS`) dépendent de `SEND_MESSAGES_IN_THREADS`, pas de `SEND_MESSAGES` (`permissions.mdx` ne parle que des salons texte) ; les valeurs **rendues** (`app_permissions`, `member.permissions`) sont celles du parent, inchangées |
 | T34 | `POST /channels/{channel_id}/threads` sans la permission du fil demandé (`CREATE_PUBLIC_THREADS`, `CREATE_PRIVATE_THREADS`, `SEND_MESSAGES` pour un post) ⇒ 403 `50013` **après** la validation du corps : la liaison est unique et ne déclare rien. Le rang réel, corps ou permission d'abord, n'est pas documenté |
 | T35 | `archive_timestamp` d'un archivage : tronqué à la seconde et strictement croissant par parent (au moins une seconde après le précédent ; il peut donc dépasser l'horloge, comme `pinned_at`, UR-018). Décision du fake, pour que la pagination de NetCord (`before` écrit à la seconde, sans fuseau) ne perde aucun fil ; Discord garde les millisecondes |
+| T36 | un fil est refusé partout où un salon de guilde est exigé (overwrites, invitations, webhooks, création de fil, état vocal) ⇒ 400 `50024` ; le lot de positions ignore son ID (UR-215) |
+| T37 | une réponse au message de départ ⇒ 400 `50035`, comme à un message système ; son transfert ⇒ 400 `50021` (UR-215) |
 
 ## Emojis et stickers
 

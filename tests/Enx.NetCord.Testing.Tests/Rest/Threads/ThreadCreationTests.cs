@@ -291,6 +291,7 @@ public sealed class ThreadCreationTests
     [InlineData("thread")]
     public async Task CreateGuildThread_InAChannelThatTakesNone_Returns50024(string parent)
     {
+        // For a thread as parent: UR-215.
         await using var f = ThreadTestContext.Create();
         var parentId = parent switch
         {
