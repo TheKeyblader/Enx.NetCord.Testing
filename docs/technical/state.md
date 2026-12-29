@@ -912,10 +912,8 @@ et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils �
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
 **Ordre des lots.** 01F (`FakeDiscordState.Webhooks.cs`, `Rest/Routes/Webhooks/`, `Interactions/`) suit 01D et peut
-courir avec 01E ou 01G. 01E n'écrit pas dans `State/` : les faits et
-`GuildProjection.Threads` sont livrés. Tant qu'il n'est pas livré, les faits d'un fil sont mis en file et ne produisent
-aucun dispatch (`GatewayDispatches.Translate` rend une liste vide pour un fait qu'il ne connaît pas) ; les messages d'un
-fil, eux, sont dispatchés comme ceux d'un salon.
+courir avec 01G. 01E est livré : les faits d'un fil sont traduits en `THREAD_*` et `GuildProjection.Threads` remplit
+`GUILD_CREATE.threads` ; les messages d'un fil sont dispatchés comme ceux d'un salon.
 
 ### Modèle
 
@@ -1159,7 +1157,7 @@ Code : `State/FakeDiscordState.ThreadMembers.cs`.
   déjà archivés. `SubscribeGateway` et `TakeProjection` **écrivent** donc dans l'état, et `ProjectInteractionGuild`
   n'est pas une lecture seule (elle peut publier des `ThreadUpdated`).
 - **`GuildProjection.Threads`** : les fils actifs de la guilde **que le bot voit**, par ID croissant, chacun avec
-  `BotMember`. Le `GUILD_CREATE` écrit ne la lit pas encore : `threads` reste vide jusqu'à 01E.
+  `BotMember`. `GUILD_CREATE.threads` l'écrit telle quelle : le filtre est ici, et nulle part dans `Gateway/`.
 - **`NextArchiveTime(parent, instant)`**, pour tout archivage (passe, `PATCH`, seed) : l'instant tronqué à la seconde, et
   au moins une seconde après le dernier archivage d'un fil de ce parent (`ChannelEntity.LastThreadArchiveTimestamp`) :
   strictement croissant par parent, comme `pinned_at` (`NextPinTime`, UR-018). Raison : NetCord pagine les listes
@@ -1207,11 +1205,11 @@ Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un f
   si le post naît archivé ou verrouillé (seed).
 - **Tags d'un post** (`CheckPostTagsUnderLock`, création et `PATCH`) : chaque ID est un tag du forum (`UnknownTag`) ; sous
   `REQUIRE_TAG`, un au moins (`TagRequired`, sauf `Fixture`) ; un tag `Moderated` ajouté **ou retiré** demande
-  `MANAGE_THREADS` au bot (T25).
+  `MANAGE_THREADS` au bot (T25 ; le retrait : UR-225).
 - **`PINNED`** (`UpdateThread`, posts seulement) : un seul post épinglé par forum (`CheckPostPinUnderLock`,
   `MaxPinnedThreads`) ; la passe d'archivage l'épargne ; archiver le retire. **Désépingler remet `LastActivityAt` à
   l'instant** : sans cela, un post inactif depuis longtemps serait échu avant d'être désépinglé, et son
-  `archive_timestamp` dépendrait du moment de la lecture (T26, hypothèse).
+  `archive_timestamp` dépendrait du moment de la lecture (T26, hypothèse, UR-225).
 
 ### Webhooks et interactions (01F)
 
@@ -3761,7 +3759,8 @@ bot ne l'a pas au moment du fait :
 **Fils.** Le contenu d'un fil suit sa vue sans règle propre : `IsUnseenByBotUnderLock` renvoie, par `IsViewedUnderLock`,
 à `IsThreadViewedUnderLock` (parent vu et, pour un fil privé, bot membre ou `MANAGE_THREADS` dans le parent), et
 `ContentChannelOf` rend l'ID du fil (`ThreadBotViewTests`). `ThreadCreated`, `ThreadMembersUpdated` et `ThreadDeleted`
-ne sont pas tus : mis en file quelle que soit la vue, et pas encore traduits (01E). Reste à faire (01E, 01G) :
+ne sont pas tus, ni `ThreadUpdated` : ils sont mis en file quelle que soit la vue. La traduction tait elle-même un fil privé
+dont le bot n'est pas membre, seul signe que le fait en donne ([`gateway.md`](gateway.md), « Fils »). Reste à faire (01G) :
 `BotViewCommit` ne compare que `GuildEntity.ChannelIds`, où les fils ne sont pas, et 01G l'étend pour `THREAD_LIST_SYNC`
 ([`gateway.md`](gateway.md), « Fils non vus ») ; la vue d'un fil supprimé ne se juge plus à la publication de
 `ThreadDeleted`, le fil n'étant plus dans l'état : la lire avant son retrait.
@@ -3875,7 +3874,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
-| M4-REST-01E à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01D livrés) : 01F webhooks et interactions ; 01E et 01G : [`gateway.md`](gateway.md) |
+| M4-REST-01F, 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01E livrés) : 01F webhooks et interactions ; 01G : [`gateway.md`](gateway.md) |
 
 ## Tests
 
