@@ -501,7 +501,7 @@ public sealed class ThreadStateTests
                 state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(parent, owner, "a")).ValueOrThrow();
                 break;
             case "created thread":
-                Create(state, new CreateThreadInput(parent, "next", owner, Archived: true));
+                Create(state, new CreateThreadInput(parent, "next", owner, Public: true, Archived: true));
                 break;
             default:
                 state.CreateSlashCommandInteraction(

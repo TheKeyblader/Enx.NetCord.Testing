@@ -121,6 +121,21 @@ internal sealed record ThreadMembersUpdated(
 internal sealed record ThreadDeleted(long Number, ChannelSnapshot Thread) : StateChange(Number);
 
 /// <summary>
+/// The bot gained access to channels, or to the private threads of channels it already saw (the Gateway turns it into
+/// <c>THREAD_LIST_SYNC</c>). Losing access has no fact.
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="GuildId">The guild.</param>
+/// <param name="ChannelIds">The channels, by ascending ID, those without an active thread included.</param>
+/// <param name="Threads">The active threads of these channels the bot now sees, by ascending ID, with its membership of them.</param>
+internal sealed record ThreadAccessGained(
+    long Number,
+    ulong GuildId,
+    ImmutableArray<ulong> ChannelIds,
+    ImmutableArray<ChannelSnapshot> Threads
+) : StateChange(Number);
+
+/// <summary>
 /// A user other than the bot left or was removed from a group DM (ADR 0014, § 5); the channel is the one after the removal. Discord documents
 /// no event for it: the Gateway sends nothing.
 /// </summary>

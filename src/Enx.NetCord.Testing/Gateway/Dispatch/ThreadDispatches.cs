@@ -10,15 +10,14 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
 /// The thread dispatches (ADR 0020, § 8; <c>gateway-events.mdx</c>, « Threads »): <c>THREAD_CREATE</c>, <c>THREAD_UPDATE</c>,
-/// <c>THREAD_DELETE</c> and <c>THREAD_MEMBER_UPDATE</c> under <c>GUILDS</c>, <c>THREAD_MEMBERS_UPDATE</c> under <c>GUILD_MEMBERS</c>, or
-/// <c>GUILDS</c> when the bot itself is added or removed. A thread is written as <c>GET /channels/{channel_id}</c> renders it, with the bot's
-/// <c>member</c> when it is in the thread. The messages of a thread have their own dispatches: no thread event tells their counters. The
-/// threads a deleted channel takes with it have no fact, so no <c>THREAD_DELETE</c> (hypothesis, UR-207).
+/// <c>THREAD_DELETE</c>, <c>THREAD_LIST_SYNC</c> and <c>THREAD_MEMBER_UPDATE</c> under <c>GUILDS</c>, <c>THREAD_MEMBERS_UPDATE</c> under
+/// <c>GUILD_MEMBERS</c>, or <c>GUILDS</c> when the bot itself is added or removed. A thread is written as <c>GET /channels/{channel_id}</c>
+/// renders it, with the bot's <c>member</c> when it is in the thread. The messages of a thread have their own dispatches: no thread event
+/// tells their counters. The threads a deleted channel takes with it have no fact, so no <c>THREAD_DELETE</c> (hypothesis, UR-207).
 /// </summary>
 /// <remarks>
-/// A private thread the bot is not in is not told, but for the removal of the bot. The fact does not say whether the bot sees it by
-/// <c>MANAGE_THREADS</c>, nor whether it sees the parent: any thread under a parent it does not see is still told, a private one it is in
-/// included. Both views belong to the state (M4-REST-01G).
+/// Whether the bot sees the thread is not judged here: the state does not queue the fact of a thread the bot does not see
+/// (<c>IsUnseenThreadFactUnderLock</c>).
 /// </remarks>
 internal static class ThreadDispatches
 {
@@ -37,11 +36,13 @@ internal static class ThreadDispatches
     /// <summary>The event of the members who join or leave a thread.</summary>
     public const string ThreadMembersUpdate = "THREAD_MEMBERS_UPDATE";
 
+    /// <summary>The event of the active threads of the channels the bot gains access to.</summary>
+    public const string ThreadListSync = "THREAD_LIST_SYNC";
+
     /// <summary>Translates a created thread: the thread and <c>newly_created</c>.</summary>
     /// <param name="created">The fact.</param>
     /// <returns>The dispatches.</returns>
-    public static IReadOnlyList<GatewayDispatch> CreateOf(ThreadCreated created) =>
-        IsUntold(created.Thread) ? [] : [ThreadCreateOf(created.Thread, newlyCreated: true)];
+    public static IReadOnlyList<GatewayDispatch> CreateOf(ThreadCreated created) => [ThreadCreateOf(created.Thread, newlyCreated: true)];
 
     /// <summary>
     /// Translates a changed thread. A thread that leaves the archive is followed by <c>THREAD_MEMBER_UPDATE</c> when the bot is in it
@@ -51,11 +52,6 @@ internal static class ThreadDispatches
     /// <returns>The dispatches.</returns>
     public static IReadOnlyList<GatewayDispatch> UpdateOf(ThreadUpdated updated)
     {
-        if (IsUntold(updated.Thread))
-        {
-            return [];
-        }
-
         var update = new GatewayDispatch(ThreadUpdate, updated.Thread.GuildId, SerializeThread(updated.Thread));
         return updated.Unarchived && updated.Thread.Thread!.BotMember is { } member
             ? [update, MemberUpdateOf(updated.Thread.GuildId!.Value, member)]
@@ -68,11 +64,6 @@ internal static class ThreadDispatches
     public static IReadOnlyList<GatewayDispatch> DeleteOf(ThreadDeleted deleted)
     {
         var thread = deleted.Thread;
-        if (IsUntold(thread))
-        {
-            return [];
-        }
-
         var payload = new ThreadDeletePayload
         {
             Id = DispatchJson.Id(thread.Id),
@@ -94,12 +85,6 @@ internal static class ThreadDispatches
     {
         var isBotAdded = updated.Added.Any(member => member.Thread.UserId == botId);
         var isBotRemoved = updated.RemovedIds.Contains(botId);
-
-        // Told even when the bot no longer sees the thread (threads.mdx, « Losing Access to Channels »).
-        if (!isBotRemoved && IsUntold(updated.Thread))
-        {
-            return [];
-        }
 
         // Without GUILD_MEMBERS, a session receives the event for the bot only, and learns nothing of the others.
         var guildId = updated.Thread.GuildId;
@@ -135,8 +120,49 @@ internal static class ThreadDispatches
         writer.WriteEndObject();
     }
 
-    // The snapshot is the thread after the change: the bot that enters is in it, the bot that leaves is not.
-    private static bool IsUntold(ChannelSnapshot thread) => thread.Kind == ChannelKind.PrivateThread && thread.Thread!.BotMember is null;
+    /// <summary>
+    /// Translates the access gained to channels: <c>guild_id</c>, <c>channel_ids</c>, <c>threads</c> and <c>members</c> (« Thread List Sync »).
+    /// The bot's membership is written in <c>members</c> only, not in each thread (hypothesis, UR-228).
+    /// </summary>
+    /// <param name="gained">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch ListSyncOf(ThreadAccessGained gained) =>
+        new(
+            ThreadListSync,
+            gained.GuildId,
+            WriteObject(writer =>
+            {
+                writer.WriteString("guild_id", DispatchJson.Id(gained.GuildId));
+
+                writer.WriteStartArray("channel_ids");
+                foreach (var id in gained.ChannelIds)
+                {
+                    writer.WriteStringValue(DispatchJson.Id(id));
+                }
+
+                writer.WriteEndArray();
+
+                writer.WriteStartArray("threads");
+                foreach (var thread in gained.Threads)
+                {
+                    writer.WriteStartObject();
+                    DispatchJson.CopyProperties(writer, SerializeThread(thread), "member");
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+
+                writer.WriteStartArray("members");
+                foreach (var member in gained.Threads.Select(thread => thread.Thread!.BotMember).OfType<ThreadMemberSnapshot>())
+                {
+                    writer.WriteStartObject();
+                    DispatchJson.CopyProperties(writer, SerializeMember(ThreadWire.ToMember(member)));
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            })
+        );
 
     private static GatewayDispatch ThreadCreateOf(ChannelSnapshot thread, bool newlyCreated)
     {

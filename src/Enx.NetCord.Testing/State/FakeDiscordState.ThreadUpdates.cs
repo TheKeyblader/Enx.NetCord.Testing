@@ -100,7 +100,6 @@ internal sealed partial class FakeDiscordState
                 return tooManyPins;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             var now = instant ?? ReadClock();
             ulong? renameMessageId = input.Name is { } name && name != thread.Name ? ResolveNewId(null, now) : null;
 
@@ -166,7 +165,6 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
-            using var view = TrackBotViewUnderLock(thread.GuildId);
             var unarchived = settings.Archived && !archived;
             SetThreadMetadataUnderLock(thread, archived, locked, autoArchiveDuration: null, instant ?? ReadClock());
             Publish(new ThreadUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), unarchived));
