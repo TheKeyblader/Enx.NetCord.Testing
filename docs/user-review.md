@@ -1333,7 +1333,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - **Édition** : un `poll` envoyé à l'édition est ignoré sans erreur, car il est absent de `MessageEditRequestPartial`.
   - **Résultats** : `answer_id` vaut 1, 2, … ; `expiry` = création + `duration` heures (24 par défaut) ; `results` = `{answer_counts: [], is_finalized: false}`.
 - **Procédure** : dans `$CH1`, envoyer des sondages avec une réponse de 56 caractères, puis de 300 ; une question vide ; une réponse vide ; une réponse `{"poll_media":{"emoji":{}}}`. Puis un `PATCH` d'un message à sondage avec un autre `poll`. Relever statut, `code` et arbre `errors`, ainsi que `answer_id`, `expiry` et `results` de la réponse.
-- **Résultat attendu** : 400 `50035` au-delà de 55 caractères ; `BASE_TYPE_REQUIRED` pour les vides ; le `PATCH` est accepté et le sondage reste inchangé.
+- **Résultat attendu** : 400 `50035` au-delà de 55 caractères ; `BASE_TYPE_REQUIRED` pour les vides ; le `PATCH` est accepté et le sondage reste inchangé (comportement livré ; l'ADR 0021 prévoit 400 `520003`, voir UR-233).
 - **Réponse** : _(à remplir)_
 
 ### UR-105 — Transfert d'un message (`message_reference.type` 1) : refus et forme (`test-manuel`)
@@ -2643,6 +2643,34 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Transférer un message qui a un fil ; lire `message_snapshots[0].message.flags`.
 - **Résultat attendu (fake)** : 1 ⇒ 400 `50024` aux quatre ; 2 ⇒ 400 `50035`, puis 400 `50021` ; 3 ⇒ 204, l'ID est ignoré ; 4 ⇒ aucun fil proposé ; 5 ⇒ bit 32 (`HAS_THREAD`) absent.
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
+- **Réponse** : _(à remplir)_
+
+### UR-232 — Sondages : édition refusée, fin automatique, votes par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-21 (`e42cf582`, `07e26376`, `55858d7d`), [ADR 0021](adr/0021-polls.md) « Proposée » ; rien n'est encore implémenté
+- **Concerne** : `SeededMessageOptions.Poll`, `Vote`, `RemoveVote`, `EndPoll` ; `520003` ; message de résultat (type 46)
+- **Hypothèse / décision** : (1) toute modification d'un message à sondage rend 400 `520003` ; aujourd'hui le fake accepte de modifier le reste du message (UR-104). (2) Un sondage échu se termine à l'opération suivante du fake, sans minuteur ; le message de résultat date de cette opération, ce qui peut changer ce qu'un ban purge. (3) Un membre vote par `channel.Vote(messageId, answerId, userId)`, une voix par appel ; en choix unique, voter pour une autre réponse sans `RemoveVote` lève. (4) Le décompte est exact et définitif dès la fin ; `520002` et `520004` ne sont jamais produits.
+- **Alternatives** : (1) garder l'édition des autres champs ; (2) fin explicite seule, ou un minuteur sur l'horloge du fake ; (3) un second vote qui remplace le premier ; un geste `channel.Poll(question, answers, author)`.
+- **Réponse** : _(à remplir)_
+
+### UR-233 — Sondages : édition, fin, votants, votes (`test-manuel`, complète UR-104)
+
+- **Statut** : Ouvert (scénario de sonde prévu : MP-POLL-01)
+- **Origine** : M4-ADR-21 ; hypothèses P1 à P23 de [`rest-validation.md`](technical/rest-validation.md), « Sondages »
+- **Concerne** : `520001`, `520003`, `520006`, `50005` ; `expire`, votants ; `MESSAGE_POLL_VOTE_ADD`, `MESSAGE_POLL_VOTE_REMOVE`
+- **Procédure** (bot seul, sauf 8 et 9) :
+  1. `PATCH` d'un message à sondage du bot avec `content`, puis `flags` seul, puis `{}`, puis `{"flags":32768,"content":null,"poll":null,"components":[…]}` ; même chose par `PATCH …/@original` d'une réponse à sondage (P1 à P3).
+  2. `expire` sur un message sans sondage, sur un sondage déjà terminé, sur le sondage d'un autre compte (P8, P9).
+  3. `expire` sur son propre sondage, Gateway capturée : `expiry` et `is_finalized` de la réponse, nombre et ordre des `MESSAGE_UPDATE` et du `MESSAGE_CREATE` de type 46, `edited_timestamp`, forme du message de résultat (P11 à P14). Refaire avec un sondage d'une heure laissé à échéance (P22).
+  4. Sondage envoyé par webhook, puis fin naturelle : auteur et mentions du message de résultat (P15).
+  5. Callback 4 avec `flags: 64` et un `poll` (P5).
+  6. Sondage avec contenu, embed, fichier, rangée de composants ; puis dans un salon d'annonces, un stage, un fil (P6, P7).
+  7. Votants : `answers/5` d'un sondage à deux réponses, `answers/11`, message sans sondage, bot sans `READ_MESSAGE_HISTORY` ; ordre avec deux votants humains (P19).
+  8. Un compte humain vote puis retire sa voix : events reçus sans `MESSAGE_CONTENT`, absence de `MESSAGE_UPDATE`, silence dans un salon non vu, `answer_counts` avant et après (P17, P20, P21).
+  9. Un compte humain vote dans un fil archivé : vote accepté ou non, fil désarchivé ou non, events (P23).
+- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; pour le reste, relever et comparer aux hypothèses.
+- **Si différent** : ADR 0021 § 3 pour 1, sinon les lignes P1 à P23.
 - **Réponse** : _(à remplir)_
 
 ### UR-231 — Fils : interactions et éditions dans un fil archivé, `applied_tags` d'un post (`test-manuel`, complète UR-208)

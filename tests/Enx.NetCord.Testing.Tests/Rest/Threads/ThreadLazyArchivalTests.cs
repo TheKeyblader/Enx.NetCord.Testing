@@ -161,7 +161,7 @@ public sealed class ThreadLazyArchivalTests
         AssertArchived(rendered);
     }
 
-    // A due thread is archived before the message is written, which then unarchives it (hypothesis T28, UR-208).
+    // A due thread is archived before the message is written, which then unarchives it (hypothesis T28, UR-231).
     [Theory]
     [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
     [Parity("POST /interactions/{interaction_id}/{interaction_token}/callback")]

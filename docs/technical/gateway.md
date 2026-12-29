@@ -1044,6 +1044,39 @@ rôle retiré ou supprimé s'il portait un refus, permissions d'un rôle, dépla
 Tests : `ThreadDispatchTests` (vue, contenu, cache, intent, `RESUME`, shard), `ChannelVisibilityTests` (rang et
 `channel_ids` pour chaque geste).
 
+## Sondages — à implémenter (M4-REST-06B)
+
+Décision : [ADR 0021](../adr/0021-polls.md), § 8 (proposée). Les faits, la passe des échéances et le silence d'un salon
+non vu sont dans l'état (06A : [`state.md`](state.md), « Sondages ») : ce lot n'écrit que dans `Gateway/` et ses tests.
+
+| Fait | Dispatch | `d` |
+| --- | --- | --- |
+| `PollVoteAdded` | `MESSAGE_POLL_VOTE_ADD` | `user_id`, `channel_id`, `message_id`, `answer_id` (entier), `guild_id` omis hors guilde |
+| `PollVoteRemoved` | `MESSAGE_POLL_VOTE_REMOVE` | les mêmes |
+
+- `Gateway/Dispatch/PollDispatches.cs`, un DTO (`PollVotePayload`) dans `GatewayJsonContext`, deux cas dans
+  `GatewayDispatches`. Guilde du dispatch : `GuildId` du fait, donc le shard de la guilde ; shard 0 hors guilde.
+- **Intents** : `EventIntents` a déjà les deux noms (`GUILD_MESSAGE_POLLS` en guilde, `DIRECT_MESSAGE_POLLS` sinon, non
+  privilégiés). Aucune mise en forme par session : `MESSAGE_CONTENT` ne change rien à ces deux events (P20), donc pas de
+  `GatewayDispatch.Shaped`.
+- **Rien à filtrer ici** : un fait d'un salon non vu, ou d'un salon privé sans le bot, n'est pas mis en file par l'état
+  (`ContentChannelOf`). Un vote dans un fil porte l'ID du fil en `channel_id`.
+- **La fin d'un sondage** n'a pas de traduction propre : `MessageEdited` puis `MessageCreated`, déjà traduits.
+  `MessageDispatches` vide déjà `poll` et `embeds` sans `MESSAGE_CONTENT` ; vérifier seulement que le message de type 46
+  et son embed `poll_result` passent par `WriteMessage` sans cas particulier, et que NetCord lit `MessageType.PollResult`.
+- **Projection d'une session neuve** : la passe des échéances tourne dans `ProjectUnderLock` avant la lecture du numéro
+  de changement (06A) ; une session qui s'identifie après une échéance ne reçoit donc ni `MESSAGE_UPDATE` ni
+  `MESSAGE_CREATE` pour elle. Rien à faire dans `Gateway/`, un test le fixe.
+- **Ce que le bot voit à l'instant de la passe** décide du dispatch, et la passe précède toute opération de guilde
+  (06A, [`state.md`](state.md), « Où la passe est lancée ») : un sondage échu avant le départ du bot, ou avant qu'il
+  perde la vue du salon, donne ses deux events **avant** `GUILD_DELETE` ou avant ce que la perte de la vue dispatche.
+  Les tests de 06A le fixent par les vrais clients ; ce lot ne les refait pas.
+- **Tests**, avec un vrai `GatewayClient` (`MessagePollVoteAdd`, `MessagePollVoteRemove`) : un event par appel du seed ;
+  avec et sans l'intent, en guilde et en DM ; sans `MESSAGE_CONTENT` ; salon non vu ; fil ; `RESUME` qui rejoue ; fin par
+  `expire`, par l'horloge et par `EndPoll` (`MESSAGE_UPDATE` puis `MESSAGE_CREATE` de type 46). Assertions du journal :
+  `ShouldHaveDispatched("MESSAGE_POLL_VOTE_ADD")` après `FlushAsync`. Parité : `MESSAGE_POLL_VOTE_ADD`,
+  `MESSAGE_POLL_VOTE_REMOVE`, notes de `MESSAGE_CREATE` et `MESSAGE_UPDATE` (`gateway.md` de la parité).
+
 ## Barrières
 
 `FlushAsync(ct)` : sous `Gate`, `ObjectDisposedException` si fermé, pompe, relance de la panne de
@@ -1426,6 +1459,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
+- **M4-REST-06B** : `MESSAGE_POLL_VOTE_ADD` et `MESSAGE_POLL_VOTE_REMOVE` ([ADR 0021](../adr/0021-polls.md), § 8) :
+  « Sondages ».
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
