@@ -363,6 +363,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   par la garde : `NotAutomated`. Aides communes dans `UrThreads` (salons, fils, webhook,
   `NotAdministrator`, `DenyManageThreads`) et, pour retirer au bot un accès par des rôles de la run,
   `UrBotView`. Détail : `probe.md`, « Fils (MP-THREAD-01) » et « Fils, cas limites ».
+- **Fin d'un état du bot** (timeout) : une lecture passe aussi pendant l'état ; seule une écriture
+  acceptée le prouve, et elle porte `Undoes`. La fenêtre qui juge « rien à l'échéance » part du
+  geste (`ExpectDispatchesSince`), pas de l'attente.
 - **Attente réelle longue ou volume** (une heure d'archivage, 51 fils) : des étapes d'un numéro à
   part, **toutes** `.OnRequest()`, coûts par `CostsOf`, lancées par `--steps N`.
 - **Corps** : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets ; jamais de

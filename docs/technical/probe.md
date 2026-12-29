@@ -687,6 +687,9 @@ lecture : `Json.RoleWithout(rôle, bits)` juge qu'un rôle d'une liste est là s
 étape ne laisse, `Leaves` hors d'une étape `Human` et `CleanupUndoes` sans `Cleanup` sont des
 erreurs de plan.
 
+La fin d'un timeout du bot se prouve par une écriture acceptée, jamais par une lecture : un bot en
+timeout lit encore son membre et les salons (UR-194 3.e, UR-228 5.8).
+
 `UndoLedger` tient la liste : la mémoire d'abord, puis une entrée `by_hand` au journal à chaque
 changement, écrite avant la consigne. `ScenarioRunner` l'affiche (`UndoList.Lines`) :
 
@@ -1442,7 +1445,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-223 | 2.x, 2.y (`NotAutomated`) ; 4.0 à 4 sans `--steps 4` ; 1, 1.t et 1.r si 1.c n'archive pas ; 2.w à 2.f si 2.b ne verrouille pas ou si 2.cr ne relit pas l'overwrite ; 2.0 et la suite de 2 pour un bot administrateur ou à plusieurs rôles ; 3.m et 3 si le renommage échoue ; 5.1 et 5.d si 5.cr n'archive pas | aucun connu, jamais observé. 5 attend `50035` à la deuxième page |
 | UR-225 | 1.a à 1.g sans `--steps 1` ; 2.f, 2.c et 2.d sans `Guilds:G5` (clé facultative) ; 3.w et 3 sans 3.br ; 5 si 5.1 ne pose pas `REQUIRE_TAG` ; tout sans Community | aucun connu, jamais observé. 2.a et 2.b n'attendent pas de code de champ : il est relevé |
 | UR-226 | 1 et 2 si le témoin 0.w n'est pas `match` | aucun connu, jamais observé |
-| UR-228 | hors geste passé ou expiré (5 gestes) ; 5.2 à 5.4 si 5.1r ne lit pas le timeout ; 5.8 à 5 si 5.6 ne le lit pas ; 5.4 si 5.3 ne lit pas le fil du geste parmi les fils actifs ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`state.md`, `gateway.md`, « Fils ») |
+| UR-228 | hors geste passé ou expiré (5 gestes) ; 5.2 à 5.4 si 5.1r ne lit pas le timeout ; 5.8 à 5 si 5.6 ne le lit pas ; 5.9 à 5 si le message de 5.8 est refusé (timeout plus long que demandé : la ligne « à défaire » reste) ; 5.4 si 5.3 ne lit pas le fil du geste parmi les fils actifs ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`state.md`, `gateway.md`, « Fils ») |
 | UR-231 | hors geste passé ou expiré (3 gestes) ; 1.b à 1.r sans le geste 1.h ; 1 et 1.r si 1.dr ne relit pas l'overwrite (bot administrateur ou à plusieurs rôles) ; 3.0 à 4.r dans ce cas aussi ; 5 sans le geste 5.h ; 5.0 à 5 sans Community | aucun connu, jamais observé. 3.r ne dit « clic impossible » qu'avec ce que l'utilisateur a vu du bouton |
 | UR-209 | hors geste passé ou expiré (2 gestes) ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont HO1 à HO5 |
 | UR-210 | 1, 2.m, 3.b à 3.f, 5.t (`NotAutomated`) ; hors geste passé ou expiré (6 gestes) ; 5.a et 5.b sans `Users:OtherBot` (clé facultative) ; exige `Users:Second` et l'intent `GUILD_MEMBERS` | aucun connu, jamais observé. Les mentions du point restent à faire à la main |
@@ -2208,6 +2211,10 @@ n'est pas `@me`, refusé par `SideEffectRoutes`).
   silence se juge tant que la vue est retirée (4.s), l'ajout se prouve une fois rendue (4).
 - UR-228 5 : la levée anticipée est jouée avant l'échéance. Un bot en timeout ne peut rien
   supprimer : l'attente inconditionnelle de 6 min (5.7) couvre une levée qui n'a pas été faite.
+  L'échéance se prouve par un message du bot (5.8), dont la fenêtre part du geste 5.5 : un
+  `THREAD_LIST_SYNC` ou un `THREAD_CREATE` arrivé pendant le geste y est jugé aussi.
+- UR-228 1 : le bot est seul membre des fils du salon, `members` ne peut donc rien montrer d'autre ;
+  c'est 5.4 qui juge qu'il n'y a pas l'adhésion de `$Operator` au fil de son geste (`Never`).
 - UR-231 1 : `MANAGE_THREADS` est refusé au bot dans le salon avant le followup, pour que seul le
   jeton le fasse passer ; 2 est joué avant, sur un premier followup (1.f) envoyé avant
   l'archivage, le bot ne pouvant plus réarchiver ensuite. 3 : le bouton est sur un message du bot
@@ -2222,7 +2229,7 @@ n'est pas `@me`, refusé par `SideEffectRoutes`).
 | UR-228 5.2 | lever le timeout | `GUILD_MEMBER_UPDATE` du bot (`AboutTheBot`) |
 | UR-228 5.10 | écrire dans le fil (`Entrée`) | 5 : le message relu |
 | UR-231 1.h, 5.h | lancer la commande dans un fil, puis dans un post avec ce post en option | `INTERACTION_CREATE` |
-| UR-231 3 | tenter de cliquer le bouton d'un fil archivé (`Entrée`) | rien : 3.r juge l'absence d'`INTERACTION_CREATE`, à lire avec ce que l'utilisateur a vu |
+| UR-231 3 | noter ce que le client montre du bouton d'un fil archivé, tenter le clic (`Entrée`) | rien : 3.r juge l'absence d'`INTERACTION_CREATE`, à lire avec cette note, que le journal ne porte pas |
 
 **Permissions du bot** (un seul rôle, sans `ADMINISTRATOR`) : `VIEW_CHANNEL`, `MANAGE_CHANNELS`,
 `SEND_MESSAGES`, `SEND_MESSAGES_IN_THREADS`, `READ_MESSAGE_HISTORY`, `CREATE_PUBLIC_THREADS`,
@@ -2241,8 +2248,11 @@ Community ; UR-228 un `$Operator` propriétaire ou administrateur.
 | UR-228 | 46, environ 7 min | 3 rôles, 5 salons | 5, 1 |
 | UR-231 | 35, environ 25 s | 3 salons, 1 commande, 1 webhook | 3, 1 |
 
-**À défaire à la main** : UR-228 seul, « remove the timeout of the bot », listé dès 5.1 jusqu'à la
-levée (5.2) ou l'échéance (5.8).
+**À défaire à la main** : UR-228 seul, « remove the timeout of the bot », listé dès 5.1 et rayé par
+la levée lue en 5.2, puis redemandé par 5.5. Après 5.5, seul un message du bot accepté prouve
+l'échéance (5.8, comme UR-194 3.e) : la lecture de son membre répond 200 pendant un timeout aussi.
+Refusée (durée choisie plus longue que 5 min), la ligne reste, 5.9 à 5 ne partent pas, et la fenêtre
+de 5.8 (ouverte à 5.5) n'affirme rien d'une échéance.
 
 ### Effets qui restent après un run (MP-02A)
 

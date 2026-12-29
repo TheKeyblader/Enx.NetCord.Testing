@@ -96,6 +96,9 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
         scenario.Deviation(
             "1 and 3: the bot takes the view, or Manage Threads, from itself through temporary roles of the run, and gives it back by removing the role"
         );
+        scenario.Deviation(
+            "1: the bot is the only member of the threads of the channel, so 1 cannot show that members leaves others out: 5.4 judges it, on the thread of a gesture, where $Operator is a member and the bot is not"
+        );
         scenario.Deviation("4: the silence is judged while the view is still taken (4.s), and the addition is proved after it is back (4)");
         scenario.Deviation(
             "5: the round that lifts the timeout early is played before the one that lets it expire, so that the wait covers a timeout that was not lifted"
@@ -251,11 +254,18 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
             $$"""{"name": "probe-ur228-expired-<run>", "type": 0}"""
         );
         var timeout = scenario.UndoByHand("remove the timeout of the bot in $G1", first: true);
-        LiftedEarly(scenario, bot, guild, lifted, timeout);
+        LiftedEarly(scenario, bot, guild, operatorUser, lifted, timeout);
         Expired(scenario, bot, guild, operatorUser, expired, timeout);
     }
 
-    private static void LiftedEarly(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, ManualUndo timeout)
+    private static void LiftedEarly(
+        ScenarioBuilder scenario,
+        GatewayHandle bot,
+        Ref guild,
+        Ref operatorUser,
+        Ref channel,
+        ManualUndo timeout
+    )
     {
         var created = Dispatch.Named(Created).Where("parent_id", Json.Is(channel));
         scenario
@@ -297,6 +307,8 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
             .Expect(Expect.Status(200).WithBody("threads[0].parent_id", Json.Is(channel)))
             .Observe("newest thread", "threads[0]");
         var synced = Synced(guild).Where("threads", Json.Item(thread, "parent_id", Json.Is(channel))).Observing("channel_ids", "members");
+        // The bot is not in that thread and $Operator is: an entry of $Operator would be the membership of another one.
+        var others = Synced(guild).Where("members", Json.Item(thread, "user_id", Json.Is(operatorUser))).Observing("members");
         scenario
             .Step("5.4", "what came when the timeout was lifted: GUILD_MEMBER_UPDATE, then THREAD_LIST_SYNC with the thread")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{scenario.Bot}")
@@ -307,6 +319,8 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
                     .Scope(guild)
                     .InOrder(MemberUpdate(scenario), synced)
                     .AtMostOnce(Synced(guild))
+                    .Never(others)
+                    .Or("members names $Operator: not only the bot", other => other.InOrder(others))
                     .Or("THREAD_LIST_SYNC comes first", other => other.InOrder(synced, MemberUpdate(scenario)))
                     .Or("no THREAD_LIST_SYNC", other => other.InOrder(MemberUpdate(scenario)).Never(Sync))
                     .Or("the thread comes by THREAD_CREATE", other => other.InOrder(Dispatch.Named(Created).Where("id", Json.Is(thread))))
@@ -333,23 +347,26 @@ internal sealed class Ur228ThreadListSync : IProbeScenario
             );
         // Unconditional: it also outlasts a timeout of 5.1 that was not lifted, and the cleanup needs it to be over.
         scenario.Step("5.7", "wait for the timeout to expire").Wait(Expiry, "the 5 minutes of the timeout, and one more");
+        // Only a write proves the expiry: a read of the member passes during a timeout too.
         scenario
-            .Step("5.8", "nothing came at the expiry")
-            .Rest(HttpMethod.Get, $"/guilds/{guild}/members/{scenario.Bot}")
+            .Step("5.8", "the bot writes again: the timeout is over, and nothing was said of the thread since the gesture")
+            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
             .Needs(timedOut)
+            .Json($$"""{"content": "probe ur228 after <run>"}""")
+            .CaptureIfMatched("id", out var writes, "writesAgain")
             .Expect(Expect.Status(200))
             .Undoes(timeout)
-            .ExpectDispatchesSince("5.7", bot, window =>
+            .ExpectDispatchesSince("5.5", bot, window =>
                 window
                     .Scope(guild)
                     .Never(created, Synced(guild))
-                    .Or("the thread is announced at the expiry", other => other.InOrder(created))
-                    .Or("THREAD_LIST_SYNC at the expiry", other => other.InOrder(Synced(guild)))
+                    .Or("the thread is announced during the timeout or at its expiry", other => other.InOrder(created))
+                    .Or("THREAD_LIST_SYNC during the timeout or at its expiry", other => other.InOrder(Synced(guild)))
             );
         scenario
             .Step("5.9", "read the active threads of the guild: the newest is the one of the second gesture")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/threads/active")
-            .Needs(timedOut)
+            .Needs(writes)
             .CaptureIfMatched("threads[0].id", out var thread, "expiredThread")
             .Expect(Expect.Status(200).WithBody("threads[0].parent_id", Json.Is(channel)))
             .Observe("newest thread", "threads[0]");

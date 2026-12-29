@@ -65,7 +65,7 @@ internal sealed class Ur225ForumEdgeCases : IProbeScenario
         scenario.Deviation("1: the post is read just before it is unpinned (1.w), so that a pinned post that archived is told apart");
         scenario.Deviation("2: the emoji of another guild is the first one $G5 lists, and the bot is a member of that guild");
         scenario.Deviation(
-            "6: the tool cannot send back a list it read: 6.d writes the tag with the ID, the name and the emoji 6.c showed, and one more"
+            "6: the tool cannot send back a list it read: 6 writes the tag with the ID, the name and the emoji 6.c showed, and one more"
         );
     }
 

@@ -55,6 +55,9 @@ internal sealed class Ur231ArchivedThreadTokens : IProbeScenario
         );
         scenario.Deviation("1: the bot is denied MANAGE_THREADS in the channel before the followup, and the denial is never taken back");
         scenario.Deviation("3: the button is on a message of the bot in another thread, archived and not locked");
+        scenario.Deviation(
+            "3: the tool cannot see the client: no INTERACTION_CREATE is only read with what you noted of the button, which the journal does not hold"
+        );
     }
 
     // Steps 1 and 2: the token of a command, in a thread that is then archived and locked.
@@ -153,7 +156,7 @@ internal sealed class Ur231ArchivedThreadTokens : IProbeScenario
         scenario
             .Step("3", "$Operator tries to click the button")
             .Human(
-                $"in $G1, open the archived thread probe-ur231-click-… of the channel probe-ur231-other-… and try to click the button \"probe\"; write nothing there; press Enter, whether the client let you click or not",
+                $"in $G1, open the archived thread probe-ur231-click-… of the channel probe-ur231-other-… and try to click the button \"probe\"; write nothing there; note what the client showed (button greyed out, clickable, error on click), then press Enter, whether it let you click or not",
                 HumanCompletion.Enter()
             )
             .Needs(archived);

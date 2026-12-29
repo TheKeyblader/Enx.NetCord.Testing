@@ -277,32 +277,70 @@ public sealed class ThreadRunTests
         Assert.Equal("mismatch", run.WindowVerdict("1"));
     }
 
-    // The access is given back whatever becomes of a gesture, and nothing rests on a gesture that was not made.
+    // A skipped gesture holds back exactly what rests on it: every other request is sent, every other gesture asked, and the
+    // windows that open at it judge nothing. A gesture ended by Enter holds nothing back by itself: the read that proves it does
+    // (below), and this replica answers as if it was made.
     [Theory]
-    [InlineData("UR-228", "4.act", "", "4.r,4")]
-    [InlineData("UR-228", "5.1", "", "5.6,5.8")]
-    [InlineData("UR-228", "5.5", "", "5.8,5.9")]
-    [InlineData("UR-231", "1.h", "1.b,1.f,1.l,2,2.b,1", "3.r,4,4.d")]
-    [InlineData("UR-231", "5.h", "5", "3.r,4")]
-    public async Task Run_AGestureSkipped_TheRestIsStillRun(string id, string skipped, string held, string stillSent)
+    [InlineData("UR-228", "4.act", "", "4.s")]
+    [InlineData("UR-228", "5.1", "", "5.1r")]
+    [InlineData("UR-228", "5.5", "", "5.6,5.8")]
+    [InlineData("UR-231", "1.h", "1.b,1.f,1.l,2,2.b,2.r,1,1.r", "1")]
+    [InlineData("UR-231", "5.h", "5", "5")]
+    public async Task Run_AGestureSkipped_ExactlyWhatRestsOnItIsNotSent(string id, string skipped, string held, string unjudged)
     {
+        var whole = await ThreadRun.PlayAsync(id);
+
         var run = await ThreadRun.PlayAsync(id, skipped);
 
-        Assert.All(held.Split(',', StringSplitOptions.RemoveEmptyEntries), step => Assert.DoesNotContain(step, run.Sent.Concat(run.Asked)));
-        Assert.All(stillSent.Split(',').Except(["5.8", "5.9"]), step => Assert.Contains(step, run.Sent));
+        Assert.Equal(held.Split(',', StringSplitOptions.RemoveEmptyEntries), whole.Done.Except(run.Done));
+        Assert.DoesNotContain(unjudged.Split(','), step => run.WindowVerdict(step) is not ("inconclusive" or "not sent"));
     }
 
     // Without the timeout that was asked, neither its removal nor what rests on it is asked.
     [Theory]
-    [InlineData("5.1r", "5.2", "5.3,5.4", "5.5")]
-    [InlineData("5.6", "5.8", "5.9,5", "5.7")]
-    public async Task Run_Ur228_TheBotIsNotTimedOut_WhatRestsOnItIsNotSent(string proof, string first, string others, string still)
+    // After the first round, 5.8 still proves that the bot writes: nothing is left to undo. After the second, nothing does.
+    [InlineData("5.1r", "5.2,5.3,5.4", false)]
+    [InlineData("5.6", "5.8,5.9,5.10,5", true)]
+    public async Task Run_Ur228_TheBotIsNotTimedOut_ExactlyWhatRestsOnItIsNotSent(string proof, string held, bool listed)
     {
+        var whole = await ThreadRun.PlayAsync("UR-228");
+
         var run = await ThreadRun.PlayAsync("UR-228", arrange: replica => replica.Overrides[proof] = Replies.Json(200, "{}"));
 
-        var done = run.Sent.Concat(run.Asked).ToList();
-        Assert.All(others.Split(',').Prepend(first), step => Assert.DoesNotContain(step, done));
-        Assert.True(still == "5.7" || done.Contains(still), $"{still} was neither sent nor asked");
+        Assert.Equal(held.Split(','), whole.Done.Except(run.Done));
+        Assert.Equal(listed ? ["remove the timeout of the bot in $G1"] : [], run.Pending);
+    }
+
+    // A timeout longer than the one asked: the write is refused, nothing is said of an expiry and the gesture stays listed.
+    [Fact]
+    public async Task Run_Ur228_TheBotStillCannotWrite_TheTimeoutStaysToBeRemoved()
+    {
+        var whole = await ThreadRun.PlayAsync("UR-228");
+        Assert.DoesNotContain("remove the timeout of the bot in $G1", whole.Pending);
+
+        var run = await ThreadRun.PlayAsync("UR-228", arrange: replica =>
+            replica.Overrides["5.8"] = Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+        );
+
+        Assert.Equal("mismatch", run.RestVerdict("5.8"));
+        Assert.Equal(["5.9", "5.10", "5"], whole.Done.Except(run.Done));
+        Assert.Contains("remove the timeout of the bot in $G1", run.Pending);
+    }
+
+    // The bot is not in the thread of the gesture: a membership of $Operator there is one the Gateway should not send.
+    [Fact]
+    public async Task Run_Ur228_MembersNamesTheOperator_IsSaid()
+    {
+        var run = await ThreadRun.PlayAsync("UR-228", late: plan =>
+        {
+            var step = plan.Steps.Single(s => s.Number == "5.4");
+            var thread = plan.Steps.Single(s => s.Number == "5.3").Captures[0].Reference!;
+            var window = step.Dispatches!.Expectation.Ordered;
+            var named = window[1].Where("members", Json.Item(thread, "user_id", Json.Is(Ids.Operator)));
+            return [("5.4", window[0]), ("5.4", named)];
+        });
+
+        Assert.Equal("mismatch", run.WindowVerdict("5.4"));
     }
 
     // UR-228 takes accesses from the bot by temporary roles only: no overwrite is written or removed by a step, and each role is taken back.
@@ -362,6 +400,18 @@ internal sealed record ThreadRun(
 )
 {
     public IEnumerable<string> Sent => Requests.Where(request => !request.IsCleanup).Select(request => request.Step);
+
+    /// <summary>The requests sent and the gestures asked, in the order of the plan.</summary>
+    public IEnumerable<string> Done =>
+        Plan.Steps.Select(step => step.Number).Where(number => Sent.Contains(number) || Asked.Contains(number));
+
+    /// <summary>What the run leaves to be undone by hand, from its journal as <c>report</c> reads it.</summary>
+    public IEnumerable<string> Pending =>
+        Fixture
+            .Journal.Of("by_hand")
+            .GroupBy(entry => entry["gesture"]!.GetValue<string>())
+            .Where(entries => entries.Last()["state"]!.GetValue<string>() == "pending")
+            .Select(entries => entries.Key);
 
     public string RestVerdict(string step) => Verdict(step, "rest");
 
