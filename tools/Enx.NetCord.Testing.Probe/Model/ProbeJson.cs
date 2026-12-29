@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using NetCord;
 
 namespace Enx.NetCord.Testing.Probe.Model;
 
@@ -27,10 +28,29 @@ internal sealed record CapturedArray(Ref Reference);
 
 /// <summary>
 /// A hole for a permission mask, sent as the decimal string Discord takes and shown in hexadecimal by a plan: a mask of fifteen
-/// digits or more written in the literal part of a body reads as an ID.
+/// digits or more written in the literal part of a body reads as an ID. The hole is not read by the refusal of literal IDs, so it
+/// only takes permissions NetCord knows: a snowflake holds other bits and is refused.
 /// </summary>
-internal sealed record PermissionMask(ulong Bits)
+internal sealed record PermissionMask
 {
+    private static readonly ulong Known = Enum.GetValues<Permissions>().Aggregate(0UL, (all, permission) => all | (ulong)permission);
+
+    /// <summary>Creates a mask.</summary>
+    /// <exception cref="ScenarioException">A bit is no known permission.</exception>
+    public PermissionMask(ulong bits)
+    {
+        if ((bits & ~Known) != 0)
+        {
+            // The value is not shown: it may be an ID.
+            throw new ScenarioException("A permission mask holds a bit that is no known permission: an ID is written through a Ref.");
+        }
+
+        Bits = bits;
+    }
+
+    /// <summary>The permission bits.</summary>
+    public ulong Bits { get; }
+
     /// <summary>How a plan shows it: <c>0x2000000000000</c>.</summary>
     public string Label => "0x" + Bits.ToString("X", CultureInfo.InvariantCulture);
 }

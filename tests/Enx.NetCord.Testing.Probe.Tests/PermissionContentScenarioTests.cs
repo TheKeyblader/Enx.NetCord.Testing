@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -17,6 +18,18 @@ public sealed class PermissionContentScenarioTests
 
         Assert.Equal("""{"deny": "0x2000000000000" }""", body.RenderForPlan());
         Assert.Equal("""{"deny": "562949953421312" }""", body.Render(reference => reference.Label));
+    }
+
+    [Theory]
+    [InlineData(123456789012345678UL)]
+    [InlineData(100000000000000004UL)]
+    [InlineData(1UL << 53)]
+    [InlineData(1UL << 47)]
+    public void PermissionMask_BitThatIsNoPermission_IsRefusedWithoutShowingTheValue(ulong bits)
+    {
+        var refusal = Assert.Throws<ScenarioException>(() => new PermissionMask(bits));
+
+        Assert.DoesNotContain(bits.ToString(CultureInfo.InvariantCulture), refusal.Message);
     }
 
     [Theory]
