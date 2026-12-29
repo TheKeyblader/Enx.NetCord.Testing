@@ -1,7 +1,5 @@
 using Enx.NetCord.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using NetCord;
-using NetCord.Gateway;
 using SampleBot;
 using Xunit;
 
