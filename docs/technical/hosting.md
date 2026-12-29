@@ -244,8 +244,16 @@ scellée, refusé sinon. Un `IOptions<IDiscordOptions>` propre au bot n'est pas 
 - **Les clients sont construits dès `StartingAsync`** par ce contrôle, sans rien connecter : leurs options sont lues
   avant le `StartAsync` de tout service hébergé. Un service du bot qui y charge un réglage du client (intents, présence
   lus d'une base) arrive trop tard, même enregistré avant `AddDiscord…`, alors qu'il serait à temps en production.
-  Charger ces réglages dans la configuration, avant `Build()`. Tous les services étant lus à la racine, un client
-  enregistré `Scoped` y est refusé par le conteneur si `ValidateScopes` est actif.
+  Charger ces réglages dans la configuration, avant `Build()`.
+- **Portée de la garde.** Les clients sont lus dans une portée asynchrone, créée par `StartingAsync` : un client `Scoped`
+  est donc jugé comme les autres, `ValidateScopes` actif (`Development`) ou non. La portée n'est fermée qu'avec le
+  service, par le conteneur du host : elle possède les clients `Transient` qu'elle a lus, et l'un d'eux peut être celui du
+  host sous un autre enregistrement (`AddTransient(sp => sp.GetRequiredService<GatewayClient>().Rest)`), que la fermer
+  aussitôt disposerait. `Dispose` bloque sur `DisposeAsync`, comme `Host.Dispose` : une portée fermée en synchrone lève
+  si elle contient un service seulement `IAsyncDisposable`. Restent deux effets :
+  - une fabrique `Scoped` qui exige une requête HTTP en cours (`IHttpContextAccessor`) est appelée sans requête, et son
+    exception fait échouer le démarrage ; enregistrer ce client avec une clé l'évite ;
+  - un client `Transient` a un exemplaire de plus, retenu jusqu'à la libération du host.
 - **`StartedAsync` : prêt.** Pour chaque `GatewayClientOptions` et `ShardedGatewayClientOptions` lues, sauf
   `AutoStartStop` faux : `discord.Gateway.WaitForReadyAsync(client, cancellationToken)`. Son exception (close codes
   compris) sort telle quelle. Un host REST seul n'attend rien ; un client enregistré à la main, que le host ne démarre
@@ -274,7 +282,7 @@ l'exemple de la XML doc, part de `Host.CreateApplicationBuilder` comme le ferait
 | `GatewayHostTests` | `hosting:gateway`, `services:minimal-api` : module et commande minimale exécutés par `DispatchAsync`, un seul `PUT` des commandes (aucun si `AutoRegisterCommands` est faux), exception rendue par le *result handler*, bouton (`AddComponentInteractions`), commande texte, commandes de test sur le client du host, identité et réglages, hosts et fakes en parallèle |
 | `ShardedGatewayHostTests` | `hosting:sharded` : un shard par défaut sans `GET /gateway/bot`, trois shards sans attente réelle, `Disconnect` d'un shard, valeur ou fabrique du bot, erreurs de NetCord conservées |
 | `RestHostTests` | REST seul ; bot HTTP sur `TestServer` : commandes enregistrées, et l'endpoint accepte un `PING` signé par le fake, refuse (401) la clé étrangère. La livraison des interactions est à M5-02 |
-| `HostGuardTests` | chaque refus et son message ; chaque propriété scellée modifiée après coup, aucun service démarré, `ServicesStartConcurrently` compris ; client masqué, client anonyme ; remède du `WebhookClient` |
+| `HostGuardTests` | chaque refus et son message ; chaque propriété scellée modifiée après coup, aucun service démarré, `ServicesStartConcurrently` compris ; client masqué, anonyme, `Scoped` ou alias `Transient` ; libération de la portée, synchrone et asynchrone ; remède du `WebhookClient` |
 | `HostLifetimeTests` | 4014, annulation, `StartupTimeout`, `AutoStartStop` faux, arrêt, second arrêt, fake fermé avant le host ou avant son démarrage |
 | `HostingOptionsDriftTests` | garde de dérive : propriétés publiques des trois types d'options, et types qui implémentent `IDiscordOptions` |
 

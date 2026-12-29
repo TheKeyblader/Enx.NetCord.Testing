@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -372,6 +373,98 @@ public sealed class HostGuardTests
         Assert.Equal(NotRecognized("RestClient"), error.Message);
     }
 
+    // ----- Clients with another lifetime, scopes validated as in Development ----------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_ScopedClientOfTheFake_IsAcceptedAndReleasedWithTheHost(bool asynchronously)
+    {
+        // The probe only implements IAsyncDisposable: a scope disposed synchronously would throw.
+        await using var discord = FakeDiscord.Create();
+        var probe = new AsyncOnlyDisposable();
+        var builder = CreateValidatingBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord);
+        builder.Services.AddScoped(_ => probe);
+        builder.Services.AddScoped(services =>
+        {
+            _ = services.GetRequiredService<AsyncOnlyDisposable>();
+            return discord.CreateRestClient();
+        });
+        var host = builder.Build();
+
+        await host.StartAsync(Ct);
+        Assert.Equal(WebSocketStatus.Ready, host.Services.GetRequiredService<GatewayClient>().Status);
+        Assert.Equal(0, probe.Disposals);
+        await host.StopAsync(Ct);
+        if (asynchronously)
+        {
+            await ((IAsyncDisposable)host).DisposeAsync();
+        }
+        else
+        {
+            host.Dispose();
+        }
+
+        Assert.Equal(1, probe.Disposals);
+    }
+
+    [Fact]
+    public async Task Dispose_ContainerDisposedSynchronously_ReleasesTheScopedClients()
+    {
+        // Host.Dispose goes through DisposeAsync; a container disposed by hand does not.
+        await using var discord = FakeDiscord.Create();
+        var probe = new AsyncOnlyDisposable();
+        var services = new ServiceCollection().AddLogging().AddDiscordRest();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddFakeDiscord(discord);
+        services.AddScoped(_ => probe);
+        services.AddScoped(provider =>
+        {
+            _ = provider.GetRequiredService<AsyncOnlyDisposable>();
+            return discord.CreateRestClient();
+        });
+        var container = services.BuildServiceProvider(validateScopes: true);
+        foreach (var service in container.GetServices<IHostedService>().OfType<IHostedLifecycleService>())
+        {
+            await service.StartingAsync(Ct);
+        }
+
+        container.Dispose();
+
+        Assert.Equal(1, probe.Disposals);
+    }
+
+    [Fact]
+    public async Task StartAsync_ScopedForeignClient_IsRefusedByTheGuard()
+    {
+        await using var discord = FakeDiscord.Create();
+        var builder = CreateValidatingBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord);
+        builder.Services.AddScoped(_ => new RestClient(new BotToken(discord.Token.RawToken)));
+
+        var error = await HostingTestSupport.AssertRefusesToStartAsync(builder);
+
+        Assert.Equal(NotRecognized("RestClient"), error.Message);
+        Assert.Empty(discord.Recorded.GatewayFrames);
+    }
+
+    [Fact]
+    public async Task StartAsync_TransientAliasOfTheClientOfTheHost_LeavesItUsable()
+    {
+        // The scope that read the alias owns what it returned, the client of the host: closing it at once would dispose that client.
+        await using var discord = FakeDiscord.Create();
+        var (_, general, _) = HostingTestSupport.Seed(discord);
+        var builder = CreateValidatingBuilder();
+        builder.Services.AddDiscordGateway().AddFakeDiscord(discord);
+        builder.Services.AddTransient(services => services.GetRequiredService<GatewayClient>().Rest);
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct);
+
+        await host.Services.GetRequiredService<GatewayClient>().Rest.SendMessageAsync(general.Id, "Hello", cancellationToken: Ct);
+        discord.Recorded.ShouldHaveRequestedOnce("POST /channels/{channel_id}/messages");
+    }
+
     [Fact]
     public async Task WebhookClient_GivenTheRestClientOfTheHost_ReachesTheFake()
     {
@@ -407,6 +500,24 @@ public sealed class HostGuardTests
     }
 
     // ----- Support --------------------------------------------------------------------------
+
+    private static HostApplicationBuilder CreateValidatingBuilder()
+    {
+        var builder = HostingTestSupport.CreateBuilder();
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateScopes = true }));
+        return builder;
+    }
+
+    private sealed class AsyncOnlyDisposable : IAsyncDisposable
+    {
+        public int Disposals { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private static string NoLongerWired(string culprit) =>
         $"The NetCord options of the host no longer carry the wiring of the fake ({culprit}): something configured them after AddFakeDiscord. "

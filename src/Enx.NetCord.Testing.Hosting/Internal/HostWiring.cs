@@ -13,7 +13,7 @@ namespace Enx.NetCord.Testing.Hosting;
 /// </summary>
 /// <remarks>
 /// Post-configuration runs in registration order, so what the bot registered before is kept or replaced by the rules of the core, and what is
-/// registered later may undo the wiring. Validation runs after all of them: options that lost the transport of the fake are never handed to a
+/// registered later may undo the wiring. Validation runs after all of them: options that lost the wiring of the fake are never handed to a
 /// client.
 /// </remarks>
 /// <param name="discord">The fake.</param>
@@ -187,9 +187,9 @@ internal sealed class HostWiring(FakeDiscord discord)
     /// <inheritdoc/>
     public ValidateOptionsResult Validate(string? name, RestClientOptions options) => Validate(name, options, _rest);
 
-    /// <summary>Throws when options resolved by the host do not carry the transport of the fake; options of an unknown type are not judged.</summary>
+    /// <summary>Throws when options resolved by the host do not carry the wiring of the fake; options of an unknown type are not judged.</summary>
     /// <param name="options">The final options.</param>
-    /// <exception cref="InvalidOperationException">The options do not carry the transport of the fake.</exception>
+    /// <exception cref="InvalidOperationException">The options do not carry the wiring of the fake.</exception>
     public void Verify(IDiscordOptions options)
     {
         switch (options)

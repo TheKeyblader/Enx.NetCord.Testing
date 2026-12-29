@@ -2,9 +2,9 @@ using System.Runtime.CompilerServices;
 
 namespace Enx.NetCord.Testing.Hosting;
 
-/// <summary>Remembers the transport the fake left in each options instance, to tell later whether something replaced it.</summary>
+/// <summary>Remembers the wiring the fake left in each options instance, to tell later whether something replaced it.</summary>
 /// <typeparam name="TOptions">The type of the options.</typeparam>
-/// <param name="properties">The properties that carry the transport, by name.</param>
+/// <param name="properties">The properties that carry the wiring, by name.</param>
 internal sealed class OptionsSeal<TOptions>(params (string Name, Func<TOptions, object?> Read)[] properties)
     where TOptions : class
 {
@@ -17,7 +17,7 @@ internal sealed class OptionsSeal<TOptions>(params (string Name, Func<TOptions, 
 
     /// <summary>Throws when the options were never wired, or when a sealed property no longer has its value.</summary>
     /// <param name="options">The final options.</param>
-    /// <exception cref="InvalidOperationException">The options do not carry the transport of the fake.</exception>
+    /// <exception cref="InvalidOperationException">The options do not carry the wiring of the fake.</exception>
     public void Verify(TOptions options)
     {
         var expected = _sealed.TryGetValue(options, out var values) ? values : null;

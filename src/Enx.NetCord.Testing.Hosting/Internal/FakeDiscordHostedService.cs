@@ -16,8 +16,17 @@ namespace Enx.NetCord.Testing.Hosting;
 /// </summary>
 /// <param name="wiring">The wiring of this host.</param>
 /// <param name="services">The container of the host, read at start: a client registered after <c>AddFakeDiscord</c> is seen.</param>
-internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvider services) : IHostedLifecycleService
+internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvider services)
+    : IHostedLifecycleService,
+        IAsyncDisposable,
+        IDisposable
 {
+    /// <summary>
+    /// The scope the clients are verified in, so that scoped ones can be. It lives as long as the host: it owns the transient clients it resolved,
+    /// and one of them may be the client of the host under another registration, which closing the scope would dispose.
+    /// </summary>
+    private AsyncServiceScope? _scope;
+
     /// <summary>Refuses to start a host that would reach the real Discord.</summary>
     public Task StartingAsync(CancellationToken cancellationToken)
     {
@@ -34,9 +43,10 @@ internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvid
         }
 
         // A client registered by hand ignores the options: its token is all that tells whether the fake wired it.
-        VerifyClients<GatewayClient>(client => client.Token);
-        VerifyClients<ShardedGatewayClient>(client => client.Token);
-        VerifyClients<RestClient>(client => client.Token);
+        var scoped = (_scope ??= services.CreateAsyncScope()).ServiceProvider;
+        VerifyClients<GatewayClient>(scoped, client => client.Token);
+        VerifyClients<ShardedGatewayClient>(scoped, client => client.Token);
+        VerifyClients<RestClient>(scoped, client => client.Token);
         return Task.CompletedTask;
     }
 
@@ -72,6 +82,22 @@ internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvid
     /// <inheritdoc/>
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+    /// <summary>Closes the scope, called by the container of the host.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_scope is { } scope)
+        {
+            _scope = null;
+            await scope.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Closes the scope of a container disposed synchronously. It blocks, as <c>Host.Dispose</c> does: a synchronous close would throw when the
+    /// scope holds a service that only implements <see cref="IAsyncDisposable"/>.
+    /// </summary>
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
     /// <summary>
     /// Reads the options of each client NetCord.Hosting adds to this host: every <c>AddDiscord…</c> registers its own under this type. The
     /// container also offers the open generic <c>IOptions&lt;&gt;</c>, which cannot create an interface: it is none of the three.
@@ -85,10 +111,10 @@ internal sealed class FakeDiscordHostedService(HostWiring wiring, IServiceProvid
             .Select(options => options.Value);
 
     /// <summary>Verifies every client registered without a key, including one that a later registration hides.</summary>
-    private void VerifyClients<TClient>(Func<TClient, IToken?> tokenOf)
+    private void VerifyClients<TClient>(IServiceProvider scoped, Func<TClient, IToken?> tokenOf)
         where TClient : class
     {
-        if (services.GetServices<TClient>().Any(client => !ReferenceEquals(tokenOf(client), wiring.Discord.Token)))
+        if (scoped.GetServices<TClient>().Any(client => !ReferenceEquals(tokenOf(client), wiring.Discord.Token)))
         {
             throw new InvalidOperationException(
                 $"A {typeof(TClient).Name} of the host cannot be recognized as wired to the fake: it was registered by hand, without the token "
