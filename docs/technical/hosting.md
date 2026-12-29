@@ -4,26 +4,13 @@
 > signature Ed25519, voie HTTP des interactions. Décision : [ADR 0010](../adr/0010-hosting-integration.md) (proposée).
 > Tenu par l'`interactions-implementer` ([README](README.md)).
 
-**Livré : les projets et les paquets (« Lot préparatoire »), la signature (« Signature Ed25519 »), interne au cœur,
-l'API de branchement du cœur, le package (« Package Hosting ») et la voie HTTP du cœur (« Voie HTTP »).** Restent les
-samples, « à implémenter » : leur lot récrit sa section au présent, telle que le code est livré, et retire sa ligne du
-tableau des lots.
+**Livré : les projets et les paquets, la signature (interne au cœur), l'API de branchement du cœur, le package, la voie
+HTTP du cœur et les samples.**
 « § N » désigne une section de l'ADR 0010.
 
-## Lots
+## Lot préparatoire (M5-00)
 
-Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouvrent déjà (`.opencode/agents/`) : rien
-à y changer. Ce qu'aucun implementer ne peut écrire (paquets, `csproj` de tests, `.slnx`) est livré par M5-00.
-
-| Lot | Agent | Contenu | Écrit dans | Dépend de |
-| --- | --- | --- | --- | --- |
-| M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | — |
-
-- Les lots qui écrivent dans `State/` ou `FakeDiscord.cs` suivent la règle n° 2 d'`AGENTS.md`.
-
-### Lot préparatoire — livré (M5-00)
-
-Projets, paquets et squelettes, sans code de la lib :
+Projets et paquets, sans code de la lib :
 
 | Fichier | Contenu |
 | --- | --- |
@@ -31,16 +18,13 @@ Projets, paquets et squelettes, sans code de la lib :
 | `src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj` | référence le cœur et `NetCord.Hosting`, rien d'autre : ce sont les deux seules dépendances du paquet produit, sans `FrameworkReference` |
 | `tests/Enx.NetCord.Testing.Tests/Enx.NetCord.Testing.Tests.csproj` | référence les trois projets de `src/`, `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `Microsoft.AspNetCore.TestHost`, `libsodium` et le framework `Microsoft.AspNetCore.App`. Pas de `Microsoft.Extensions.Hosting` : le framework partagé ASP.NET le fournit, une référence directe y serait redondante (NU1510) |
 | `samples/SampleHttpBot/SampleHttpBot.csproj` | `Sdk="Microsoft.NET.Sdk.Web"` ; `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `libsodium`. `WarnOnPackingNonPackableProject` y est faux : le SDK Web, contrairement au SDK simple, avertit quand `dotnet pack` de la solution écarte un projet non packable |
-| `samples/SampleHttpBot/Program.cs` | squelette : une application web vide, sans client NetCord, et `public partial class Program;` pour `WebApplicationFactory<Program>` ; M5-03 l'écrit |
-| `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` | importe `tests/TestProject.props` ; référence `SampleHttpBot`, le cœur, le package Hosting et `Microsoft.AspNetCore.Mvc.Testing` ; aucun test avant M5-03 |
+| `samples/SampleHttpBot/Program.cs` | le bot HTTP (« Samples »), et `public partial class Program;` pour `WebApplicationFactory<Program>` |
+| `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` | importe `tests/TestProject.props` ; référence `SampleHttpBot`, le cœur, le package Hosting et `Microsoft.AspNetCore.Mvc.Testing` |
 | `Enx.NetCord.Testing.slnx` | contient les deux projets du sample HTTP, dans `/samples/` |
 
 - `libsodium` et les paquets ASP.NET ne sont **jamais** des dépendances de `src/` (§ 5). Le projet de test du sample
   reçoit `libsodium` par sa référence au bot, bibliothèque native comprise
   (`runtimes/<rid>/native/` de son dossier de sortie).
-- La `ProjectReference` de `samples/SampleBot.Tests` vers le package Hosting revient à M5-03.
-- Tant que `SampleHttpBot.Tests` est vide, `dotnet test` affiche « No test is available » pour lui et sort avec le
-  code 0 : ni la commande ni la CI n'échouent.
 
 ## Seams NetCord vérifiés
 
@@ -466,24 +450,25 @@ par la route de callback est dans `Rest/Interactions/InteractionCallbackRouteTes
 - **`HttpClient.Timeout`** : seul minuteur réel (1 ms), celui du client du test ; le handler ne répond jamais, l'issue ne
   dépend pas de l'instant où il se déclenche.
 
-## Samples — à implémenter (M5-03)
+## Samples
 
-- `samples/SampleBot` : sortir de `Program.cs` un `SampleBotHost` (`CreateBuilder(string[] args)` : les
-  enregistrements ; `Build(builder)` : le host et ses modules), que `Program.cs` appelle avec ses `args` et les
-  tests avec `[]`. `SampleBot.Tests` (qui reçoit une `ProjectReference` vers le package Hosting) teste ce host par
-  `AddFakeDiscord`, sans réenregistrer les modules ; garder un test de module par `discord.Services()` pour montrer
-  les deux usages (§ 4).
-- Bot HTTP : `samples/SampleHttpBot` et `samples/SampleHttpBot.Tests`, dont M5-00 a posé les projets et le `.slnx`.
-  ASP.NET minimal (`AddDiscordRest`, `AddHttpApplicationCommands`, `UseHttpInteractions("/interactions")`), testé
-  par `WebApplicationFactory<Program>` et `PostAsync`, dont un module qui fait `defer` puis followup, attendu par
-  `WaitForAsync`.
+- `samples/SampleBot` : `SampleBotHost.CreateBuilder(args)` (les enregistrements) et `Build(builder)` (le host et ses
+  modules), appelés par `Program.cs` et par les tests. Deux services de composants imposent
+  `AddComponentInteractionModule<TContext, TModule>()`.
+- `samples/SampleBot.Tests` : `HostTests` teste ce host par `AddFakeDiscord` (`DispatchAsync`, ou message seedé puis
+  `FlushAsync`) ; un service se remplace avant `AddFakeDiscord`. Les autres classes testent les modules par
+  `discord.Services()` (`SampleBotHarness`).
+- `samples/SampleHttpBot` : ASP.NET minimal (`AddDiscordRest`, `AddHttpApplicationCommands`,
+  `UseHttpInteractions("/interactions")`).
+- `samples/SampleHttpBot.Tests` : `WebApplicationFactory<Program>`, `PostAsync` et `PingAsync` ;
+  `HostOptions.StartupTimeout` borne le démarrage.
 
 ## Parité
 
 | Ligne (`interactions.md`) | Lot | Attendu |
 | --- | --- | --- |
-| `hosting:gateway`, `hosting:sharded`, `services:minimal-api` | livré | ✅ |
-| `interaction:1`, `callback:1`, `hosting:http-interactions`, `harness:direct-http-transport` | livré | 🟡 « à confirmer (UR-220) » tant que H4 à H7 sont ouvertes |
+| `hosting:gateway`, `hosting:sharded`, `services:minimal-api`, `harness:direct-http-transport` | livré | ✅ |
+| `interaction:1`, `callback:1`, `hosting:http-interactions` | livré | 🟡 « à confirmer (UR-220) » tant que H4 à H7 sont ouvertes |
 | `hosting:webhook-events` | — | reste ⬜ : hors périmètre (§ 5) |
 
 ## Limites et pistes
