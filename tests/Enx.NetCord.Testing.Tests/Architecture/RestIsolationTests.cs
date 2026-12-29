@@ -51,6 +51,9 @@ public sealed class RestIsolationTests
         nameof(FakeDiscordState.GetInteractionWebhookMessage),
         nameof(FakeDiscordState.EditInteractionWebhookMessage),
         nameof(FakeDiscordState.DeleteInteractionWebhookMessage),
+        // The wait of these same routes while the HTTP response of the bot is on its way (M5-02, ADR 0010, § 3): keyed by the token, it returns a
+        // signal and nothing of the interaction. The settlement of a delivery and its trace stay forbidden to Rest/.
+        nameof(FakeDiscordState.HoldInteractionTokenRequest),
         // The notes that attach an attempt of these token-scoped routes to its interaction (M2-03B, ADR 0007 § 4): read-only, keyed by the
         // interaction ID of the callback route or by the token of the webhook routes, called by the pipeline at its recording step. They
         // return an ID and nothing of the interaction; HasInteraction and GetInteractionOutcome stay forbidden to Rest/.

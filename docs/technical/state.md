@@ -201,21 +201,22 @@ Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 0
 payload, voies, routes et `InteractionResult` : [`interactions.md`](interactions.md), qui décrit aussi
 l'ordre des refus de la réponse initiale et des routes à jeton ; ce fichier ne répète que le modèle.
 Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/MessageComponents.cs`,
-`State/ModalSubmissions.cs`, `FakeDiscordState.Interactions.cs`, `FakeDiscordState.ComponentInteractions.cs`,
-`FakeDiscordState.InteractionWebhooks.cs`.
+`State/ModalSubmissions.cs`, `State/HttpInteractionDelivery.cs`, `FakeDiscordState.Interactions.cs`,
+`FakeDiscordState.ComponentInteractions.cs`, `FakeDiscordState.InteractionWebhooks.cs`,
+`FakeDiscordState.HttpInteractions.cs`.
 
 ### Entité
 
 - **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction` (commande
   slash ou autocomplétion), `CreateUserCommandInteraction`, `CreateMessageCommandInteraction`,
-  `CreateComponentInteraction` ou `CreateModalSubmitInteraction`, indexée
+  `CreateComponentInteraction`, `CreateModalSubmitInteraction` ou `CreatePingInteraction` (« Livraison HTTP »), indexée
   **par ID** (`_interactions`) **et par jeton** (`_interactionIdsByToken`, comparaison ordinale), **jamais
   purgée** : un jeton expiré doit rester reconnu pour répondre `50027`, et une interaction dont le salon
   est parti reste lisible.
 - Champs : `Snapshot` (immuable, voir plus bas), `Options` (les feuilles, IDs de pièces jointes
   attribués), `Attachments`, `Callback` (la réponse initiale acceptée, `null` tant que l'interaction
   n'est pas acquittée), `ResponseMessageId`, `FollowupIds`, `Modal` (callback 9), `Choices` (callback
-  8), `RefusedAttempts`, `HandlerFaults`.
+  8), `RefusedAttempts`, `HandlerFaults`, `HttpDelivery` (`null` hors de la voie `Http` ; « Livraison HTTP »).
   - `ResponseMessageId` : le message d'un callback 4 ou 5 ; le message du composant pour 6 et 7.
   - `FollowupIds` : dans l'ordre de création. Un ID reste quand son message disparaît (seul ou avec son
     salon) et ne désigne alors plus rien ; la photographie ne liste que les followups encore présents.
@@ -226,7 +227,7 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
   envoyée) et `MaySendTts` (« Permissions de mention »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
   pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
   commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
-  invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
+  invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 1 (`PING`, `ChannelId` 0), 2 (commande), 3 (composant), 4
   (autocomplétion) ou 5 (soumission de modal) ; `CommandType` 1 (slash), 2 (`USER`), 3 (`MESSAGE`), ou 0
   avec `CommandId` 0 et `CommandName` vide pour un composant ou un modal. Le jeton n'est dans aucun type
   public.
@@ -482,6 +483,27 @@ connecté pendant qu'il traitait cette interaction, et le numéro de la session 
 **Routes à jeton.** `ResolveInteractionTokenUnderLock(webhookId, token, now, out interaction)` rend
 le refus (`UnknownWebhook`, `InvalidToken` pour un jeton jamais émis ou expiré, `NotAcknowledged`) ou
 l'interaction. Ordre, table et réponses : [`interactions.md`](interactions.md), « Routes à jeton ».
+
+### Livraison HTTP
+
+Décision : [ADR 0010](../adr/0010-hosting-integration.md), § 3. Une interaction de voie `InteractionDelivery.Http` a une
+`HttpInteractionDelivery`, lue et écrite sous le verrou : `InProgress` (vrai de la création au règlement), `Released` (le
+signal des requêtes retenues, `RunContinuationsAsynchronously`), `HeldRequests` (la trace, `METHOD /template`, jamais
+réduite) et `EndpointStatusCode`. Règles et diagnostic : [`hosting.md`](hosting.md), « Livraison en cours ».
+
+| Opération | Effet |
+| --- | --- |
+| `CreatePingInteraction()` | interaction de type 1, sans salon, guilde ni commande ; `UserId` = `DiscordSystemUserId`, qui n'est pas un utilisateur de l'état ; **aucun fait** |
+| `HoldInteractionTokenRequest(webhookId, token, operation)` | rend `Released` et inscrit la requête quand le refus serait `NotAcknowledged` et la livraison en cours ; `null` sinon. La livraison est lue **avant** l'horloge : les autres voies ne font pas de lecture de plus |
+| `RespondToInteraction` | une réponse acceptée complète `Released`, sans finir la livraison |
+| `RecordInteractionEndpointStatus(id, status)` | garde le statut, que `GetInteractionOutcome` rend |
+| `SettleInteractionDelivery(id)` | fin de la livraison ; rend la trace ; sans effet la seconde fois |
+| `CloseInteractionDeliveries()` | à la fermeture du fake : règle toutes les livraisons, plus rien n'est retenu ensuite |
+| `GetHeldInteractionRequests(id, out changed)` | la trace et le signal de réveil, pour les tests |
+
+Chacune, sauf la création et la dernière, lève le signal de réveil. Aucune attente n'a lieu sous le verrou. Seule
+`HoldInteractionTokenRequest` est permise à `Rest/` (`RestIsolationTests`). Comme les refus gardés, le statut et la trace
+sont des observations : ni fait, ni règle.
 
 ### Signal de réveil
 

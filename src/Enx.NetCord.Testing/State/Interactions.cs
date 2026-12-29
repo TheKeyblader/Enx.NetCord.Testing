@@ -363,6 +363,13 @@ internal sealed class InteractionEntity(
     /// it, it decides no rule, it has no bound, and adding to it publishes no change.
     /// </summary>
     internal List<InteractionHandlerFault> HandlerFaults { get; } = [];
+
+    /// <summary>
+    /// Gets the delivery to the HTTP endpoint of the bot, in progress from the creation (ADR 0010, § 3), or <see langword="null"/> for the other
+    /// paths: the direct one, its HTTP transport included, and the Gateway one are never being delivered.
+    /// </summary>
+    internal HttpInteractionDelivery? HttpDelivery { get; } =
+        snapshot.Delivery == InteractionDelivery.Http ? new HttpInteractionDelivery() : null;
 }
 
 /// <summary>An exception a handler of a connected client threw while it handled an interaction (ADR 0009, amendment 09D).</summary>
@@ -599,6 +606,11 @@ internal sealed record InteractionOutcomeSnapshot(
     /// amendment 09D). For the interaction controls only: they do not enter <c>InteractionResult</c>.
     /// </summary>
     internal ImmutableArray<InteractionHandlerFault> HandlerFaults { get; init; } = [];
+
+    /// <summary>
+    /// Gets the status the HTTP endpoint of the bot answered with (ADR 0010, § 3), or <see langword="null"/> when it did not, or for another path.
+    /// </summary>
+    internal HttpStatusCode? EndpointStatusCode { get; init; }
 }
 
 // ----- Token-scoped routes: original response and followups (ADR 0007, § 3 and 5; amendment 07B, § 1 to 4) ---------------------------

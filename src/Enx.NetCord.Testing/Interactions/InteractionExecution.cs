@@ -123,6 +123,13 @@ public sealed class InteractionResult
     /// </para>
     /// </remarks>
     public IReadOnlyList<RecordedRestRequest> Requests { get; }
+
+    /// <summary>Gets the status the bot's endpoint answered with, for an interaction delivered over HTTP; otherwise <see langword="null"/>.</summary>
+    /// <remarks>
+    /// Set by <see cref="InteractionRequest.PostAsync"/> and <see cref="FakeDiscordInteractions.PingAsync"/>, and <see langword="null"/> too when the
+    /// request failed without an answer. An interaction executed with <see cref="InteractionTransport.Http"/> reaches no endpoint: it has none.
+    /// </remarks>
+    public HttpStatusCode? EndpointStatusCode { get; internal init; }
 }
 
 /// <summary>Describes the accepted initial response to an interaction.</summary>
