@@ -29,10 +29,19 @@ internal static class ModalSubmissions
 {
     private const int MaxTextLength = 4000;
 
+    // The preset groups of file_types, as the pinned documentation lists them (reference.mdx, "File Type Filtering"): "subject to change", to
+    // compare at each synchronization.
+    private static readonly Dictionary<string, string[]> FileTypeGroups = new(StringComparer.Ordinal)
+    {
+        ["image"] = [".png", ".gif", ".jpg", ".jpeg", ".jfif", ".webp", ".avif"],
+        ["video"] = [".mp4", ".mov", ".qt", ".webm"],
+        ["audio"] = [".mp3", ".m4a", ".wav", ".ogg", ".opus", ".flac"],
+    };
+
     /// <summary>
     /// Fills the modal a bot showed (its <c>components</c> as sent with the callback 9). Every field of the request must be a field of the modal
     /// of the same kind; a field the request leaves out keeps what the modal shows (pre-filled text, default options or values, unchecked) and
-    /// must then not be required. Text lengths, numbers of values and options are checked as the client enforces them; ids are generated as
+    /// must then not be required. Text lengths, numbers of values, options and file types are checked as the client enforces them; ids are generated as
     /// Discord does for a message (<see cref="MessageComponents.Normalize"/>). Labels, legacy action rows and text displays are answered:
     /// the callback 9 refuses a modal with any other component at its top level.
     /// </summary>
@@ -231,6 +240,7 @@ internal static class ModalSubmissions
             case MessageComponents.FileUpload:
                 var uploads = field?.Files ?? [];
                 CheckCount(component, customId, uploads.Length, required, MessageComponents.ReadInt(component, "max_values", 1));
+                CheckFileTypes(component, customId, uploads);
                 files.AddRange(uploads.Select(upload => new ModalFile(customId, upload)));
                 return submitted;
 
@@ -288,6 +298,31 @@ internal static class ModalSubmissions
                     ? $"The field '{customId}' of the modal is required: fill it."
                     : $"The field '{customId}' of the modal takes {min} to {max} values; the request has {count}."
             );
+        }
+    }
+
+    // file_types of a file upload (reference.mdx, "File Type Filtering"): the end of the file name, whatever its case, is an extension of the list
+    // or of a group it names; neither the content nor the media type is read. No file_types, or an empty list, takes every file.
+    private static void CheckFileTypes(JsonElement component, string customId, ImmutableArray<InteractionUpload> uploads)
+    {
+        if (!component.TryGetProperty("file_types", out var types) || types.ValueKind != JsonValueKind.Array || types.GetArrayLength() == 0)
+        {
+            return;
+        }
+
+        List<string> declared = [.. types.EnumerateArray().Select(type => type.GetString()!)];
+        List<string> extensions = [.. declared.SelectMany(type => FileTypeGroups.TryGetValue(type, out var group) ? group : [type])];
+        foreach (var upload in uploads)
+        {
+            if (!extensions.Exists(extension => upload.FileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    $"The file upload '{customId}' does not take the file '{upload.FileName}': its file_types "
+                        + $"({string.Join(", ", declared.Select(type => $"'{type}'"))}) accept only names ending with "
+                        + $"{string.Join(", ", extensions)}, whatever the case. Give WithFile such a file name, or add the extension to the "
+                        + "file_types of the component."
+                );
+            }
         }
     }
 

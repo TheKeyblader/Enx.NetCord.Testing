@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing;
 /// <para>
 /// A modal opened by a previous interaction (<see cref="FakeDiscordInteractions.ModalSubmit(InteractionResult)"/>) is submitted by the user who
 /// opened it, in the same channel; each <c>With…</c> must name a field of that modal, of the matching kind, and the values are checked as the
-/// Discord client checks them (required fields, text lengths, numbers of values, options). A field left out keeps what the modal shows: its
-/// pre-filled text, its default options or values, unchecked. When a component opened the modal, its message is sent too, and the bot may
+/// Discord client checks them (required fields, text lengths, numbers of values, options, file types). A field left out keeps what the modal
+/// shows: its pre-filled text, its default options or values, unchecked. When a component opened the modal, its message is sent too, and the bot may
 /// update it (<c>InteractionCallback.ModifyMessage</c>).
 /// </para>
 /// <para>
@@ -161,7 +161,15 @@ public sealed class ModalSubmitRequest : InteractionRequest
         );
 
     /// <summary>Uploads a file in a file upload; call it again with the same custom ID to upload several files.</summary>
-    /// <remarks>Each execution allocates a new attachment ID, resolved in <c>data.resolved.attachments</c>; its URLs are fictitious: the fake serves no file.</remarks>
+    /// <remarks>
+    /// <para>
+    /// Each execution allocates a new attachment ID, resolved in <c>data.resolved.attachments</c>; its URLs are fictitious: the fake serves no file.
+    /// </para>
+    /// <para>
+    /// When the displayed modal restricts the <c>file_types</c> of the file upload, only the extension of <paramref name="fileName"/> is checked,
+    /// whatever its case, as Discord does: neither <paramref name="contentType"/> nor <paramref name="content"/> is.
+    /// </para>
+    /// </remarks>
     /// <param name="customId">The custom ID of the file upload.</param>
     /// <param name="fileName">The file name.</param>
     /// <param name="content">The file content; it is copied.</param>

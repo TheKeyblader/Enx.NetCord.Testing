@@ -149,9 +149,18 @@ modal montre. Contrôles, `required` vrai par défaut : texte (pré-rempli par `
 `min_values` (1)..`max_values` (1, ou le nombre d'options d'un `CheckboxGroup`), vide permis si non
 requis ; options pour un menu de chaînes et un `CheckboxGroup` ; défauts : options `default`,
 `default_values`) ; `RadioGroup` (option offerte ; `null` seulement si non requis ; défaut : première
-option `default`) ; `Checkbox` (défaut : `default`). Un `With…` qui ne nomme aucun champ du modal lève
+option `default`) ; `Checkbox` (défaut : `default`) ; fichiers d'un `FileUpload` contre ses `file_types`
+(`CheckFileTypes`, ci-dessous). Un `With…` qui ne nomme aucun champ du modal lève
 `InvalidOperationException` listant les `custom_id` du modal. `FromFields` : chaque champ dans un `Label`,
 `id` 1, 2, 3… (le label, puis son champ).
+
+`CheckFileTypes` suit `reference.mdx`, « File Type Filtering » : seule compte la **fin du nom** de fichier, sans tenir compte
+de la casse, comparée aux extensions de la liste et à celles des groupes qu'elle nomme (`FileTypeGroups` : `image`, `video`,
+`audio`, liste des docs épinglées, « subject to change », à comparer à chaque synchro). Ni le contenu ni le type MIME donné à
+`WithFile` ne sont lus. `file_types` absent, `null` ou vide accepte tout fichier. Le contrôle suit celui du nombre de fichiers ;
+le premier fichier refusé lève « The file upload 'F' does not take the file 'N': its file_types ('image', '.pdf') accept only
+names ending with .png, …, .pdf, whatever the case. Give WithFile such a file name, or add the extension to the file_types of
+the component. » Un modal que seule la requête nomme (`FromFields`) n'a pas de `file_types` : rien n'est contrôlé.
 
 Puis, pour toutes : permissions de l'invocateur et de l'application par
 `InvocationPermissionsUnderLock` → `ChannelPermissionsUnderLock` (voir « Permissions ») ;
@@ -1075,6 +1084,8 @@ Aucun ne change une décision.
 | autres refus de structure d'un modal, et cas acceptés faute de source ([`rest-validation.md`](rest-validation.md), « Hypothèses des composants d'un modal ») | règles : spec et docs ; codes, messages et cas acceptés : hypothèses | à confirmer (UR-195) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
+| fichier d'un `FileUpload` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
+| `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (point utilisateur PAR-INT-HTTP-03) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
 | paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
@@ -1563,7 +1574,7 @@ autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommand
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
 par un bouton ou une commande), `InteractionDefaultMentionsTests` (« Mentions » : chaque écriture du tableau,
 `allowed_mentions` explicite, dispatchs), `ComponentsV2MentionsInteractionTests` (mentions lues dans les Text
-Display : 4, 5 complété, 7, followup, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+Display : 4, 5 complété, 7, followup, dispatchs), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles, `file_types` compris),
 `InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
 `GatewayClient` prêt, bot puis tiers en vocal, présences, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
