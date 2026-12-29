@@ -164,6 +164,8 @@ internal sealed record UpdateThreadInput(
 /// Whether to create the public thread of the parent's kind (type 11, or 10 in an announcement channel) when <paramref name="Type"/> is not
 /// given: the seed's choice, a request has a private thread by default in a text channel.
 /// </param>
+/// <param name="Archived">Whether the thread is archived in the same commit: the seed's, a request cannot ask for it.</param>
+/// <param name="Locked">Whether the thread is locked in the same commit: the seed's, a request cannot ask for it.</param>
 internal sealed record CreateThreadInput(
     ulong ParentId,
     string Name,
@@ -174,5 +176,7 @@ internal sealed record CreateThreadInput(
     int? AutoArchiveDuration = null,
     int? RateLimitPerUser = null,
     bool Invitable = true,
-    bool Public = false
+    bool Public = false,
+    bool Archived = false,
+    bool Locked = false
 );

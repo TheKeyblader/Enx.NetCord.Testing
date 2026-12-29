@@ -187,6 +187,14 @@ internal sealed partial class FakeDiscordState
                 Publish(new MessageCreated(NextChangeNumber(), Snapshot(system, guild.Id), owner.ToSnapshot(), ownerMember.ToSnapshot()));
             }
 
+            // A thread seeded archived or locked: created as any other, then updated, in the same commit.
+            if (input.Archived || input.Locked)
+            {
+                SetThreadMetadataUnderLock(thread, input.Archived, input.Locked, autoArchiveDuration: null, now);
+                snapshot = SnapshotOfChannelUnderLock(thread);
+                Publish(new ThreadUpdated(NextChangeNumber(), snapshot, Unarchived: false));
+            }
+
             return snapshot;
         }
     }

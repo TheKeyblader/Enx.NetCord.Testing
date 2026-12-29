@@ -92,6 +92,45 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// The gesture of the seed that archives or reopens a thread: it sets both <c>archived</c> and <c>locked</c>, as a moderator would, with
+    /// the archive timestamp, the activity and the <see cref="ThreadUpdated"/> of an update.
+    /// </summary>
+    /// <param name="threadId">The thread.</param>
+    /// <param name="archived">Whether the thread is archived afterwards.</param>
+    /// <param name="locked">Whether the thread is locked afterwards.</param>
+    /// <returns>
+    /// Whether anything changed, or <see cref="StateFailureKind.UnknownChannel"/> or <see cref="StateFailureKind.CannotExecuteOnChannelType"/>.
+    /// A thread that was due is archived first, by the lazy pass, whatever the answer.
+    /// </returns>
+    internal StateResult<bool> SetThreadArchival(ulong threadId, bool archived, bool locked)
+    {
+        lock (_gate)
+        {
+            DateTimeOffset? instant = null;
+            var resolved = ResolveOperationChannelUnderLock(StateCaller.Fixture, threadId, ref instant);
+            if (!resolved.TryGetValue(out var thread))
+            {
+                return resolved.Failure;
+            }
+
+            if (thread.Thread is not { } settings)
+            {
+                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, thread.Id);
+            }
+
+            if (settings.Archived == archived && settings.Locked == locked)
+            {
+                return false;
+            }
+
+            var unarchived = settings.Archived && !archived;
+            SetThreadMetadataUnderLock(thread, archived, locked, autoArchiveDuration: null, instant ?? ReadClock());
+            Publish(new ThreadUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), unarchived));
+            return true;
+        }
+    }
+
     // What each field sent takes of the bot (threads.mdx, "Editing & Deleting Threads"; invitable, flags and applied_tags are hypotheses,
     // docs/technical/rest-validation.md). SEND_MESSAGES is read as SEND_MESSAGES_IN_THREADS in a thread. Call only under the lock.
     private StateFailure? CheckThreadUpdatePermissionsUnderLock(StateCaller caller, ChannelEntity thread, UpdateThreadInput input)
