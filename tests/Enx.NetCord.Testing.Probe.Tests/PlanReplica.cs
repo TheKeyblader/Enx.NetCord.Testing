@@ -166,6 +166,32 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     var content = shape.Kind == ShapeKind.Empty ? string.Empty : NotEmptyText;
                     root = new JsonArray(new JsonObject { ["id"] = Resolve(item.Id), [item.Path] = content });
                     break;
+                // Several expectations may read the elements of one list: each one completes its own.
+                case JsonExpectation.Item { Value: JsonExpectation.Text or JsonExpectation.Number } item when body.Path != "$":
+                    var list = JsonPath.TryGet(root, body.Path, out var found) && found is JsonArray array ? array : [];
+                    var wanted = Resolve(item.Id);
+                    var element = list.OfType<JsonObject>().FirstOrDefault(e => e["id"]?.ToString() == wanted);
+                    if (element is null)
+                    {
+                        element = new JsonObject { ["id"] = wanted };
+                        list.Add(element);
+                    }
+
+                    element[item.Path] = item.Value is JsonExpectation.Text value
+                        ? value.Value
+                        : ((JsonExpectation.Number)item.Value).Value;
+                    if (list.Parent is null)
+                    {
+                        Set(ref root, body.Path, list);
+                    }
+
+                    break;
+                // A role listed without any permission holds none of the bits the step excludes.
+                case JsonExpectation.RoleWithout without when body.Path == "$":
+                    var roles = root as JsonArray ?? new JsonArray();
+                    roles.Add(new JsonObject { ["id"] = Resolve(without.Role), ["permissions"] = "0" });
+                    root = roles;
+                    break;
                 case JsonExpectation.BotRoleAtLeast role:
                     var own = new JsonObject
                     {
@@ -187,9 +213,26 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             }
 
             // The positions of roles are the whole list of the response, not a value to write in it.
-            if (capture.RolePositions is null && capture.Reference is { } reference && !expectation.Body.Any(b => b.Path == capture.Path))
+            // A value only expected to be there is one too: the steps that compare with the capture read it.
+            if (
+                capture.RolePositions is null
+                && capture.Reference is { } reference
+                && !expectation.Body.Any(b => b.Path == capture.Path && b.Value is not JsonExpectation.PresentValue)
+            )
             {
-                Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
+                // An ID the expectations already wrote there (an element of a list) is the value captured: it is not overwritten.
+                if (JsonPath.TryGet(root, capture.Path, out var held) && held?.ToString() is { } text && text.All(char.IsAsciiDigit))
+                {
+                    _ids[reference.Label] = text;
+                }
+                else
+                {
+                    Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
+                }
+            }
+            else if (capture.Secret is not null)
+            {
+                Set(ref root, capture.Path, JsonValue.Create("replica-secret-" + NewId()));
             }
         }
 
@@ -201,7 +244,8 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
         return Replies.Json(expectation.Status, root!.ToJsonString());
     }
 
-    private string Resolve(Ref reference) =>
+    /// <summary>The value the replica gives a reference.</summary>
+    public string Resolve(Ref reference) =>
         reference.Kind switch
         {
             RefKind.Configured => configuration.Get(reference.ConfigurationKey!)!,

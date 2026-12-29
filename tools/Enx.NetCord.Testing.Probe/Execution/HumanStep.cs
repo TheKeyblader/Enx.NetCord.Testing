@@ -233,6 +233,11 @@ internal sealed class HumanStepRunner(
             return id is not null && id == state.BotId;
         }
 
+        if (completion is EventCompletion { Subject: { } subject })
+        {
+            return id is not null && id == state.TryResolve(subject) && configuration.ConfiguredUsers.Contains(id);
+        }
+
         return id is null ? completion is not InteractionCompletion : id == configuration.Get("Users:" + completion.Actor);
     }
 

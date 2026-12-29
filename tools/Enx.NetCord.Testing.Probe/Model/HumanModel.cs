@@ -109,11 +109,18 @@ internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletio
     /// <summary>True when the account of the dispatch is the bot, acted upon (<c>AboutTheBot</c>).</summary>
     public bool OnTheBot { get; init; }
 
+    /// <summary>The account of the dispatch when it is another one, acted upon (<c>AboutAccount</c>).</summary>
+    public Ref? Subject { get; init; }
+
     /// <inheritdoc />
     public override string Describe() => Matcher.Describe();
 
     /// <inheritdoc />
-    public override IEnumerable<Ref> References() => base.References().Concat(Matcher.Conditions.SelectMany(c => c.Value.References));
+    public override IEnumerable<Ref> References()
+    {
+        var references = base.References().Concat(Matcher.Conditions.SelectMany(c => c.Value.References));
+        return Subject is null ? references : references.Append(Subject);
+    }
 }
 
 /// <summary>The interaction types Discord sends for a gesture (the values of <c>d.type</c>).</summary>
@@ -182,6 +189,12 @@ internal static class HumanCompletionExtensions
     /// of the bot and no word of who did it. The dispatch must still match.
     /// </summary>
     public static EventCompletion AboutTheBot(this EventCompletion completion) => completion with { OnTheBot = true };
+
+    /// <summary>
+    /// Counts a fact about this account: what a moderator does to it (ban it) reaches the Gateway with its ID and no word of who
+    /// did it. Only an account of <c>Users:*</c> counts, and the dispatch must still match.
+    /// </summary>
+    public static EventCompletion AboutAccount(this EventCompletion completion, Ref account) => completion with { Subject = account };
 }
 
 /// <summary>A human step.</summary>

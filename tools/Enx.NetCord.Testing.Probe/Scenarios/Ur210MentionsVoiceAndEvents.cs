@@ -395,7 +395,7 @@ internal sealed class Ur210MentionsVoiceAndEvents : IProbeScenario
             .Step("5.a", "you ban $OtherBot")
             .Human(
                 $"in $G1, right-click the member $OtherBot > Ban, and confirm",
-                HumanCompletion.Event(Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(banned))).On(bot)
+                HumanCompletion.Event(Dispatch.Named("GUILD_MEMBER_REMOVE").Where("user.id", Json.Is(banned))).AboutAccount(banned).On(bot)
             )
             .Capture("guild_id", out var removed)
             .Leaves(unban)

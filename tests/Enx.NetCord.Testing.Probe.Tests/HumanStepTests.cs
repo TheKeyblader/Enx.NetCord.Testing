@@ -98,6 +98,34 @@ public sealed class HumanStepTests
         Assert.Contains("Users:Second", Plan(HumanActor.Second).Requires);
     }
 
+    // A ban names the banned account and not who banned it: AboutAccount counts that account alone.
+    [Fact]
+    public async Task Human_AFactAboutAnAccount_CountsThatAccountOnly()
+    {
+        static string Removed(int sequence, string user) =>
+            Wire.Dispatch(
+                "GUILD_MEMBER_REMOVE",
+                sequence,
+                new JsonObject
+                {
+                    ["guild_id"] = Ids.G1,
+                    ["user"] = new JsonObject { ["id"] = user },
+                }.ToJsonString()
+            );
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var bot = s.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
+            var banned = s.User("Second");
+            s.Step("0.connect", "connect").Connect(bot);
+            s.Step("1", "a ban").Human($"Ban it", HumanCompletion.Event(Dispatch.Named("GUILD_MEMBER_REMOVE")).AboutAccount(banned));
+        });
+        var (fixture, _) = Fixture(Removed(10, Ids.Operator), Removed(11, Ids.Second));
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal(["ignored", "done"], Human(fixture).Select(Outcome));
+    }
+
     private static ProbePlan ChannelPlan() =>
         GatewayFixture.Plan(s =>
         {
