@@ -124,6 +124,7 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
+            using var view = TrackBotViewUnderLock(thread.GuildId);
             var unarchived = settings.Archived && !archived;
             SetThreadMetadataUnderLock(thread, archived, locked, autoArchiveDuration: null, instant ?? ReadClock());
             Publish(new ThreadUpdated(NextChangeNumber(), SnapshotOfChannelUnderLock(thread), unarchived));

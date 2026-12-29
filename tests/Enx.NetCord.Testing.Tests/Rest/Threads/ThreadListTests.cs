@@ -158,6 +158,37 @@ public sealed class ThreadListTests
         Assert.False(response.GetProperty("has_more").GetBoolean());
     }
 
+    /// <summary>
+    /// NetCord's "joined" list asks this route, not <c>…/users/@me/threads/archived/private</c>, with a thread ID as <c>before</c>: the fake
+    /// answers as the route does, every private archived thread, then refuses the cursor of the second page.
+    /// </summary>
+    [Fact]
+    [Parity(PrivateKey)]
+    public async Task GetJoinedPrivateArchivedThreads_ReachesThePrivateList_WhoseCursorIsADate()
+    {
+        await using var f = ThreadTestContext.Create();
+        for (var i = 0; i < 3; i++)
+        {
+            f.General.PrivateThread($"t{i}", f.Alice, options: new SeededThreadOptions { Archived = true });
+        }
+
+        var listed = 0;
+        await AssertRefusedAsync(
+            HttpStatusCode.BadRequest,
+            50035,
+            async () =>
+            {
+                var pagination = new PaginationProperties<ulong> { BatchSize = 2 };
+                await foreach (var _ in f.Rest.GetJoinedPrivateArchivedGuildThreadsAsync(f.General.Id, pagination).WithCancellation(Ct))
+                {
+                    listed++;
+                }
+            }
+        );
+
+        Assert.Equal(2, listed);
+    }
+
     [Theory]
     [Parity(PublicKey)]
     [Parity(PrivateKey)]

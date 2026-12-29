@@ -16,7 +16,7 @@ namespace Enx.NetCord.Testing.State;
 /// <param name="BotMember">The bot's membership with its user; its <c>joined_at</c> is the guild's <c>joined_at</c>.</param>
 /// <param name="VoiceStates">The members in a voice or stage channel, by ascending user ID.</param>
 /// <param name="Presences">The presences of the members who are not offline, by ascending user ID; the Gateway decides which of them a session receives.</param>
-/// <param name="Threads">The active threads of the guild, by ascending ID, each with the bot's membership of it.</param>
+/// <param name="Threads">The active threads of the guild the bot sees, by ascending ID, each with the bot's membership of it.</param>
 internal sealed record GuildProjection(
     GuildDetails Details,
     ImmutableArray<ChannelSnapshot> Channels,

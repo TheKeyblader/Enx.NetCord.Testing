@@ -383,6 +383,21 @@ public sealed class ThreadStateTests
         Assert.Equal(bot, projection.Threads[1].Thread!.BotMember!.UserId);
     }
 
+    [Fact]
+    public void ProjectGuild_LeavesOutThePrivateThreadsTheBotIsNotIn()
+    {
+        var state = NewState();
+        var (guild, channel, user) = Seed(state);
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, bot)).ValueOrThrow();
+        var seen = Create(state, new CreateThreadInput(channel.Id, "public", user.Id, Public: true));
+        Create(state, new CreateThreadInput(channel.Id, "private", user.Id));
+
+        var projection = Assert.Single(state.TakeProjection().BotGuilds);
+
+        Assert.Equal(seen.Id, Assert.Single(projection.Threads).Id);
+    }
+
     private static void AssertArchival(StateChange change, bool archived, bool unarchived)
     {
         var update = Assert.IsType<ThreadUpdated>(change);
