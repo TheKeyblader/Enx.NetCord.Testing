@@ -264,7 +264,11 @@ internal sealed class DispatchWindowBuilder
 /// <summary>The dispatch expectation of a step, with the handle that reads the frames.</summary>
 /// <param name="Handle">The connected handle.</param>
 /// <param name="Expectation">What the window must hold.</param>
-internal sealed record DispatchSpec(GatewayHandle Handle, DispatchExpectation Expectation);
+/// <param name="Since">
+/// The number of the earlier step the window opens at, or <see langword="null"/> for the step itself: an absence during a gesture is
+/// judged on the step that reads what the gesture did, so that nothing done cannot pass for nothing sent.
+/// </param>
+internal sealed record DispatchSpec(GatewayHandle Handle, DispatchExpectation Expectation, string? Since = null);
 
 /// <summary>Which token a frame carries. The scenario never sees the value.</summary>
 internal enum TokenKind

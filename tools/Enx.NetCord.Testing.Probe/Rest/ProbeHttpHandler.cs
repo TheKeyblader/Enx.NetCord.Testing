@@ -172,6 +172,14 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
             var headers = Flatten(response);
             var status = (int)response.StatusCode;
+            // The invites that were there before the run are dropped here: nothing after this line, NetCord included, sees them.
+            if (status is >= 200 and < 300 && runtime.Policy.OwnInvites(original.Method, guarded.Path, text) is { } own)
+            {
+                text = own;
+                response.Content = new StringContent(own, Encoding.UTF8, "application/json");
+                headers = Flatten(response);
+            }
+
             outcome.Status = status;
             outcome.Headers.Clear();
             foreach (var (name, value) in headers)
@@ -604,7 +612,9 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
     {
         if (
             text.Length == 0
-            || !text.Contains("token", StringComparison.OrdinalIgnoreCase) && !text.Contains("/webhooks/", StringComparison.Ordinal)
+            || !text.Contains("token", StringComparison.OrdinalIgnoreCase)
+                && !text.Contains("/webhooks/", StringComparison.Ordinal)
+                && !text.Contains("\"code\"", StringComparison.Ordinal)
         )
         {
             return;
@@ -625,6 +635,17 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         switch (node)
         {
             case JsonObject obj:
+                // An invite lets whoever reads its code into the guild. The code of an error is a number, not a string.
+                if (
+                    (obj.ContainsKey("channel") || obj.ContainsKey("channel_id") || obj.ContainsKey("guild"))
+                    && obj["code"] is JsonValue code
+                    && code.TryGetValue<string>(out var invite)
+                    && invite.Length >= Redactor.MinimumSecretLength
+                )
+                {
+                    runtime.Redactor.Register(invite, "invite");
+                }
+
                 foreach (var (name, value) in obj)
                 {
                     if (name == "token" && value is JsonValue token && token.TryGetValue<string>(out var secret) && secret.Length >= 8)

@@ -1073,6 +1073,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Like <see cref="ExpectDispatches"/>, on a window opened before the trigger of the earlier step <paramref name="step"/> and judged
+    /// here: for what a gesture must not (or must) bring, when only a later read proves the gesture was made. The step is
+    /// <c>inconclusive</c> when the earlier one did not run.
+    /// </summary>
+    public StepBuilder ExpectDispatchesSince(string step, GatewayHandle gateway, Action<DispatchWindowBuilder> window)
+    {
+        ExpectDispatches(gateway, window);
+        _dispatches = _dispatches! with { Since = step };
+        return this;
+    }
+
     private void CheckDeclared(GatewayHandle gateway)
     {
         if (!_scenario.Declares(gateway))
@@ -1372,6 +1384,23 @@ internal sealed partial class StepBuilder
     {
         positions = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
         _captures.Add(new CaptureSpec("$", positions, null) { RolePositions = (guild, bot) });
+        return this;
+    }
+
+    /// <summary>
+    /// Keeps the <c>position</c> of <paramref name="role"/> in the roles the response lists (<c>GET /guilds/{guild}/roles</c>), for
+    /// <see cref="Json.AtLeast"/> and <see cref="Json.AtMost"/>. With <paramref name="onlyIfMatched"/>, nothing is kept from a
+    /// response that is not the main expectation of the step.
+    /// </summary>
+    public StepBuilder CaptureRolePosition(
+        Ref role,
+        out Ref position,
+        bool onlyIfMatched = false,
+        [CallerArgumentExpression(nameof(position))] string? name = null
+    )
+    {
+        position = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec("$", position, null, OnlyIfMatched: onlyIfMatched) { PositionOf = role });
         return this;
     }
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
@@ -7,7 +8,7 @@ using Enx.NetCord.Testing.Probe.Scenarios;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// Whole runs of UR-209, UR-210, UR-212 and UR-213 against a Discord that answers each step with its main expectation, with a user
+/// Whole runs of UR-088, UR-209, UR-210, UR-212 to UR-214 and UR-216 against a Discord that answers each step with its main expectation, with a user
 /// who makes every gesture, or skips one.
 /// </summary>
 public sealed class PermissionContentRunTests
@@ -17,6 +18,9 @@ public sealed class PermissionContentRunTests
     [InlineData("UR-210")]
     [InlineData("UR-212")]
     [InlineData("UR-213")]
+    [InlineData("UR-214")]
+    [InlineData("UR-088")]
+    [InlineData("UR-216")]
     public async Task Run_EveryGesturePlayed_EveryRequestMatches(string id)
     {
         var run = await PlayAsync(id);
@@ -105,6 +109,173 @@ public sealed class PermissionContentRunTests
         Assert.True(takenBack >= 0 && takenBack < deleted, $"taken back at {takenBack}, its channel deleted at {deleted}");
     }
 
+    // UR-214. The silence of step 2 rests on the gestures, on the role and the overwrite that hid the channel, and on what was done.
+    [Theory]
+    [InlineData("1.c1", """{"user":{"id":"1"},"roles":[]}""", "2.v,2.t")]
+    [InlineData("2.o", """{"id":"1","permission_overwrites":[]}""", "2.v,2.t")]
+    [InlineData("2.p", """{"items":[]}""", "2.v,2.t")]
+    [InlineData("5.v", """{"channel_id":null}""", "5.v2")]
+    public async Task Run_Ur214_AProofMissing_WhatRestsOnItIsNotSent(string guard, string read, string dependents)
+    {
+        var run = await PlayAsync("UR-214", arrange: replica => replica.Overrides[guard] = Replies.Json(200, read));
+
+        Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
+        Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+    }
+
+    // Enter proves nothing: a window opened at a gesture that was skipped judges nothing.
+    [Theory]
+    [InlineData("2.act", "2.v,2.t")]
+    [InlineData("5.join", "5.v2")]
+    public async Task Run_Ur214_AGestureSkipped_ItsSilenceIsNotJudged(string gesture, string judged)
+    {
+        var run = await PlayAsync("UR-214", gesture);
+
+        Assert.All(judged.Split(','), step =>
+            Assert.Equal(
+                "inconclusive",
+                run.Fixture.Expectations(step).Single(e => e["subject"]!.GetValue<string>() == "gateway")["verdict"]!.GetValue<string>()
+            )
+        );
+    }
+
+    // The bot takes its roles back before it deletes what they hide: a channel it does not see cannot be deleted.
+    [Fact]
+    public async Task Run_Ur214_TheRoles_AreTakenBackBeforeAnyChannelIsDeleted()
+    {
+        var run = await PlayAsync("UR-214");
+
+        var cleanups = run.Requests.Where(request => request.IsCleanup && request.Method == HttpMethod.Delete).ToList();
+        var takenBack = cleanups.FindLastIndex(request => request.Path.Contains("/members/"));
+        var deleted = cleanups.FindIndex(request => request.Path.StartsWith("/channels/", StringComparison.Ordinal));
+        Assert.Equal(3, cleanups.Count(request => request.Path.Contains("/members/")));
+        Assert.True(takenBack >= 0 && takenBack < deleted, $"last role taken back at {takenBack}, first channel deleted at {deleted}");
+    }
+
+    // UR-216: a skipped gesture leaves the guard unproved, and what rests on it is not sent.
+    [Theory]
+    [InlineData("4.b", "4.c", "4.d,4.e")]
+    [InlineData("2.off", "2.m", "2.n,2.o,2.r,2.p,2.on")]
+    [InlineData("2.e", "2.f", "2.g")]
+    [InlineData("2.h", "2.i", "2.j")]
+    public async Task Run_Ur216_AGestureSkipped_WhatRestsOnItIsNotSent(string gesture, string guard, string dependents)
+    {
+        var run = await PlayAsync("UR-216", gesture, replica => replica.Overrides[guard] = Replies.Json(200, "[]"));
+
+        Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
+        Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+        Assert.Empty(run.Asked.Intersect(dependents.Split(',')));
+    }
+
+    // Done, then typed skip: the read finds the change, so what undoes it is still asked.
+    [Theory]
+    [InlineData("4.b", "4.e")]
+    [InlineData("2.off", "2.on")]
+    [InlineData("2.h", "2.k")]
+    public async Task Run_Ur216_AGestureDoneThenSkipped_ItsUndoIsStillAsked(string gesture, string undo)
+    {
+        var run = await PlayAsync("UR-216", gesture);
+
+        Assert.Contains(undo, run.Asked);
+    }
+
+    // The role is not above the bot's: the position read then is no mark to drag it below, and 2.l judges what is left to undo.
+    [Fact]
+    public async Task Run_Ur216_NotAbove_TheDragBackIsNotAskedAndTheReadAfterItJudges()
+    {
+        var run = await PlayAsync("UR-216", arrange: replica => replica.Rewrites["2.i"] = replica.Rewrites["2.l"] = Upside);
+
+        Assert.DoesNotContain("2.k", run.Asked);
+        Assert.Equal("mismatch", run.RestVerdict("2.i"));
+        Assert.Equal("mismatch", run.RestVerdict("2.l"));
+        Assert.Contains(run.Listed, gesture => gesture.StartsWith("drag the role probe-ur216-above", StringComparison.Ordinal));
+
+        static void Upside(JsonNode roles)
+        {
+            foreach (var role in roles.AsArray())
+            {
+                role!["position"] = 11 - role["position"]!.GetValue<int>();
+            }
+        }
+    }
+
+    // UR-088: a designation of $G1 is not replaced unless it was read; an unset one is not a failed read.
+    [Theory]
+    [InlineData("8.a", "8.c")]
+    [InlineData("8.f", "8.h")]
+    public async Task Run_Ur088_ASettingNotRead_IsNotReplaced(string read, string replace)
+    {
+        var run = await PlayAsync("UR-088", arrange: replica => replica.Overrides[read] = Refused());
+
+        Assert.Equal("inconclusive", run.Verdicts[replace]);
+        Assert.DoesNotContain(replace, run.Sent);
+    }
+
+    [Theory]
+    [InlineData("8.a", "system_channel_id", "8.c")]
+    [InlineData("8.f", "afk_channel_id", "8.h")]
+    public async Task Run_Ur088_AnUnsetSetting_DoesNotHoldItsReplacement(string read, string setting, string replace)
+    {
+        var run = await PlayAsync("UR-088", arrange: replica =>
+            replica.Overrides[read] = Replies.Json(200, $$$"""{"id":"{{{Ids.G1}}}","{{{setting}}}":null}""")
+        );
+
+        Assert.Contains(replace, run.Sent);
+    }
+
+    // UR-088: the AFK channel is deleted to disconnect you only once you are in it.
+    [Fact]
+    public async Task Run_Ur088_TheJoinSkipped_TheAfkChannelIsNotJudged()
+    {
+        var run = await PlayAsync("UR-088", "8.j");
+
+        Assert.DoesNotContain("8.k", run.Sent);
+    }
+
+    // Codes too short for the registry, and a vanity code: the run goes on, and neither is written or summed up.
+    [Fact]
+    public async Task Run_Ur088_ShortCodesAndAVanityCode_AreNeverWritten()
+    {
+        var run = await PlayAsync("UR-088", arrange: replica =>
+        {
+            replica.SecretValue = "abc1234";
+            replica.Overrides["4.a"] = Replies.Json(
+                200,
+                """{"code":"abc1234","uses":0,"guild":{"id":"1","vanity_url_code":"my-server"}}"""
+            );
+            replica.Overrides["8.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","system_channel_id":"1","vanity_url_code":"my-server"}""");
+        });
+
+        Assert.Contains(run.Requests, request => request.Path == "/invites/abc1234");
+        var summary = SummaryWriter.Build(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.All([run.Fixture.Journal.Text, summary], written =>
+        {
+            Assert.DoesNotContain("abc1234", written, StringComparison.Ordinal);
+            Assert.DoesNotContain("my-server", written, StringComparison.Ordinal);
+        });
+        Assert.Contains(PathMasks.Invite, run.Fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.Contains(PathMasks.VanityCode, run.Fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    // UR-216: the list of step 3 is judged only once the bot is read to have View Audit Log.
+    [Fact]
+    public async Task Run_Ur216_ViewAuditLogNotRead_TheListIsNotJudged()
+    {
+        var run = await PlayAsync("UR-216", arrange: replica => replica.Overrides["3.c2"] = Replies.Json(200, "[]"));
+
+        Assert.Equal("inconclusive", run.Verdicts["3.d"]);
+        Assert.DoesNotContain("3.d", run.Sent);
+    }
+
+    // UR-214: a refusal of the voice state is named, and proves no join.
+    [Fact]
+    public async Task Run_Ur214_TheVoiceStateRefused_WhatCameWhileJoiningIsNotJudged()
+    {
+        var run = await PlayAsync("UR-214", arrange: replica => replica.Overrides["5.v"] = Refused());
+
+        Assert.DoesNotContain("5.v2", run.Sent);
+    }
+
     private static ProbeRestResponse Refused() => Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
 
     private static async Task<Run> PlayAsync(string id, string? skipped = null, Action<PlanReplica>? arrange = null)
@@ -145,6 +316,10 @@ public sealed class PermissionContentRunTests
             {
                 connections[0].Push(Wire.Dispatch(wanted.Matcher.Name, sequence++, Gesture(wanted, replica).ToJsonString()));
             }
+            else if (completion is InteractionCompletion used)
+            {
+                connections[0].Push(Wire.Dispatch("INTERACTION_CREATE", sequence++, Interaction(used, replica).ToJsonString()));
+            }
             else
             {
                 lines.Writer.TryWrite(string.Empty);
@@ -167,6 +342,20 @@ public sealed class PermissionContentRunTests
 
         return new Run(plan, replica, fixture, transport.Requests, asked);
     }
+
+    // The use of a slash command of the run by the operator.
+    private static JsonObject Interaction(InteractionCompletion wanted, PlanReplica replica) =>
+        new()
+        {
+            ["id"] = "800000000000000001",
+            ["token"] = "replica-interaction-token",
+            ["type"] = (int)wanted.Kind,
+            ["application_id"] = Ids.App,
+            ["guild_id"] = Ids.G1,
+            ["channel_id"] = replica.Resolve(wanted.Channel!),
+            ["data"] = new JsonObject { ["id"] = replica.Resolve(wanted.CommandRef!) },
+            ["member"] = new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.Operator } },
+        };
 
     // The dispatch a gesture waits for, built from its own conditions.
     private static JsonObject Gesture(EventCompletion completion, PlanReplica replica)
@@ -205,6 +394,13 @@ public sealed class PermissionContentRunTests
             JsonExpectation.Text text => text.Value,
             JsonExpectation.Item item => new JsonArray(
                 new JsonObject { ["id"] = replica.Resolve(item.Id), [item.Path] = Value(item.Value, replica) }
+            ),
+            JsonExpectation.PermissionBits bits => (bits.Held ? bits.Permissions : 0).ToString(
+                System.Globalization.CultureInfo.InvariantCulture
+            ),
+            JsonExpectation.Against against => long.Parse(
+                replica.Resolve(against.Bound),
+                System.Globalization.CultureInfo.InvariantCulture
             ),
             _ => throw new NotSupportedException($"No gesture holds {expected}."),
         };
