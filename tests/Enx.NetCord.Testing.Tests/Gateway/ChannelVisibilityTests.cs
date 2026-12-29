@@ -59,7 +59,7 @@ public sealed class ChannelVisibilityTests
 
     // ----- Obfuscation ----------------------------------------------------------------------
 
-    [Fact, Parity("GUILD_CREATE")]
+    [Fact, Parity("channel-visibility"), Parity("GUILD_CREATE")]
     public async Task GuildCreate_ChannelsTheBotCannotSee_AreObfuscatedInTheCacheAndOmittedByRest()
     {
         await using var discord = FakeDiscord.Create();
@@ -85,7 +85,7 @@ public sealed class ChannelVisibilityTests
         Assert.Equal([open.Id, locked.Id], listed.Select(channel => channel.Id));
     }
 
-    [Fact, Parity("GUILD_CREATE")]
+    [Fact, Parity("channel-visibility"), Parity("GUILD_CREATE")]
     public async Task GuildCreate_RawObfuscatedChannel_KeepsOnlyWhatTheDocsKeep()
     {
         await using var discord = FakeDiscord.Create();
@@ -195,7 +195,7 @@ public sealed class ChannelVisibilityTests
 
     // ----- Loss and return of the view ------------------------------------------------------
 
-    [Fact, Parity("CHANNEL_UPDATE")]
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
     public async Task Overwrite_HidesThenShowsAChannel_OneUpdateEach()
     {
         await using var discord = FakeDiscord.Create();
@@ -222,7 +222,7 @@ public sealed class ChannelVisibilityTests
         );
     }
 
-    [Fact, Parity("CHANNEL_UPDATE")]
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
     public async Task ChildOverwrite_ShowsAChannelOfAHiddenCategory_TheCategoryFollows()
     {
         await using var discord = FakeDiscord.Create();
@@ -277,7 +277,7 @@ public sealed class ChannelVisibilityTests
         Assert.Equal([$"CHANNEL_CREATE {created} open", $"CHANNEL_UPDATE {staff.Id} staff"], events);
     }
 
-    [Fact, Parity("CHANNEL_UPDATE")]
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
     public async Task CategoryOverwrite_WithSynchronisedChannels_IsJudgedOnTheWholeCommit()
     {
         await using var discord = FakeDiscord.Create();
@@ -408,7 +408,7 @@ public sealed class ChannelVisibilityTests
         Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, general.Id));
     }
 
-    [Fact, Parity("CHANNEL_UPDATE")]
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
     public async Task AdministratorBot_NothingIsHiddenFromIt()
     {
         await using var discord = FakeDiscord.Create();
@@ -427,6 +427,7 @@ public sealed class ChannelVisibilityTests
     // ----- Silence --------------------------------------------------------------------------
 
     [Fact]
+    [Parity("channel-visibility")]
     [Parity("MESSAGE_CREATE")]
     [Parity("MESSAGE_UPDATE")]
     [Parity("MESSAGE_DELETE")]
@@ -517,7 +518,7 @@ public sealed class ChannelVisibilityTests
         Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, general.Id));
     }
 
-    [Fact, Parity("VOICE_STATE_UPDATE"), Parity("GUILD_CREATE")]
+    [Fact, Parity("channel-visibility"), Parity("VOICE_STATE_UPDATE"), Parity("GUILD_CREATE")]
     public async Task VoiceState_InAnUnseenChannel_IsStillTold()
     {
         // The docs put no condition on VOICE_STATE_UPDATE nor on voice_states (hypothesis).
@@ -534,7 +535,7 @@ public sealed class ChannelVisibilityTests
         Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, lounge.Id));
     }
 
-    [Fact, Parity("INTERACTION_CREATE"), Parity("MESSAGE_CREATE")]
+    [Fact, Parity("channel-visibility"), Parity("INTERACTION_CREATE"), Parity("MESSAGE_CREATE")]
     public async Task Interaction_InAnUnseenChannel_IsReceivedWithTheChannelInClear()
     {
         // channel.mdx: « Interactions are built through a separate path that does not apply obfuscation ».

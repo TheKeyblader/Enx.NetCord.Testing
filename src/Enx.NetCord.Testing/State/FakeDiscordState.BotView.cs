@@ -108,10 +108,10 @@ internal sealed partial class FakeDiscordState
         IsUnseenByBotUnderLock(channel) ? Obfuscated(channel.ToSnapshot()) : channel.ToSnapshot();
 
     /// <summary>
-    /// The form of a guild channel the bot does not see (<c>channel.mdx</c>, "Obfuscated Channels"): <c>id</c>, <c>type</c>, <c>guild_id</c>,
-    /// <c>position</c> and <c>parent_id</c> are kept, the name is replaced, the only flag is <c>CHANNEL_OBFUSCATED</c> and the only overwrite
-    /// denies <c>VIEW_CHANNEL</c> to <c>@everyone</c>. The docs say the other fields are "nulled or reduced" without naming them: here each
-    /// takes the value it has in a channel nothing was set on (hypothesis).
+    /// The form of a guild channel the bot does not see (<c>channel.mdx</c>, "Obfuscated Channels"): <c>id</c>, <c>type</c>, <c>position</c> and
+    /// <c>parent_id</c> are kept, and <c>guild_id</c> too, which the docs do not cite; the name is replaced, the only flag is
+    /// <c>CHANNEL_OBFUSCATED</c> and the only overwrite denies <c>VIEW_CHANNEL</c> to <c>@everyone</c>. The docs do not name the other reduced
+    /// fields: here each takes the value it has in a channel nothing was set on (hypothesis).
     /// </summary>
     private static ChannelSnapshot Obfuscated(ChannelSnapshot channel) =>
         channel with
