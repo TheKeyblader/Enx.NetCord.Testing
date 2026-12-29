@@ -383,6 +383,44 @@ public sealed class ThreadInteractionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => f.Ping.DispatchAsync(Ct));
     }
 
+    // The bot is neither in the private thread nor a moderator: only what is addressed to its interaction reaches it (ADR 0020, § 8).
+    [Fact]
+    [Parity("harness:gateway-dispatch")]
+    [Parity("THREAD_UPDATE")]
+    [Parity("MESSAGE_CREATE")]
+    [Parity("rule:ephemeral")]
+    public async Task DispatchAsync_InAPrivateThreadTheBotDoesNotSee_OnlyTheInteractionAndTheEphemeralAreDispatched()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        guild.SetRolePermissions(
+            guild.Id,
+            Permissions.ViewChannel | Permissions.SendMessagesInThreads | Permissions.UseApplicationCommands
+        );
+        var alice = guild.Member("alice");
+        var thread = guild.TextChannel("general").PrivateThread("secret", alice);
+        const GatewayIntents Intents = GatewayFrameAssertionTestSupport.Messages | GatewayIntents.DirectMessages;
+        using var client = await GatewayFrameAssertionTestSupport.StartAsync(discord, Intents);
+        client.InteractionCreate += async interaction =>
+        {
+            thread.Archive();
+            await RespondAsync(interaction, InteractionCallback.Message("pong"));
+            await interaction.ModifyResponseAsync(m => m.Content = "changed", cancellationToken: Ct);
+            await interaction.SendFollowupMessageAsync(Text("hidden", ephemeral: true), cancellationToken: Ct);
+            await interaction.SendFollowupMessageAsync("more", cancellationToken: Ct);
+        };
+        var before = discord.Recorded.GatewayFrames.Count;
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, thread.Id).DispatchAsync(Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(("changed", 2), (result.Response!.Content, result.Followups.Count));
+        Assert.False(discord.State.FindChannel(thread.Id)!.Thread!.Archived);
+        var dispatched = discord.Recorded.GatewayFrames.Skip(before).Where(frame => frame.EventName is not null).ToList();
+        Assert.Equal(["INTERACTION_CREATE", "MESSAGE_CREATE"], dispatched.Select(frame => frame.EventName));
+        Assert.Equal("hidden", dispatched[1].Data!.Value.GetProperty("content").GetString());
+    }
+
     // The followup is held until the test reads the inline response (ADR 0010, § 3), then judged with the thread as it is.
     [Fact]
     [Parity("hosting:http-interactions")]

@@ -1260,7 +1260,9 @@ Code : `State/FakeDiscordState.Forums.cs`. Un salon media est traité comme un f
 
 Une route à jeton ne juge aucune permission : le **verrou** d'un fil ne l'arrête jamais, seul l'**archivage** le fait, et
 seulement pour une modification (hypothèses T27 et T28, à confirmer : UR-208). Partout, l'auteur n'entre pas dans le fil
-(T9, UR-221).
+(T9, UR-221). Aucune de ces écritures ne change la vue du bot : elles n'ouvrent pas de `TrackBotViewUnderLock`, et
+`IsWithheldFromBotUnderLock` tait leurs faits au bot qui ne voit pas le fil, sauf `INTERACTION_CREATE` et les éphémères
+(tests : `Rest/Interactions/WebhookThreadTests`, `Interactions/ThreadInteractionTests`).
 
 - **Envoi par webhook** (`ExecuteWebhook`) : `thread_id` désigne un fil du salon du webhook (`ChannelEntity.ThreadIds`),
   sinon `UnknownChannel`. Le message est construit (`BuildWebhookMessageUnderLock`, tous les ID alloués), puis

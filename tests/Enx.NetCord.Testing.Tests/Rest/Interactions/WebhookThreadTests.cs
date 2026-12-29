@@ -332,6 +332,35 @@ public sealed class WebhookThreadTests
         Assert.False(client.Cache.Guilds[f.Guild.Id].ActiveThreads[post].Metadata.Archived);
     }
 
+    // The token writes where the bot sees nothing, and the Gateway keeps it to itself (ADR 0020, § 8).
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("THREAD_CREATE")]
+    [Parity("THREAD_UPDATE")]
+    [Parity("MESSAGE_CREATE")]
+    public async Task ExecuteAsync_ThreadsTheBotDoesNotSee_DispatchesNothing()
+    {
+        await using var f = ThreadTestContext.CreatePlain(PublicWriter | Permissions.ManageWebhooks);
+        var secret = f.General.PrivateThread("secret", f.Alice);
+        secret.Archive();
+        var forum = f.Guild.ForumChannel("support");
+        var inText = await HookAsync(f, f.General.Id);
+        var inForum = await HookAsync(f, forum.Id);
+        forum.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.ViewChannel);
+        using var client = await GatewayFrameAssertionTestSupport.StartAsync(f.Discord);
+        var before = f.Discord.Recorded.GatewayFrames.Count;
+
+        var sent = await SendAsync(f, inText, "in", secret.Id);
+        await Calls(f, inText)[1](sent.Id, secret.Id);
+        await Calls(f, inText)[2](sent.Id, secret.Id);
+        var post = await SendAsync(f, inForum, Post());
+        await f.Discord.Gateway.FlushAsync(Ct);
+
+        Assert.DoesNotContain(f.Discord.Recorded.GatewayFrames.Skip(before), frame => frame.EventName is not null);
+        Assert.False(f.Discord.State.FindChannel(secret.Id)!.Thread!.Archived);
+        Assert.Equal(inForum.Id, f.Discord.State.FindChannel(post.Id)!.Thread!.OwnerId);
+    }
+
     // The webhook moved: its messages of the old channel are still read, those of a thread it left behind are not (UR-187, UR-208).
     [Fact]
     [Parity(GetRoute)]
