@@ -294,7 +294,7 @@ Détail : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 4 et 5.
 ## Tester les fils et les forums
 
 Plusieurs comportements des fils reposent sur des hypothèses qui restent à vérifier contre Discord
-([`user-review.md`](../user-review.md), UR-204 à UR-208, UR-228, UR-231).
+([`user-review.md`](../user-review.md), UR-204 à UR-208, UR-223, UR-228, UR-231).
 
 ### Créer un fil ou un post
 
@@ -350,6 +350,7 @@ var post = await rest.CreateForumGuildThreadAsync(
 
 Assert.Equal((general.Id, discord.ApplicationId), (thread.ParentId, thread.OwnerId));
 Assert.Equal((forum.Id, "Details"), (post.ParentId, post.Message.Content));
+Assert.Equal([bug], post.AppliedTags!);
 ```
 
 ### Qui voit quoi
@@ -384,7 +385,7 @@ Assert.Equal(50001, hidden.Error!.Code);
 Assert.Empty(await rest.GetActiveGuildThreadsAsync(guild.Id, cancellationToken: Ct));
 ```
 
-Par la Gateway, le bot n'apprend rien d'un fil qu'il ne voit pas. Quand l'accès lui revient, le fake envoie
+Par la Gateway, le bot n'apprend rien d'un fil qu'il ne voit pas, sauf son retrait du fil et les interactions. Quand l'accès lui revient, le fake envoie
 `THREAD_LIST_SYNC` avec les fils actifs qu'il voit désormais (intent `Guilds`) :
 
 ```csharp
@@ -408,7 +409,7 @@ Assert.Single(discord.Recorded.GatewayFrames, frame => frame.EventName == "THREA
 ### Archivage et verrou
 
 Le fake n'a aucun minuteur : un fil inactif est archivé **à l'opération suivante** sur un salon ou un fil de
-la guilde (une lecture suffit). Son horloge par défaut est figée : fournissez un `FakeTimeProvider` et avancez-le.
+la guilde (une lecture suffit). Un post épinglé dans son forum n'est jamais archivé pour inactivité. Son horloge par défaut est figée : fournissez un `FakeTimeProvider` et avancez-le.
 Donnez-lui une date de départ récente, les IDs de Discord n'existant que depuis 2015.
 
 | Geste dans un fil archivé | Résultat |
@@ -417,7 +418,9 @@ Donnez-lui une date de départ récente, les IDs de Discord n'existant que depui
 | modifier, épingler, ajouter une réaction | `50083` |
 | supprimer un message | accepté (sauf fil verrouillé, sans `MANAGE_THREADS`) |
 
-Un fil **verrouillé** refuse en outre les envois d'un bot sans `MANAGE_THREADS` (`160005`).
+Un fil **verrouillé**, même actif, refuse en outre à un bot sans `MANAGE_THREADS` d'envoyer, de modifier ou
+d'épingler un message, et d'ajouter un membre (`160005`). Tant qu'il est actif, réactions et suppressions restent
+permises.
 
 ```csharp
 var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
@@ -510,12 +513,12 @@ Assert.Equal((forum.Id, "Build failed", forumHook.Id), (created.ParentId, create
 
 ### Pièges
 
-- **Un dispatch de plus.** Un changement de rôle ou de réglage qui fait **gagner** au bot un salon, ou
-  `MANAGE_THREADS`, ajoute un `THREAD_LIST_SYNC` après les events habituels. Un test qui compare la liste
-  exacte des events reçus doit le compter.
+- **Un dispatch de plus.** Un changement de rôle ou de réglage qui fait **gagner** au bot un salon texte,
+  d'annonces, forum ou média, ou `MANAGE_THREADS`, ajoute un `THREAD_LIST_SYNC` après les events habituels, même
+  si le salon n'a aucun fil. Un test qui compare la liste exacte des events reçus doit le compter.
 - **`Archive()` sur un fil échu lève.** Si vous avez avancé l'horloge au-delà de sa durée, le fil s'est déjà
   archivé : `thread.Archive()` n'a plus rien à faire et lève `InvalidOperationException` (`Archive(locked: true)`
-  passe, puisqu'il change le verrou).
+  passe, puisqu'il change le verrou). Ce choix est à confirmer (UR-224).
 
 ```csharp
 var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
