@@ -351,6 +351,22 @@ Modèle, cycle de vie et messages : `services.md`.
   type reader se provoque avec un type reader qui lève (`ThrowingTypeReader`,
   `ThrowingComponentTypeReader`) et se lit en `InnerException`.
 
+### Host réel (`src/Enx.NetCord.Testing.Hosting/`)
+
+Modèle, garde et messages : `hosting.md`, « Package Hosting ».
+
+- Le package ne passe que par l'API publique du cœur (`Token`, `PublicKey`, `Create…Configuration`,
+  `Gateway.WaitForReadyAsync`). Une option de NetCord.Hosting qui porte le transport se recopie **et** se scelle dans
+  `HostWiring` ; `HostingOptionsDriftTests` échoue quand NetCord en ajoute une.
+- `AddFakeDiscord(discord)` est le **dernier** enregistrement ; les modules et commandes minimales s'ajoutent sur le host
+  construit (`host.AddApplicationCommandModule<T>()`, `host.AddSlashCommand(…)`) **avant** `StartAsync`.
+- Tests (`tests/…/Hosting/`) : `HostingTestSupport.CreateBuilder()` (host vide, sans surveillance de fichiers), ou
+  `WebApplication.CreateEmptyBuilder` avec `UseTestServer()` et `AddRouting()` ; `host.StartAsync(Ct)` puis
+  `request.DispatchAsync(Ct)`, sans barrière entre les deux. L'exception d'un module se lit dans la réponse (*result
+  handler* de NetCord), `DispatchAsync` ne la relance pas.
+- `GetServices<IOptions<IDiscordOptions>>()` rend aussi l'`IOptions<>` générique ouvert, dont `.Value` lève : filtrer sur
+  les types d'options connus.
+
 ## 5. Tests et parité
 
 Tests dans `tests/Enx.NetCord.Testing.Tests/Interactions/` et `/Services/`, attribut
