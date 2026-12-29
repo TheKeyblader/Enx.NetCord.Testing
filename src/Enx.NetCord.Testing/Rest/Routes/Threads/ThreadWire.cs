@@ -1,0 +1,68 @@
+using System.Globalization;
+using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
+
+namespace Enx.NetCord.Testing.Rest.Routes.Threads;
+
+/// <summary>Projects detached thread snapshots into the wire DTOs (ADR 0020, § 1).</summary>
+internal static class ThreadWire
+{
+    /// <summary>The most members <c>member_count</c> counts (<c>channel.mdx</c>).</summary>
+    private const int MemberCountCap = 50;
+
+    /// <summary>Projects a thread, with the bot's membership when the snapshot has it.</summary>
+    /// <param name="thread">A thread.</param>
+    /// <returns>The DTO.</returns>
+    /// <exception cref="ArgumentException">The channel is not a thread.</exception>
+    public static ThreadResponse ToThread(ChannelSnapshot thread)
+    {
+        ArgumentNullException.ThrowIfNull(thread);
+        if (thread.Thread is not { } block)
+        {
+            throw new ArgumentException($"The channel {thread.Id} is not a thread.", nameof(thread));
+        }
+
+        return new ThreadResponse
+        {
+            Id = Id(thread.Id),
+            Type = (int)thread.Kind,
+            LastMessageId = thread.LastMessageId is { } last ? Id(last) : null,
+            Flags = thread.Flags,
+            LastPinTimestamp = thread.LastPinTimestamp is { } pinned ? Instant(pinned) : null,
+            GuildId = Id(thread.GuildId!.Value),
+            Name = thread.Name ?? string.Empty,
+            ParentId = Id(thread.ParentId!.Value),
+            RateLimitPerUser = thread.RateLimitPerUser,
+            OwnerId = Id(block.OwnerId),
+            ThreadMetadata = new ThreadMetadataResponse
+            {
+                Archived = block.Archived,
+                ArchiveTimestamp = Instant(block.ArchiveTimestamp),
+                AutoArchiveDuration = block.AutoArchiveDuration,
+                Locked = block.Locked,
+                CreateTimestamp = Instant(block.CreateTimestamp),
+                Invitable = thread.Kind == ChannelKind.PrivateThread ? block.Invitable : null,
+            },
+            MessageCount = block.MessageCount,
+            MemberCount = Math.Min(block.MemberCount, MemberCountCap),
+            TotalMessageSent = block.TotalMessageSent,
+            Member = block.BotMember is { } member ? ToMember(member) : null,
+        };
+    }
+
+    /// <summary>Projects the membership of a user in a thread.</summary>
+    /// <param name="member">The membership.</param>
+    /// <returns>The DTO.</returns>
+    public static ThreadMemberResponse ToMember(ThreadMemberSnapshot member) =>
+        new()
+        {
+            Id = Id(member.ThreadId),
+            UserId = Id(member.UserId),
+            JoinTimestamp = Instant(member.JoinedAt),
+            Flags = member.Flags,
+        };
+
+    private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
+
+    private static string Instant(DateTimeOffset instant) => instant.ToString("O", CultureInfo.InvariantCulture);
+}

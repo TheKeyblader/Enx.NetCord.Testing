@@ -228,9 +228,14 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out _, out var message, out var named, out var failure))
+            if (
+                !TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure)
+            )
             {
-                return failure;
+                // The starter message of a thread takes no reaction, so nobody reacted to it.
+                return failure.Kind == StateFailureKind.CannotExecuteOnSystemMessage && IsStarterMessage(channel, messageId)
+                    ? ImmutableArray<UserSnapshot>.Empty
+                    : failure;
             }
 
             if (FindReaction(message, named) is not { } reaction)

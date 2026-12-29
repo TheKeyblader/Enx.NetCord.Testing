@@ -89,6 +89,7 @@ internal sealed partial class FakeDiscordState
                 channel.LastMessageId = systemId;
             }
 
+            channel.Thread?.LastActivityAt = now;
             Publish(
                 new MessageCreated(
                     NextChangeNumber(),

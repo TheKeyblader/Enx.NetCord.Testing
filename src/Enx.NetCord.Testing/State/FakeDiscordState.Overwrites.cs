@@ -100,7 +100,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    // The access, the MANAGE_ROLES of the route in the channel, then the kind: a private channel has no overwrite.
+    // The access, the MANAGE_ROLES of the route in the channel, then the kind: a private channel has no overwrite, and a thread has those of
+    // its parent only (ADR 0020, § 4).
     private StateResult<ChannelEntity> ResolveOverwrittenChannelUnderLock(StateCaller caller, ulong channelId)
     {
         var access = _access.ResolveChannel(caller, channelId);
@@ -114,7 +115,12 @@ internal sealed partial class FakeDiscordState
             return new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id);
         }
 
-        return CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageRoles) is { } refusal ? refusal : channel;
+        if (CheckChannelPermissionsUnderLock(caller, channel, RoutePermissions.ManageRoles) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return channel.Thread is null ? channel : new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
     }
 
     /// <summary>

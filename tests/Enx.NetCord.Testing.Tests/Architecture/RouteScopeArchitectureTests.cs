@@ -130,6 +130,11 @@ public sealed class RouteScopeArchitectureTests
         ["PATCH /guilds/{guild_id}/channels"] = RoutePermissions.None,
         ["PUT /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
         ["DELETE /channels/{channel_id}/permissions/{overwrite_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageRoles),
+        ["POST /channels/{channel_id}/messages/{message_id}/threads"] = RequiredPermissions.All(
+            global::NetCord.Permissions.CreatePublicThreads
+        ),
+        // The permission depends on the thread the body asks for: judged by the operation (ADR 0020, § 2).
+        ["POST /channels/{channel_id}/threads"] = RoutePermissions.None,
     };
 
     /// <summary>

@@ -1,0 +1,145 @@
+using System.Collections;
+
+namespace Enx.NetCord.Testing.State;
+
+// The values of a thread (ADR 0020): the block an entity of the Thread family carries, its detached snapshot and the input of its creation.
+
+/// <summary>
+/// What only a thread carries (ADR 0020, § 1): set exactly for a <see cref="ChannelFamily.Thread"/> channel. Its counters are not stored here:
+/// they are read from the message index of the channel (<see cref="ChannelMessageIds"/>).
+/// </summary>
+internal sealed class ThreadSettings(ulong ownerId, DateTimeOffset createTimestamp)
+{
+    internal ulong OwnerId { get; } = ownerId;
+    internal bool Archived { get; set; }
+    internal DateTimeOffset ArchiveTimestamp { get; set; } = createTimestamp;
+
+    // Minutes of inactivity before Discord archives the thread.
+    internal int AutoArchiveDuration { get; set; }
+    internal bool Locked { get; set; }
+
+    // Only a private thread shows it: whether a member without MANAGE_THREADS may add others.
+    internal bool Invitable { get; set; } = true;
+    internal DateTimeOffset CreateTimestamp { get; } = createTimestamp;
+
+    // The creation, then the latest message.
+    internal DateTimeOffset LastActivityAt { get; set; } = createTimestamp;
+
+    // Whether the thread was started from a message of its parent: it then shows a projected starter message (type 21).
+    internal bool StartedFromMessage { get; init; }
+
+    // By ascending user ID, the order Discord lists the members in.
+    internal SortedDictionary<ulong, ThreadMembership> Members { get; } = [];
+}
+
+/// <summary>The membership of a user in a thread.</summary>
+/// <param name="JoinedAt">When the user last joined the thread.</param>
+/// <param name="Flags">The user's thread settings, only used by clients; the fake writes <c>0</c>.</param>
+internal sealed record ThreadMembership(DateTimeOffset JoinedAt, int Flags = 0);
+
+/// <summary>The detached membership of a user in a thread.</summary>
+/// <param name="ThreadId">The thread ID.</param>
+/// <param name="UserId">The user ID.</param>
+/// <param name="JoinedAt">When the user last joined the thread.</param>
+/// <param name="Flags">The thread member flags.</param>
+internal sealed record ThreadMemberSnapshot(ulong ThreadId, ulong UserId, DateTimeOffset JoinedAt, int Flags);
+
+/// <summary>A member a thread gained, as <c>THREAD_MEMBERS_UPDATE</c> shows it: the thread membership and the guild one, with its user.</summary>
+/// <param name="Thread">The membership of the thread.</param>
+/// <param name="Guild">The membership of the guild.</param>
+internal sealed record ThreadMemberAddition(ThreadMemberSnapshot Thread, MemberDetails Guild);
+
+/// <summary>The detached thread block of a <see cref="ChannelSnapshot"/>.</summary>
+internal sealed record ThreadSnapshot(
+    ulong OwnerId,
+    bool Archived,
+    DateTimeOffset ArchiveTimestamp,
+    int AutoArchiveDuration,
+    bool Locked,
+    bool Invitable,
+    DateTimeOffset CreateTimestamp,
+    DateTimeOffset LastActivityAt,
+    bool StartedFromMessage
+)
+{
+    /// <summary>Gets the number of messages of the thread, the starter message and the first message of a post excluded.</summary>
+    internal int MessageCount { get; init; }
+
+    /// <summary>Gets <see cref="MessageCount"/> plus the messages that were deleted: it never goes down.</summary>
+    internal int TotalMessageSent { get; init; }
+
+    /// <summary>Gets the number of members of the thread, as stored (the wire stops at 50).</summary>
+    internal int MemberCount { get; init; }
+
+    /// <summary>Gets the bot's membership of the thread when the snapshot was taken, or <see langword="null"/>.</summary>
+    internal ThreadMemberSnapshot? BotMember { get; init; }
+}
+
+/// <summary>
+/// The message IDs of a channel, ordered by ID (Discord's ordering). It also remembers how many IDs ever entered it: every message of a channel
+/// comes through here, so a thread's <c>total_message_sent</c> needs no bookkeeping in the operations that create and delete messages. The
+/// ephemeral messages are kept apart and are not in it.
+/// </summary>
+internal sealed class ChannelMessageIds : IEnumerable<ulong>
+{
+    private readonly SortedSet<ulong> _ids = [];
+
+    /// <summary>Gets the number of messages in the channel.</summary>
+    internal int Count => _ids.Count;
+
+    /// <summary>Gets the number of messages that were ever in the channel, the deleted ones included.</summary>
+    internal int EverAdded { get; private set; }
+
+    internal void Add(ulong id)
+    {
+        if (_ids.Add(id))
+        {
+            EverAdded++;
+        }
+    }
+
+    internal bool Remove(ulong id) => _ids.Remove(id);
+
+    internal bool Contains(ulong id) => _ids.Contains(id);
+
+    internal SortedSet<ulong> GetViewBetween(ulong lower, ulong upper) => _ids.GetViewBetween(lower, upper);
+
+    /// <summary>A copy of the IDs with one more, for a list that shows a message which is not stored (the starter message of a thread).</summary>
+    internal SortedSet<ulong> With(ulong id) => new(_ids) { id };
+
+    internal SortedSet<ulong> All => _ids;
+
+    public IEnumerator<ulong> GetEnumerator() => _ids.GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+/// <summary>The thread to create (<c>FakeDiscordState.CreateThread</c>).</summary>
+/// <param name="ParentId">The text or announcement channel the thread is created in.</param>
+/// <param name="Name">The name.</param>
+/// <param name="OwnerId">The creator, a member of the guild, who joins the thread.</param>
+/// <param name="MessageId">The message of the parent the thread is started from, whose ID it takes, or <see langword="null"/>.</param>
+/// <param name="Type">
+/// The <c>type</c> requested for a thread that is not started from a message, or <see langword="null"/> for the default of the parent: private
+/// in a text channel, an announcement thread in an announcement channel. Ignored with <paramref name="MessageId"/>.
+/// </param>
+/// <param name="Id">An explicit ID for a thread that is not started from a message, or <see langword="null"/>.</param>
+/// <param name="AutoArchiveDuration">The minutes of inactivity, or <see langword="null"/> for the default of the parent.</param>
+/// <param name="RateLimitPerUser">The slowmode, or <see langword="null"/> for the default of the parent.</param>
+/// <param name="Invitable">Whether members may add others; only kept for a private thread.</param>
+/// <param name="Public">
+/// Whether to create the public thread of the parent's kind (type 11, or 10 in an announcement channel) when <paramref name="Type"/> is not
+/// given: the seed's choice, a request has a private thread by default in a text channel.
+/// </param>
+internal sealed record CreateThreadInput(
+    ulong ParentId,
+    string Name,
+    ulong OwnerId,
+    ulong? MessageId = null,
+    int? Type = null,
+    ulong? Id = null,
+    int? AutoArchiveDuration = null,
+    int? RateLimitPerUser = null,
+    bool Invitable = true,
+    bool Public = false
+);

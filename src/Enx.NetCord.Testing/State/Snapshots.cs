@@ -21,6 +21,15 @@ internal enum ChannelKind
     GroupDm = 3,
     GuildCategory = 4,
     GuildAnnouncement = 5,
+
+    /// <summary>Type 10: a thread of an announcement channel (ADR 0020).</summary>
+    AnnouncementThread = 10,
+
+    /// <summary>Type 11: a public thread of a text channel, or a post of a forum.</summary>
+    PublicThread = 11,
+
+    /// <summary>Type 12: a private thread of a text channel.</summary>
+    PrivateThread = 12,
     GuildStageVoice = 13,
     GuildForum = 15,
 
@@ -50,6 +59,7 @@ internal enum ChannelFamily
     Voice,
     Category,
     Forum,
+    Thread,
 }
 
 /// <summary>The sorting group of a channel kind: <c>position</c> counts within a group, not across guild channels.</summary>
@@ -144,6 +154,17 @@ internal readonly record struct ChannelTraits(
             ChannelKind.GuildVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 96000, 99),
             ChannelKind.GuildStageVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 64000, 10000),
             ChannelKind.GuildCategory => new(ChannelFamily.Category, ChannelSortGroup.Category, false, false, 0, false, false, 0, 0),
+            ChannelKind.AnnouncementThread or ChannelKind.PublicThread or ChannelKind.PrivateThread => new(
+                ChannelFamily.Thread,
+                ChannelSortGroup.None,
+                false,
+                true,
+                0,
+                false,
+                true,
+                0,
+                0
+            ),
             ChannelKind.GuildForum or ChannelKind.GuildMedia => new(
                 ChannelFamily.Forum,
                 ChannelSortGroup.Textual,
@@ -266,6 +287,9 @@ internal sealed record ChannelSnapshot(
 
     /// <summary>Gets whether this is a private channel the bot is not part of (ADR 0014, amendment 14B); always <see langword="false"/> for a guild channel.</summary>
     internal bool BotAbsent { get; init; }
+
+    /// <summary>Gets the thread block, present exactly for a thread (ADR 0020, § 1).</summary>
+    internal ThreadSnapshot? Thread { get; init; }
 
     /// <summary>Gets what applies to this channel's kind.</summary>
     internal ChannelTraits Traits => ChannelTraits.Of(Kind);
@@ -410,6 +434,12 @@ internal sealed record MessageSnapshot(
     /// user or of an interaction.
     /// </summary>
     internal MessageWebhookValue? Webhook { get; init; }
+
+    /// <summary>
+    /// Gets the thread of the message's ID in its channel (the thread the message started, or its <c>THREAD_CREATED</c> message), as it was
+    /// when the snapshot was taken, or <see langword="null"/>.
+    /// </summary>
+    internal ChannelSnapshot? Thread { get; init; }
 }
 
 /// <summary>

@@ -85,4 +85,13 @@ internal static class RoutePermissions
 
     /// <summary>The webhook routes of the bot: in the channel, or in the guild for the list of a guild.</summary>
     public static readonly RequiredPermissions ManageWebhooks = RequiredPermissions.All(Permissions.ManageWebhooks);
+
+    /// <summary>Creating a public thread, started from a message or not.</summary>
+    public static readonly RequiredPermissions CreatePublicThreads = RequiredPermissions.All(Permissions.CreatePublicThreads);
+
+    /// <summary>Creating a private thread: judged by the operation, since it depends on the body.</summary>
+    public static readonly RequiredPermissions CreatePrivateThreads = RequiredPermissions.All(Permissions.CreatePrivateThreads);
+
+    /// <summary>Deleting a thread.</summary>
+    public static readonly RequiredPermissions ManageThreads = RequiredPermissions.All(Permissions.ManageThreads);
 }

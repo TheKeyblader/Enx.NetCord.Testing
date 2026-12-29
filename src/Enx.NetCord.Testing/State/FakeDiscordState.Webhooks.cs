@@ -237,11 +237,14 @@ internal sealed partial class FakeDiscordState
     /// Sends a message as a webhook (<c>Execute Webhook</c>). Its author is synthetic (the webhook's ID, the name and avatar given or the
     /// webhook's ones), it has no member and every mention it writes counts unless <c>allowed_mentions</c> says otherwise
     /// (<c>message.mdx</c>, « Default Settings for Allowed Mentions »). Refusals, in order: the webhook and token, both <c>thread_id</c> and
-    /// <c>thread_name</c>, a <c>thread_id</c> (no thread exists yet, M4-REST-01: <see cref="StateFailureKind.UnknownChannel"/>), then the
+    /// <c>thread_name</c>, a <c>thread_id</c> that is not a thread of the webhook's channel (<see cref="StateFailureKind.UnknownChannel"/>), then the
     /// forum or media channel without a thread (<see cref="StateFailureKind.WebhookThreadRequired"/>) or a <c>thread_name</c> elsewhere
     /// (<see cref="StateFailureKind.WebhookThreadNameOutsideForum"/>). Publishes <see cref="MessageCreated"/>.
     /// </summary>
-    /// <exception cref="NotSupportedException">A <c>thread_name</c> in a forum or media channel: the fake creates no thread yet.</exception>
+    /// <exception cref="NotSupportedException">
+    /// A <c>thread_name</c> in a forum or media channel, or a <c>thread_id</c> of a thread of the webhook's channel: a webhook does not reach
+    /// threads yet.
+    /// </exception>
     internal StateResult<MessageSnapshot> ExecuteWebhook(ulong webhookId, string token, ExecuteWebhookInput input)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -259,8 +262,13 @@ internal sealed partial class FakeDiscordState
             var isForum = ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum;
             if (input.ThreadId is { } threadId)
             {
-                return input.HasThreadName
-                    ? new StateFailure(StateFailureKind.WebhookThreadConflict, webhook.Id)
+                if (input.HasThreadName)
+                {
+                    return new StateFailure(StateFailureKind.WebhookThreadConflict, webhook.Id);
+                }
+
+                return channel.ThreadIds.Contains(threadId)
+                    ? throw new NotSupportedException("The fake does not implement the execution of a webhook in a thread (thread_id).")
                     : new StateFailure(StateFailureKind.UnknownChannel, threadId);
             }
 
@@ -414,7 +422,7 @@ internal sealed partial class FakeDiscordState
 
     // ----- Helpers (call only under the lock) ----------------------------------------------------
 
-    // A channel that takes webhooks: a text, announcement, voice, stage, forum or media channel of a guild. The bot needs
+    // A channel that takes webhooks: a text, announcement, voice, stage, forum or media channel of a guild, never a thread. The bot needs
     // MANAGE_WEBHOOKS there, judged after the access and before the type; a private channel has no permission.
     private StateResult<ChannelEntity> ResolveWebhookChannel(StateCaller caller, ulong channelId)
     {
@@ -432,7 +440,7 @@ internal sealed partial class FakeDiscordState
         return ChannelTraits.Of(channel.Kind).Family switch
         {
             ChannelFamily.Private => new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id),
-            ChannelFamily.Category => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
+            ChannelFamily.Category or ChannelFamily.Thread => new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id),
             _ => channel,
         };
     }

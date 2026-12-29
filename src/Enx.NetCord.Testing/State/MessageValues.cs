@@ -85,8 +85,9 @@ internal sealed record MessageReferenceInput(ulong MessageId, ulong? ChannelId, 
 /// <summary>
 /// The resolved reply or forward target stored on a message; for a forward the IDs are those of the source message. An interaction response
 /// (M2-15B) stores one too: the message a message command ran on (type 23 message) or the message holding the component (type 0 message).
+/// The <c>THREAD_CREATED</c> message of a thread (type 18) names the thread alone, with no <see cref="MessageId"/> (ADR 0020).
 /// </summary>
-internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, ulong? GuildId, int Type = 0)
+internal sealed record MessageReferenceValue(ulong? MessageId, ulong ChannelId, ulong? GuildId, int Type = 0)
 {
     /// <summary>
     /// Tells whether a message of type <paramref name="messageType"/> shows the target it references as <c>referenced_message</c>:

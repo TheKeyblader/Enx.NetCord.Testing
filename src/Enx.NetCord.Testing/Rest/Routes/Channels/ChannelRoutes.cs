@@ -12,6 +12,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B):
 /// an unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of is <c>50001</c>. Modifying and deleting take
 /// <c>MANAGE_CHANNELS</c> in the channel, the overwrite routes <c>MANAGE_ROLES</c> (ADR 0019); a private channel has no permission.
+/// A thread is read and deleted here too, deleting it taking <c>MANAGE_THREADS</c> (ADR 0020); its update is not implemented.
 /// </remarks>
 internal static class ChannelRoutes
 {
@@ -28,13 +29,13 @@ internal static class ChannelRoutes
             "PATCH /channels/{channel_id}",
             ModifyChannel,
             ChannelValidators.ValidateChannelPatch,
-            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels)
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels, threadPermissions: RoutePermissions.None)
         ),
         RouteBinding.Of(
             "DELETE /channels/{channel_id}",
             DeleteChannel,
             ChannelValidators.ValidateChannelId,
-            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels)
+            scope: RouteScope.Channel(permissions: RoutePermissions.ManageChannels, threadPermissions: RoutePermissions.ManageThreads)
         ),
         RouteBinding.Of(
             "PUT /channels/{channel_id}/permissions/{overwrite_id}",

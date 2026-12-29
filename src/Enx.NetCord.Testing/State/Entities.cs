@@ -60,6 +60,9 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
 
     // Children in creation order.
     internal List<ulong> ChannelIds { get; } = [];
+
+    // The threads, never in ChannelIds (ADR 0020, § 1): neither the channel list nor the channel limits count them.
+    internal SortedSet<ulong> ThreadIds { get; } = [];
     internal List<ulong> RoleIds { get; } = [];
     internal List<ulong> MemberUserIds { get; } = [];
     internal List<ulong> EmojiIds { get; } = [];
@@ -115,15 +118,19 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     // Null until set: a text or announcement channel does not send the field before (UR-010); a forum sends 0.
     internal int? DefaultThreadRateLimitPerUser { get; set; }
 
-    // Family blocks: Voice is set exactly for the voice family, Forum exactly for the forum family.
+    // Family blocks: Voice is set exactly for the voice family, Forum exactly for the forum family, Thread exactly for the thread family.
     internal VoiceSettings? Voice { get; set; }
     internal ForumSettings? Forum { get; set; }
+    internal ThreadSettings? Thread { get; init; }
 
     // Set exactly for a group DM (ADR 0014, § 1).
     internal GroupDmSettings? Group { get; set; }
 
+    // The threads of the channel, by ascending ID; its ParentId is this channel.
+    internal SortedSet<ulong> ThreadIds { get; } = [];
+
     // Message IDs ordered by ID (Discord's ordering), for list queries.
-    internal SortedSet<ulong> MessageIds { get; } = [];
+    internal ChannelMessageIds MessageIds { get; } = new();
 
     internal ChannelSnapshot ToSnapshot() =>
         new(
@@ -152,6 +159,24 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
             WasEverPinned = WasEverPinned,
             Group = Group,
             BotAbsent = BotAbsent,
+            Thread = Thread is { } thread
+                ? new ThreadSnapshot(
+                    thread.OwnerId,
+                    thread.Archived,
+                    thread.ArchiveTimestamp,
+                    thread.AutoArchiveDuration,
+                    thread.Locked,
+                    thread.Invitable,
+                    thread.CreateTimestamp,
+                    thread.LastActivityAt,
+                    thread.StartedFromMessage
+                )
+                {
+                    MessageCount = MessageIds.Count,
+                    TotalMessageSent = MessageIds.EverAdded,
+                    MemberCount = thread.Members.Count,
+                }
+                : null,
         };
 }
 

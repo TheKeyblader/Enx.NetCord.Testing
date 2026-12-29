@@ -169,12 +169,17 @@ internal static class ChannelValidators
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ChannelPatch"/> payload, or <c>50035</c>/<c>50109</c>.</returns>
+    /// <exception cref="NotSupportedException">The channel is a thread: the fake does not update one yet.</exception>
     public static RestValidation ValidateChannelPatch(FakeRestRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var scope = request.Scope;
         var schema = scope.ChannelSchema
             ?? throw new InvalidOperationException("PATCH /channels/{channel_id} must declare a channel scope.");
+        if (schema == ChannelSchema.Thread)
+        {
+            throw new NotSupportedException("The fake does not implement the update of a thread.");
+        }
 
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {

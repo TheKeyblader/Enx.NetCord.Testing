@@ -2,7 +2,7 @@ namespace Enx.NetCord.Testing.State;
 
 /// <summary>
 /// Which request schema a channel takes: the member of the spec's union for the operations that have one per channel nature
-/// (<c>PATCH /channels/{channel_id}</c>). Fixed for the life of the channel (ADR 0005, amendment 05C, § 2); a thread joins in M4-REST-01.
+/// (<c>PATCH /channels/{channel_id}</c>). Fixed for the life of the channel (ADR 0005, amendment 05C, § 2).
 /// </summary>
 internal enum ChannelSchema
 {
@@ -14,6 +14,9 @@ internal enum ChannelSchema
 
     /// <summary>A group direct message channel (type 3).</summary>
     GroupDm,
+
+    /// <summary>A thread of a guild channel (types 10 to 12, ADR 0020).</summary>
+    Thread,
 }
 
 /// <summary>
@@ -37,11 +40,17 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">The caller.</param>
     /// <param name="channelId">The channel ID given by the caller.</param>
     /// <param name="required">What the route requires of the bot in a channel of a guild.</param>
+    /// <param name="requiredInThread">What it requires instead when the channel is a thread; <see langword="null"/> for the same.</param>
     /// <returns>
     /// The scope, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/> or
     /// <see cref="StateFailureKind.MissingPermissions"/>.
     /// </returns>
-    internal StateResult<ChannelScope> ResolveChannelScope(StateCaller caller, ulong channelId, RequiredPermissions required = default)
+    internal StateResult<ChannelScope> ResolveChannelScope(
+        StateCaller caller,
+        ulong channelId,
+        RequiredPermissions required = default,
+        RequiredPermissions? requiredInThread = null
+    )
     {
         lock (_gate)
         {
@@ -49,6 +58,11 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
+            }
+
+            if (channel.Thread is not null)
+            {
+                required = requiredInThread ?? required;
             }
 
             return CheckChannelPermissionsUnderLock(caller, channel, required) is { } refusal
@@ -96,6 +110,7 @@ internal sealed partial class FakeDiscordState
         {
             ChannelKind.Dm => ChannelSchema.Dm,
             ChannelKind.GroupDm => ChannelSchema.GroupDm,
+            ChannelKind.AnnouncementThread or ChannelKind.PublicThread or ChannelKind.PrivateThread => ChannelSchema.Thread,
             _ => ChannelSchema.Guild,
         };
 }

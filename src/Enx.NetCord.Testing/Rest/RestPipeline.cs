@@ -292,7 +292,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
         switch (scope.Kind)
         {
             case RouteScopeKind.Channel:
-                var channel = request.State.ResolveChannelScope(StateCaller.Bot, id, required);
+                var channel = request.State.ResolveChannelScope(StateCaller.Bot, id, required, scope.ThreadPermissions);
                 return channel.TryGetValue(out var channelScope)
                     ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema, channelScope.IsForumLike), null)
                     : (default, DiscordError.FromStateFailure(channel.Failure));

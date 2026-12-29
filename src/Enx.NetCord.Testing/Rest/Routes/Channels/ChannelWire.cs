@@ -1,4 +1,5 @@
 using System.Globalization;
+using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -10,8 +11,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// </summary>
 internal static class ChannelWire
 {
-    /// <summary>Renders a guild channel as a 200 response with the DTO of its family.</summary>
-    /// <param name="channel">A guild channel (not a DM).</param>
+    /// <summary>Renders a guild channel, or a thread, as a 200 response with the DTO of its family.</summary>
+    /// <param name="channel">A guild channel or thread (not a DM).</param>
     /// <returns>The result.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The channel is not a guild channel.</exception>
     public static RestResult RenderGuildChannel(ChannelSnapshot channel) =>
@@ -21,6 +22,7 @@ internal static class ChannelWire
             ChannelFamily.Voice => RestResult.Ok(ToVoice(channel), FakeDiscordJsonContext.Default.VoiceChannelResponse),
             ChannelFamily.Category => RestResult.Ok(ToCategory(channel), FakeDiscordJsonContext.Default.CategoryChannelResponse),
             ChannelFamily.Forum => RestResult.Ok(ToForum(channel), FakeDiscordJsonContext.Default.ForumChannelResponse),
+            ChannelFamily.Thread => RestResult.Ok(ThreadWire.ToThread(channel), FakeDiscordJsonContext.Default.ThreadResponse),
             _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
         };
 

@@ -363,6 +363,21 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 50024, "Cannot execute action on this channel type");
 
     /// <summary>
+    /// 400 with code 160004: a thread was already created from the message, even if it was deleted since. The code and message are documented;
+    /// the status and the case of a deleted thread are hypotheses.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ThreadAlreadyCreated() =>
+        new(HttpStatusCode.BadRequest, 160004, "A thread has already been created for this message");
+
+    /// <summary>
+    /// 400 with code 50068: a thread cannot be started from a message of this type. The code and message are documented; the status and the
+    /// types concerned are hypotheses.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidMessageType() => new(HttpStatusCode.BadRequest, 50068, "Invalid message type");
+
+    /// <summary>
     /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
     /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
     /// </summary>
@@ -884,8 +899,13 @@ internal sealed class DiscordError
                 failure.Components ?? throw new InvalidOperationException("An InvalidMessageComponents failure carries its refusal.")
             ),
 
+            StateFailureKind.ThreadAlreadyCreated => ThreadAlreadyCreated(),
+            StateFailureKind.InvalidMessageType => InvalidMessageType(),
+
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
+            // Same field error: BASE_TYPE_CHOICES on type, with the thread types the parent takes.
+            StateFailureKind.InvalidThreadType => InvalidChannelType(failure.Choices),
             StateFailureKind.ChannelTypeNotChangeable => ChannelTypeChangeInvalid(),
             StateFailureKind.InvalidChannelParent => InvalidChannelParent(failure.Index),
             StateFailureKind.ChannelParentNotCategory => ChannelParentNotCategory(failure.Index),
@@ -948,6 +968,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50033) => InvalidRecipients(),
             (HttpStatusCode.Forbidden, 50005) => CannotEditOtherAuthor(),
             (HttpStatusCode.BadRequest, 50006) => EmptyMessage(),
+            (HttpStatusCode.BadRequest, 160004) => ThreadAlreadyCreated(),
+            (HttpStatusCode.BadRequest, 50068) => InvalidMessageType(),
             (HttpStatusCode.BadRequest, 50024) => CannotExecuteOnChannelType(),
             (HttpStatusCode.BadRequest, 50034) => MessageTooOldToBulkDelete(),
             (HttpStatusCode.BadRequest, 50008) => CannotSendInNonTextChannel(),

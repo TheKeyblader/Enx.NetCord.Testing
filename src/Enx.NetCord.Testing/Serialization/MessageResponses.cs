@@ -198,9 +198,10 @@ internal sealed class MessageReferenceResponse
     [JsonPropertyName("channel_id")]
     public required string ChannelId { get; init; }
 
-    /// <summary>Gets the message ID.</summary>
+    /// <summary>Gets the message ID; absent for the <c>THREAD_CREATED</c> message of a thread, which names a channel only.</summary>
     [JsonPropertyName("message_id")]
-    public required string MessageId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required string? MessageId { get; init; }
 
     /// <summary>Gets the guild ID, absent in a DM.</summary>
     [JsonPropertyName("guild_id")]
@@ -340,6 +341,11 @@ internal sealed class MessageResponse
     [JsonPropertyName("message_snapshots")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<MessageSnapshotResponse>? MessageSnapshots { get; init; }
+
+    /// <summary>Gets the thread the message started, or whose <c>THREAD_CREATED</c> message it is; omitted without one.</summary>
+    [JsonPropertyName("thread")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThreadResponse? Thread { get; init; }
 
     /// <summary>Gets the ID of the application, written as the webhook of a message an interaction created; omitted for any other message.</summary>
     [JsonPropertyName("webhook_id")]

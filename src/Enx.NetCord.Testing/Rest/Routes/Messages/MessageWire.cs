@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Members;
+using Enx.NetCord.Testing.Rest.Routes.Threads;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -75,7 +76,7 @@ internal static class MessageWire
                 {
                     Type = reference.Type,
                     ChannelId = Id(reference.ChannelId),
-                    MessageId = Id(reference.MessageId),
+                    MessageId = reference.MessageId is { } referencedId ? Id(referencedId) : null,
                     GuildId = reference.GuildId is { } guildId ? Id(guildId) : null,
                 }
                 : null,
@@ -117,6 +118,7 @@ internal static class MessageWire
                     Member = named.InvokerMember is { } member ? MemberWire.ToPartialMember(member) : null,
                 }
                 : null,
+            Thread = message.Thread is { } thread ? ThreadWire.ToThread(thread) : null,
         };
     }
 
