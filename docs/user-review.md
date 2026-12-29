@@ -1305,7 +1305,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** :
   - **Globale inutilisable** : une commande globale enregistrée mais inutilisable dans le salon (ses `contexts` n'admettent pas `GUILD` (0) en guilde ou `BOT_DM` (1) en DM, ou `dm_permission: false` en DM) est **refusée** avec un message explicite (`InvalidOperationException`), au lieu d'être traitée comme absente.
   - **`contexts` absent** vaut `[0, 1, 2]`. Les deux champs sont appliqués ensemble ; c'est une hypothèse, car les docs donnent `contexts` comme remplaçant de `dm_permission` sans dire comment ils se combinent.
-  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` de l'invocateur (M2-11C, UR-211). Pas appliqué : `file_types` (filtre côté client).
+  - **Appliqués depuis** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : une commande cachée à l'invocateur lève une erreur avec la cause et le remède ; hypothèses en UR-197 et UR-198), `integration_types` (M2-13B). `USE_APPLICATION_COMMANDS` et `SEND_MESSAGES` de l'invocateur (M2-11C, UR-211). `file_types` à la soumission (PAR-INT-HTTP-03 et PAR-INT-11, UR-234).
 - **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
 - **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
 - **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-19, telle que livrée (globale inutilisable refusée, `contexts` absent = `[0, 1, 2]`, les deux champs appliqués ensemble, le reste reporté à M2-11B et M2-13). Reste l'observation ; le point se ferme avec elle.
@@ -1330,10 +1330,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - **Bornes** : le texte d'une réponse est limité à 55 caractères, comme le dit `poll.mdx` ; la spec dit 300.
   - **Champs manquants** : une question sans texte, ou une réponse sans texte ni emoji, donne `50035` `BASE_TYPE_REQUIRED`.
   - **Emoji vide** : `{"emoji":{}}`, sans `id` ni `name`, est accepté comme emoji (hypothèse ; à refuser peut-être).
-  - **Édition** : un `poll` envoyé à l'édition est ignoré sans erreur, car il est absent de `MessageEditRequestPartial`.
+  - **Édition** : un `poll` envoyé à l'édition d'un message sans sondage est ignoré sans erreur, car il est absent de `MessageEditRequestPartial` ; un message à sondage ne se modifie pas (`520003`, ADR 0021).
   - **Résultats** : `answer_id` vaut 1, 2, … ; `expiry` = création + `duration` heures (24 par défaut) ; `results` = `{answer_counts: [], is_finalized: false}`.
 - **Procédure** : dans `$CH1`, envoyer des sondages avec une réponse de 56 caractères, puis de 300 ; une question vide ; une réponse vide ; une réponse `{"poll_media":{"emoji":{}}}`. Puis un `PATCH` d'un message à sondage avec un autre `poll`. Relever statut, `code` et arbre `errors`, ainsi que `answer_id`, `expiry` et `results` de la réponse.
-- **Résultat attendu** : 400 `50035` au-delà de 55 caractères ; `BASE_TYPE_REQUIRED` pour les vides ; le `PATCH` est accepté et le sondage reste inchangé (comportement livré ; l'ADR 0021 prévoit 400 `520003`, voir UR-233).
+- **Résultat attendu** : 400 `50035` au-delà de 55 caractères ; `BASE_TYPE_REQUIRED` pour les vides ; le `PATCH` d'un message à sondage rend 400 `520003` (M4-REST-06A ; voir UR-233).
 - **Réponse** : _(à remplir)_
 
 ### UR-105 — Transfert d'un message (`message_reference.type` 1) : refus et forme (`test-manuel`)
@@ -2645,15 +2645,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-235 — Messages d'un salon : lecture, attente et assertions (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M5-ERGO-01, M3-ADR-12D ; amendement 12E de l'ADR 0012 (« Proposé », `d8c64111`, `3599e8dd`)
+- **Concerne** : `discord.Messages`, `ChannelMessages`, `ChannelMessagesAssertions` ; `docs/technical/assertions.md`, « Messages d'un salon »
+- **Hypothèse / décision** :
+  1. La lecture vient de l'état : un message envoyé puis supprimé n'est plus dans `Sent` (alternative : un journal des envois).
+  2. `Sent` suit l'auteur et le type : un message du bot posé par le seed en fait partie, un avis d'épinglage non, une réponse différée encore en attente non plus (elle reste dans `All`).
+  3. Les assertions s'appellent `ShouldHaveSent…`, comme celles des frames Gateway (alternative : `ShouldHaveSentMessage…`).
+  4. Elles portent sur la photographie `discord.Messages.In(id)` (alternative : `discord.Messages.ShouldHaveSentOnce(id, …)`).
+  5. `WaitForAsync` prend une condition sur la photographie entière, comme celle des interactions (alternative : `WaitForSentAsync(predicate)`).
+  6. La lecture constate les échéances du salon (archivage d'un fil, fin d'un sondage), comme `GetResult`.
+  7. Le message d'échec cite les dix dernières requêtes refusées, sans filtre par salon.
+  8. Un handler `MESSAGE_CREATE` qui lève n'interrompt pas `WaitForAsync`, qui attend jusqu'au délai du test (à traiter avec UR-156 si tu veux l'inverse).
+- **Si différent** : réviser l'amendement 12E avant M5-ERGO-01A.
+- **Réponse** : _(à remplir)_
+
 ### UR-234 — Fichiers admis par un `FileUpload` : `file_types` (`test-manuel`, complète UR-195)
 
 - **Statut** : Ouvert
-- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`)
-- **Concerne** : `interaction:5`, `component:19` ; tests `ModalSubmitTests`
+- **Origine** : PAR-INT-HTTP-03 (`3258aaf3`), PAR-INT-11 (`c42b7ff7`)
+- **Concerne** : `interaction:5`, `component:19`, `option:11` ; tests `ModalSubmitTests`, `CommandRegistryValidationTests`
 - **Hypothèse / décision** : seule l'extension du nom compte, sans tenir compte de la casse (documenté) ; une extension composée est comparée à la fin du nom ; une liste vide accepte tout fichier. Les groupes `image`, `video` et `audio` sont recopiés des docs, qui préviennent qu'ils changeront (« Do not hardcode ») : à comparer à chaque synchro. Le fake lève une exception, car le client Discord ne laisserait pas soumettre le fichier.
 - **Procédure** : afficher un modal avec chacune de ces listes, puis tenter les fichiers : `[".pdf"]` avec `a.PDF`, `a.txt` et un `.txt` renommé en `.pdf` ; `[".tar.gz"]` avec `a.tar.gz` ; `[]` avec n'importe quel fichier ; `["image"]` avec `a.heic`.
 - **Résultat attendu** : `a.PDF`, le fichier renommé, `a.tar.gz` et tout fichier avec `[]` acceptés ; `a.txt` et `a.heic` refusés avant l'envoi de l'interaction.
-- **Si différent** : `ModalSubmissions.CheckFileTypes`.
+- **Si différent** : `FileTypeFilter.Check`.
 - **Réponse** : _(à remplir)_
 
 ### UR-232 — Sondages : édition refusée, fin automatique, votes par le seed (`décision`)

@@ -4,10 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Interactions.Http;
+using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
-using Enx.NetCord.Testing.Rest.Routes.Messages;
-using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.JsonModels;
@@ -29,7 +28,7 @@ public sealed class FakeDiscordInteractions
     private readonly Lock _clientGate = new();
 
     // Canceled once by the fake's disposal: the pending waits then fail with ObjectDisposedException (ADR 0007, § 4), on a pool thread, never
-    // inside DisposeAsync (WaitForSignalAsync resumes through an asynchronous relay, amendment 07C).
+    // inside DisposeAsync (SignalWait resumes through an asynchronous relay, amendment 07C).
     private readonly CancellationTokenSource _disposal = new();
     private RestClient? _client;
     private bool _closed;
@@ -42,10 +41,6 @@ public sealed class FakeDiscordInteractions
     /// <summary>Gets NetCord's metadata for the interaction object, the type <c>Interaction.CreateFromJson</c> takes (ADR 0006).</summary>
     private static JsonTypeInfo<JsonInteraction> JsonInteractionInfo { get; } =
         (JsonTypeInfo<JsonInteraction>)Discord.SerializerOptions.GetTypeInfo(typeof(JsonInteraction));
-
-    /// <summary>Gets NetCord's metadata for the message object, which <see cref="RestMessage"/> is built from (ADR 0007, § 4).</summary>
-    private static JsonTypeInfo<JsonMessage> JsonMessageInfo { get; } =
-        (JsonTypeInfo<JsonMessage>)Discord.SerializerOptions.GetTypeInfo(typeof(JsonMessage));
 
     /// <summary>Describes a slash command; separate command, group and subcommand names with one space.</summary>
     /// <remarks>
@@ -643,8 +638,10 @@ public sealed class FakeDiscordInteractions
                 accepted.Entry
             )
             : null;
-        var response = outcome.Response is { } message ? ToRestMessage(message, client) : null;
-        var followups = Array.AsReadOnly(outcome.Followups.Select(followup => ToRestMessage(followup, client)).ToArray());
+        var response = outcome.Response is { } message ? RestMessageProjection.ToRestMessage(message, _fake.State, client) : null;
+        var followups = Array.AsReadOnly(
+            outcome.Followups.Select(followup => RestMessageProjection.ToRestMessage(followup, _fake.State, client)).ToArray()
+        );
         var modal = outcome.Modal is { } shown ? new InteractionModal(shown.CustomId, shown.Title, shown.Components) : null;
         IReadOnlyList<ApplicationCommandOptionChoice>? choices = outcome.Choices is { } values
             ? Array.AsReadOnly(values.Select(ToChoice).ToArray())
@@ -727,15 +724,14 @@ public sealed class FakeDiscordInteractions
     // Two sources, two signals (amendment 07C): the journal's, armed before the journal is read, and the state's, armed under the lock of the
     // snapshot it follows (GetInteractionOutcome); both completed with RunContinuationsAsynchronously. A change committed, or an attached attempt
     // recorded, between the snapshot and the wait completes an armed signal, and no waiter ever runs under the lock of the change or of the
-    // journal. Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
-    // The journal's signal is never completed by the disposal: the linked token _disposal abandons the wait.
+    // journal. SignalWait forces every resumption onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation
+    // runs it. The journal's signal is never completed by the disposal: the token of _disposal abandons the wait.
     private async Task<InteractionResult> WaitCoreAsync(
         ulong interactionId,
         Func<InteractionResult, bool> condition,
         CancellationToken cancellationToken
     )
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposal.Token);
         var client = OwnedClient();
         while (true)
         {
@@ -750,61 +746,8 @@ public sealed class FakeDiscordInteractions
                 return result;
             }
 
-            try
-            {
-                await WaitForSignalAsync(changed, attached, linked.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // The relay was canceled through the linked token: report the caller's own token, as OperationCanceledException.CancellationToken.
-                throw new OperationCanceledException(cancellationToken);
-            }
-            catch (OperationCanceledException) when (_disposal.IsCancellationRequested)
-            {
-                throw new ObjectDisposedException(RestPipelineContext.DisposedObjectName);
-            }
+            await SignalWait.WaitAsync(changed, attached, _disposal.Token, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Waits for one of the signals or the cancellation, then resumes on the thread pool, never on the thread that completed a signal or canceled
-    /// the token (amendment 07C). <c>CancellationTokenSource.Cancel</c> runs its callbacks synchronously, and neither the task of
-    /// <c>Task.WaitAsync</c> nor <c>ConfigureAwaitOptions.ForceYielding</c> (which only yields on a task already completed) prevents the rest of
-    /// the wait, and the test code awaiting it, from running inside the fake's disposal or the test's <c>Cancel()</c>. A relay with
-    /// <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/> does.
-    /// </summary>
-    /// <param name="changed">The signal of the state, armed with the last snapshot.</param>
-    /// <param name="attached">The signal of the journal, armed with the last snapshot.</param>
-    /// <param name="cancellationToken">The test's token linked with the fake's disposal.</param>
-    /// <exception cref="OperationCanceledException">The token was canceled.</exception>
-    private static async Task WaitForSignalAsync(Task changed, Task attached, CancellationToken cancellationToken)
-    {
-        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // Detaches both continuations from their signals, whichever way the wait ends: canceled with the caller's token (the test's
-        // cancellation or the fake's disposal), and canceled here once the wait resumed, so the signal that did not fire keeps no continuation
-        // of this round (a signal can stay silent for long: the journal's while the state wakes the wait, and the other way round). Canceling a
-        // continuation's token removes it from its antecedent and runs none of this wait's code.
-        using var detach = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
-        {
-            Relay(changed, resumed, detach.Token);
-            Relay(attached, resumed, detach.Token);
-            await resumed.Task.ConfigureAwait(false);
-        }
-
-        // On the pool, after the relay resumed: the continuation still attached is removed; the one that ran is already done.
-        detach.Cancel();
-        cancellationToken.ThrowIfCancellationRequested();
-
-        static void Relay(Task signal, TaskCompletionSource resumed, CancellationToken cancellationToken) =>
-            _ = signal.ContinueWith(
-                static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
-                resumed,
-                cancellationToken,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default
-            );
     }
 
     // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.
@@ -812,18 +755,6 @@ public sealed class FakeDiscordInteractions
     {
         var (status, code) = refusal.Reason is { } reason ? InteractionCallbackRefusals.StatusOf(reason) : (refusal.Status, refusal.Code);
         return new RejectedInteractionCallback((InteractionCallbackType?)refusal.Type, status, code, refusal.Entry, refusal.Elapsed);
-    }
-
-    private RestMessage ToRestMessage(State.MessageSnapshot message, RestClient client)
-    {
-        // The JSON the fake would answer, read back by NetCord: no mirror of NetCord's message model (ADR 0007, § 4).
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            MessageWire.ToResponse(message, _fake.State.FindUser),
-            FakeDiscordJsonContext.Default.MessageResponse
-        );
-        var json = JsonSerializer.Deserialize(bytes, JsonMessageInfo)
-            ?? throw new InvalidOperationException("NetCord read no message from the fake's payload.");
-        return new RestMessage(json, client);
     }
 
     private static ApplicationCommandOptionChoice ToChoice(AutocompleteChoiceValue choice) =>

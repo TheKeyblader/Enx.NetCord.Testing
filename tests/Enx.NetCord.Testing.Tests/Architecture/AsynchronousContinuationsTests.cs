@@ -56,7 +56,7 @@ public sealed partial class AsynchronousContinuationsTests
             var expected in new[]
             {
                 "State/FakeDiscordState.Interactions.cs",
-                "Interactions/FakeDiscordInteractions.cs",
+                "Recording/SignalWait.cs",
                 "Rest/RestJournal.cs",
                 "Rest/RestPipeline.cs",
                 "Gateway/FakeWebSocketConnection.cs",

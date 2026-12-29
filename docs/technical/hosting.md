@@ -8,9 +8,9 @@
 HTTP du cœur et les samples.**
 « § N » désigne une section de l'ADR 0010.
 
-## Lot préparatoire (M5-00)
+## Projets et paquets
 
-Projets et paquets, sans code de la lib :
+Fichiers de projet du package, de ses tests et du sample HTTP, sans code de la lib :
 
 | Fichier | Contenu |
 | --- | --- |
