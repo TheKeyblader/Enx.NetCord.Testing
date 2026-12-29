@@ -48,15 +48,9 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             .Json($$"""{"archived": true, "locked": true}""")
             .CaptureIfMatched("id", out var locked)
             .Expect(
-                Expect
-                    .Status(200)
-                    .WithBody("thread_metadata.archived", Json.Is(true))
-                    .WithBody("thread_metadata.locked", Json.Is(true))
+                Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(true)).WithBody("thread_metadata.locked", Json.Is(true))
             );
-        var unarchived = Dispatch
-            .Named("THREAD_UPDATE")
-            .Where("id", Json.Is(thread))
-            .Where("thread_metadata.archived", Json.Is(false));
+        var unarchived = Dispatch.Named("THREAD_UPDATE").Where("id", Json.Is(thread)).Where("thread_metadata.archived", Json.Is(false));
         var written = Dispatch.Named("MESSAGE_CREATE").Where("channel_id", Json.Is(thread));
         scenario
             .Step("1", "execute the webhook with the thread_id of the archived, locked thread")
@@ -74,14 +68,12 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
                     .Or("refused: locked", Expect.Status(403).Code(160005))
             )
             .Observe("error message", "message")
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(unarchived, written)
-                        .Or("the message comes first", other => other.InOrder(written, unarchived))
-                        .Or("written without unarchiving", other => other.InOrder(written).Never("THREAD_UPDATE"))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(unarchived, written)
+                    .Or("the message comes first", other => other.InOrder(written, unarchived))
+                    .Or("written without unarchiving", other => other.InOrder(written).Never("THREAD_UPDATE"))
             );
         scenario
             .Step("1.r", "read the thread: unarchived, still locked")
@@ -149,14 +141,17 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             .Json($$"""{"flags": 16}""")
             .CaptureIfMatched("id", out var required)
             .Expect(Expect.Status(200).WithBody("flags", Json.AnyBit(16)));
-        Post(scenario, "4.a", "thread_name without applied_tags", webhook, token, $$"""{"content": "probe ur208 none", "thread_name": "probe-ur208-none-<run>"}""")
+        Post(
+                scenario,
+                "4.a",
+                "thread_name without applied_tags",
+                webhook,
+                token,
+                $$"""{"content": "probe ur208 none", "thread_name": "probe-ur208-none-<run>"}"""
+            )
             .Needs(required)
             .Expect(
-                Expect
-                    .Status(400)
-                    .Code(40067)
-                    .Or("invalid form body", Expect.Status(400).Code(50035))
-                    .Or("posted", Expect.Status(200))
+                Expect.Status(400).Code(40067).Or("invalid form body", Expect.Status(400).Code(50035)).Or("posted", Expect.Status(200))
             );
         Post(
                 scenario,
@@ -168,11 +163,7 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             )
             .Needs(required)
             .Expect(
-                Expect
-                    .Status(400)
-                    .Code(10087)
-                    .Or("invalid form body", Expect.Status(400).Code(50035))
-                    .Or("posted", Expect.Status(200))
+                Expect.Status(400).Code(10087).Or("invalid form body", Expect.Status(400).Code(50035)).Or("posted", Expect.Status(200))
             );
         Post(
                 scenario,
@@ -197,14 +188,7 @@ internal sealed class Ur208ThreadWebhooks : IProbeScenario
             .Observe("applied tags", "applied_tags");
     }
 
-    private static StepBuilder Post(
-        ScenarioBuilder scenario,
-        string number,
-        string title,
-        Ref webhook,
-        SecretRef token,
-        ProbeJson body
-    ) =>
+    private static StepBuilder Post(ScenarioBuilder scenario, string number, string title, Ref webhook, SecretRef token, ProbeJson body) =>
         scenario
             .Step(number, title)
             .Rest(HttpMethod.Post, $"/webhooks/{webhook}/{token}", ProbeAuth.None)
