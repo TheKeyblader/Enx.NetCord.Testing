@@ -282,11 +282,12 @@ internal sealed partial class FakeDiscordState
     private bool IsThreadViewedUnderLock(GuildEntity guild, ChannelEntity thread, MemberEntity member)
     {
         var parent = _channels[thread.ParentId!.Value];
-        return IsViewedUnderLock(guild, parent, member)
-            && (
-                thread.Kind != ChannelKind.PrivateThread
-                || thread.Thread!.Members.ContainsKey(member.UserId)
-                || (ChannelPermissionsUnderLock(guild, parent, member) & (ulong)Permissions.ManageThreads) != 0
-            );
+        return IsViewedUnderLock(guild, parent, member) && !IsOutOfPrivateThreadUnderLock(guild, thread, member);
     }
+
+    // Whether a private thread is closed to a member, who is neither in it nor a moderator of its parent. False for any other channel.
+    private bool IsOutOfPrivateThreadUnderLock(GuildEntity guild, ChannelEntity channel, MemberEntity member) =>
+        channel.Kind == ChannelKind.PrivateThread
+        && !channel.Thread!.Members.ContainsKey(member.UserId)
+        && (ChannelPermissionsUnderLock(guild, _channels[channel.ParentId!.Value], member) & (ulong)Permissions.ManageThreads) == 0;
 }

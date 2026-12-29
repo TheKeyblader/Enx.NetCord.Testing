@@ -127,7 +127,8 @@ public sealed class WebhookThreadTests
     private static Func<ulong, ulong?, Task>[] Calls(ThreadTestContext f, IncomingWebhook hook) =>
         [
             (id, thread) => f.Rest.GetWebhookMessageAsync(hook.Id, hook.Token, id, thread, cancellationToken: Ct),
-            (id, thread) => f.Rest.ModifyWebhookMessageAsync(hook.Id, hook.Token, id, m => m.Content = "new", thread, cancellationToken: Ct),
+            (id, thread) =>
+                f.Rest.ModifyWebhookMessageAsync(hook.Id, hook.Token, id, m => m.Content = "new", thread, cancellationToken: Ct),
             (id, thread) => f.Rest.DeleteWebhookMessageAsync(hook.Id, hook.Token, id, thread, cancellationToken: Ct),
         ];
 

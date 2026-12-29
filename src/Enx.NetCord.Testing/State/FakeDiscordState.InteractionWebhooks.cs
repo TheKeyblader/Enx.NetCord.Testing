@@ -45,7 +45,8 @@ internal sealed partial class FakeDiscordState
     /// Edits a message of an interaction through its token (<c>Edit Webhook Message</c>): the absent fields stay unchanged, the ephemeral state
     /// never changes (<c>receiving-and-responding.mdx:479</c>), and a message still loading after a callback 5 is completed (<c>LOADING</c>
     /// removed). Like any edit, it sets <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. An edit that would leave the message
-    /// with nothing to show is refused (<see cref="InteractionWebhookRefusal.EmptyMessage"/>) before anything is written.
+    /// with nothing to show is refused (<see cref="InteractionWebhookRefusal.EmptyMessage"/>) before anything is written, and so is, first, the
+    /// edit of a message of an archived thread (<see cref="InteractionWebhookRefusal.ThreadArchived"/>).
     /// </summary>
     /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
     /// <param name="token">The token of the route.</param>
@@ -73,6 +74,11 @@ internal sealed partial class FakeDiscordState
             if (FindMessageOfInteractionUnderLock(interaction, messageId) is not { } message)
             {
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
+            }
+
+            if (IsInArchivedThreadUnderLock(message))
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.ThreadArchived);
             }
 
             if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
@@ -153,7 +159,9 @@ internal sealed partial class FakeDiscordState
     /// Sends a followup message (<c>Create Followup Message</c>, <c>receiving-and-responding.mdx:470-481</c>): a message of the bot in the
     /// interaction's channel, with the type of the original response, ephemeral when the flag 64 is set or forced
     /// (<see cref="InteractionSnapshot.ForcesEphemeral"/>; kept apart from the channel, like an ephemeral response). The first followup after a
-    /// callback 5, while the response is still loading, edits it instead and creates nothing; its ephemeral flag is then ignored. The channel is checked first: gone with its messages, the followup is refused with
+    /// callback 5, while the response is still loading, edits it instead and creates nothing; its ephemeral flag is then ignored. Unless the
+    /// message is ephemeral, either unarchives the thread it is in, even locked (hypothesis T28): <see cref="ThreadUpdated"/> comes first. The
+    /// bot does not join the thread (hypothesis T9, UR-221). The channel is checked first: gone with its messages, the followup is refused with
     /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis). An interaction only a user installation authorizes
     /// takes <see cref="MaxUserInstallFollowups"/> created followups, deleted ones included, then <see cref="InteractionWebhookRefusal.FollowupLimitReached"/>.
     /// </summary>
@@ -188,8 +196,12 @@ internal sealed partial class FakeDiscordState
             )
             {
                 // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
+                // It is sent as a followup all the same, so it unarchives the thread the edit alone could not change.
                 var loaded = input with { ChangeContent = true };
-                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone));
+                var unarchived = (pending.Flags & EphemeralFlag) == 0 ? channel : null;
+                return InteractionWebhookOutcome.Accepted(
+                    ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone, unarchived)
+                );
             }
 
             // A deleted followup keeps its ID in FollowupIds, so it still counts; the one that completed a defer never entered it (UR-126).
@@ -229,14 +241,8 @@ internal sealed partial class FakeDiscordState
             }
             else
             {
-                _messages.Add(id, message);
-                channel.MessageIds.Add(id);
-                if (channel.LastMessageId is not { } lastId || id > lastId)
-                {
-                    channel.LastMessageId = id;
-                }
-
-                channel.Thread?.LastActivityAt = now;
+                UnarchiveForNewMessageUnderLock(channel, now);
+                StoreMessageUnderLock(channel, message, now);
             }
 
             interaction.FollowupIds.Add(id);
@@ -325,6 +331,13 @@ internal sealed partial class FakeDiscordState
         return FindInteractionMessageUnderLock(target) is { } message && _channels.ContainsKey(message.ChannelId) ? message : null;
     }
 
+    // Whether a message of an interaction, not ephemeral, is in an archived thread, where no message is edited (threads.mdx, "Active &
+    // Archived Threads"). An ephemeral one is not in the thread. Call only under the lock, after the archiving pass.
+    private bool IsInArchivedThreadUnderLock(MessageEntity message) =>
+        (message.Flags & EphemeralFlag) == 0
+        && _channels.TryGetValue(message.ChannelId, out var channel)
+        && CheckThreadNotArchived(channel) is not null;
+
     /// <summary>
     /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or a poll, or
     /// that changes none of the three, or a message that keeps its components or has stickers or a poll (which an edit through a token cannot
@@ -355,12 +368,14 @@ internal sealed partial class FakeDiscordState
     /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, sets
     /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
     /// Call only under the lock, after every check. The caller of the token judges <paramref name="mayMentionEveryone"/> (ADR 0019, § 2).
+    /// <paramref name="unarchived"/> is the thread the edit unarchives, when it is a followup that completes a loading response.
     /// </summary>
     private MessageSnapshot ApplyInteractionEditUnderLock(
         MessageEntity message,
         InteractionWebhookMessageInput input,
         DateTimeOffset now,
-        bool mayMentionEveryone
+        bool mayMentionEveryone,
+        ChannelEntity? unarchived = null
     )
     {
         var channel = _channels[message.ChannelId];
@@ -397,6 +412,12 @@ internal sealed partial class FakeDiscordState
         );
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
+        if (unarchived is not null)
+        {
+            // The components may have allocated the IDs of their media: only now can nothing fail any more.
+            UnarchiveForNewMessageUnderLock(unarchived, now);
+        }
+
         var snapshot = Snapshot(message, channel.GuildId);
         Publish(new MessageEdited(NextChangeNumber(), snapshot, AuthorOf(message), AuthorMemberOf(channel, message.AuthorId)));
         return snapshot;

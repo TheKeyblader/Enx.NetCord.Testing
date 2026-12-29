@@ -559,7 +559,8 @@ internal sealed partial class FakeDiscordState
     /// The operation takes no <see cref="StateCaller"/>: the token gives its scope, and the bot's membership is not checked (ADR 0004, amendment 04B).
     /// A message of a callback 4 or 5 is authored by the bot. An ephemeral one is kept apart from the channel: the channel routes do not know it,
     /// it does not move <c>last_message_id</c>, and its <see cref="MessageCreated"/> fact carries the <c>EPHEMERAL</c> flag for the Gateway to
-    /// shape (M3-03, ADR 0007, amendment 07B, § 2). Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
+    /// shape (M3-03, ADR 0007, amendment 07B, § 2). In a thread archived since the interaction, one that is not ephemeral unarchives it first
+    /// (<see cref="ThreadUpdated"/>), and a callback 7 is refused. Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
     /// </remarks>
     /// <param name="input">The validated response.</param>
     /// <returns>The outcome.</returns>
@@ -955,14 +956,9 @@ internal sealed partial class FakeDiscordState
         }
         else
         {
-            _messages.Add(id, message);
-            channel.MessageIds.Add(id);
-            if (channel.LastMessageId is not { } lastId || id > lastId)
-            {
-                channel.LastMessageId = id;
-            }
-
-            channel.Thread?.LastActivityAt = now;
+            // Archived since the interaction, even locked: a new message unarchives it (hypothesis T28), and the bot does not join (T9).
+            UnarchiveForNewMessageUnderLock(channel, now);
+            StoreMessageUnderLock(channel, message, now);
         }
 
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
@@ -999,6 +995,12 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred && input.Message is not null && IsInArchivedThreadUnderLock(message))
+        {
+            // As the edit of a channel message; a 6, or a 7 without data, writes nothing.
+            return Refuse(interaction, input, InteractionCallbackRefusal.ThreadArchived, elapsed);
+        }
+
         if (!deferred && input.Message is { } asked && UnknownAttachmentIndex(message, asked.RetainedAttachments) is { } unknown)
         {
             // As the edit of a channel message (extrapolated from UR-011, step 4.d).
@@ -1251,7 +1253,7 @@ internal sealed partial class FakeDiscordState
             );
         }
 
-        CheckMessageable(channel);
+        CheckTakesInteractions(channel);
         return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
     }
 
@@ -1288,8 +1290,18 @@ internal sealed partial class FakeDiscordState
         : IsBotDm(channel) ? BotDmInteractionContext
         : PrivateChannelInteractionContext;
 
-    private static void CheckMessageable(ChannelEntity channel)
+    // An interaction happens where messages can be sent, and never in an archived thread: documented for the commands (threads.mdx, "Active &
+    // Archived Threads"), extended to the components and the modals (hypothesis T28). Call only under the lock, after the archiving pass.
+    private static void CheckTakesInteractions(ChannelEntity channel)
     {
+        if (channel.Thread is { Archived: true })
+        {
+            throw new InvalidOperationException(
+                $"The thread {channel.Id} is archived: Discord takes no interaction in an archived thread. Unarchive it first, with "
+                    + "thread.Unarchive() or by sending a message in it. A thread archives itself after its auto-archive duration without a message."
+            );
+        }
+
         if (channel.GuildId is not null && !ChannelTraits.Of(channel.Kind).IsMessageable)
         {
             throw new InvalidOperationException(

@@ -212,6 +212,83 @@ public sealed class ThreadCommandVisibilityTests
         Assert.Null(await InvokeAsync(f.Ping));
     }
 
+    // threads.mdx, « Private Threads »: only its members and those who have MANAGE_THREADS view it (M4-REST-01H).
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [Parity("interaction:2/user")]
+    [InlineData("ad hoc", false)]
+    [InlineData("registered", false)]
+    [InlineData("user", false)]
+    [InlineData("user install", false)]
+    [InlineData("ad hoc", true)]
+    [InlineData("registered", true)]
+    public async Task ExecuteAsync_PrivateThreadTheUserDoesNotSee_IsRefusedAndBothRemediesWork(string kind, bool moderator)
+    {
+        await using var discord = FakeDiscord.Create();
+        var bob = discord.Seed.User("bob");
+        var external = kind == "user install";
+        var guild = discord.Seed.Guild("Test", ownerId: bob, withBot: !external);
+        var alice = guild.Member("alice");
+        var parent = guild.TextChannel("general");
+        var thread = parent.PrivateThread("secret", bob);
+        if (kind == "registered")
+        {
+            using var rest = discord.CreateRestClient();
+            await rest.CreateGuildApplicationCommandAsync(
+                discord.ApplicationId,
+                guild.Id,
+                new SlashCommandProperties("ping", "Ping"),
+                cancellationToken: Ct
+            );
+        }
+
+        InteractionRequest Request(ulong user) =>
+            kind == "user" ? discord.Interactions.UserCommand("ping", user, thread.Id, bob)
+            : external ? discord.Interactions.SlashCommand("ping", user, thread.Id).WithUserInstall()
+            : discord.Interactions.SlashCommand("ping", user, thread.Id);
+
+        var message = await InvokeAsync(Request(alice));
+
+        Assert.Equal(
+            $"The {(kind == "user" ? "user command 'ping'" : "slash command '/ping'")} cannot be invoked by the user {alice} in the private thread "
+                + $"{thread.Id} of the guild {guild.Id}: they are not in it and lack ManageThreads in its parent channel {parent.Id}, so Discord does "
+                + $"not show it to them. Add them with thread.AddMember({alice}), or give them a role with ManageThreads.",
+            message
+        );
+        if (moderator)
+        {
+            guild.SetMemberRoles(alice, [guild.Role("moderators", options: new() { Permissions = Permissions.ManageThreads })]);
+        }
+        else
+        {
+            thread.AddMember(alice);
+        }
+
+        Assert.Null(await InvokeAsync(Request(alice)));
+
+        // The owner sees every thread.
+        Assert.Null(await InvokeAsync(Request(bob)));
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_PrivateThreadOfAParentTheUserDoesNotSee_ExplainsTheParentFirst()
+    {
+        await using var discord = FakeDiscord.Create();
+        var bob = discord.Seed.User("bob");
+        var guild = discord.Seed.Guild("Test", ownerId: bob);
+        var alice = guild.Member("alice");
+        var parent = guild.TextChannel("general");
+        var thread = parent.PrivateThread("secret", bob);
+        parent.SetPermissionOverwrite(alice, deny: Permissions.ViewChannel);
+        var ping = () => InvokeAsync(discord.Interactions.SlashCommand("ping", alice, thread.Id));
+
+        Assert.Contains($"denies ViewChannel. Call RemovePermissionOverwrite({alice})", await ping(), StringComparison.Ordinal);
+
+        parent.RemovePermissionOverwrite(alice);
+        Assert.Contains($"Add them with thread.AddMember({alice})", await ping(), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task SetCommandPermissions_Thread_IsRefusedAndNamesTheParent()
