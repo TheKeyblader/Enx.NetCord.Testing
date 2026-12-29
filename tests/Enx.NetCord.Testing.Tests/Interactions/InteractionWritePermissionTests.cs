@@ -392,6 +392,21 @@ public sealed class InteractionWritePermissionTests
         w.AssertMentions(result.Response, allowed);
     }
 
+    // A timeout leaves VIEW_CHANNEL and READ_MESSAGE_HISTORY only: the bot still answers, without what it may no longer do.
+    [Fact]
+    [Parity("callback:4")]
+    [Parity("field:app_permissions")]
+    public async Task SendResponse_BotInTimeout_LosesTheMentionsAndTheTts()
+    {
+        await using var w = new World(Filtered);
+        w.Guild.SetMemberTimeout(w.Discord.ApplicationId, TimeSpan.FromMinutes(5));
+
+        var result = await w.RespondAsync(InteractionCallback.Message(w.Loud()));
+
+        w.AssertMentions(result.Response!, everyone: false);
+        Assert.False(result.Response!.IsTts);
+    }
+
     [Theory]
     [Parity("callback:4")]
     [InlineData(false)]

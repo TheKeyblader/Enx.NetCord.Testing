@@ -816,6 +816,7 @@ mention »).
 | --- | --- |
 | les permissions `MENTION_EVERYONE` et `SEND_TTS_MESSAGES` d'une réponse sont celles du bot, overwrites compris ; sans utilisateur bot, elles « dépendent d'`@everyone` » | documenté (`change-log.mdx`, 2022-06-29, « Changes to Bot Permissions for Interactions and Webhooks ») ; à confirmer (UR-210, 3.a, 3.f) |
 | la même règle vaut pour les éditions d'une réponse et les followups | documenté pour le bot (`change-log.mdx`, 2023-11-01, « Fix Message Edit Interaction Response Permissions » : « updated to follow a bot user's permissions ») ; à confirmer (UR-210, 3.a) |
+| `MaySendTts` lit la valeur **calculée** du salon (overwrites et timeout compris), sans permission implicite : un bot sans `SEND_MESSAGES` mais avec `SEND_TTS_MESSAGES` garde le `tts` de sa réponse, alors qu'une route de salon lit la valeur appliquée ([`state.md`](state.md), « Permissions des routes de messages ») | hypothèse : une réponse ne demande pas `SEND_MESSAGES` au bot, et l'`app_permissions` est elle aussi une valeur calculée ; à confirmer (UR-210) |
 | filtrer sans refuser | hypothèse (HM4 de [`rest-validation.md`](rest-validation.md)), à confirmer (UR-210, 3.a) |
 | un clic juge un message que l'interaction n'a pas créé | hypothèse (HM4), à confirmer (UR-210, 3.b) |
 | valeurs de la création, valables toute la vie du jeton | hypothèse (HM4), à confirmer (UR-210, 3.c) |
