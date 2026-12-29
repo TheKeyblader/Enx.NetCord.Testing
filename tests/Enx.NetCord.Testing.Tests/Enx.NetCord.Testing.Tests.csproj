@@ -6,4 +6,12 @@
     <ProjectReference Include="../../src/Enx.NetCord.Testing.Services/Enx.NetCord.Testing.Services.csproj" />
     <ProjectReference Include="../../src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The hosts under test: src/ never references ASP.NET Core nor libsodium, which NetCord needs to verify signatures. -->
+    <PackageReference Include="NetCord.Hosting.Services" />
+    <PackageReference Include="NetCord.Hosting.AspNetCore" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="libsodium" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 </Project>

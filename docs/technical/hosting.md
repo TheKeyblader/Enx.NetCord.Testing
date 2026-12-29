@@ -4,20 +4,20 @@
 > signature Ed25519, voie HTTP des interactions. Décision : [ADR 0010](../adr/0010-hosting-integration.md) (proposée).
 > Tenu par l'`interactions-implementer` ([README](README.md)).
 
-**Rien n'est livré.** Tout ce fichier est « à implémenter », lot par lot : chaque lot récrit sa section au présent,
-telle que le code est livré, et retire sa ligne du tableau des lots. « § N » désigne une section de l'ADR 0010.
+**Livré : les projets et les paquets (« Lot préparatoire »), sans code de la lib.** Le reste de ce fichier est « à
+implémenter », lot par lot : chaque lot récrit sa section au présent, telle que le code est livré, et retire sa ligne
+du tableau des lots. « § N » désigne une section de l'ADR 0010.
 
 ## Lots
 
 Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouvrent déjà (`.opencode/agents/`) : rien
-à y changer. Ce qu'aucun implementer ne peut écrire (paquets, `csproj` de tests, `.slnx`) est réuni dans M5-00.
+à y changer. Ce qu'aucun implementer ne peut écrire (paquets, `csproj` de tests, `.slnx`) est livré par M5-00.
 
 | Lot | Agent | Contenu | Écrit dans | Dépend de |
 | --- | --- | --- | --- | --- |
-| M5-00 | `general` (revue normale, avec build et tests) | paquets, `csproj`, `.slnx`, squelette du sample HTTP : « Lot préparatoire » | les sept fichiers de « Lot préparatoire », rien d'autre | M5-ADR-10 |
-| M5-02A | `interactions-implementer` | signature Ed25519 managée, paire de clés d'un fake | `src/Enx.NetCord.Testing/Interactions/Http/`, `tests/Enx.NetCord.Testing.Tests/Interactions/Http/`, ce fichier | M5-00 |
+| M5-02A | `interactions-implementer` | signature Ed25519 managée, paire de clés d'un fake | `src/Enx.NetCord.Testing/Interactions/Http/`, `tests/Enx.NetCord.Testing.Tests/Interactions/Http/`, ce fichier | — |
 | M5-01A | `gateway-implementer` | API de branchement du cœur : `Token`, `PublicKey`, `Create…Configuration` | `src/Enx.NetCord.Testing/FakeDiscord.cs`, `Gateway/GatewayClientFactory.cs`, `tests/Enx.NetCord.Testing.Tests/{Gateway,Facade}/`, [`gateway.md`](gateway.md) (« Fabriques », « À implémenter ») ; **pas** ce fichier | M5-02A |
-| M5-01 | `interactions-implementer` | package Hosting : `AddFakeDiscord`, `UseFakeDiscord`, gardes, cycle de vie | `src/Enx.NetCord.Testing.Hosting/` (code ; le `csproj` est celui de M5-00), `tests/Enx.NetCord.Testing.Tests/Hosting/`, ce fichier (dont la section de M5-01A), `docs/parity/interactions.md` | M5-00, M5-01A |
+| M5-01 | `interactions-implementer` | package Hosting : `AddFakeDiscord`, `UseFakeDiscord`, gardes, cycle de vie | `src/Enx.NetCord.Testing.Hosting/` (code ; le `csproj` est celui de M5-00), `tests/Enx.NetCord.Testing.Tests/Hosting/`, ce fichier (dont la section de M5-01A), `docs/parity/interactions.md` | M5-01A |
 | M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode`, retenue des routes à jeton | `src/Enx.NetCord.Testing/{Interactions,State,Serialization}/`, `Rest/Routes/{Webhooks,Interactions}/`, `tests/Enx.NetCord.Testing.Tests/{Interactions/Http,Rest/Interactions,Architecture}/`, ce fichier, [`interactions.md`](interactions.md), [`state.md`](state.md), `docs/parity/{interactions,errors}.md` | M5-02A, M5-01A, M5-01 |
 | M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | M5-01, M5-02 |
 | PAR-SEAM-05 | `parity-auditor` | seams Hosting dans « Seams NetCord surveillés » de `sources.md` | `docs/parity/sources.md` | M5-01 |
@@ -30,27 +30,26 @@ Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouv
   asynchrone depuis `WebhookRoutes`.
 - Les lots qui écrivent dans `State/` ou `FakeDiscord.cs` suivent la règle n° 2 d'`AGENTS.md`.
 
-### Lot préparatoire — à implémenter (M5-00)
+### Lot préparatoire — livré (M5-00)
 
-Aucun code de la lib ; le build et `dotnet test` restent verts à lui seul. Sept fichiers :
+Projets, paquets et squelettes, sans code de la lib :
 
-| Fichier | Changement exact |
+| Fichier | Contenu |
 | --- | --- |
-| `Directory.Packages.props` | trois `PackageVersion` de plus : `Microsoft.AspNetCore.TestHost` et `Microsoft.AspNetCore.Mvc.Testing` en `10.0.14` (le train des `Microsoft.Extensions.*` déjà épinglés ; la restauration le confirme), `libsodium` en `1.0.22` (la version que NetCord épingle pour ses tests, `netcord` @ `92e737c`) |
-| `src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj` | la `ProjectReference` vers `Enx.NetCord.Testing.Services` devient `../Enx.NetCord.Testing/Enx.NetCord.Testing.csproj` ; retirer les `PackageReference` `NetCord.Hosting.Services` et `NetCord.Hosting.AspNetCore` et le `FrameworkReference` ; reste `NetCord.Hosting` |
-| `tests/Enx.NetCord.Testing.Tests/Enx.NetCord.Testing.Tests.csproj` | un `ItemGroup` de plus : `PackageReference` `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `Microsoft.AspNetCore.TestHost`, `libsodium` ; `FrameworkReference` `Microsoft.AspNetCore.App`. Les trois `ProjectReference` restent. Pas de `Microsoft.Extensions.Hosting` : le framework partagé ASP.NET le fournit, une référence directe y serait redondante (NU1510) |
-| `samples/SampleHttpBot/SampleHttpBot.csproj` (nouveau) | `Sdk="Microsoft.NET.Sdk.Web"` ; `PackageReference` `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `libsodium` |
-| `samples/SampleHttpBot/Program.cs` (nouveau) | squelette qui compile : `WebApplication.CreateBuilder(args)`, `Build()`, `Run()`, et `public partial class Program;` ; M5-03 l'écrit |
-| `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` (nouveau) | `Import` de `tests/TestProject.props` ; `ProjectReference` vers `SampleHttpBot`, le cœur et le package Hosting ; `PackageReference` `Microsoft.AspNetCore.Mvc.Testing` ; aucun test (M5-03) |
-| `Enx.NetCord.Testing.slnx` | deux `Project` de plus dans `/samples/` : `samples/SampleHttpBot/SampleHttpBot.csproj`, `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` |
+| `Directory.Packages.props` | épingle `Microsoft.AspNetCore.TestHost` et `Microsoft.AspNetCore.Mvc.Testing` en `10.0.14` (le train des `Microsoft.Extensions.*`), `libsodium` en `1.0.22` (la version que NetCord épingle pour ses tests, `netcord` @ `92e737c`) |
+| `src/Enx.NetCord.Testing.Hosting/Enx.NetCord.Testing.Hosting.csproj` | référence le cœur et `NetCord.Hosting`, rien d'autre : ce sont les deux seules dépendances du paquet produit, sans `FrameworkReference` |
+| `tests/Enx.NetCord.Testing.Tests/Enx.NetCord.Testing.Tests.csproj` | référence les trois projets de `src/`, `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `Microsoft.AspNetCore.TestHost`, `libsodium` et le framework `Microsoft.AspNetCore.App`. Pas de `Microsoft.Extensions.Hosting` : le framework partagé ASP.NET le fournit, une référence directe y serait redondante (NU1510) |
+| `samples/SampleHttpBot/SampleHttpBot.csproj` | `Sdk="Microsoft.NET.Sdk.Web"` ; `NetCord.Hosting.Services`, `NetCord.Hosting.AspNetCore`, `libsodium`. `WarnOnPackingNonPackableProject` y est faux : le SDK Web, contrairement au SDK simple, avertit quand `dotnet pack` de la solution écarte un projet non packable |
+| `samples/SampleHttpBot/Program.cs` | squelette : une application web vide, sans client NetCord, et `public partial class Program;` pour `WebApplicationFactory<Program>` ; M5-03 l'écrit |
+| `samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj` | importe `tests/TestProject.props` ; référence `SampleHttpBot`, le cœur, le package Hosting et `Microsoft.AspNetCore.Mvc.Testing` ; aucun test avant M5-03 |
+| `Enx.NetCord.Testing.slnx` | contient les deux projets du sample HTTP, dans `/samples/` |
 
 - `libsodium` et les paquets ASP.NET ne sont **jamais** des dépendances de `src/` (§ 5). Le projet de test du sample
-  reçoit `libsodium` par sa référence au bot, qui le référence comme tout bot HTTP.
-- Hors de M5-00, parce que leur agent peut l'écrire : la `ProjectReference` de `samples/SampleBot.Tests` vers le
-  package Hosting (M5-03).
-- Contrôle du lot : `dotnet build -c Release`, `dotnet test`, `dotnet tool run csharpier check .`. Le projet de
-  tests du sample est vide jusqu'à M5-03 : VSTest doit n'en donner qu'un avertissement (« No test is available ») ;
-  s'il faisait échouer `dotnet test`, le responsable le signale plutôt que d'ajouter un test factice.
+  reçoit `libsodium` par sa référence au bot, bibliothèque native comprise
+  (`runtimes/<rid>/native/` de son dossier de sortie).
+- La `ProjectReference` de `samples/SampleBot.Tests` vers le package Hosting revient à M5-03.
+- Tant que `SampleHttpBot.Tests` est vide, `dotnet test` affiche « No test is available » pour lui et sort avec le
+  code 0 : ni la commande ni la CI n'échouent.
 
 ## Seams NetCord vérifiés
 
