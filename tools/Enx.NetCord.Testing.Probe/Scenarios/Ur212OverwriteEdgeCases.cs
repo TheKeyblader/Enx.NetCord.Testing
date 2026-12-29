@@ -216,7 +216,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("5.join", "$Second joins $V1")
             .Human(
-                $"with the account $Second, join the voice channel {first} of $G1",
+                $"with the account $Second, join the voice channel probe-ur212-v1-… of $G1",
                 HumanCompletion.Event(VoiceOf(second).Where("channel_id", Json.Is(first))).By(HumanActor.Second).On(bot)
             )
             .Capture("guild_id", out var joined);
@@ -405,7 +405,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("8.a", "you allow the role of the bot Manage Permissions on that channel")
             .Human(
-                $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
+                $"in $G1, right-click the channel probe-ur212-admin-… > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
                 // Adding the role to the permissions of a channel is an update of its own: only the wanted allow ends the gesture.
                 HumanCompletion
                     .Event(
@@ -439,7 +439,7 @@ internal sealed class Ur212OverwriteEdgeCases : IProbeScenario
         scenario
             .Step("8.g", "$Second uses a restricted command of the channel if one is offered, the open one otherwise")
             .Human(
-                $"with the account $Second, in {channel}, type / and look for probe-ur212: if probe-ur212-zero or probe-ur212-eight is offered, use it (zero first); otherwise use probe-ur212-open. It will fail on screen: that is expected.",
+                $"with the account $Second, in the channel probe-ur212-admin-…, type / and look for probe-ur212: if probe-ur212-zero or probe-ur212-eight is offered, use it (zero first); otherwise use probe-ur212-open. It will fail on screen: that is expected.",
                 // Waited for in the channel the guard read: without the overwrite, the gesture shows nothing.
                 HumanCompletion
                     .Event(

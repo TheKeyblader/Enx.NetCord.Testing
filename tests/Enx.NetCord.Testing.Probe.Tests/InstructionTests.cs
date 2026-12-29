@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -9,20 +11,6 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed class InstructionTests
 {
-    // Instructions already in this case, left as they are: rewording them would change the hash of their plan.
-    private static readonly string[] Known =
-    [
-        "UR-194 {timedSecond}",
-        "UR-209 {channel0e}",
-        "UR-209 {channel0g}",
-        "UR-210 {channel0c}",
-        "UR-210 {channel0d}",
-        "UR-210 {channel0f}",
-        "UR-212 {channel0f}",
-        "UR-212 {channel0j}",
-        "UR-213 {channel0f}",
-    ];
-
     [Fact]
     public void Instructions_OfTheCatalog_OnlyHoleWhatTheUserCanFind()
     {
@@ -35,7 +23,56 @@ public sealed class InstructionTests
             )
             .Distinct();
 
-        Assert.Equal(Known, unnamed);
+        Assert.Empty(unnamed);
+    }
+
+    // A name written in full, "…" standing for the run, is one the plan creates: a setup resource or the body of a step.
+    [Fact]
+    public void Instructions_OfTheCatalog_WriteOnlyNamesThePlanCreates()
+    {
+        var written = 0;
+        var unknown = new List<string>();
+        foreach (var plan in ScenarioCatalog.Default.All.Select(ScenarioPlans.Build))
+        {
+            var created = CreatedNames(plan);
+            foreach (var step in plan.Steps.Where(step => step.Human is not null))
+            {
+                foreach (Match name in Regex.Matches(step.Human!.Instruction.RenderForPlan(), "(probe-ur[0-9a-z-]*-)…"))
+                {
+                    written++;
+                    if (!created.Contains(name.Groups[1].Value + "<run>"))
+                    {
+                        unknown.Add($"{plan.Id} {step.Number}: {name.Value}");
+                    }
+                }
+            }
+        }
+
+        Assert.Empty(unknown);
+        Assert.True(written > 20, $"only {written} names were read");
+    }
+
+    private static HashSet<string> CreatedNames(ProbePlan plan)
+    {
+        var requests = plan
+            .Setup.Select(setup => setup.Create)
+            .Concat(plan.Steps.Select(step => step.Request).OfType<ProbeRequestSpec>())
+            .Concat(plan.Steps.SelectMany(step => step.Series?.PerItem ?? []))
+            .Where(request => request.Method == HttpMethod.Post || request.Method == HttpMethod.Patch);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var request in requests)
+        {
+            var body = request.Body?.ParseForPlan();
+            foreach (var item in (body as JsonArray)?.ToArray() ?? [body])
+            {
+                if (item is JsonObject created && (created["name"] ?? created["thread_name"])?.ToString() is { } name)
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        return names;
     }
 
     private static bool Named(ProbePlan plan, Ref reference) =>
