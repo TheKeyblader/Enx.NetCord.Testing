@@ -19,6 +19,8 @@ public sealed class GatewayFrameAssertionMessageTests
     private const string UnseenChannelNote = "The bot may not see the channel";
     private const string BanNote = "BAN_MEMBERS or VIEW_AUDIT_LOG";
     private const string InviteNote = "MANAGE_CHANNELS in the channel of the invite";
+    private const string UnseenThreadNote =
+        "The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS.";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -234,6 +236,12 @@ public sealed class GatewayFrameAssertionMessageTests
     [InlineData("GUILD_BAN_REMOVE", BanNote)]
     [InlineData("INVITE_CREATE", InviteNote)]
     [InlineData("INVITE_DELETE", InviteNote)]
+    [InlineData("THREAD_CREATE", UnseenThreadNote)]
+    [InlineData("THREAD_UPDATE", UnseenThreadNote)]
+    [InlineData("THREAD_DELETE", UnseenThreadNote)]
+    [InlineData("THREAD_MEMBER_UPDATE", UnseenThreadNote)]
+    [InlineData("THREAD_MEMBERS_UPDATE", UnseenThreadNote)]
+    [InlineData("THREAD_LIST_SYNC", null)]
     [InlineData("GUILD_MEMBER_ADD", null)]
     public async Task Message_MissingDispatch_NamesThePermissionCauseOfItsEventOnly(string eventName, string? expected)
     {
@@ -250,7 +258,7 @@ public sealed class GatewayFrameAssertionMessageTests
             }
         )
         {
-            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote })
+            foreach (var note in new[] { UnseenChannelNote, BanNote, InviteNote, UnseenThreadNote })
             {
                 Assert.Equal(note == expected, message.Contains(note, StringComparison.Ordinal));
             }
