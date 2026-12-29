@@ -580,7 +580,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `MessageDeleted` | `MESSAGE_DELETE` ; sans guilde si `IsEphemeral` |
 | `MessagesBulkDeleted` | `MESSAGE_DELETE_BULK` |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared` | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` |
-| `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted`, `ThreadMembersUpdated` | `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBERS_UPDATE`, parfois deux (« Fils ») ; aucun pour un fil privé dont le bot n'est pas membre |
+| `ThreadCreated`, `ThreadUpdated`, `ThreadDeleted`, `ThreadMembersUpdated` | `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBERS_UPDATE`, parfois deux (« Fils ») ; aucun pour un fil que le bot ne voit pas, sauf son propre retrait (« Fils non vus ») |
 | `UserUpdated` | `USER_UPDATE` (sans guilde) |
 | `GuildUpdated` | `GUILD_UPDATE` (la guilde) |
 | `MemberRemoved` du bot | `GUILD_DELETE` **puis** `GUILD_MEMBER_REMOVE` du bot (la guilde ; voir « Départ du bot ») |
