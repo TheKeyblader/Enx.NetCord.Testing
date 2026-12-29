@@ -22,11 +22,16 @@ internal static class ThreadRoutes
         // One binding for a public and a private thread: the permission depends on the body, so the state judges it.
         RouteBinding.Of(
             "POST /channels/{channel_id}/threads",
-            Create,
+            CreateWithoutMessage,
             ThreadValidators.ValidateCreate,
             scope: RouteScope.Channel(permissions: RoutePermissions.None)
         ),
     ];
+
+    private static RestResult CreateWithoutMessage(FakeRestRequest request) =>
+        request.Scope.IsForumLike
+            ? throw new NotSupportedException("The fake does not implement the creation of a post in a forum or media channel yet.")
+            : Create(request);
 
     private static RestResult Create(FakeRestRequest request)
     {

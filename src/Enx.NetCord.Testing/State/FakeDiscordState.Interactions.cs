@@ -937,6 +937,8 @@ internal sealed partial class FakeDiscordState
             {
                 channel.LastMessageId = id;
             }
+
+            channel.Thread?.LastActivityAt = now;
         }
 
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);

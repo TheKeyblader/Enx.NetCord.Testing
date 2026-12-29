@@ -121,6 +121,27 @@ public sealed class ThreadStateTests
         Assert.Empty(Drain(subscription));
     }
 
+    [Fact]
+    public void CreateThread_FromAnOlderMessage_GeneratorFails_LeavesTheMessageWithoutThread()
+    {
+        var ids = new DefaultSnowflakeGenerator();
+        var failing = false;
+        var state = NewState(ids: new ScriptedGenerator(now => failing ? throw new InvalidOperationException("no more") : ids.Next(now)));
+        var (_, channel, user) = Seed(state);
+        var origin = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "a")).Value;
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "b")).ValueOrThrow();
+        using var subscription = state.SubscribeGateway();
+        var input = new CreateThreadInput(channel.Id, "topic", user.Id, MessageId: origin.Id);
+        failing = true;
+
+        Assert.Throws<InvalidOperationException>(() => Create(state, input));
+
+        Assert.Empty(Drain(subscription));
+        Assert.Null(state.FindChannel(origin.Id));
+        failing = false;
+        Assert.Equal(origin.Id, Create(state, input).Id);
+    }
+
     private static ChannelSnapshot Create(FakeDiscordState state, CreateThreadInput input) =>
         state.CreateThread(StateCaller.Fixture, input).Value;
 }

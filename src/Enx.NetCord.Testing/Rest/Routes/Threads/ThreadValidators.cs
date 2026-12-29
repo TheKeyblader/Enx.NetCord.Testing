@@ -31,15 +31,17 @@ internal static class ThreadValidators
     /// <c>invitable</c>.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="CreateThreadInput"/> without its owner, which the handler gives.</returns>
-    /// <exception cref="NotSupportedException">The channel is a forum or media channel: the fake creates no post yet.</exception>
+    /// <returns>
+    /// A <see cref="CreateThreadInput"/> without its owner, which the handler gives; nothing for a forum or media channel, which the handler
+    /// says is not supported.
+    /// </returns>
     public static RestValidation ValidateCreate(FakeRestRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Scope.IsForumLike)
         {
-            // Refused before the body is read: a post is sent as multipart/form-data when it has files.
-            throw new NotSupportedException("The fake does not implement the creation of a post in a forum or media channel.");
+            // The body is not read: a post is sent as multipart/form-data when it has files.
+            return RestValidation.Valid();
         }
 
         return Validate(request, messageId: null, static (root, input, errors) =>

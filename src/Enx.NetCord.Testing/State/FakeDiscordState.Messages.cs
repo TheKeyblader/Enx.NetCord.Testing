@@ -347,7 +347,8 @@ internal sealed partial class FakeDiscordState
                 [.. original.Attachments],
                 Snowflake.CreatedAt(original.Id),
                 original.EditedTimestamp,
-                original.Flags & ~HasSnapshotFlag,
+                // A snapshot has no thread of its own, so HAS_THREAD does not follow (hypothesis).
+                original.Flags & ~(HasSnapshotFlag | HasThreadFlag),
                 [.. original.MentionUserIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())],
                 [.. original.MentionRoleIds],
                 original.Components,

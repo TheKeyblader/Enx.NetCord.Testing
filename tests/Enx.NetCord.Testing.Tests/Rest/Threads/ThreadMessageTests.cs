@@ -113,6 +113,25 @@ public sealed class ThreadMessageTests
         );
     }
 
+    [Fact]
+    [Parity(SendKey)]
+    public async Task SendMessage_ForwardOfAMessageWithAThread_LeavesHasThreadOnTheOriginalOnly()
+    {
+        await using var f = ThreadTestContext.Create();
+        var origin = f.General.Message("look", f.Alice);
+        await f.CreateThreadFromMessageAsync(origin);
+
+        var forward = await f.Rest.SendMessageAsync(
+            f.General.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(f.General.Id, origin) },
+            cancellationToken: Ct
+        );
+
+        Assert.True((await f.Rest.GetMessageAsync(f.General.Id, origin, cancellationToken: Ct)).Flags.HasFlag(MessageFlags.HasThread));
+        // The snapshot has no thread of its own (hypothesis).
+        Assert.False(Assert.Single(forward.MessageSnapshots).Message.Flags.HasFlag(MessageFlags.HasThread));
+    }
+
     // UR-215: a thread has no position.
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/channels")]
@@ -268,14 +287,45 @@ public sealed class ThreadMessageTests
     }
 
     [Fact]
-    [Parity(DeleteKey)]
+    [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
+    [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    [Parity("PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    [Parity("DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}")]
+    public async Task Webhook_ThreadIdOfAThread_IsNotImplemented()
+    {
+        await using var f = ThreadTestContext.Create();
+        var thread = (await f.CreateThreadAsync()).Id;
+        var webhook = await f.Rest.CreateWebhookAsync(f.General.Id, new WebhookProperties("hook"), cancellationToken: Ct);
+        var message = (await f.Rest.ExecuteWebhookAsync(webhook.Id, webhook.Token!, "sent", wait: true, cancellationToken: Ct))!.Id;
+
+        Func<ulong, Task>[] calls =
+        [
+            id => f.Rest.ExecuteWebhookAsync(webhook.Id, webhook.Token!, "in", wait: true, threadId: id, cancellationToken: Ct),
+            id => f.Rest.GetWebhookMessageAsync(webhook.Id, webhook.Token!, message, id, cancellationToken: Ct),
+            id => f.Rest.ModifyWebhookMessageAsync(webhook.Id, webhook.Token!, message, m => m.Content = "new", id, cancellationToken: Ct),
+            id => f.Rest.DeleteWebhookMessageAsync(webhook.Id, webhook.Token!, message, id, cancellationToken: Ct),
+        ];
+
+        foreach (var call in calls)
+        {
+            await Assert.ThrowsAsync<NotSupportedException>(() => call(thread));
+            await AssertRefusedAsync(HttpStatusCode.NotFound, 10003, () => call(999));
+        }
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
     public async Task ModifyChannel_Thread_IsNotImplemented()
     {
         await using var f = ThreadTestContext.Create();
         var thread = await f.CreateThreadAsync();
 
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            f.Rest.ModifyGuildChannelAsync(thread.Id, options => options.Name = "renamed", cancellationToken: Ct)
-        );
+        Task Modify() => f.Rest.ModifyGuildChannelAsync(thread.Id, options => options.Name = "renamed", cancellationToken: Ct);
+
+        await Assert.ThrowsAsync<NotSupportedException>(Modify);
+
+        // An injected effect answers first, as for any route.
+        using var rule = f.Discord.Rest.Intercept("PATCH /channels/{channel_id}", RestEffect.Error(HttpStatusCode.BadGateway));
+        Assert.Equal(HttpStatusCode.BadGateway, (await Assert.ThrowsAsync<RestException>(Modify)).StatusCode);
     }
 }

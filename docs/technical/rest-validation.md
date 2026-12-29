@@ -1428,9 +1428,9 @@ permission déclarée le précède (H1) : T34.
 **Permission par schéma.** `RouteScope.Channel` a `threadPermissions` (`RequiredPermissions?`, par défaut la valeur de
 `permissions`), ce que la route exige quand le salon résolu est de schéma `Thread` ; `ResolveChannelScope` choisit selon
 le salon, après l'accès. Deux liaisons s'en servent : `DELETE /channels/{channel_id}` (fil : `MANAGE_THREADS`) et `PATCH
-/channels/{channel_id}` (fil : `None`, jugé champ par champ par 01C). Jusqu'à 01C, `ValidateChannelPatch` lève
-`NotSupportedException` pour un fil ; jusqu'à 01D, `ValidateCreate` la lève pour un parent forum ou media, avant de lire
-le corps.
+/channels/{channel_id}` (fil : `None`, jugé champ par champ par 01C). Jusqu'à 01C, le handler du `PATCH`
+lève `NotSupportedException` pour un fil ; jusqu'à 01D, celui de la création la lève pour un parent forum ou media, sans
+lire le corps. Les deux lèvent après `Intercept`.
 
 **`null` vaut absent** pour tout champ du `PATCH` d'un fil et tout champ facultatif des trois corps de création (la spec
 les dit tous nullables) : un `null` ne change rien, ne demande aucune permission et prend la valeur par défaut.
@@ -1547,6 +1547,8 @@ Corriger une ligne change un ordre, une constante ou la traduction d'un refus, p
 | T35 | `archive_timestamp` d'un archivage : tronqué à la seconde et strictement croissant par parent (au moins une seconde après le précédent ; il peut donc dépasser l'horloge, comme `pinned_at`, UR-018). Décision du fake, pour que la pagination de NetCord (`before` écrit à la seconde, sans fuseau) ne perde aucun fil ; Discord garde les millisecondes |
 | T36 | un fil est refusé partout où un salon de guilde est exigé (overwrites, invitations, webhooks, création de fil, état vocal) ⇒ 400 `50024` ; le lot de positions ignore son ID (UR-215) |
 | T37 | une réponse au message de départ ⇒ 400 `50035`, comme à un message système ; son transfert ⇒ 400 `50021` (UR-215) |
+| T38 | l'instantané d'un transfert ne garde pas `HAS_THREAD` du message d'origine |
+| T39 | une permission de commande de type salon qui nomme un fil est refusée par le seed : un fil suit celles de son parent (documenté), et les docs ne disent rien d'une entrée qui le nomme |
 
 ## Emojis et stickers
 

@@ -143,6 +143,14 @@ public sealed class RouteScopeArchitectureTests
         ),
     };
 
+    /// <summary>What a route requires instead when its channel is a thread (ADR 0020, § 4); every other route requires the same.</summary>
+    private static readonly Dictionary<string, RequiredPermissions> DeclaredThreadPermissions = new(StringComparer.Ordinal)
+    {
+        // The rights depend on the fields sent and on who created the thread: judged by the operation.
+        ["PATCH /channels/{channel_id}"] = RoutePermissions.None,
+        ["DELETE /channels/{channel_id}"] = RequiredPermissions.All(global::NetCord.Permissions.ManageThreads),
+    };
+
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
 
     private static bool IsUnder(string template, string prefix) =>
@@ -222,6 +230,19 @@ public sealed class RouteScopeArchitectureTests
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void Bindings_WithAScope_DeclareWhatAThreadRequiresInstead()
+    {
+        var declared = RestRoutes
+            .Bindings.Where(binding => binding.Scope?.ThreadPermissions is not null)
+            .ToDictionary(binding => binding.Key, binding => binding.Scope!.ThreadPermissions!.Value, StringComparer.Ordinal);
+
+        Assert.Equal(
+            DeclaredThreadPermissions.OrderBy(pair => pair.Key, StringComparer.Ordinal),
+            declared.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        );
     }
 
     [Fact]

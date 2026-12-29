@@ -373,8 +373,12 @@ public sealed class ThreadCreationTests
         await using var f = ThreadTestContext.Create();
         var forum = f.Guild.ForumChannel("forum");
 
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            f.Rest.CreateGuildThreadAsync(forum.Id, new GuildThreadProperties("x"), cancellationToken: Ct)
-        );
+        Task Create() => f.Rest.CreateGuildThreadAsync(forum.Id, new GuildThreadProperties("x"), cancellationToken: Ct);
+
+        await Assert.ThrowsAsync<NotSupportedException>(Create);
+
+        // An injected effect answers first, as for any route.
+        using var rule = f.Discord.Rest.Intercept(CreateKey, RestEffect.Error(HttpStatusCode.BadGateway));
+        Assert.Equal(HttpStatusCode.BadGateway, (await Assert.ThrowsAsync<RestException>(Create)).StatusCode);
     }
 }

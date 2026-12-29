@@ -904,7 +904,7 @@ Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables
 Décision : [ADR 0020](../adr/0020-threads.md) (proposée). **Livré (01A)** : le modèle, la création dans un salon texte ou
 d'annonces, la lecture et la suppression, les messages d'un fil, les permissions et le seed. Les sous-sections marquées
 01B, 01C, 01D et 01F restent **à implémenter** : chaque lot récrit ici ce qu'il livre, au présent. Refus REST, messages
-et hypothèses T1 à T37 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
+et hypothèses T1 à T39 : [`rest-validation.md`](rest-validation.md), « Fils » ; dispatchs : [`gateway.md`](gateway.md),
 « Fils ». Les permissions citées sont celles de la section « Permissions » : rien n'y est redéfini.
 
 **Ordre des lots.** 01B, 01C et 01D se suivent dans cet ordre. 01E (`Gateway/**`) peut courir avec 01D ; 01F
@@ -1019,8 +1019,9 @@ sans `message_id` (`MessageReferenceValue.MessageId` est nullable pour lui). Fai
 18) (T5). Un refus n'alloue aucun ID.
 
 **`thread` d'un message.** Non stocké : `Snapshot(message, guildId)` remplit `MessageSnapshot.Thread`
-(`ThreadOfMessageUnderLock`) quand un fil de même ID que le message a pour parent le salon du message. Les chemins qui
-projettent par `MessageEntity.ToSnapshot` seul (interactions, webhooks à jeton) ne le remplissent pas (01F).
+(`ThreadOfMessageUnderLock`) quand un fil de même ID que le message a pour parent le salon du message. Tous les
+chemins qui rendent un message passent par là, ceux à jeton (interactions, webhooks) compris ; seul le message cité
+(`referenced_message`), projeté par `MessageEntity.ToSnapshot`, ne le porte pas.
 
 **Message de départ (type 21).** Jamais dans `_messages` : `_messages` a une clé par ID, et ce message porte l'ID du
 message d'origine. `StarterMessageUnderLock(thread)` le projette pour un fil dont `StartedFromMessage` est vrai : ID du
@@ -1955,6 +1956,8 @@ comportement des messages de webhook (UR-187).
     (`ComponentInteractions`), et l'application le lit sans `MESSAGE_CONTENT` (`MessageContentAccess`, hypothèse).
   - `GetWebhookMessage` et ses voisins le retrouvent par `message.Webhook.WebhookId`, où qu'il soit : il reste lisible
     après un déplacement. `EditWebhookMessage` partage `ApplyInteractionEditUnderLock` et ses refus.
+  - Leur `thread_id` est jugé comme à l'exécution (`ResolveWebhookMessageUnderLock`) : un fil du salon du webhook lève
+    `NotSupportedException`, tout autre ID rend `UnknownChannel`.
 - **Suppression.** `DeleteWebhook` garde les messages. La suppression d'un salon retire ses webhooks dans
   `RemoveChannelUnderLock` (`RemoveWebhooksOfChannelUnderLock`), **sans fait** (hypothèse) ; leurs messages partent
   avec le salon. Le départ du bot ne supprime rien (hypothèse).

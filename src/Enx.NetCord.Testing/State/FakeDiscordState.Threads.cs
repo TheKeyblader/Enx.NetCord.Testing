@@ -109,8 +109,11 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownMember, owner.Id);
             }
 
+            // Every ID is allocated before the first write: a generator that throws leaves the state as it was. A thread started from a
+            // message has its ID; its system message takes a new one when the message is no longer the last one of the parent.
             var now = ReadClock();
             var id = origin?.Id ?? ResolveNewId(input.Id, now);
+            ulong? newSystemId = origin is not null && parent.LastMessageId != origin.Id ? ResolveNewId(null, now) : null;
             _assigned.Add(id);
 
             var kind = (ChannelKind)requested;
@@ -134,14 +137,13 @@ internal sealed partial class FakeDiscordState
             guild.ThreadIds.Add(id);
             parent.ThreadIds.Add(id);
 
-            // The THREAD_CREATED system message of the parent: for a public thread only. Its ID is allocated before anything is published.
+            // The THREAD_CREATED system message of the parent: for a public thread only.
             MessageEntity? system = null;
             if (origin is not null)
             {
                 origin.Flags |= HasThreadFlag;
-                if (parent.LastMessageId != origin.Id)
+                if (newSystemId is { } systemId)
                 {
-                    var systemId = ResolveNewId(null, now);
                     _assigned.Add(systemId);
                     system = ThreadCreatedMessage(systemId, parent, thread, owner.Id);
                 }

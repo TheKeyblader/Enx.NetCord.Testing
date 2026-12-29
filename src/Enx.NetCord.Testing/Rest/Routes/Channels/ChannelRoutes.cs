@@ -68,6 +68,11 @@ internal static class ChannelRoutes
 
     private static RestResult ModifyChannel(FakeRestRequest request)
     {
+        if (request.Scope.ChannelSchema == ChannelSchema.Thread)
+        {
+            throw new NotSupportedException("The fake does not implement the update of a thread yet.");
+        }
+
         var patch = request.GetPayload<ChannelPatch>();
 
         // The scope step resolved the channel and the validator judged the form (phase 1). One state operation resolves the channel
