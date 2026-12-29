@@ -3388,6 +3388,61 @@ auteur et par appelant).
 | un tiers envoie un sticker d'une autre guilde, ou un sticker de guilde en salon privé ; le bot le reçoit en `sticker_items` (`id`, `name`, `format_type`) comme un sticker de la guilde | hypothèse (docs de l'API muettes sur ce qu'un utilisateur envoie) | UR-184 |
 | ID répété gardé ; copie figée après renommage ou suppression | hypothèse (règles de l'opération) | UR-179, UR-180 |
 
+### DM refusés par un utilisateur — à implémenter (M1-06K)
+
+Décision : [amendement 04S de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04s--utilisateur-qui-refuse-les-dm-du-bot)
+(statut « Proposé »). Un geste du seed, un booléen par utilisateur, un refus de plus dans `CreateMessage`. Rien n'est livré.
+
+**Surface publique** : `DiscordSeed.SetAcceptsDirectMessages(ulong userId, bool accepts)`, qui délègue à
+`SeedGuard.SetAcceptsDirectMessages(fake, userId, accepts)`.
+
+| Étape | Refus |
+| --- | --- |
+| `fake.ThrowIfDisposed()` | `ObjectDisposedException` |
+| `userId == fake.ApplicationId` | `ArgumentException`, `userId` : « The bot does not send direct messages to itself: pass another user. » |
+| `State.SetAcceptsDirectMessages(userId, accepts)` rend `UnknownUser` | `InvalidOperationException` par `SeedGuard.Unwrap` (description générique de l'utilisateur absent) |
+
+**État** :
+
+- `UserEntity.RefusesBotDirectMessages` (`bool`, faux à la création). Il n'entre ni dans `UserSnapshot` ni dans un DTO : rien
+  ne l'écrit sur le fil.
+- `SetAcceptsDirectMessages(userId, accepts)` (`FakeDiscordState.Users.cs`), sans `StateCaller` : le seed seul l'appelle, comme
+  `GetOrCreateUserDmChannel`. Sous le verrou : `UnknownUser`, sinon la valeur est écrite. **Aucun fait**, aucun numéro de
+  changement, ni horloge ni ID, que la valeur change ou non. Le bot n'y est pas refusé (le seed l'a déjà fait).
+- `StateFailureKind.CannotSendMessagesToUser`, **distinct** de `CannotMessageUser` (le 400 de l'ouverture d'un DM avec un bot) :
+  `DiscordError.FromStateFailure` le rend par la fabrique existante `DiscordError.CannotSendMessagesToUser()` (403 `50007`
+  « Cannot send messages to this user »), dont le commentaire « No route of the fake produces it » est à reprendre.
+- **`CreateMessage`** : le refus vaut pour `caller == StateCaller.Bot`, dans un salon de type DM (1) dont le bot fait partie
+  (`!BotAbsent`) et dont l'unique destinataire a `RefusesBotDirectMessages`. Place : après l'accès au salon,
+  `CannotSendInNonTextChannel`, l'auteur et `NotChannelRecipient` ; **avant** le nonce imposé (un doublon de nonce ne rend donc pas
+  l'ancien message), la référence d'une réponse, `ResolveForward`, les stickers, les pins et toute allocation. Le corps est déjà
+  jugé par le validateur de la route (`50035`, `50006`) : le refus le suit. `ResourceId` = l'ID du destinataire.
+- **Non jugés** : `StateCaller.Fixture` (seed, message du bot compris) ; un group DM ; un salon `BotAbsent` (déjà `50001`) ;
+  `GetOrCreateDmChannel` (l'ouverture réussit, le salon est créé ou retrouvé) ; `ListMessages`, `GetMessage`, `EditMessage`,
+  `DeleteMessage`, `AddReaction`, `PinMessage`, `TriggerTyping` ; les messages d'une interaction (`CreateResponseUnderLock`,
+  `CreateInteractionFollowup`, `ApplyInteractionEditUnderLock`, `UpdateSourceMessageUnderLock`), qui ne passent pas par
+  `CreateMessage`.
+- Le pipeline ne change pas : un salon privé n'a pas de permission de route, et la tentative entre au journal avec son 403. Une
+  règle `Intercept` de la route est consommée avant le refus, comme pour tout refus d'état.
+
+**Tests attendus** : `Rest/Messages/DirectMessageRefusalTests` (par un vrai `RestClient` : ouverture réussie, 403 `50007` pour un
+message, une réponse et un forward, rien d'écrit ni d'ID consommé, corps invalide ⇒ `50035` d'abord, édition, suppression,
+réaction, pin et saisie acceptés, envoi rétabli dans le même salon ; `[Parity("50007")]`), `Facade/SeedDirectMessagesTests`
+(arguments, utilisateur inconnu, valeur répétée, aucun fait ni entrée de journal, message seedé de l'utilisateur et du bot
+acceptés), un test d'interaction (callback 4 et followup dans ce DM acceptés), `State/MessageStateTests` (`Fixture` et group DM
+non jugés). À reprendre dans la même tâche : la ligne `DiscordSeed.SetAcceptsDirectMessages` du tableau de « Seed », « l'option
+« DM refusé » d'un utilisateur » de « Hors du seed », la phrase sur `50007` de [`rest-validation.md`](rest-validation.md),
+« Permissions des messages » ; parité : `50007` d'`errors.md`, `POST /channels/{channel_id}/messages` et
+`POST /users/@me/channels` de `rest.md`, qui restent 🟡 « à confirmer ».
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (un geste, par utilisateur, sans option de création) | décision à valider | à attribuer |
+| l'ouverture du DM réussit pour un utilisateur qui refuse ; l'envoi rend 403 `50007` | code documenté ; lieu et statut : hypothèse (rapports de tiers) | à attribuer |
+| refus après la forme du corps, avant le nonce et la référence | hypothèse | à attribuer |
+| édition, suppression, réaction, pin et saisie non refusés ; écritures par jeton d'interaction non refusées | hypothèse | à attribuer |
+| `50278` jamais produit ; group DM non concerné | décision (aucune source sur leur emploi) | à attribuer |
+
 ## Permissions
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). **Livré** : le calcul, le rôle géré du bot
@@ -3852,6 +3907,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
+| M1-06K | amendement 04S de l'ADR 0004 : `Seed.SetAcceptsDirectMessages`, 403 `50007` à l'envoi dans le DM (« DM refusés par un utilisateur ») |
 | M4-REST-01D à 01G | fils ([ADR 0020](../adr/0020-threads.md)), « Fils » (01A à 01C livrés) : 01D forums (tags, posts, `PINNED`) ; 01F webhooks et interactions ; 01G (01E livré) : [`gateway.md`](gateway.md) |
 
 ## Tests

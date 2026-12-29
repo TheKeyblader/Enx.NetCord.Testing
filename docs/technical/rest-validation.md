@@ -1736,7 +1736,9 @@ l'opération. Opérations : [`state.md`](state.md), « Permissions des routes de
 | HM9 | (UR-213) modifier son propre message ne demande pas `SEND_MESSAGES` ; les permissions d'un contenu ajouté sont celles d'un envoi (les règles implicites de `permissions.mdx` les retirent quand `SEND_MESSAGES` manque). Ces règles retirent aussi `MENTION_EVERYONE` (« Denying `SEND_MESSAGES` implicitly denies `MENTION_EVERYONE`… »), mais le filtre des mentions lit la valeur **calculée** (ADR 0019, § 2) : sans `SEND_MESSAGES`, une édition garde `@everyone` |
 
 `50007` n'est produit par aucune route de messages : les docs ne donnent que le code, et le seed n'a pas de geste pour
-un destinataire qui refuse les DM.
+un destinataire qui refuse les DM. **À implémenter (M1-06K)**, amendement 04S de l'ADR 0004 : `POST …/messages` du bot dans
+le DM d'un utilisateur qui refuse ses messages ⇒ 403 `50007`, après la forme du corps ; place dans l'opération et tableau
+d'hypothèses : [`state.md`](state.md), « DM refusés par un utilisateur ».
 
 ### Overwrites de salon
 

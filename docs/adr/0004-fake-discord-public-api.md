@@ -5,7 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
   M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K, M2-13C, M1-ADR-04M,
-  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q
+  M3-ADR-VOICE, M3-ADR-PRESENCE, M1-ADR-04P, M1-ADR-04Q, M1-SEED-DM-01
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -31,6 +31,7 @@
   - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Accepté**, 2026-12-22)
   - [04P — Permissions d'un rôle par le seed](#amendement-04p--permissions-dun-rôle-par-le-seed) (**Proposé**, 2026-12-28)
   - [04Q — Stickers d'un message seedé](#amendement-04q--stickers-dun-message-seedé) (**Proposé**, 2026-12-28)
+  - [04S — Utilisateur qui refuse les DM du bot](#amendement-04s--utilisateur-qui-refuse-les-dm-du-bot) (**Proposé**, 2026-12-29)
 
 ## Contexte
 
@@ -1647,3 +1648,90 @@ async Task SeedMessage_WithAStickerOfAnotherUser_ReachesTheBotAsStickerItems()
   REST, où l'auteur est le bot. Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md),
   « Stickers d'un message seedé — à implémenter (M1-06G) ». Tâche : M1-06G (rest-implementer). Points utilisateur à attribuer
   (forme de l'API, sticker d'un tiers hors de la guilde du salon) ; UR-179 et UR-180 valent aussi pour le seed.
+
+---
+
+## Amendement 04S — Utilisateur qui refuse les DM du bot
+
+- **Statut** : Proposé
+- **Date** : 2026-12-29
+- **Tâche** : M1-SEED-DM-01, agent `architect` (implémentation : M1-06K ; lettres 04H et 04R réservées par M4-ADR-04H et M4-ADR-04R)
+
+### Contexte
+
+`50007` « Cannot send messages to this user » est le refus que tout bot qui écrit en privé doit prévoir (bienvenue, sanction,
+rappel). Le fake ne le rend qu'à l'ouverture d'un DM avec un **bot** (400, observé : UR-003) ; aucune route de messages ne le
+produit, et un test ne l'obtient que par `Rest.Intercept`, sans état derrière. Les docs ne donnent que le code, et un voisin,
+`50278` « … due to having no mutual guilds » (`topics/opcodes-and-status-codes.mdx`, `discord-api-docs` @ `391bea74`). Chez
+Discord, le réglage est par serveur, et s'y ajoutent le blocage et l'absence de serveur commun : le bot n'en voit que le refus.
+
+### Options
+
+Forme : **A** une option à la création, donc un `SeededUserOptions` à créer **et** `SeededMemberOptions`, deux portes pour un
+réglage qui n'est pas celui d'une adhésion ; **B** un geste du seed ; **C** les deux. Portée : **P1** l'utilisateur ; **P2** la
+guilde, le bot écrivant dès qu'une guilde commune le permet : c'est le réglage de Discord, mais un utilisateur sans guilde commune
+deviendrait injoignable par défaut, ce que les tests existants ne supposent pas. Lieu du refus : **L1** l'ouverture du DM, comme
+pour un bot ; **L2** l'envoi.
+
+### Décision
+
+**B, P1 et L2.**
+
+- **`Seed.SetAcceptsDirectMessages(userId, accepts)`** dit si un utilisateur accepte les messages privés du bot. Par défaut, tout
+  utilisateur les accepte. Répéter la valeur ne change rien. Ni fait, ni event (Discord n'en a pas), ni ID alloué, ni entrée de
+  `Recorded.Requests`.
+- **Qui** : tout utilisateur du fake, membre d'une guilde ou non ; le réglage ne suit aucune adhésion et le fake ne déduit rien
+  des guildes communes. Le bot : `ArgumentException`. Utilisateur inconnu : `InvalidOperationException`.
+- **L'ouverture réussit.** `POST /users/@me/channels` rend le DM d'un utilisateur qui refuse, créé ou retrouvé (hypothèse : des
+  tiers le rapportent, rien ne l'écrit) ; un bot destinataire reste refusé dès l'ouverture (observé). `Seed.DMChannel` de même.
+- **L'envoi est refusé.** `POST /channels/{channel_id}/messages` du bot dans ce DM (message, réponse, forward) ⇒ **403** `50007`,
+  rien d'écrit, aucun ID consommé. Le statut est une hypothèse ; le refus suit la forme du corps (`50035`), hypothèse aussi.
+- **Rien d'autre n'est refusé** (hypothèses) : lire le salon et ses messages, modifier ou supprimer les siens, réagir, épingler,
+  signaler la saisie. Les écritures par le **jeton d'une interaction** (callback, followup, édition) passent : l'utilisateur l'a
+  lancée, et le jeton fait foi (ADR 0019, § 2). Un group DM et un salon de guilde ne sont pas concernés.
+- **DM déjà ouvert** : il reste, avec ses messages. Le refus se juge à chaque envoi, sur la valeur du moment : accepter de
+  nouveau rétablit l'envoi dans le même salon.
+- **Le seed n'est pas jugé** (`Fixture`) : `dm.Message("hi", alice)` reste permis, l'utilisateur écrit au bot, qui le reçoit ; un
+  message seedé du bot décrit le passé.
+- **Hors du seed et rejeté** : A et C (une option s'ajoutera sans rupture si un `SeededUserOptions` naît pour autre chose), P2,
+  L1 ; `50278`, dont aucune source ne dit quand Discord le préfère à `50007` ; le blocage du bot par l'utilisateur et ses effets
+  propres (réactions) ; un réglage par guilde.
+
+### API publique proposée
+
+```csharp
+// DiscordSeed
+/// <summary>Sets whether a user accepts direct messages from the bot; every user does until this is called.</summary>
+/// <remarks>The DM channel still opens and stays readable: only the messages the bot sends in it are refused, with 403 and code 50007.
+/// Answers to an interaction the user started there are not. No Gateway event, no REST request recorded.</remarks>
+/// <exception cref="ArgumentException">The user is the bot.</exception>
+/// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+public void SetAcceptsDirectMessages(ulong userId, bool accepts);
+```
+
+```csharp
+async Task SendMessage_ToAUserWhoRefusesDirectMessages_Returns50007()
+{
+    await using var discord = FakeDiscord.Create();
+    var alice = discord.Seed.Guild("Test").Member("alice");
+    discord.Seed.SetAcceptsDirectMessages(alice, false);
+    using var rest = discord.CreateRestClient();
+
+    var dm = await rest.GetDMChannelAsync(alice);                  // opening the DM still works
+    var refused = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(dm.Id, "welcome"));
+    Assert.Equal((HttpStatusCode.Forbidden, 50007), (refused.StatusCode, refused.Error!.Code));
+    Assert.Empty(await rest.GetMessagesAsync(dm.Id).ToListAsync()); // nothing was written, and the channel is still readable
+
+    discord.Seed.SetAcceptsDirectMessages(alice, true);
+    await rest.SendMessageAsync(dm.Id, "welcome");                 // the same channel, open again
+}
+```
+
+### Conséquences
+
+- Une méthode publique, aucun type, aucun fait. État : un booléen par utilisateur et un refus de plus dans l'envoi d'un message.
+  Parité : `50007` d'`errors.md` (403 produit par une route), notes de `POST /channels/{channel_id}/messages` et de
+  `POST /users/@me/channels` (« option de seed » livrée) ; elles restent 🟡 tant que le lieu et le statut du refus ne sont pas
+  observés. Consignes : [`state.md`](../technical/state.md), « DM refusés par un utilisateur — à implémenter (M1-06K) », et
+  [`rest-validation.md`](../technical/rest-validation.md), « Permissions des messages ». Tâche : M1-06K (rest-implementer).
+  Points utilisateur à attribuer : forme de l'API ; test manuel du lieu, du statut et de l'ordre du refus.
