@@ -320,7 +320,7 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Checks one filled value against its definition: choices, bounds, channel types.</summary>
+    /// <summary>Checks one filled value against its definition: choices, bounds, channel types, file types.</summary>
     private void CheckOptionValue(CommandOptionValue definition, InteractionOptionInput option, string label)
     {
         var where = $"the option '{option.Name}' of the {label}";
@@ -384,6 +384,16 @@ internal sealed partial class FakeDiscordState
                     );
                 }
 
+                break;
+
+            case CommandOptionType.Attachment when option.Upload is { } upload:
+                FileTypeFilter.Check(
+                    definition.FileTypes,
+                    upload.FileName,
+                    $"The option '{option.Name}' of the {label}",
+                    "option",
+                    "WithAttachment"
+                );
                 break;
         }
     }

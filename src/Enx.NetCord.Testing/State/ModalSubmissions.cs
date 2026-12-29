@@ -29,15 +29,6 @@ internal static class ModalSubmissions
 {
     private const int MaxTextLength = 4000;
 
-    // The preset groups of file_types, as the pinned documentation lists them (reference.mdx, "File Type Filtering"). It asks bots not to hardcode
-    // them, as they are "subject to change"; the fake has no other source, so it may lag behind Discord: to compare at each synchronization.
-    private static readonly Dictionary<string, string[]> FileTypeGroups = new(StringComparer.Ordinal)
-    {
-        ["image"] = [".png", ".gif", ".jpg", ".jpeg", ".jfif", ".webp", ".avif"],
-        ["video"] = [".mp4", ".mov", ".qt", ".webm"],
-        ["audio"] = [".mp3", ".m4a", ".wav", ".ogg", ".opus", ".flac"],
-    };
-
     /// <summary>
     /// Fills the modal a bot showed (its <c>components</c> as sent with the callback 9). Every field of the request must be a field of the modal
     /// of the same kind; a field the request leaves out keeps what the modal shows (pre-filled text, default options or values, unchecked) and
@@ -301,33 +292,18 @@ internal static class ModalSubmissions
         }
     }
 
-    // file_types of a file upload (reference.mdx, "File Type Filtering"): the end of the file name, whatever its case, is an extension of the list
-    // or of a group it names; neither the content nor the media type is read. No file_types, or an empty list, takes every file.
+    // No file_types takes every file, as an empty list does.
     private static void CheckFileTypes(JsonElement component, string customId, ImmutableArray<InteractionUpload> uploads)
     {
-        if (!component.TryGetProperty("file_types", out var types) || types.ValueKind != JsonValueKind.Array || types.GetArrayLength() == 0)
+        if (!component.TryGetProperty("file_types", out var types) || types.ValueKind != JsonValueKind.Array)
         {
             return;
         }
 
         List<string> declared = [.. types.EnumerateArray().Select(type => type.GetString()!)];
-        List<string> extensions = [.. declared.SelectMany(type => FileTypeGroups.TryGetValue(type, out var group) ? group : [type])];
-        var groups = declared.Where(FileTypeGroups.ContainsKey).Select(type => $"'{type}'").ToList();
-        var origin =
-            groups.Count == 0
-                ? string.Empty
-                : $" The extensions of {string.Join(", ", groups)} come from the Discord documentation the fake follows and may lag behind Discord.";
         foreach (var upload in uploads)
         {
-            if (!extensions.Exists(extension => upload.FileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new InvalidOperationException(
-                    $"The file upload '{customId}' does not take the file '{upload.FileName}': its file_types "
-                        + $"({string.Join(", ", declared.Select(type => $"'{type}'"))}) accept only names ending with "
-                        + $"{string.Join(", ", extensions)}, whatever the case. Give WithFile such a file name, or add the extension to the "
-                        + $"file_types of the component.{origin}"
-                );
-            }
+            FileTypeFilter.Check(declared, upload.FileName, $"The file upload '{customId}'", "component", "WithFile");
         }
     }
 

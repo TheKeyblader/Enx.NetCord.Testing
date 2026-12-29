@@ -154,8 +154,9 @@ option `default`) ; `Checkbox` (défaut : `default`) ; fichiers d'un `FileUpload
 `InvalidOperationException` listant les `custom_id` du modal. `FromFields` : chaque champ dans un `Label`,
 `id` 1, 2, 3… (le label, puis son champ).
 
-`CheckFileTypes` suit `reference.mdx`, « File Type Filtering » : seule compte la **fin du nom** de fichier, sans tenir compte
-de la casse, comparée aux extensions de la liste et à celles des groupes qu'elle nomme (`FileTypeGroups` : `image`, `video`,
+`CheckFileTypes` applique `FileTypeFilter.Check` (`State/FileTypeFilter.cs`), partagé avec les options `ATTACHMENT` d'une commande
+(« Validation contre le registre ») et tiré de `reference.mdx`, « File Type Filtering » : seule compte la **fin du nom** de fichier,
+sans tenir compte de la casse, comparée aux extensions de la liste et à celles des groupes qu'elle nomme (`Groups` : `image`, `video`,
 `audio`, liste des docs épinglées). Les docs demandent de ne pas coder ces listes en dur (« subject to change ») ; le fake n'a
 pas d'autre source et peut donc retarder sur Discord : à comparer à chaque synchro, et le message le dit quand un groupe est en
 cause. Ni le contenu ni le type MIME donné à
@@ -234,11 +235,12 @@ Ordre des contrôles et messages (extraits) :
 | 8 | valeur hors des `choices` (chaîne : égalité ordinale ; entier et nombre : égalité numérique) | « The value "medium" of the option 'mode' of … is not one of its choices: "fast" (Fast), "slow" (Slow). » |
 | 9 | `min_value`/`max_value` (entier, nombre) ; `min_length`/`max_length` (chaîne, longueur UTF-16 comme `InteractionArguments`) | « … is below its min_value 1. », « … has 6 characters, more than its max_length 5. » |
 | 10 | salon hors des `channel_types` (salon existant ; un salon inconnu est signalé par la résolution des entités) | « The channel C of the option 'where' of … is of type 2 (GuildVoice), not one of its channel_types [0]. » |
+| 11 | fichier d'une option `ATTACHMENT` hors de ses `file_types` (`FileTypeFilter.Check`, la règle et le message d'un `FileUpload`, avec `WithAttachment` et « of the option ») | « The option 'file' of the slash command '/x' does not take the file 'notes.txt': its file_types ('.pdf') accept only names ending with .pdf, … » |
 
-Les contrôles 8 à 10 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
+Les contrôles 8 à 11 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
 n'envoie que des saisies qui passent sa validation, `application-commands.mdx`) ; la saisie partielle de
 l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1, 1 bis, 2, 2 bis
-et 2 ter. Non contrôlé : `file_types` d'une option `ATTACHMENT` (filtre du client par extension).
+et 2 ter.
 
 ### Visibilité pour l'invocateur
 
@@ -1092,7 +1094,7 @@ Aucun ne change une décision.
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu : schémas `*ComponentResponse` | à confirmer (UR-098) |
 | champ facultatif d'un composant ou d'une option envoyé `null` (`label`, `emoji`, `placeholder`, `disabled`…) rendu absent | acceptation : schémas de requête ; absence de `null` : schémas `*ComponentResponse` ; omission plutôt qu'une valeur par défaut : hypothèse | à confirmer (UR-098) |
-| fichier d'un `FileUpload` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
+| fichier d'un `FileUpload` ou d'une option `ATTACHMENT` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
 | `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (UR-234) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
 | jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
