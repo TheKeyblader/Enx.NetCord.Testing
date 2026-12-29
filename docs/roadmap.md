@@ -74,10 +74,15 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M5 — Hosting
 
-- [~] (architect ; en seconde relecture) M5-ADR-10 — Intégration Hosting (PostConfigure des options NetCord, seams de temps de l'ADR 0009 § 4 et § 9) + signature Ed25519 (libsodium P/Invoke vs managé) ; rattachement d'un client Gateway du host (jeton construit par NetCord.Hosting) à `WaitForReadyAsync(client)` et aux commandes ciblées ; client shardé du host sans `TotalShardCount` : même défaut de 1 que la fabrique, et `MaxConcurrency` (sinon 5 s réelles entre deux shards) (M3-06) — architect — M2-ADR-07, M3-ADR-09
-- [ ] M5-01 — `UseFakeDiscord` pour `IHostBuilder`/`IServiceCollection` (Gateway, Sharded, Rest) ; donner à `ImmediateReconnectStrategy` le provider du client (M3-05B) — interactions-implementer — M5-ADR-10, M3-01
-- [ ] M5-02 — HTTP interactions signées vers `NetCord.Hosting.AspNetCore` (+ `WebApplicationFactory`) ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (aujourd'hui sur la seule table de refus, M2-T-04) — interactions-implementer — M5-01
+- [ ] M5-00 — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
+- [ ] M5-02A — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
+- [ ] M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
+- [ ] M5-01 — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
+- [ ] M5-02 — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
 - [ ] M5-03 — Sample : host complet testé (gateway + HTTP) ; faire tourner `samples/SampleBot.Tests` sur le host réel du bot (`Program.cs`), pour ne plus enregistrer les modules deux fois (`SampleBotHarness`, relecture M2-T-01) — test-engineer — M5-02
+- [ ] PAR-SEAM-05 — Seams Hosting surveillés dans `sources.md` (`ITokenFactory`, marqueur `IOptions<IDiscordOptions>`, propriétés des trois options) — parity-auditor — M5-01
+- [ ] DOC-HOST-01 — Guide `06-hosting.md` : host Gateway, bot HTTP, libsodium dans le projet de test — docs-writer — M5-03
+- [ ] M5-ADR-10-ACC — ADR 0010 : passer « acceptée » après l'avis de l'utilisateur (UR-217 à UR-219) — architect — réponses
 
 ## M6 — Qualité, docs, release
 
