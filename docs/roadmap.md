@@ -11,7 +11,6 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 
 ## M1 — Noyau : état, REST, façade
 
-- [~] (architect, lot ADR-SEED ; APPROVE, corrections en cours) M1-SEED-DM-01 — Geste du seed pour un destinataire qui refuse les DM, afin de produire `50007` (amendement court de l'ADR 0004, puis implémentation) — architect, puis rest-implementer — M1-REST-03C
 - [ ] PAR-PERM-07 — Permissions par défaut d'`@everyone` au seed : comparer à une guilde neuve (UR-213, étape 6), indice `components/reference.mdx:710` (bits 42 à 49 en plus, dont `SEND_VOICE_MESSAGES` et `SEND_POLLS`) — rest-implementer — M1-REST-03C, réponse à UR-213 de préférence
 - [ ] M1-ADR-04P-ACC — Passer 04P et 04Q de l'ADR 0004 à « Accepté » (statut seulement) et `docs/architecture.md` (04P et 04Q y sont encore dits « à implémenter » : livrés par M1-06H et M1-06G) — architect — UR-182, UR-183
 - [ ] PAR-REST-08B — Après UR-121 : refuser l'édition d'un message système (`50021`) pour tout appelant si Discord la refuse ; test citant UR-121, `rest.md`, `errors.md` `50021` — rest-implementer — UR-121
@@ -54,8 +53,13 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 - [ ] M4-REST-02C — Webhooks de type 2 : `POST /channels/{channel_id}/followers` (publie `WebhooksUpdated` pour le salon cible, `channel.mdx`), `source_guild`/`source_channel` — rest-implementer — M4-REST-02
 - [ ] M4-ADR-04R — (facultatif) Seed public d'un webhook, créé par un tiers par exemple : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-02
 - [ ] M4-REST-03B — Invitations, compléments : routes `GET`/`PUT /invites/{code}/target-users` (CSV, multipart) et `…/job-status`, stockage des utilisateurs ciblés, corps multipart à la création, `target_application` rendu, `guild_scheduled_event` (après M4-REST-07) — rest-implementer — M4-REST-03
-- [~] (architect, lot ADR-SEED ; APPROVE, corrections en cours) M4-ADR-04H — Seed public d'une invitation (`guild.Invite(...)`/`channel.Invite(...)`, `uses`/`max_uses` pour l'épuisement, l'acceptation n'existant pas) : amendement ADR 0004 puis implémentation — architect, puis rest-implementer — M4-REST-03
-- [~] (architect, lot ADR-SEED ; APPROVE, corrections en cours) PAR-PERM-06 — `USE_EXTERNAL_EMOJIS` pour l'emoji d'une autre guilde dans le contenu d'un message (réactions déjà jugées par M4-REST-05D) : règle à fixer — architect, puis rest-implementer — M1-REST-03C
+- [ ] M1-06K — Amendement 04S : `Seed.SetAcceptsDirectMessages`, refus `50007` dans `CreateMessage`, parité — rest-implementer — M1-SEED-DM-01
+- [ ] M4-REST-03D — Amendement 04H : `channel.Invite`, `InviteCode`, épuisement, `DeleteInvite` — rest-implementer — M4-ADR-04H
+- [ ] M4-REST-03E — Amendement 04H : `INVITE_CREATE.uses` toujours 0 dans la traduction, avec son test — gateway-implementer — M4-REST-03D
+- [ ] PAR-PERM-06A — Amendement 19B : réduction des emojis externes, routes de salon (post de forum compris) et webhook entrant — rest-implementer — PAR-PERM-06
+- [ ] PAR-PERM-06B — Amendement 19B : callbacks, followups, éditions par jeton — interactions-implementer — PAR-PERM-06A
+- [ ] MP-UR230 — Scénario de sonde d'UR-230 (DM refusés, invitation épuisée, emoji externe) — discord-prober — M4-ADR-04H
+- [ ] PAR-ERR-08 — (facultatif) Ligne `50278` d'`errors.md`, absente — parity-auditor — M1-SEED-DM-01
 - [ ] PAR-PERM-08 — Regrouper `MaySendTtsUnderLock` avec `InvocationPermissionsUnderLock` dans `FakeDiscordState.Permissions.cs` (lecture d'`@everyone` répétée) — interactions-implementer — PAR-PERM-04, M4-REST-01A
 - [ ] MP-RUN-17 — Lancer hors d'OpenCode : `run UR-194` (2 gestes) et `run UR-176` (2 gestes, `Guilds:G5` sans Community) dès maintenant ; après le 2026-12-29 vers 14 h UTC (quota de rôles de `$G1`), `run UR-024 --steps 0,2,4` en premier, `run UR-192` (5 gestes, plan `a8ef6b97`) et `run UR-193` (4 gestes, `$OtherBot` hors de `$G1`) ; prérequis, relances et marche à suivre après un arrêt dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-UR192
 - [ ] MP-RUN-18 — Lancer hors d'OpenCode, dans l'ordre : `run UR-213` (1 geste), `run UR-209` (2 gestes ; retirer *Manage Messages* au bot et à `@everyone`), `run UR-212` (6 gestes, `$Second` sans rôle), `run UR-210` (6 gestes ; retirer *Ban Members* et *View Audit Log* au bot, donner *Manage Webhooks* et *Create Invite*, intent Server Members ; `$OtherBot` banni puis débanni) ; bot avec son seul rôle géré, sans *Administrator* ; prérequis dans [`probe.md`](technical/probe.md) ; puis `/probe/analyze` — **utilisateur**, puis discord-prober — MP-PERM-01
