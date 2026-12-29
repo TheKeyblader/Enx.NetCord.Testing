@@ -78,7 +78,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Step("4.a", "read the bot as a member of the thread: it is none (step 4 of the point)")
             .Rest(HttpMethod.Get, $"/channels/{thread}/thread-members/{scenario.Bot}")
             .Expect(NotAMember().Or("still a member", Expect.Status(200)));
-        // What rests on the departure needs a value, which neither the 204 of 1.a nor the 404 of 4.a gives.
+        // 1.r proves nothing without the departure, and neither the 204 of 1.a nor the 404 of 4.a gives a value to rest on.
         scenario
             .Step("1.b", "read the thread: the bot was its only member, none is left")
             .Rest(HttpMethod.Get, $"/channels/{thread}")
@@ -94,7 +94,6 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario
             .Step("1", "send a message in the thread the bot has left")
             .Rest(HttpMethod.Post, $"/channels/{thread}/messages")
-            .Needs(left)
             .Json($$"""{"content": "probe ur205 joins"}""")
             .CaptureIfMatched("id", out var written)
             .Expect(Expect.Status(200))
@@ -178,7 +177,6 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
                     .Status(200)
                     .WithBody("thread_metadata.archived", Json.Is(true))
                     .Or("unarchived", Expect.Status(200).WithBody("thread_metadata.archived", Json.Is(false)))
-                    .Or("refused: thread is archived", ThreadArchived())
             )
             .Observe("thread metadata", "thread_metadata");
         scenario.Step("3.x", "the same with another member on the archived thread").NotAutomated(ByHand);
@@ -200,7 +198,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario
             .Step("6", "$Operator adds the bot to the private thread")
             .Human(
-                $"with your own account, open the thread {secret} of $G1 and add the bot to it from its member list (not by mentioning it)",
+                $"with your own account, open the thread probe-ur205-private-… of {channel} in $G1 and add the bot to it from its member list (not by mentioning it)",
                 HumanCompletion.Event(Added(secret, scenario.Bot)).On(bot)
             )
             .Capture("id", out var added)
@@ -227,9 +225,9 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
 
         scenario
             .Step("7", "$Operator removes the bot from the thread")
-            // The thread is named by what step 6 captured: without the addition, nothing is asked.
+            // The completion cites what step 6 captured: without the addition, nothing is asked.
             .Human(
-                $"with your own account, remove the bot from the thread {added} of $G1 (member list of the thread > the bot > Remove)",
+                $"with your own account, remove the bot from the thread probe-ur205-private-… of {channel} in $G1 (member list of the thread > the bot > Remove)",
                 HumanCompletion.Event(Removed(added, scenario.Bot)).On(bot)
             )
             .Capture("id", out var removed)
@@ -256,7 +254,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
     private static void InteractionInAThread(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref command)
     {
         var app = scenario.Application;
-        var quiet = PublicThread(scenario, "221.1a", "a public thread for the command", channel, "ur221");
+        var quiet = PublicThread(scenario, "221.1a", "a public thread for the command", channel, "ur221-command");
         Leave(scenario, "221.1b", "leave it", quiet);
         scenario
             .Step("221.1c", "witness: the bot is not a member")
@@ -264,7 +262,10 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
             .Expect(NotAMember().Or("still a member", Expect.Status(200)));
         scenario
             .Step("221.1", "$Operator runs the command in the thread")
-            .Human($"in $G1, open the thread {quiet} and run {command} there", HumanCompletion.Command(command).In(quiet).On(bot))
+            .Human(
+                $"in $G1, open the thread probe-ur221-command-… of {channel} and run {command} there",
+                HumanCompletion.Command(command).In(quiet).On(bot)
+            )
             .Capture("id", out var id)
             .CaptureSecret("token", "interaction-token", out var token);
         scenario
@@ -331,7 +332,7 @@ internal sealed class Ur205ThreadMembers : IProbeScenario
         scenario
             .Step("221.8", "$Operator pins a message of the thread, and does nothing else there")
             .Human(
-                $"with your own account, open the thread {thread} of $G1 and pin the message {message} (\"probe ur221 pin\"); write nothing there and do not press Join",
+                $"with your own account, open the thread probe-ur221-pin-… of {channel} in $G1 and pin the message \"probe ur221 pin\"; write nothing there and do not press Join",
                 HumanCompletion.Event(pinned).On(bot)
             )
             .Capture("id", out var system)

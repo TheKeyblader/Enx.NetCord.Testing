@@ -318,7 +318,7 @@ internal sealed class Ur206ThreadArchiving : IProbeScenario
         scenario
             .Step("5.6", "$Operator makes a private thread and adds the bot")
             .Human(
-                $"with your own account, create a PRIVATE thread in {closed} of $G1, then add the bot to it (mention it in the thread)",
+                $"with your own account, create a PRIVATE thread in the channel probe-ur206-invite-… of $G1, then add the bot to it (mention it in the thread)",
                 HumanCompletion
                     .Event(Dispatch.Named("THREAD_CREATE").Where("parent_id", Json.Is(closed)).Where("owner_id", Json.Is(operatorUser)))
                     .On(bot)

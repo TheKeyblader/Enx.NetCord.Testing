@@ -68,7 +68,7 @@ public sealed class ThreadRunTests
 
     // Without the witness, what follows would be read as accepted, or as refused, for no reason.
     [Theory]
-    [InlineData("UR-205", "1.b", """{"id":"800000000000000009","member_count":1}""", "1,1.r")]
+    [InlineData("UR-205", "1.b", """{"id":"800000000000000009","member_count":1}""", "1.r")]
     [InlineData("UR-206", "3.er", """[{"id":"800000000000000009","content":"probe ur206 locked"}]""", "3.f,3.g,3.h")]
     [InlineData("UR-206", "5.0r", """{"permission_overwrites":[]}""", "5.b,5.c,5.a,5.d,5.e")]
     [InlineData("UR-215", "1.w1r", """{"permission_overwrites":[]}""", "1.a")]
@@ -124,7 +124,7 @@ public sealed class ThreadRunTests
 
     // A skipped gesture: what reads its effect is not sent, and nothing else is held back.
     [Theory]
-    [InlineData("6", "6.r,7.r")]
+    [InlineData("6", "6.r,7,7.r")]
     [InlineData("7", "7.r")]
     [InlineData("221.1", "221.1d,221.1e,221.1r")]
     [InlineData("221.8", "221.8r,221.7a,221.7b")]
@@ -133,6 +133,7 @@ public sealed class ThreadRunTests
         var run = await ThreadRun.PlayAsync("UR-205", skipped);
 
         Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Sent));
+        Assert.All(dependents.Split(','), step => Assert.DoesNotContain(step, run.Asked));
         Assert.Contains("221.2a", run.Sent);
     }
 
@@ -178,8 +179,16 @@ public sealed class ThreadRunTests
                     Dispatch.Named("MESSAGE_CREATE").Where("content", Json.Is("probe ur204 second")).Where("author.id", Json.Is(Ids.Bot))
                 ),
             ],
+            // The addition of 6.a is what ends the gesture of step 6: it must be gone before the gesture is asked.
             "UR-205" =>
             [
+                (
+                    "6.a",
+                    Dispatch
+                        .Named("THREAD_MEMBERS_UPDATE")
+                        .Where("id", Json.Is(Captured("6.a")))
+                        .Where("added_members[0].user_id", Json.Is(Ids.Bot))
+                ),
                 (
                     "6.b",
                     Dispatch

@@ -57,37 +57,45 @@ internal sealed class Ur215ThreadRefusals : IProbeScenario
         scenario.Costs(
             Cost.Quota("channels-create", 1, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "before the run: the bot of $G1 has (by its role or @everyone) View Channels, Manage Channels, Manage Roles, Manage Webhooks, Create Invite, Send Messages, Send Messages in Threads, Create Public Threads and Read Message History"
+                "before the run: the bot of $G1 has (by its role or @everyone) View Channels, Manage Channels, Manage Roles, Manage Webhooks, Create Invite, Send Messages, Send TTS Messages, Send Messages in Threads, Create Public Threads and Read Message History"
             )
         );
         scenario.Deviation("the thread is made from a message of a temporary channel; the threads are deleted with it");
         scenario.Deviation(
             "witnesses are added (1.w*, 2.w*, 5.r): the same request on the text channel, or about an ordinary message, must pass"
         );
-        scenario.Deviation("1: the overwrite is empty (allow 0, deny 0) and names the bot; the invite lasts 300 seconds");
+        scenario.Deviation(
+            "1: the overwrite names the bot and only denies Send TTS Messages, which the run never uses; the invite lasts 300 seconds"
+        );
         scenario.Deviation("3 is run last: a thread has no position anyway, so reading it proves nothing unless the batch is accepted");
     }
 
     // Step 1: the four routes that want a guild channel.
     private static void ChannelRoutes(ScenarioBuilder scenario, Ref channel, Ref thread)
     {
-        var overwrite = ProbeJson.FromLiteral("""{"type": 1, "allow": "0", "deny": "0"}""");
+        // It denies what the run never uses, so that the read back shows something without changing what the bot can do.
+        var noTts = new PermissionMask(UrPermissions.SendTtsMessages);
         scenario
             .Step("1.w1", "witness: put an overwrite on the text channel")
             .Rest(HttpMethod.Put, $"/channels/{channel}/permissions/{scenario.Bot}")
-            .Json(overwrite)
+            .Json($$"""{"type": 1, "allow": "0", "deny": {{noTts}}}""")
             .Cleanup(HttpMethod.Delete, $"/channels/{channel}/permissions/{scenario.Bot}")
             .Expect(Expect.Status(204));
         scenario
             .Step("1.w1r", "witness: read the overwrite back")
             .Rest(HttpMethod.Get, $"/channels/{channel}")
             .CaptureIfMatched("permission_overwrites[0].id", out var mayOverwrite)
-            .Expect(Expect.Status(200).WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot)));
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("permission_overwrites[0].id", Json.Is(scenario.Bot))
+                    .WithBody("permission_overwrites[0].deny", Json.Is("4096"))
+            );
         scenario
             .Step("1.a", "put the same overwrite on the thread")
             .Rest(HttpMethod.Put, $"/channels/{thread}/permissions/{scenario.Bot}")
             .Needs(mayOverwrite)
-            .Json(overwrite)
+            .Json($$"""{"type": 1, "allow": "0", "deny": {{noTts}}}""")
             .Expect(NotOnAThread().Or("accepted", Expect.Status(204)))
             .Observe("error message", "message");
 

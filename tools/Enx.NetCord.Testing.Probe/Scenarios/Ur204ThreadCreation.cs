@@ -44,7 +44,7 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
         var onFirst = FromAMessage(scenario, bot, g1, channel, first, second);
         LastMessage(scenario, bot, g1, channel, out var last);
         Again(scenario, channel, first, onFirst);
-        WithoutMessage(scenario, bot, g1, channel, last);
+        WithoutMessage(scenario, bot, g1, channel, first, last);
         SystemMessage(scenario, channel, second);
         StarterMessage(scenario, channel, last);
         Refusals(scenario, g1);
@@ -194,7 +194,7 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
     }
 
     // Step 4: POST /channels/{channel}/threads without type, with type 11, with type 10.
-    private static void WithoutMessage(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref last)
+    private static void WithoutMessage(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref channel, Ref first, Ref last)
     {
         scenario
             .Step("4.a", "create a thread without a type: private")
@@ -227,7 +227,15 @@ internal sealed class Ur204ThreadCreation : IProbeScenario
                 Expect
                     .Status(200)
                     .WithBody("[0].id", Json.Is(last))
-                    .Or("a message 18 is the newest", Expect.Status(200).WithBody("[0].type", Json.Is(18)))
+                    .Or(
+                        "a message 18 was written for the private thread",
+                        Expect.Status(200).WithBody("[0].message_reference.channel_id", Json.Is(hidden))
+                    )
+                    // A thread made from a message has its ID: this one is the thread 3.c would have opened again.
+                    .Or(
+                        "the newest message is the message 18 of 3.c",
+                        Expect.Status(200).WithBody("[0].message_reference.channel_id", Json.Is(first))
+                    )
             )
             .Observe("newest message", "[0].type");
 
