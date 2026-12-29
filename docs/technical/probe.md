@@ -1268,7 +1268,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
 | Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212, UR-213 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
-| Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests` |
+| Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1372,7 +1372,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-193 | 3.0 ou 1.0 en `mismatch` : la suite (3.c, 1, 2) ne part pas ; 1.e si 1.c est passé ; 2.a à 2.f hors geste passé (4 gestes), 2.a à 2.d et 2.f si le rôle invité n'est pas sous celui du bot (1.b) ; exige `Users:Second` et `Users:OtherBot` (hors de `$G1`) | aucun connu, jamais observé ; en 2.a à 2.d et 2.f, l'attendu applique au rôle géré de `$OtherBot` la règle que le fake n'a que pour celui de son bot (H5 de `rest-validation.md`) |
 | UR-194 | 1.b si 1.a n'a pas posé le timeout ou hors geste passé, 3 hors geste passé (2 gestes) ; 3 pour un bot administrateur ; 3.b si le témoin 3.0 n'est pas passé (pas de `SEND_MESSAGES`) ; 4 sans `Guilds:G6` | aucun connu, jamais observé ; 2 est en `mismatch` pour un bot non administrateur |
 | UR-204 | 7.c à 7.b pour un bot administrateur ou à plusieurs rôles (7.0, 7.guard) ; 7.a et 7.b si le témoin 7.w n'est pas `match` ; 2.r et 4.ar si 2 et 4.a ne le sont pas | aucun connu, jamais observé : ADR 0020, T1 à T8 et T34 |
-| UR-205 (avec UR-221) | 2.x, 3.x, 4.b, 5, 7.a, 221.3 à 221.6 (`NotAutomated`) ; hors geste passé ou expiré (4 gestes) ; 1, 1.r, puis 2.a et 2.r, si 1.b ne lit pas `member_count` 0 ; de 221.8 à la fin si 221.8w n'est pas `match` ; 221.7a et 221.7b si le pin ne fait pas de `$Operator` un membre (221.8r) | aucun connu, jamais observé. 1 se joue sur un fil que le bot a créé puis quitté ; les messages système d'ajout et de retrait ont `$Operator` pour auteur |
+| UR-205 (avec UR-221) | 2.x, 3.x, 4.b, 5, 7.a, 221.3 à 221.6 (`NotAutomated`) ; hors geste passé ou expiré (4 gestes) ; 1.r, si 1.b ne lit pas `member_count` 0 ; 2.a et 2.r si 1 échoue ; de 221.8 à la fin si 221.8w n'est pas `match` ; 221.7a et 221.7b si le pin ne fait pas de `$Operator` un membre (221.8r) | aucun connu, jamais observé. 1 se joue sur un fil que le bot a créé puis quitté ; les messages système d'ajout et de retrait ont `$Operator` pour auteur |
 | UR-206 | 7 (`NotAutomated`) ; 5.g hors geste passé (1 geste) ; 3.a à 3.h, 5 et 6 pour un bot administrateur ou à plusieurs rôles ; 1.a à 2.r si 1 n'archive pas ; 3.f à 3.h si 3.er n'est pas `match` ; 5.0 à 5.e sans Community ; 5.c, 5.a, 5.b, 5.d et 5.e si 5.0r ne relit pas l'overwrite ; 6 et la suite si 6.w n'est pas `match` | aucun connu, jamais observé. 3 attend `160005` (code supposé) ; l'autre lecture, `50083`, est nommée |
 | UR-207 | aucun ; 3 à 5 sans Community ; 5.r si 5.c n'est pas `match` | aucun connu, jamais observé. 3.c nomme `30048` à la place de `50035` |
 | UR-208 | aucun ; 3 et 4 sans Community | aucun connu, jamais observé : T27 et T28 |
@@ -1992,14 +1992,30 @@ actif (3.e à 3.h) ont chacun leur salon, et le `Needs` de l'overwrite relu reti
 
 **Ce qui retient quoi.** Une réponse 204 ou un refus ne donne rien à capturer. Ce qui en dépend
 tient à une relecture dont la valeur n'est capturée que si elle montre l'état voulu
-(`CaptureIfMatched`, puis `Needs`) : UR-205 1.b (`member_count` 0, valeur « approximative » selon les
-docs : un compte en retard retient 1 sans rien conclure), UR-206 3.er (le dernier message du fil est
-toujours le même : l'envoi de 3.e n'a rien écrit) et 5.0r, UR-215 1.w1r. Ou à une `Precondition`
-placée en fin de scénario, qui ne retient que ce qu'elle prouve : UR-205 221.8w, UR-206 6.w, UR-207
-5.c, UR-215 3.
+(`CaptureIfMatched`, puis `Needs`) :
+
+- UR-205 1.b (`member_count` 0) retient 1.r seulement : 1, l'envoi, part toujours. Les docs disent ce
+  compte « approximatif » : en retard, il laisse 1.r sans conclusion ;
+- UR-206 3.er (le dernier message du fil est inchangé : l'envoi de 3.e n'a rien écrit) retient 3.f à
+  3.h ; 5.0r retient 5.c, 5.a, 5.b, 5.d et 5.e ;
+- UR-215 1.w1r retient 1.a. L'overwrite de 1.w1 ne refuse que `SEND_TTS_MESSAGES`, sans effet sur la
+  run : la relecture a une valeur à montrer. Le bot doit avoir cette permission pour la refuser.
+
+Ou à une `Precondition` placée en fin de scénario, qui ne retient que ce qu'elle prouve : UR-205
+221.8w, UR-206 6.w, UR-207 5.c, UR-215 3.
+
+**Verdict à lire avec les précédents.** UR-205 3.r (« still archived ») reste `match` si 3.b et 3.c
+sont refusées : il ne dit que quitter ou rejoindre ne désarchive pas un fil que si elles ont rendu 204.
 
 **Fenêtres.** Une préparation dont le dispatch tromperait la fenêtre suivante a la sienne : UR-204
 1.0b, UR-205 6.b, UR-207 1.0b.
+
+**Consignes.** Seules les ressources de `setup` ont un nom à l'écran (`RunState.Name`) : un fil ou un
+salon créé par une étape est écrit en toutes lettres (`probe-ur205-private-…`), sa `Ref` restant dans
+la complétion, qui retient le geste si elle n'est pas capturée. `InstructionTests` refuse toute autre
+`Ref` dans une consigne du catalogue, hors la liste connue d'UR-194, UR-209, UR-210, UR-212 et
+UR-213 (les reformuler changerait leur `plan_hash`). Le rappel « that was in another channel » de
+`HumanStepRunner` montre encore l'étiquette d'un fil capturé.
 
 **Au journal.** UR-208 3.r juge `owner_id` contre l'ID du webhook sur la réponse reçue, mais le
 journal l'écrit `third-party#n` (un webhook n'est pas un compte connu) : l'analyse lit le verdict
