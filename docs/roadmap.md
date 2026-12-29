@@ -75,7 +75,7 @@ Les ADR « à rédiger » se lancent avec `/adr <sujet>`.
 ## M5 — Hosting
 
 - [~] (general ; en relecture) M5-00 — Préparation (ADR 0010, contenu exact dans [`hosting.md`](technical/hosting.md)) : `Directory.Packages.props`, `csproj` du package Hosting et des tests, squelettes `samples/SampleHttpBot` et `SampleHttpBot.Tests`, `.slnx` ; revue normale, build et tests ; versions `10.0.14` et `1.0.22` à confirmer par la restauration — general — M5-ADR-10
-- [ ] M5-02A — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
+- [~] (interactions-implementer) M5-02A — Signeur Ed25519 managé, paire de clés d'un fake, vecteurs RFC 8032, test croisé avec libsodium, coût mesuré — interactions-implementer — M5-00
 - [ ] M5-01A — API de branchement du cœur : `Token`, `PublicKey`, trois `Create…Configuration` ; provider orphelin et `FlushAsync` — gateway-implementer — M5-02A
 - [ ] M5-01 — Package Hosting : `AddFakeDiscord`, `UseFakeDiscord` (Gateway, Sharded, Rest), gardes, cycle de vie ; `ImmediateReconnectStrategy` avec le provider du client (M3-05B) ; reprend dans `hosting.md` la section de M5-01A — interactions-implementer — M5-01A
 - [ ] M5-02 — Interactions HTTP signées : `PostAsync`, `PingAsync`, `HttpInteractionOptions`, `EndpointStatusCode`, routes à jeton retenues pendant la livraison ; refaire par la voie HTTP le test « (1,) » du ping de `InteractionCallbackRouteTests` (M2-T-04) ; `gateway.md`, « Barrières » : seconde exception à l'invariant REST (gateway-implementer) — interactions-implementer — M5-01
