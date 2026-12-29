@@ -70,15 +70,13 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
             .Needs(shown)
             .CaptureIfMatched("id", out var gone)
             .Expect(Expect.Status(200).WithBody("id", Json.Is(thread)))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(deleted)
-                        .Never(edited)
-                        .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-                        .Or("the message is updated too", other => other.AnyOrder(deleted, edited))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(deleted)
+                    .Never(edited)
+                    .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
+                    .Or("the message is updated too", other => other.AnyOrder(deleted, edited))
             );
         scenario
             .Step("1.r", "read the message again: it keeps HAS_THREAD and loses thread")
@@ -98,13 +96,7 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
     // Step 2: delete a channel with two active threads.
     private static void DeleteTheParent(ScenarioBuilder scenario, GatewayHandle bot, Ref guild)
     {
-        var channel = Channel(
-            scenario,
-            "2.0",
-            "a second text channel",
-            guild,
-            $$"""{"name": "probe-ur207-parent-<run>", "type": 0}"""
-        );
+        var channel = Channel(scenario, "2.0", "a second text channel", guild, $$"""{"name": "probe-ur207-parent-<run>", "type": 0}""");
         var first = PublicThread(scenario, "2.0a", "a first thread there", channel, "ur207-one");
         var second = PublicThread(scenario, "2.0b", "a second thread there", channel, "ur207-two");
         var deleted = Dispatch.Named("CHANNEL_DELETE").Where("id", Json.Is(channel));
@@ -113,15 +105,13 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
             .Rest(HttpMethod.Delete, $"/channels/{channel}")
             .Needs(first, second)
             .Expect(Expect.Status(200))
-            .ExpectDispatches(
-                bot,
-                window =>
-                    window
-                        .Scope(guild)
-                        .InOrder(deleted)
-                        .Never("THREAD_DELETE")
-                        .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
-                        .Or("THREAD_DELETE sent for a thread", other => other.InOrder(Dispatch.Named("THREAD_DELETE")))
+            .ExpectDispatches(bot, window =>
+                window
+                    .Scope(guild)
+                    .InOrder(deleted)
+                    .Never("THREAD_DELETE")
+                    .Window(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15))
+                    .Or("THREAD_DELETE sent for a thread", other => other.InOrder(Dispatch.Named("THREAD_DELETE")))
             );
     }
 
@@ -155,13 +145,7 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
             .Json(
                 $$$"""{"name": "probe-ur207-unknown-<run>", "message": {"content": "probe ur207 unknown"}, "applied_tags": [{{{scenario.Unknown}}}]}"""
             )
-            .Expect(
-                Expect
-                    .Status(400)
-                    .Code(10087)
-                    .Or("invalid form body", Expect.Status(400).Code(50035))
-                    .Or("posted", Expect.Status(201))
-            )
+            .Expect(Expect.Status(400).Code(10087).Or("invalid form body", Expect.Status(400).Code(50035)).Or("posted", Expect.Status(201)))
             .Observe("error message", "message");
         scenario
             .Step("4.b0", "require a tag on the forum")
@@ -174,21 +158,13 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
             .Rest(HttpMethod.Post, $"/channels/{forum}/threads")
             .Needs(required)
             .Json($$"""{"name": "probe-ur207-notag-<run>", "message": {"content": "probe ur207 no tag"} }""")
-            .Expect(
-                Expect
-                    .Status(400)
-                    .Code(40067)
-                    .Or("invalid form body", Expect.Status(400).Code(50035))
-                    .Or("posted", Expect.Status(201))
-            )
+            .Expect(Expect.Status(400).Code(40067).Or("invalid form body", Expect.Status(400).Code(50035)).Or("posted", Expect.Status(201)))
             .Observe("error message", "message");
         scenario
             .Step("4.w2", "witness: a post with the tag of the forum")
             .Rest(HttpMethod.Post, $"/channels/{forum}/threads")
             .Needs(required)
-            .Json(
-                $$$"""{"name": "probe-ur207-second-<run>", "message": {"content": "probe ur207 second"}, "applied_tags": [{{{tag}}}]}"""
-            )
+            .Json($$$"""{"name": "probe-ur207-second-<run>", "message": {"content": "probe ur207 second"}, "applied_tags": [{{{tag}}}]}""")
             .Capture("id", out var second)
             .Expect(Expect.Status(201));
 
@@ -218,22 +194,22 @@ internal sealed class Ur207ThreadDeletionAndForums : IProbeScenario
         scenario
             .Step("5.r", "read the post: it remains")
             .Rest(HttpMethod.Get, $"/channels/{first}")
-            .Expect(
-                Expect.Status(200).WithBody("id", Json.Is(first)).Or("the post is deleted", Expect.Status(404).Code(10003))
-            )
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(first)).Or("the post is deleted", Expect.Status(404).Code(10003)))
             .Observe("post", "$");
     }
 
     // Step 3: the bounds of the tags of a forum.
     private static void Tags(ScenarioBuilder scenario, Ref forum)
     {
-        Tags(scenario, "3.a", "two tags of the same name", forum, ProbeJson.FromLiteral("""{"available_tags": [{"name": "twice"}, {"name": "twice"}]}"""))
+        Tags(
+                scenario,
+                "3.a",
+                "two tags of the same name",
+                forum,
+                ProbeJson.FromLiteral("""{"available_tags": [{"name": "twice"}, {"name": "twice"}]}""")
+            )
             .Expect(
-                Expect
-                    .Status(400)
-                    .Code(40061)
-                    .Or("invalid form body", Expect.Status(400).Code(50035))
-                    .Or("accepted", Expect.Status(200))
+                Expect.Status(400).Code(40061).Or("invalid form body", Expect.Status(400).Code(50035)).Or("accepted", Expect.Status(200))
             );
         Tags(
                 scenario,

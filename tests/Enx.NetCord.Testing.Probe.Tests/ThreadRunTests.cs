@@ -17,6 +17,7 @@ public sealed class ThreadRunTests
     [InlineData("UR-205")]
     [InlineData("UR-206")]
     [InlineData("UR-207")]
+    [InlineData("UR-208")]
     [InlineData("UR-215")]
     public async Task Run_EveryAnswerAsExpected_EveryRequestAndWindowMatches(string id)
     {
@@ -97,6 +98,7 @@ public sealed class ThreadRunTests
     [InlineData("UR-205", 1)]
     [InlineData("UR-206", 5)]
     [InlineData("UR-207", 3)]
+    [InlineData("UR-208", 2)]
     [InlineData("UR-215", 1)]
     public async Task Run_TheCleanup_DeletesTheChannelsOfTheRun_NotTheirThreads(string id, int channels)
     {
