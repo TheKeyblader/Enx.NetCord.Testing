@@ -41,8 +41,8 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    jour. Un implementer dont le domaine a un fichier **créé** (colonne « État » ci-dessous) le
    met à jour, y compris pour une famille ou un sujet que le fichier ne couvre pas encore.
    `hosting.md`, dernier fichier créé (par l'`architect`, avec l'[ADR 0010](../adr/0010-hosting-integration.md)),
-   ne porte encore que des consignes « à implémenter » : l'implementer de chaque lot y récrit sa
-   section telle que le code est livré.
+   porte surtout des consignes « à implémenter » (seuls les projets et les paquets sont livrés,
+   M5-00) : l'implementer de chaque lot y récrit sa section telle que le code est livré.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -77,7 +77,7 @@ couvre et ce qui est marqué « à implémenter ».
 | [`assertions.md`](assertions.md) | créé | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec ; assertions sur `InteractionResult` et sur les frames Gateway ; celles sur `ServiceExecutionResult` sont dans `services.md` | `rest-implementer` |
 | [`services.md`](services.md) | créé | harnais `Enx.NetCord.Testing.Services` : seams de NetCord, cycle de vie, enregistrement des commandes, routage, composants et modals, client connecté, commandes texte, interaction par dispatch, assertions sur `ServiceExecutionResult`, limites | `interactions-implementer` |
 | [`probe.md`](probe.md) | créé | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
-| [`hosting.md`](hosting.md) | créé (rien de livré : consignes de l'[ADR 0010](../adr/0010-hosting-integration.md)) | lots, seams de NetCord.Hosting vérifiés, hypothèses, API de branchement du cœur, signature Ed25519, package `Enx.NetCord.Testing.Hosting` (`AddFakeDiscord`, recopie dans les options, cycle de vie), voie HTTP des interactions et retenue des routes à jeton, samples, à implémenter (M5-00, M5-02A, M5-01A, M5-01, M5-02, M5-03) | `interactions-implementer` (M5-01A, du `gateway-implementer`, se décrit dans `gateway.md`) |
+| [`hosting.md`](hosting.md) | créé (livré : projets et paquets (M5-00) ; le reste : consignes de l'[ADR 0010](../adr/0010-hosting-integration.md)) | lots, lot préparatoire, seams de NetCord.Hosting vérifiés, hypothèses, API de branchement du cœur, signature Ed25519, package `Enx.NetCord.Testing.Hosting` (`AddFakeDiscord`, recopie dans les options, cycle de vie), voie HTTP des interactions et retenue des routes à jeton, samples, à implémenter (M5-02A, M5-01A, M5-01, M5-02, M5-03) | `interactions-implementer` (M5-01A, du `gateway-implementer`, se décrit dans `gateway.md`) |
 
 `DiscordError` est partagé entre deux fichiers : sa structure (fabriques, `FromStateFailure`,
 `FormErrors`) est dans [`rest-pipeline.md`](rest-pipeline.md#discorderror), ses messages exacts dans

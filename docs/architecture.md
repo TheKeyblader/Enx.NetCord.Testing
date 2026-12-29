@@ -106,10 +106,12 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   guilde ([ADR 0018](adr/0018-guild-features.md), proposée, livré par M4-REST-10 : le bot ne crée un salon d'annonces
   ou un stage que dans une guilde qui a `NEWS` ou `COMMUNITY`, le seed n'y est pas soumis ; livré par M4-REST-10E :
   `features` dans les payloads Gateway et d'interaction ; restent à implémenter : M4-REST-10B à 10D) ; fils
-  ([ADR 0020](adr/0020-threads.md), proposée, à implémenter par M4-REST-01A à 01G : un fil est un salon de l'état,
-  rangé hors de la liste des salons, avec ses membres, un archivage jugé paresseusement sur l'horloge, le seed
-  `SeededThread` et les dispatchs `THREAD_*` ; consignes dans [`state.md`](technical/state.md),
-  [`rest-validation.md`](technical/rest-validation.md) et [`gateway.md`](technical/gateway.md), « Fils »).
+  ([ADR 0020](adr/0020-threads.md), proposée ; livré par M4-REST-01A : un fil est un salon de l'état, rangé hors de
+  la liste des salons, créé dans un salon texte ou d'annonces, lu, supprimé, avec ses messages et le seed de base
+  `SeededThread` ; restent à implémenter, M4-REST-01B à 01G : ses membres, un archivage jugé paresseusement sur
+  l'horloge, les forums, les dispatchs `THREAD_*`, les webhooks et les interactions dans un fil ; détail et consignes
+  dans [`state.md`](technical/state.md), [`rest-validation.md`](technical/rest-validation.md) et
+  [`gateway.md`](technical/gateway.md), « Fils »).
 - Détail : [`state.md`](technical/state.md).
 
 ### REST
@@ -130,8 +132,8 @@ en-têtes de quota, journal. Erreurs Discord par le catalogue
   [ADR 0019](adr/0019-permissions.md) (proposée ; livré par M4-REST-05A à 05D : un calcul unique dans l'état,
   appliqué au seul appelant `Bot`, permission déclarée par la liaison et jugée avec la portée, hiérarchie des rôles,
   overwrites de salon ; livré par M1-REST-03C, PAR-PERM-02 et 04 : mentions et `tts` réduits sans erreur aux
-  permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; 05E, dernier lot du § 8 :
-  voir « Gateway »).
+  permissions de qui écrit, le bot, un webhook entrant qu'il a créé ou une interaction ; livré par M4-REST-03C :
+  permissions des invitations ; 05E, dernier lot du § 8 : voir « Gateway »).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -225,8 +227,8 @@ pose par `PostConfigure` les seams du fake dans les options NetCord (REST, Gatew
 par une implémentation managée ; tant que cette livraison est en cours, les routes à jeton de l'interaction attendent
 sa réponse inline.
 
-- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; à implémenter par M5-00, M5-02A, M5-01A,
-  M5-01, M5-02 et M5-03). Rien n'est livré.
+- Décision : [ADR 0010](adr/0010-hosting-integration.md) (proposée ; livré par M5-00 : les projets et les paquets,
+  sans code de la lib ; à implémenter par M5-02A, M5-01A, M5-01, M5-02 et M5-03).
 - Détail : [`hosting.md`](technical/hosting.md).
 
 ## Transverse
