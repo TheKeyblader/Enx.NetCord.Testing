@@ -9,20 +9,6 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed class InstructionTests
 {
-    // Instructions already in this case, left as they are: rewording them would change the hash of their plan.
-    private static readonly string[] Known =
-    [
-        "UR-194 {timedSecond}",
-        "UR-209 {channel0e}",
-        "UR-209 {channel0g}",
-        "UR-210 {channel0c}",
-        "UR-210 {channel0d}",
-        "UR-210 {channel0f}",
-        "UR-212 {channel0f}",
-        "UR-212 {channel0j}",
-        "UR-213 {channel0f}",
-    ];
-
     [Fact]
     public void Instructions_OfTheCatalog_OnlyHoleWhatTheUserCanFind()
     {
@@ -35,7 +21,7 @@ public sealed class InstructionTests
             )
             .Distinct();
 
-        Assert.Equal(Known, unnamed);
+        Assert.Empty(unnamed);
     }
 
     private static bool Named(ProbePlan plan, Ref reference) =>

@@ -147,6 +147,71 @@ public sealed class HumanStepTests
         Assert.Contains("  that was in another channel: do it in $CH1", said);
     }
 
+    // The reminder names what the user can find: the name of a created channel, and no label nor ID for a captured one.
+    [Theory]
+    [InlineData(true, "  that was in another channel: do it in #probe-room-")]
+    [InlineData(false, "  that was in another channel: do it where the instruction says")]
+    public async Task Human_GestureInAnotherChannel_TheReminderShowsNoRawReference(bool setup, string reminder)
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var guild = s.Guild("G1");
+            var bot = s.Gateway("bot", GatewayIntents.Guilds);
+            var room = setup ? s.TempTextChannel(guild, "room") : null;
+            s.Step("0.connect", "connect").Connect(bot);
+            if (room is null)
+            {
+                s.Step("0.a", "a channel")
+                    .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+                    .Json($$"""{"name": "probe-room-<run>"}""")
+                    .Capture("id", out var made)
+                    .Cleanup(HttpMethod.Delete, $"/channels/{made}")
+                    .Expect(Expect.Status(201));
+                room = made;
+            }
+
+            s.Step("1", "a message").Human($"Write in probe-room-…", HumanCompletion.Event(Dispatch.Named("MESSAGE_CREATE")).In(room));
+        });
+        var elsewhere = Message(10, Ids.Operator).Replace(Ids.CH1, Ids.CH2, StringComparison.Ordinal);
+        var (fixture, said) = Fixture(elsewhere, Message(11, Ids.Operator).Replace(Ids.CH1, Ids.TempChannel, StringComparison.Ordinal));
+        var transport = new ScriptedTransport(request =>
+            request.Method == HttpMethod.Post ? Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}"}""") : Replies.Json(200, "{}")
+        );
+
+        await fixture.RunAsync(plan, transport: transport);
+
+        var told = Assert.Single(said, line => line.Contains("another channel", StringComparison.Ordinal));
+        Assert.StartsWith(reminder, told, StringComparison.Ordinal);
+        Assert.DoesNotContain("{", told, StringComparison.Ordinal);
+        Assert.DoesNotContain(Ids.CH2, told, StringComparison.Ordinal);
+        Assert.Equal(["ignored", "done"], Human(fixture).Select(Outcome));
+    }
+
+    // A value the step needs and the instruction does not name holds the gesture back all the same.
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(403, false)]
+    public async Task Human_NeedsAValue_IsAskedOnlyWithIt(int status, bool asked)
+    {
+        var plan = GatewayFixture.Plan(s =>
+        {
+            s.Step("1", "read")
+                .Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}")
+                .CaptureIfMatched("id", out var read)
+                .Expect(Expect.Status(200));
+            s.Step("2", "look").Human($"Look", HumanCompletion.Enter()).Needs(read);
+        });
+        var (fixture, said) = Fixture();
+        fixture.Typed = _ => Task.FromResult<string?>(string.Empty);
+        var transport = new ScriptedTransport(_ => Replies.Json(status, $$"""{"id":"{{Ids.CH1}}"}"""));
+
+        await fixture.RunAsync(plan, transport: transport);
+
+        Assert.Equal(asked, said.Any(line => line.StartsWith("ACTION", StringComparison.Ordinal)));
+        Assert.Equal(asked ? "observed" : "inconclusive", fixture.Verdicts()["2"]);
+        Assert.Contains("asked only with a value for {read}", PlanRenderer.Render(plan), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Human_InAChannel_ShowsItInThePlanAndRequiresIt()
     {

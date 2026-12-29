@@ -112,7 +112,7 @@ internal sealed class Ur209OverwriteGrants : IProbeScenario
         scenario
             .Step("A.1", "you allow the role of the bot Manage Messages on the category probe-ur209-grant")
             .Human(
-                $"in $G1, right-click the category {category} > Edit Category > Permissions: add the ROLE of the bot, set Manage Messages to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
+                $"in $G1, right-click the category probe-ur209-grant-… > Edit Category > Permissions: add the ROLE of the bot, set Manage Messages to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
                 Allowed(category, botRole, ManageMessages).On(bot)
             );
         scenario
@@ -170,7 +170,7 @@ internal sealed class Ur209OverwriteGrants : IProbeScenario
         scenario
             .Step("B.1", "you allow the role of the bot Manage Permissions on the channel probe-ur209-manage")
             .Human(
-                $"in $G1, right-click the channel {channel} > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
+                $"in $G1, right-click the channel probe-ur209-manage-… > Edit Channel > Permissions: add the ROLE of the bot, set Manage Permissions to ALLOW (the green check) and Save Changes; leave every other permission on the neutral slash: the step waits for this one alone",
                 Allowed(channel, botRole, ManageRoles).On(bot)
             );
         scenario
