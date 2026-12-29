@@ -11,10 +11,8 @@
 > de l'ADR 0012 : [section](#assertions-sur-interactionresult)) ; les assertions sur
 > `ServiceExecutionResult` (M2-14E, package Services : [section](#assertions-sur-serviceexecutionresult)) ;
 > les six méthodes de `RecordedGatewayFrameAssertions` (M3-10B, amendement 12D :
-> [section](#assertions-sur-les-frames-gateway)).
->
-> À implémenter : lecture, attente et assertions sur les messages d'un salon (M5-ERGO-01P, 01A, 01B, amendement 12E :
-> [section](#messages-dun-salon--à-implémenter-m5-ergo-01p-01a-01b)).
+> [section](#assertions-sur-les-frames-gateway)) ; la lecture, l'attente et les trois assertions sur les messages d'un
+> salon (M5-ERGO-01P, 01A, 01B, amendement 12E : [section](#messages-dun-salon)).
 
 ## Types et fichiers
 
@@ -429,7 +427,7 @@ Notes, chacune précédée d'une ligne vide, dans cet ordre :
 | rejeu | `ShouldHaveDispatchedOnce` avec plus d'une retenue, dont une au moins a `IsReplay` | « A frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once. » |
 | sessions | `ShouldHaveDispatchedOnce` avec plus d'une retenue, aucune en rejeu, sur plusieurs `SessionId` distincts (les nuls ne comptent pas) | « The matches were written to `<k>` sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId. » |
 | aucune frame vers un client | `ShouldHaveDispatched` ou `…Once` sans retenue, quand la suite n'a aucune frame `ToClient` | « No frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow. » |
-| salon non vu | `ShouldHaveDispatched` ou `…Once` sans retenue, pour `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`, les quatre `MESSAGE_REACTION_…`, `CHANNEL_PINS_UPDATE` et `TYPING_START`, que d'autres frames aient été écrites ou non | « The bot may not see the channel: the content of a guild channel it cannot view is not sent to it. » |
+| salon non vu | `ShouldHaveDispatched` ou `…Once` sans retenue, pour `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`, les quatre `MESSAGE_REACTION_…`, `MESSAGE_POLL_VOTE_ADD`, `MESSAGE_POLL_VOTE_REMOVE`, `CHANNEL_PINS_UPDATE` et `TYPING_START`, que d'autres frames aient été écrites ou non | « The bot may not see the channel: the content of a guild channel it cannot view is not sent to it. » |
 | bans | de même, pour `GUILD_BAN_ADD` et `GUILD_BAN_REMOVE` | « The bot may lack a permission: this event needs BAN_MEMBERS or VIEW_AUDIT_LOG in the guild. » |
 | invitations | de même, pour `INVITE_CREATE` et `INVITE_DELETE` | « The bot may lack a permission: this event needs MANAGE_CHANNELS in the channel of the invite. » |
 | fil non vu | de même, pour `THREAD_CREATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `THREAD_MEMBER_UPDATE` et `THREAD_MEMBERS_UPDATE` ; pas pour `THREAD_LIST_SYNC`, qui annonce un gain d'accès et n'est jamais retenu | « The bot may not see the thread: it needs to see its parent channel and, for a private thread, to be in it or have MANAGE_THREADS. » ; suivi, pour `THREAD_MEMBER_UPDATE` (qui ne part qu'au désarchivage d'un fil dont le bot est membre), de « It is sent only when a thread the bot is in is unarchived. » et, pour `THREAD_MEMBERS_UPDATE` (qui demande `GUILD_MEMBERS` quand il concerne un tiers), de « About members other than the bot, it also needs the GUILD_MEMBERS intent (GatewayIntents.GuildUsers). » |
@@ -478,75 +476,30 @@ du journal (`Gateway/RecordedGatewayFrameTests`).
   délégués, jamais d'arbres d'expression.
 - **M6-01** : guide des recettes (composition avec xUnit, NUnit, MSTest, Shouldly,
   FluentAssertions).
-- **M5-ERGO-01P, 01A, 01B** : messages d'un salon, section suivante.
 
-## Messages d'un salon — à implémenter (M5-ERGO-01P, 01A, 01B)
+## Messages d'un salon
 
 Décision et signatures publiques :
 [amendement 12E](../adr/0012-agnostic-assertions.md#amendement-12e--messages-dun-salon--lecture-attente-et-assertions) de
-l'ADR 0012. Rien n'est livré. Cette section couvre aussi ce qui sort d'`Assertions/` (lecture d'état, façade, attente) :
-l'implementer de 01A en reporte l'état dans [`state.md`](state.md) (« Messages, pins et réactions », « Signal de réveil ») et
-ne garde ici que les assertions.
-
-### Lots
-
-| Tâche | Agent | Contenu | Dépend de |
-| --- | --- | --- | --- |
-| M5-ERGO-01P | `interactions-implementer` | Sans changement de comportement : sortir de `FakeDiscordInteractions` la projection `MessageSnapshot` → `RestMessage` (`ToRestMessage`, `JsonMessageInfo`) et le relais d'attente (`WaitForSignalAsync`) vers deux types internes de `Recording/`, dossier ouvert aux deux agents. Le `TaskCompletionSource` du relais part avec lui : dans `AsynchronousContinuationsTests.Sources_EveryTaskCompletionSource_RunsItsContinuationsAsynchronously`, l'entrée attendue `Interactions/FakeDiscordInteractions.cs` devient `Recording/SignalWait.cs` | — |
-| M5-ERGO-01A | `rest-implementer` | Lecture d'état et signal, `FakeDiscordMessages`, `ChannelMessages`, `WaitForAsync`, fermeture, tests, ligne de parité, `state.md` | 01P ; M4-REST-06A (passe des sondages, mêmes fichiers de `State/` et `state.md` : tâches sérialisées) |
-| M5-ERGO-01B | `rest-implementer` | `ChannelMessagesAssertions`, message d'échec, tests, cette section réécrite telle que livrée ; même branche que 01A | 01A |
-| M5-ERGO-01C | `test-engineer` | `samples/SampleBot.Tests` : `HostTests` (les trois tests de commande texte), `TextCommandTests.AssertReplied` | 01B |
-| M5-ERGO-01D | `docs-writer` | Guides : lire ce que le bot a envoyé, attendre un handler qui se suspend ; copies exécutées par le `test-engineer` | 01C |
-
-01P peut être fondue dans 01A si l'orchestrateur ouvre `Interactions/FakeDiscordInteractions.cs` au `rest-implementer` pour ce
-lot. Sans elle, ne **pas** recopier la projection ni le relais : s'arrêter et le signaler.
+l'ADR 0012. La lecture d'état et son signal sont dans [`state.md`](state.md), « Lecture d'un salon par le test ».
 
 ### Types et fichiers
 
 | Type | Fichier | Visibilité | Rôle |
 | --- | --- | --- | --- |
-| `RestMessageProjection` | `Recording/RestMessageProjection.cs` | `internal`, statique | `MessageWire.ToResponse(message, state.FindUser)`, `FakeDiscordJsonContext`, relu par NetCord (`JsonMessage`), `new RestMessage(json, client)` ; seul chemin vers un `RestMessage` de photographie (01P) |
-| `SignalWait` | `Recording/SignalWait.cs` | `internal`, statique | le relais de `WaitForSignalAsync`, pour un ou deux signaux ; reprise sur le pool, continuations détachées à la reprise et à l'abandon (01P) |
+| `RestMessageProjection` | `Recording/RestMessageProjection.cs` | `internal`, statique | `MessageWire.ToResponse(message, state.FindUser)`, `FakeDiscordJsonContext`, relu par NetCord (`JsonMessage`), `new RestMessage(json, client)` ; seul chemin vers un `RestMessage` de photographie |
+| `SignalWait` | `Recording/SignalWait.cs` | `internal`, statique | relais des attentes du test, pour un ou deux signaux ; reprise sur le pool, continuations détachées à la reprise et à l'abandon |
 | `FakeDiscordMessages` | `FakeDiscordMessages.cs` (racine) | public, `sealed`, constructeur `internal` | `discord.Messages` : `In`, `WaitForAsync` ; son client NetCord, créé à la demande, et son jeton de fermeture |
 | `ChannelMessages` | `Recording/ChannelMessages.cs` | public, `sealed`, constructeur `internal` | la photographie ; membre `internal` `RefusedRequests` |
 | `ChannelMessagesAssertions` | `Assertions/ChannelMessagesAssertions.cs` | public, statique | les trois méthodes |
 | `ChannelMessagesAssertionMessage` | `Assertions/ChannelMessagesAssertionMessage.cs` | `internal` | message d'échec, et bloc d'état de l'annulation de `WaitForAsync` |
 
-### Lecture d'état
-
-Une opération de `FakeDiscordState` sans `StateCaller`, comme `GetInteractionOutcome` : une lecture pour le test, qui écrit
-aussi (étape 4). `RestIsolationTests` l'interdit à `Rest/` par défaut, puisqu'elle ne prend pas de `StateCaller`. Ne **pas**
-l'inscrire dans `AllowedUnguardedMembers`, qui liste ce que `Rest/` a le droit d'appeler : l'ajouter à `mustBeForbidden`
-(`ForbiddenMembers_ComputedFromTheStateApi_CoverTheReadsThatSkipTheAccessCheck`), à côté de `GetInteractionOutcome`. Elle rend
-les messages détachés, pour chacun s'il est « écrit par le bot », et le signal `changed`. Sous **une** prise de verrou, dans
-cet ordre :
-
-1. Armer le signal (voir plus bas), avant tout le reste : une photographie qui archive un fil réveille son propre waiter une
-   fois, sans boucler (règle d'[`interactions.md`](interactions.md), « Attentes »).
-2. Résoudre le salon **sans** `GuildAccess` : une guilde sans le bot, un salon que le bot ne voit pas et un salon privé sans le
-   bot se lisent. Inconnu ⇒ refus.
-3. Salon sans messages (catégorie, forum, media : le trait qui vaut `CannotSendInNonTextChannel` à `CreateMessage`) ⇒ refus.
-4. Passes d'échéance du salon, comme `GetInteractionOutcome` (`ArchiveDueThreadsOfChannelUnderLock`) ; la passe des sondages
-   au même endroit (M4-REST-06A). La lecture n'est donc pas passive : elle peut publier `ThreadUpdated`, donc un dispatch, et
-   la XML doc le dit comme celle de `GetResult`.
-5. Messages : l'index que lit `ListMessages` (message de départ d'un fil ouvert depuis un message compris), entier, par ID
-   croissant ; `Snapshot(message, channel.GuildId)` tel quel, jamais `AsReadByApplication`. Les éphémères n'y sont pas.
-6. « Écrit par le bot » : `IsUserMessageType(type)` (0, 19, 20, 23), **et** l'auteur est le bot (`AuthorId`) ou un webhook de
-   son application (`Webhook?.ApplicationId`), **et** le message n'a pas le drapeau `LOADING` (`LoadingFlag`). La moitié
-   « auteur » est celle de `MessageContentAccess.CanRead` : un seul prédicat, partagé. Le drapeau écarte la réponse différée
-   publique : un callback 5 range dans le salon un message du bot au contenu vide, qui reste dans `All` et n'entre dans
-   `Sent` qu'une fois complété, avec le même ID. Sans cela `ShouldHaveSentOnce()` réussirait dès le `defer`
-   (`ShouldHaveRespondedWithMessage` l'écarte de même, amendement 12B).
-
-**Signal.** Un `TaskCompletionSource` par fake, créé par une fabrique unique avec `RunContinuationsAsynchronously`
-(`Architecture/AsynchronousContinuationsTests` le contrôle ; 01A ajoute son fichier à la liste attendue s'il est nouveau),
-remplacé puis complété sous le verrou. Il est levé **en tête** de `Publish`, avant le retour anticipé (aucun abonné, fait tu
-au bot), pour **tout** fait, sans liste de types : un fait nouveau est couvert par construction, au prix de réveils pour
-rien. Ne le remplacer que s'il a été armé depuis sa création (pas d'allocation par fait sans waiter). Une mutation qui
-changerait un message d'un salon sans publier de fait le lève aussi, et s'ajoute ici ; aucune n'est connue. Avancer l'horloge
-ne publie rien : voir les limites de `WaitForAsync`.
-
 ### `FakeDiscordMessages`
+
+La lecture elle-même (`FakeDiscordState.GetChannelMessages` : aucune permission, passes d'échéance du salon, ordre,
+« écrit par le bot », signal) est décrite dans [`state.md`](state.md), « Lecture d'un salon par le test ». Elle n'est
+pas passive : un fil échu y est archivé et un sondage échu terminé (`MESSAGE_UPDATE`, puis le message de résultat, de
+type 46, qui est dans `All` et jamais dans `Sent`).
 
 **`In(channelId)`** : `ThrowIfDisposed` ; le journal **d'abord** (les tentatives sans réponse ou de statut ≥ 400, mêmes
 instances que `Recorded.Requests`, par un membre `internal` de `DiscordRecording`), puis l'état ; chaque message projeté une
@@ -563,8 +516,10 @@ fois par `RestMessageProjection` ; `Sent` porte les instances d'`All` ; listes e
 
 1. `ArgumentNullException.ThrowIfNull(condition)`, `ThrowIfDisposed`, puis une première photographie **avant** de rendre la
    tâche : un salon inconnu lève à l'appel, comme l'ID inconnu de `Interactions.WaitForAsync`.
-2. Boucle : jeton, fermeture, photographie avec son signal, condition **hors de tout verrou**, puis `SignalWait` sur le signal
-   et le jeton du test lié à la fermeture. L'exception de la condition sort telle quelle.
+2. Boucle : jeton, fermeture, photographie avec son signal, condition **hors de tout verrou**, puis
+   `SignalWait.WaitAsync` sur ce seul signal (`otherSignal: null`), avec le jeton de fermeture du fake et celui du test
+   passés **séparément** : l'annulation porte ainsi le jeton du test, la fermeture lève `ObjectDisposedException`.
+   L'exception de la condition sort telle quelle.
 3. Salon supprimé pendant l'attente : l'`InvalidOperationException` du tableau, suivie de «  It was deleted while the wait was
    pending. ».
 4. Annulation : `OperationCanceledException` du jeton du test, message « The wait on channel `<id>` was canceled before its
@@ -575,7 +530,7 @@ fois par `RestMessageProjection` ; `Sent` porte les instances d'`All` ; listes e
    annule ou ferme.
 5. `FakeDiscord.DisposeAsync` appelle `Close()` : attentes abandonnées, client libéré, comme `FakeDiscordInteractions.Close`.
 
-Limites à écrire dans la XML doc :
+Limites, reprises dans la XML doc :
 
 - aucun minuteur : passer le jeton du test (`[Fact(Timeout = …)]` avec xUnit) ;
 - avancer l'horloge du fake ne publie aucun fait : une attente sur une échéance (fil archivé, sondage terminé) ne se réveille
@@ -601,10 +556,12 @@ accès au fake : une assertion vaut après `DisposeAsync`. Les valeurs rendues s
 ### Message d'échec (`ChannelMessagesAssertionMessage.Build`)
 
 En anglais, lignes séparées par `\n`, nombres en culture invariante ; le texte exact n'est pas un contrat. La phrase, une ligne
-vide, le bloc d'état (trois rubriques toujours présentes), puis les notes.
+vide, le bloc d'état (trois rubriques toujours présentes), puis les notes. Le message d'une attente annulée
+(`ChannelMessagesAssertionMessage.Canceled`) reprend le même bloc, sans marque `*` ni « ; * = match » dans le titre de la
+première rubrique, et sans notes.
 
 ```
-Expected the bot to have sent exactly one message in channel 1100 where m.Content == "You rolled 4 (d6).", but found none.
+Expected the bot to have sent exactly one message in channel 1100 where m => m.Content == "You rolled 4 (d6).", but found none.
 
 Messages of the bot (1; * = match):
   #2 1302 reply to 1301  You rolled 3 (d6).
@@ -618,7 +575,7 @@ The assertion reads this snapshot only: await discord.Gateway.FlushAsync() befor
 
 | Rubrique | Contenu |
 | --- | --- |
-| `Messages of the bot (<n>; * = match):` | vide : `Messages of the bot: none` ; une ligne par message de `Sent` : `*` ou deux espaces, `#rang` (rang dans `All`, à partir de 1), `<Id>`, ` by webhook <Username> (<WebhookId>)` pour un message de webhook entrant, c'est-à-dire si `WebhookId == Author.Id` seulement (un message d'interaction porte en `WebhookId` l'ID de l'application, et le bot pour auteur), ` reply to <id>` s'il cite un message (`MessageReference.MessageId`, type 19), ` [edited]` si `EditedAt`, deux espaces, puis la fin d'une ligne de message d'`InteractionAssertionMessage` (contenu par `Shorten` ou `(no content)`, compteurs non nuls d'embeds, de composants et de pièces), rendue `internal` et **partagée** |
+| `Messages of the bot (<n>; * = match):` | vide : `Messages of the bot: none` ; une ligne par message de `Sent` : `*` ou deux espaces, `#rang` (rang dans `All`, à partir de 1), `<Id>`, ` by webhook <Username> (<WebhookId>)` pour un message de webhook entrant, c'est-à-dire si `WebhookId == Author.Id` **et** `WebhookId != ApplicationId` (un message d'interaction porte en `WebhookId` l'ID de l'application, qui est aussi celui du bot, son auteur : la première égalité ne suffit pas), ` reply to <id>` s'il cite un message (`MessageReference.MessageId`, type 19), ` [edited]` si `EditedAt`, deux espaces, puis la fin d'une ligne de message d'`InteractionAssertionMessage` (contenu par `Shorten` ou `(no content)`, compteurs non nuls d'embeds, de composants et de pièces), rendue `internal` et **partagée** |
 | `Other messages (<n>):` | vide : `Other messages: none` ; `#rang <Id> by <Username> (<AuthorId>)`, ` type <n>` hors 0 et 19, ` [loading]` si `Flags` a `MessageFlags.Loading` (la réponse différée du bot, qui n'est pas dans `Sent`), deux espaces, contenu par `Shorten` ou `(no content)` ; sans compteurs ni `*` |
 | `Refused requests (<n>):` | vide : `Refused requests: none` ; `RefusedRequests` par `AssertionMessage.AppendRequest`, corps de requête compris, `#rang` dans cette liste |
 
@@ -636,7 +593,7 @@ The assertion reads this snapshot only: await discord.Gateway.FlushAsync() befor
 
 ### Tests
 
-- **01A**, `tests/Enx.NetCord.Testing.Tests/Facade/` (`ChannelMessagesTests.cs`, `ChannelMessagesWaitTests.cs`),
+- **Lecture et attente**, `tests/Enx.NetCord.Testing.Tests/Facade/` (`ChannelMessagesTests.cs`, `ChannelMessagesWaitTests.cs`),
   `[Parity("harness:channel-messages")]`, messages envoyés par le vrai
   `RestClient` : contenu, embed, fichier (multipart), message cité, édition (contenu courant, `EditedAt`), suppression et
   suppression en lot (absents) ; message d'un tiers et avis d'épinglage dans `All` seul ; webhook du bot, avec et sans `wait`,
@@ -646,20 +603,22 @@ The assertion reads this snapshot only: await discord.Gateway.FlushAsync() befor
   même ID, et réveille une attente posée sur `Sent.Count == 1` ; fil, post de forum, DM
   (`Seed.DMChannel`), group DM, salon privé sans le bot, salon que le bot ne voit pas, contenu d'un tiers entier sans
   `MessageContent` ; ordre ; `Sent` ⊂ `All` par référence ; photographie antérieure inchangée ; ni entrée au journal ni frame
-  Gateway, sauf le `THREAD_UPDATE` d'un fil échu que la lecture archive ; chaque ligne du tableau des refus. Attente :
+  Gateway, sauf ce que publient les échéances que la lecture applique : le `THREAD_UPDATE` d'un fil échu qu'elle archive,
+  le `MESSAGE_UPDATE` puis le `MESSAGE_CREATE` d'un sondage échu qu'elle termine ; chaque ligne du tableau des refus. Attente :
   condition déjà vraie ; réveil par création, édition, suppression, réaction ; handler retenu par un signal du test, qui
   répond après `FlushAsync` ; annulation : le message porte l'état et une requête refusée **arrivée après** la dernière
-  photographie de la boucle (403 qui ne réveille rien) ; fermeture et salon supprimé pendant l'attente ; condition qui lève ;
+  photographie de la boucle (403 qui ne réveille rien), et, si le salon a été supprimé entre-temps, la dernière photographie
+  de la boucle ; fermeture et salon supprimé pendant l'attente ; condition qui lève ;
   échéance : horloge avancée avant l'attente ⇒ vue à la première photographie, avancée pendant ⇒ vue au réveil suivant
   seulement ; fil de reprise et réveil jamais perdu, sur le modèle de `WaitForAsyncWakeTests`. `Architecture/` : le nom de la
   lecture dans `mustBeForbidden` de `RestIsolationTests`.
-- **01B**, `tests/Enx.NetCord.Testing.Tests/Assertions/ChannelMessagesAssertionsTests.cs` et
-  `ChannelMessagesAssertionMessageTests.cs`, sans `[Parity]` : le trio avec et sans prédicat, instances rendues, récepteur
+- **Assertions**, `tests/Enx.NetCord.Testing.Tests/Assertions/ChannelMessagesAssertionsTests.cs` et
+  `ChannelMessagesAssertionMessageTests.cs`, `[Parity("harness:channel-messages")]` : le trio avec et sans prédicat, instances rendues, récepteur
   `null`, prédicat qui lève, validité après `DisposeAsync` ; éléments du message, marques (`*`, `[edited]`, `[loading]`),
   ` by webhook` pour un webhook entrant et absent pour une réponse d'interaction, plafonds, les trois notes et leur absence
   pour `ShouldNotHaveSent`, requête refusée (403 `50013` par un overwrite, 429 par `Rest.Intercept`).
 - **Parité** : ligne `harness:channel-messages`, section « Harnais » d'[`interactions.md`](../parity/interactions.md), à côté
-  de `harness:interaction-result` (01A).
+  de `harness:interaction-result`.
 
 ## Tests
 

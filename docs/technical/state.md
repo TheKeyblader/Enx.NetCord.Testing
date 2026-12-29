@@ -69,7 +69,10 @@ utilisateurs, la création de guilde, les DM et les lectures communes.
 - **Allocation.** `ResolveNewId(explicite, instant)` valide un ID explicite (non nul, sinon
   `ArgumentOutOfRangeException`) ou alloue (`Allocate`), puis vérifie qu'il n'est pas dans `_assigned`
   (sinon `InvalidOperationException`, avant tout commit). L'ID n'entre dans `_assigned` qu'au commit :
-  un ID réservé puis refusé peut rester inutilisé. `Allocate` lève si l'instant sort des 42 bits, si
+  un ID réservé puis refusé peut rester inutilisé. `Allocate` lève si l'instant sort des 42 bits
+  (avant le 2015-01-01 ou après 2154 : `InvalidOperationException` qui nomme le `TimeProvider`, la
+  date lue, la borne et le remède ; `new FakeTimeProvider()`, qui démarre en 2000, l'atteint dès
+  `FakeDiscord.Create`, sauf ID du bot explicite, auquel cas à la première allocation), si
   le générateur rend zéro, un ID qui ne suit pas strictement le dernier alloué (`_lastAllocated`), ou
   un ID dont la milliseconde n'est pas celle demandée. Ni attente, ni nouvelle tentative.
 - **Réutilisation structurelle.** L'ID du rôle `@everyone` (celui de la guilde) et celui du bot
@@ -157,8 +160,9 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   `StateProjection` prise à l'abonnement ; `Write` et `Complete` sont réservés à l'état, qui les
   appelle sous son verrou. `Dispose()` désabonne (`Unsubscribe` : l'abonné est retiré et le canal
   complété ; les faits déjà en file restent lisibles).
-- **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
-  le signal des interactions pour un fait sur un message d'interaction (voir plus bas). Après ce signal, il écarte
+- **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève d'abord, pour
+  **tout** fait, le signal des attentes sur les messages d'un salon (« Lecture d'un salon par le test »), puis le
+  signal des interactions pour un fait sur un message d'interaction (voir plus bas). Après ces signaux, il écarte
   les faits que le bot ne reçoit pas (`IsWithheldFromBotUnderLock` : salon privé sans le bot, contenu d'un salon non vu,
   fil non vu, event réservé ; « Ce que la Gateway dit au bot ») : ils sont
   numérotés mais pas mis en file, si bien que les numéros reçus sont croissants, pas forcément consécutifs. Dans une
@@ -2455,6 +2459,34 @@ comportement des messages de webhook (UR-187).
   salon jamais épinglé d'un salon entièrement dépinglé, dont la date est nulle dans les deux cas. Seul `GUILD_CREATE` le
   lit (observé, UR-142, [`gateway.md`](gateway.md)) ; aucune réponse REST ne le montre.
 
+### Lecture d'un salon par le test
+
+Décision : [amendement 12E](../adr/0012-agnostic-assertions.md#amendement-12e--messages-dun-salon--lecture-attente-et-assertions)
+de l'ADR 0012. Façade, photographie et assertions : [`assertions.md`](assertions.md), « Messages d'un salon ».
+
+**`GetChannelMessages(channelId, out changed)`** (`State/FakeDiscordState.ChannelMessages.cs`, valeurs de
+`State/ChannelMessagesView.cs`) sert `discord.Messages`. Elle ne prend **pas** de `StateCaller` : aucune `GuildAccess`,
+donc une guilde sans le bot, un salon qu'il ne voit pas et un salon privé sans lui se lisent. `Rest/` ne doit pas
+l'appeler (`RestIsolationTests`). Sous une prise de verrou, dans cet ordre :
+
+1. Le signal est armé, avant tout le reste : une lecture qui archive un fil ou termine un sondage réveille son propre
+   waiter une fois, et aucun changement n'est manqué.
+2. Salon inconnu ⇒ `UnknownChannel`. Salon dont `ChannelTraits.IsMessageable` est faux (catégorie, forum, media) ⇒
+   `CannotSendInNonTextChannel` avec son type. Un refus ne lance aucune passe.
+3. `RunDeadlinesOfChannelUnderLock` : la lecture **écrit** donc (fins de sondage, puis archivage des fils de la guilde).
+4. Messages : l'index que lit `ListMessages` (message de départ d'un fil ouvert depuis un message compris), entier, par
+   ID croissant ; `Snapshot` tel quel, jamais `AsReadByApplication`. Les éphémères n'y sont pas.
+5. « Écrit par le bot » (`ChannelMessageView.IsWrittenByBot`) : `IsUserMessageType` (0, 19, 20, 23),
+   `MessageContentAccess.IsAuthoredBy` (l'auteur est le bot, ou un webhook de son application : le même prédicat que
+   `CanRead`) et pas le drapeau `LOADING`, qui écarte une réponse différée jusqu'à ce qu'elle soit complétée.
+
+**Signal** (`_factSignal`) : un `TaskCompletionSource` par fake, à continuations asynchrones. `Publish` le complète
+**en tête**, avant tout retour anticipé (aucun abonné, fait tu au bot), pour tout fait : un fait nouveau est couvert
+par construction, au prix de réveils pour rien. Il n'est remplacé que s'il a été armé depuis sa création
+(`_factSignalArmed`), si bien qu'un fait que personne n'attend n'alloue rien. Une mutation qui changerait un message
+d'un salon sans publier de fait devrait lever ce signal elle-même ; aucune n'est connue. Avancer l'horloge ne publie
+rien.
+
 ## Sondages (M4-REST-06)
 
 Décision : [ADR 0021](../adr/0021-polls.md) (proposée). Le sondage est stocké à la création d'un message par la route de
@@ -2643,6 +2675,7 @@ avancée, **cette seule opération**, puis l'assertion). La colonne « Assertion
 | `ProjectInteractionGuild` | 1 | `last_message_id` des salons et des fils du cache | `Interaction.Guild` montre le résultat |
 | création d'une interaction (`FindInteractionChannelUnderLock`), `RespondToInteraction`, routes à jeton, `GetInteractionOutcome` (`GetResult`, `WaitForAsync`) | 1 | salon et messages du payload, message d'un composant, réponse à sondage (06C) | le payload d'un clic sur un sondage échu le montre terminé |
 | messages d'un webhook (`ResolveWebhookMessageUnderLock`) | 1 | rendent un message | `GET` par jeton : `is_finalized` |
+| `GetChannelMessages` (`discord.Messages`), pour un salon qui porte des messages | 1 | montre les messages du salon | `ChannelMessagesTests` : le sondage échu est terminé et son résultat présent, `MESSAGE_UPDATE` puis `MESSAGE_CREATE` |
 | `ListGuildChannels` | 2 | `last_message_id` de chaque salon | le salon rendu porte le message de résultat |
 | `BanGuildUser`, `BulkBanGuildUsers` | 2 | la purge retire les messages récents du banni | un test chacune : le résultat, créé par la passe, est purgé avec `delete_message_seconds` > 0, gardé avec 0 |
 | `LeaveGuild`, `RemoveGuildMember` et ban du bot | 2 | après, le bot ne reçoit plus rien de la guilde | `MESSAGE_CREATE` de type 46 reçu avant `GUILD_DELETE` |

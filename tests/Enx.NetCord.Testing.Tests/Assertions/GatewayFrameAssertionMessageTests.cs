@@ -230,6 +230,8 @@ public sealed class GatewayFrameAssertionMessageTests
     [InlineData("MESSAGE_REACTION_REMOVE", UnseenChannelNote)]
     [InlineData("MESSAGE_REACTION_REMOVE_ALL", UnseenChannelNote)]
     [InlineData("MESSAGE_REACTION_REMOVE_EMOJI", UnseenChannelNote)]
+    [InlineData("MESSAGE_POLL_VOTE_ADD", UnseenChannelNote)]
+    [InlineData("MESSAGE_POLL_VOTE_REMOVE", UnseenChannelNote)]
     [InlineData("CHANNEL_PINS_UPDATE", UnseenChannelNote)]
     [InlineData("TYPING_START", UnseenChannelNote)]
     [InlineData("GUILD_BAN_ADD", BanNote)]
