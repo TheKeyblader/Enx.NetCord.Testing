@@ -15,5 +15,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/SampleBot/SampleBot.csproj" />
     <Project Path="samples/SampleBot.Tests/SampleBot.Tests.csproj" />
+    <Project Path="samples/SampleHttpBot/SampleHttpBot.csproj" />
+    <Project Path="samples/SampleHttpBot.Tests/SampleHttpBot.Tests.csproj" />
   </Folder>
 </Solution>
