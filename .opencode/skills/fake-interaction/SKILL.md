@@ -218,7 +218,7 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     (M2-03B) en est une : `TakeResult` arme `RestJournal.ArmAttachedSignal()`, lit
     `DiscordRecording.AttachedTo(id)`, **puis** l'état. Une source de plus = un `out Task` de plus à
     `TakeResult` et une continuation de plus dans `SignalWait.WaitAsync` (`Recording/`), posée sous le jeton `detach`
-    (lié au jeton de l'attente, annulé par l'attente dès sa reprise) : chaque continuation est retirée
+    (lié au jeton du test et à la fermeture du fake, annulé par l'attente dès sa reprise) : chaque continuation est retirée
     de son signal à la reprise **et** à l'abandon, sinon un signal muet en accumule une par tour.
   - **Rattachement au journal** : toute route qui agit pour une interaction (callback, routes à jeton,
     et toute route à jeton future) passe `interactionAttacher:` à `RouteBinding.Of` ; le crochet ne lit
