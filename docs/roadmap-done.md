@@ -309,6 +309,8 @@ Implémentation :
 - [x] M4-ADR-21 — Fait, conception (merge M4-ADR-21, commits `e42cf582`, `278eac01`, `07e26376`, `55858d7d` ; CHANGES_REQUESTED, un MAJOR, puis APPROVE ; code en M4-REST-06A à 06C ; UR-232, UR-233) — ADR des sondages : état, votes, fin, seed d'un vote, events — architect — M1-REST-03
 - [x] M4-REST-01F — Fait (merge M4-REST-01F, commits `da5cd53e`, `1d6e4757`, `f1b49b6b`, `c94a65bb`, `cf2a17c1`, `201a0032` ; APPROVE, MINOR traités ; UR-208, UR-231) — ADR 0020 : `thread_id`, `thread_name` et `applied_tags` des webhooks, interactions dans un fil — interactions-implementer — M4-REST-01D
 - [x] M4-REST-01H — Fait (merge M4-REST-01F, commit `1d6e4757` ; APPROVE) — Commande lancée dans un fil privé par un non-membre qui ne le voit pas : refuser — interactions-implementer — M4-REST-01B
+- [x] PAR-THREAD-01 — Fait (merge PAR-THREAD-01, commits `6919ea19`, `2639588e` ; APPROVE, MINOR traités) — Matrices après M4-T-02 et M4-T-01D : citer `ForumThreadsConformanceTests`, `ThreadObjectConformanceTests` et l'exception `CreatedThreadResponse.message` dans `rest.md` (routes de fils, membres, listes, forum), `ThreadEventsConformanceTests` dans `gateway.md` (`THREAD_*`, `GUILD_CREATE`) — parity-auditor — M4-T-02, M4-REST-01F, M4-REST-01G
+- [x] PAR-THREAD-02 — Fait (merge PAR-THREAD-01, commits `6919ea19`, `2639588e` ; APPROVE ; d’abord nommée PAR-REST-13, ID déjà pris) — Lignes ➖ de `…/users/@me/threads/archived/private` et `…/threads/search` ; `GetJoinedPrivateArchivedGuildThreadsAsync` de NetCord appelle `…/threads/archived/private` avec un `before` en Snowflake (écart à noter) — parity-auditor — M4-ADR-20
 
 ## M5 — Hosting
 
