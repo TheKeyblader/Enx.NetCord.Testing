@@ -122,9 +122,26 @@ public sealed class InvitePermissionTests
     {
         await using var f = Plain(Inviter | Permissions.ManageChannels);
         // A permission of a channel does not open the list of the guild.
-        f.General.SetPermissionOverwrite(f.Discord.ApplicationId, allow: Permissions.ManageRoles);
+        f.General.SetPermissionOverwrite(f.Discord.ApplicationId, allow: Permissions.ManageGuild | Permissions.ViewAuditLog);
 
         await Missing(() => f.Rest.GetGuildInvitesAsync(f.Guild.Id, cancellationToken: Ct));
+    }
+
+    [Theory]
+    [InlineData(Permissions.ManageGuild)]
+    [InlineData(Permissions.ViewAuditLog)]
+    [Parity(ListGuild)]
+    public async Task ListGuild_InviteOfAChannelTheBotDoesNotView_IsListed(Permissions granted)
+    {
+        await using var f = Plain(Permissions.ViewChannel | granted);
+        var hidden = f.Guild.TextChannel("hidden");
+        hidden.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.ViewChannel);
+        var code = Invite(f, hidden.Id);
+
+        var invite = Assert.Single(await f.Rest.GetGuildInvitesAsync(f.Guild.Id, cancellationToken: Ct));
+
+        // Hypothesis (UR-216): the list of the guild does not depend on what the bot views.
+        Assert.Equal((code, hidden.Id), (invite.Code, invite.Channel!.Id));
     }
 
     [Fact]
@@ -196,7 +213,7 @@ public sealed class InvitePermissionTests
         f.General.SetPermissionOverwrite(f.Guild.Id, deny: Permissions.ViewChannel);
         var code = Invite(f, f.General.Id);
 
-        // Hypothesis: without VIEW_CHANNEL no permission applies in the channel, and the route has no scope to answer 50001.
+        // Hypothesis (UR-216): without VIEW_CHANNEL no permission applies in the channel, and the route has no scope to answer 50001.
         await Missing(() => f.Rest.DeleteInviteAsync(code, cancellationToken: Ct));
     }
 
@@ -215,7 +232,7 @@ public sealed class InvitePermissionTests
             rest.CreateGuildChannelInviteAsync(general.Id, new InviteProperties { RoleIds = roles, Unique = true }, cancellationToken: Ct);
 
         await Missing(() => With(below));
-        // MANAGE_ROLES of a channel does not give the roles of the guild (hypothesis).
+        // MANAGE_ROLES of a channel does not give the roles of the guild (hypothesis, UR-216).
         general.SetPermissionOverwrite(discord.ApplicationId, allow: Permissions.ManageRoles);
         await Missing(() => With(below));
         await With(); // no role to give

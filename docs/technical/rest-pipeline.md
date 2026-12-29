@@ -288,7 +288,8 @@ Calcul et refus d'état :
   verrou : entre les deux, un rôle ou un overwrite peut changer (autre client, effet `Delay`).
 - **Gardes** (`RouteScopeArchitectureTests`) : `DeclaredRoutePermissions` associe chaque clé d'opération à portée à
   la permission documentée (source : `permissions.mdx` et la page de la ressource), et une ligne qui déroge le dit ;
-  aucune source de `Rest/` ne lit de bit de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et `PermissionsUnderLock`).
+  aucune source de `Rest/` ne lit de bit de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et
+  `PermissionsUnderLock`).
 - **Routes qui exigent une permission** : messages (envoi et crosspost : `SEND_MESSAGES` ; lecture d'un message :
   `READ_MESSAGE_HISTORY` ; `bulk-delete` : `MANAGE_MESSAGES` ; liste, édition et suppression déclarent `None`, leur
   règle est dans l'opération), pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle
@@ -297,9 +298,10 @@ Calcul et refus d'état :
   guilde (`MANAGE_GUILD`), création d'emoji et de sticker (`CREATE_GUILD_EXPRESSIONS`) et routes de webhooks à portée
   (`MANAGE_WEBHOOKS`), rôles et rôles d'un membre (`MANAGE_ROLES`), ajout d'un membre (`CREATE_INSTANT_INVITE`,
   hypothèse), expulsion (`KICK_MEMBERS`), lecture des bans (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`), ban et déban
-    (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`), invitations (`CREATE_INSTANT_INVITE` à la création,
+  (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`), invitations (`CREATE_INSTANT_INVITE` à la création,
   `MANAGE_CHANNELS` pour la liste d'un salon, `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` pour celle d'une guilde). Tests dans
-  `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon (`50001`), filtre de `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
+  `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon (`50001`), filtre de
+  `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
   `*PermissionTests.cs` par famille.
 
 ## Interception

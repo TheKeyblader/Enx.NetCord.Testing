@@ -3415,8 +3415,6 @@ fonction (`IsAccessibleToBotUnderLock`) pour juger l'accès au salon, sans le re
   dans les liaisons) et `ListGuildChannels(Bot)` omet un salon non vu. Les deux suivent le calcul : un overwrite qui
   retire `VIEW_CHANNEL` sort le salon de la liste et ferme ses routes, un overwrite qui ne retire que `CONNECT` le
   laisse listé.
-- **Transition** : une opération d'état ne juge sa permission qu'à partir du lot de sa famille ; d'ici là sa liaison
-  est dans la liste transitoire de la garde ([`rest-pipeline.md`](rest-pipeline.md), « Permission d'une route »).
 - **Lectures sans refus** : sans `READ_MESSAGE_HISTORY`, la liste des pins rend une page vide (`message.mdx`) ; c'est
   une règle de l'opération, pas une permission de route. `ListMessages` rend de même une liste vide.
 - **Mentions** : `MayMentionEveryoneUnderLock(caller, channel)` (`FakeDiscordState.Permissions.cs`) dit si ce que
@@ -3667,6 +3665,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `400 50007` pour le DM avec un autre bot, `400 50033` pour un destinataire inconnu ou des jetons invalides | observé le 2026-12-10 | UR-003 |
 | `400 50007` pour le DM avec soi-même, par analogie avec un autre bot | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
+| permissions des invitations (HI1 à HI4) : `role_ids` jugés dans la guilde et par la hiérarchie, `50013` à la suppression avec le seul droit d'un salon non vu, liste d'une guilde avec les salons non vus | hypothèse | UR-216 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre entre `MESSAGE_UPDATE` et `CHANNEL_PINS_UPDATE` au dépin | non stable chez Discord ; le fake garde un ordre fixe | UR-017 |
 | types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |

@@ -174,7 +174,7 @@ public sealed class RouteScopeArchitectureTests
             {
                 if (scope.Kind != RouteScopeKind.Channel || scope.Parameter != "channel_id")
                 {
-                    problems.Add($"{binding.Key}: a channel route must declare RouteScope.Channel()");
+                    problems.Add($"{binding.Key}: a channel route must declare RouteScope.Channel(permissions)");
                 }
             }
             else if (IsUnder(template, GuildPrefix))
@@ -185,7 +185,7 @@ public sealed class RouteScopeArchitectureTests
                 var order = template == GuildPrefix ? RouteScopeOrder.BeforeValidation : RouteScopeOrder.AfterValidation;
                 if (scope.Kind != RouteScopeKind.Guild || scope.Parameter != "guild_id" || scope.Profile != profile || scope.Order != order)
                 {
-                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({profile}, {order})");
+                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({profile}, {order}, permissions)");
                 }
             }
             else

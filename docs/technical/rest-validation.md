@@ -421,7 +421,7 @@ Rien n'est observé ; tout est à confirmer contre Discord.
 
 ## `PATCH /channels/{channel_id}`
 
-Portée : `RouteScope.Channel()`. Validateur : `ChannelValidators.ValidateChannelPatch`, qui choisit
+Portée : `RouteScope.Channel(RoutePermissions.ManageChannels)`. Validateur : `ChannelValidators.ValidateChannelPatch`, qui choisit
 son schéma par `request.Scope.ChannelSchema` et rend un `ChannelPatch`. Opération :
 `FakeDiscordState.UpdateChannel`.
 
@@ -925,7 +925,7 @@ un validateur.
 Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; opérations :
 `FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
 guilde déclarent une portée. Pour les deux routes de salon, le rang 4 la résout, accès compris, **avant** la
-forme du corps (`10003`, `50001` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
+forme du corps (`10003`, `50001`, `50013` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
 `GET /guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
 `/invites/{code}` n'ont pas de portée (la guilde se déduit du code).
 
@@ -1416,8 +1416,8 @@ dans `Routes/Channels/`.
 
 Toutes ont une portée de salon (`RouteScope.Channel`, avant le corps : E1), sauf la liste active, portée de guilde avec
 le profil de `GET /guilds/{guild_id}/channels`. « Déclarée » et « Dans l'opération » ont le sens de la section
-« Permissions » ; une liaison nouvelle déclare sa permission dès son lot (ADR 0019, § 2), sans passer par la liste
-transitoire de la garde. « — » en « Déclarée » s'écrit `RoutePermissions.None`.
+« Permissions » ; une liaison nouvelle déclare sa permission, paramètre obligatoire de sa portée (ADR 0019, § 2).
+« — » en « Déclarée » s'écrit `RoutePermissions.None`.
 
 **Une valeur par liaison.** `RouteScope.Permissions` est une valeur unique, et `POST /channels/{channel_id}/threads` est
 une seule liaison pour trois fils (public, privé, post) dans des salons de même schéma `Guild` : elle déclare
@@ -1548,7 +1548,7 @@ Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Ro
 d'application et `GET /stickers/{sticker_id}` n'en ont pas.
 
 **Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied,
-RouteScopeOrder.AfterValidation)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
+RouteScopeOrder.AfterValidation, permissions)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
 sans le bot ⇒ `50001`, puis `CREATE_GUILD_EXPRESSIONS` à la création (`50013`), puis l'état (`10014` ou `10060`,
 puis la permission qui dépend du créateur, puis les limites) ; extrapolé (« Ordre de la portée sous
 `/guilds/{guild_id}` »). Les routes d'application, `GET /stickers/{sticker_id}` et
@@ -1685,7 +1685,7 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 Les routes de messages ont leur table ci-dessous ; la visibilité des commandes relève de M2-11B, `USE_EXTERNAL_APPS`
 de M2-13E : ces tâches ajoutent leurs lignes ici.
 
-Invitations (`Rest/Invites/InvitePermissionTests`), hors des H1 à H20 de l'ADR, à confirmer :
+Invitations (`Rest/Invites/InvitePermissionTests`), hors des H1 à H20 de l'ADR, à confirmer (UR-216) :
 
 | | Règle retenue |
 | --- | --- |
