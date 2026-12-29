@@ -67,6 +67,7 @@ public sealed class ThreadRecipesGuideTests
 
         Assert.Equal((general.Id, discord.ApplicationId), (thread.ParentId, thread.OwnerId));
         Assert.Equal((forum.Id, "Details"), (post.ParentId, post.Message.Content));
+        Assert.Equal([bug], post.AppliedTags!);
     }
 
     // "Qui voit quoi", the refusals.
