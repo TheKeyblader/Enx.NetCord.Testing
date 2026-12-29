@@ -2728,7 +2728,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Un membre du fil quitte la guilde.
   6. Ajouter le bot à un fil privé depuis un autre compte.
   7. Le bot rejoint un fil ; lui retirer `VIEW_CHANNEL` sur le parent ; un modérateur le retire du fil.
-- **Résultat attendu** : 1 ⇒ le bot devient membre, avec un `THREAD_MEMBERS_UPDATE` ; 2 ⇒ 204 à chaque fois, un event par changement réel, puis un message de type 1 et un de type 2 (auteur le bot, `mentions` le membre), `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE`, `message_count` augmenté ; 3 ⇒ 204, le fil reste archivé ; 4 ⇒ 404 `10007`, puis 404 `10013` ; 5 ⇒ aucun `THREAD_MEMBERS_UPDATE` ; 6 ⇒ `THREAD_CREATE` sans `newly_created`, puis `THREAD_MEMBERS_UPDATE` ; 7 ⇒ aucun event à la perte d'accès, puis un `THREAD_MEMBERS_UPDATE` avec le bot dans `removed_member_ids` (documenté).
+  8. À la main, avec les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` : ajouter un membre en ligne à un fil, le retirer ; lire les deux `THREAD_MEMBERS_UPDATE` bruts.
+- **Résultat attendu** : 1 ⇒ le bot devient membre, avec un `THREAD_MEMBERS_UPDATE` ; 2 ⇒ 204 à chaque fois, un event par changement réel, puis un message de type 1 et un de type 2 (auteur le bot, `mentions` le membre), `MESSAGE_CREATE` après `THREAD_MEMBERS_UPDATE`, `message_count` augmenté ; 3 ⇒ 204, le fil reste archivé ; 4 ⇒ 404 `10007`, puis 404 `10013` ; 5 ⇒ aucun `THREAD_MEMBERS_UPDATE` ; 6 ⇒ `THREAD_CREATE` sans `newly_created`, puis `THREAD_MEMBERS_UPDATE` ; 7 ⇒ aucun event à la perte d'accès, puis un `THREAD_MEMBERS_UPDATE` avec le bot dans `removed_member_ids` (documenté) ; 8 ⇒ `presence: null` à l'ajout, et la liste vide (`added_members` ou `removed_member_ids`) absente.
 - **Si différent** : « Fils » de [`state.md`](technical/state.md) et de [`gateway.md`](technical/gateway.md).
 - **Réponse** : _(à remplir)_
 
