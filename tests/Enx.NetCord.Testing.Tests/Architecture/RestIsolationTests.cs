@@ -143,6 +143,7 @@ public sealed class RestIsolationTests
             nameof(FakeDiscordState.TakeProjection),
             nameof(FakeDiscordState.GetInteractionOutcome),
             nameof(FakeDiscordState.HasInteraction),
+            nameof(FakeDiscordState.GetChannelMessages),
         ];
 
         Assert.All(mustBeForbidden, name => Assert.Contains(name, Forbidden));

@@ -6,6 +6,10 @@ namespace Enx.NetCord.Testing;
 public sealed class FakeDiscordOptions
 {
     /// <summary>Gets the clock to use, or null to use the fake's fixed virtual clock.</summary>
+    /// <remarks>
+    /// The IDs of the fake encode the instant it reads, so it must not read a date before 2015-01-01, the start of the snowflake timestamps:
+    /// give a <c>FakeTimeProvider</c> a recent start date, its default is in 2000.
+    /// </remarks>
     public TimeProvider? TimeProvider { get; init; }
 
     /// <summary>Gets the ID source, or null to create a deterministic generator for this fake.</summary>

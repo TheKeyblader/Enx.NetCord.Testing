@@ -1,3 +1,4 @@
+using System.Net;
 using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Rest;
 
@@ -116,6 +117,22 @@ public sealed class DiscordRecording
             // The journal only grows: catching up projects every attempt read above, and later ones, which are not returned.
             CatchUpUnderLock();
             return Array.AsReadOnly(attempts.Select(attempt => _attached[attempt]).ToArray());
+        }
+    }
+
+    /// <summary>
+    /// Returns the recorded attempts without a successful response (no response, or a status of 400 and above), in recording order, as the same
+    /// instances <see cref="Requests"/> lists (ADR 0012, amendment 12E).
+    /// </summary>
+    /// <returns>A new read-only list.</returns>
+    internal IReadOnlyList<RecordedRestRequest> RefusedRequests()
+    {
+        lock (_gate)
+        {
+            CatchUpUnderLock();
+            return Array.AsReadOnly(
+                _projected.Where(static request => request.StatusCode is null or >= HttpStatusCode.BadRequest).ToArray()
+            );
         }
     }
 

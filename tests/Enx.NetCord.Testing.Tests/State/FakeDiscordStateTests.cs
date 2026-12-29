@@ -217,6 +217,22 @@ public sealed class FakeDiscordStateTests
     }
 
     [Fact]
+    public void Create_TimeProviderBefore2015_ThrowsNamingTheClockItsDateAndTheRemedy()
+    {
+        // The default start of FakeTimeProvider is 2000-01-01.
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = new FakeTimeProvider() })
+        );
+
+        Assert.Equal(
+            "The TimeProvider of the fake reads 2000-01-01 00:00:00Z, which no snowflake can encode: snowflake IDs hold an instant from "
+                + "2015-01-01 to 2154. Give the TimeProvider a recent start date, for example "
+                + "new FakeTimeProvider(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero)).",
+            error.Message
+        );
+    }
+
+    [Fact]
     public void CreateUser_ClockGoesBackWithDefaultGenerator_ThrowsAndCommitsNothing()
     {
         var clock = new SettableTimeProvider(Start);
