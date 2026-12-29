@@ -121,8 +121,9 @@ public sealed class FakeDiscordServices : IAsyncDisposable
     /// <param name="cancellationToken">Abandons the wait; the module is neither interrupted nor informed.</param>
     /// <returns>NetCord's result for the message.</returns>
     /// <exception cref="InvalidOperationException">
-    /// No command was run for the message (not received, author is a bot, prefix absent, content hidden without the <c>MessageContent</c>
-    /// intent): the exception says why. Also thrown when the harness has no text command service, or when the Gateway does not settle.
+    /// No command was run for the message (not received, for instance because it is not in a channel the bot can see; author is a bot; prefix
+    /// absent; content hidden without the <c>MessageContent</c> intent): the exception says why. Also thrown when the harness has no text command
+    /// service, or when the Gateway does not settle.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The harness or the fake has been disposed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
@@ -138,7 +139,8 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         var execution = _commandExecutions.Find(messageId)
             ?? throw new InvalidOperationException(
                 $"No MESSAGE_CREATE for message {messageId} reached the harness's gateway client (intents: {_clients.Intents}). The message must be "
-                    + "created after BuildAsync, in a guild the bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages)."
+                    + "created after BuildAsync, in a channel the bot can see (ViewChannel) of a guild it is a member of (GuildMessages), or in a DM with "
+                    + "the bot (DirectMessages)."
             );
         switch (await WaitForOutcomeAsync(execution, cancellationToken).ConfigureAwait(false))
         {

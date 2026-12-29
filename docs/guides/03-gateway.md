@@ -484,6 +484,58 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
 - Un opcode que seul Discord envoie (`Dispatch`, `Hello`…) est refusé par `ShouldHaveSent…`
   (`ArgumentException`).
 
+## Ce que le bot voit
+
+La Gateway suit les permissions du bot (rôles et [réglages de salon](07-recipes.md#permissions-par-salon)).
+Le bot d'une guilde seedée est **administrateur par défaut** : il voit tout. Pour le restreindre, seedez la
+guilde avec `botPermissions:` (`0` : il n'a que ce que donne `@everyone`), puis posez des
+`SetPermissionOverwrite`.
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test", botPermissions: 0);
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+var staff = guild.TextChannel("staff");
+staff.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+
+using var client = discord.CreateGatewayClient(
+    new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+);
+var received = new List<string>();
+client.MessageCreate += message =>
+{
+    received.Add(message.Content);
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+staff.Message("secret", alice);
+general.Message("hello", alice);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(["hello"], received);
+Assert.IsType<ObfuscatedGuildChannel>(client.Cache.Guilds[guild.Id].Channels[staff.Id]);
+
+staff.RemovePermissionOverwrite(guild.Id); // CHANNEL_UPDATE: the bot sees the channel again
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.IsType<TextGuildChannel>(client.Cache.Guilds[guild.Id].Channels[staff.Id]);
+```
+
+- Un salon que le bot ne voit pas arrive **masqué** (`ObfuscatedGuildChannel`, nommé `___hidden___`). REST
+  l'omet de la liste des salons.
+- Ses messages, réactions, épingles et saisies ne sont pas envoyés.
+- Perdre ou retrouver la vue d'un salon donne un `CHANNEL_UPDATE`.
+- Les bans demandent `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` ; les invitations, `MANAGE_CHANNELS` dans le salon.
+- Les interactions arrivent quand même, ainsi que les états vocaux et `WEBHOOKS_UPDATE`.
+- `UpdateVoiceStateAsync` pour entrer dans un salon sans `CONNECT`, ou plein sans `MOVE_MEMBERS`, est
+  ignoré : ni erreur ni event, l'état vocal ne change pas.
+
+Plusieurs de ces règles restent à confirmer sur Discord (UR-210, UR-214). Détail :
+[`state.md`](../technical/state.md) (« Ce que la Gateway dit au bot »).
+
 ## Limites connues
 
 - **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
@@ -507,8 +559,6 @@ Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
   ```
 
 - La mise à jour de présence du bot est acceptée mais ne produit aucun event.
-- Les permissions (rôles et [réglages de salon](07-recipes.md#permissions-par-salon)) ne filtrent pas
-  encore les events (M4-REST-05E) : le bot reçoit aussi ceux des salons qu'il ne voit pas.
 - Beaucoup d'events ne sont pas encore envoyés (threads, intégrations, événements planifiés,
   auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
