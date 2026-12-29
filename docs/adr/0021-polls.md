@@ -25,14 +25,13 @@ Sources : `discord-api-docs` @ `391bea74` (`resources/poll.mdx`, `resources/mess
 `discord-api-spec` @ `1d9e9cc2`, `netcord` @ `92e737cb`.
 
 - **Discord** documente l'objet, les bornes, les deux routes, les deux events et leurs intents, le message de résultat
-  (type 46 : auteur du sondage, mentionné, `message_reference` vers le sondage, embed `poll_result`) et six codes
-  `520000` à `520006`, sans dire quand ils sortent. Il dit aussi : « After creation, the poll message cannot be
-  edited », « Apps are not allowed to vote on polls » et « You cannot end polls from other users ». Il ne dit ni les
-  statuts, ni l'ordre des events de la fin, ni la permission des deux routes. Le décompte final est un travail de fond :
-  `is_finalized` arrive après la fin.
+  (type 46) et six codes `520000` à `520006`, sans dire quand ils sortent, ni les statuts, ni l'ordre des events de la
+  fin, ni la permission des deux routes. Il dit : « After creation, the poll message cannot be edited », « Apps are
+  not allowed to vote on polls », « You cannot end polls from other users ». Le décompte final est un travail de
+  fond : `is_finalized` arrive après la fin.
 - **NetCord** crée un sondage par `MessagePollProperties` (messages, webhooks, réponses d'interaction), appelle
-  `GetMessagePollAnswerVotersAsync` (pagination `after`, par ID d'utilisateur) et `EndMessagePollAsync`, lit
-  `MessagePoll.Results` et le type `PollResult`, et expose `MessagePollVoteAdd` et `MessagePollVoteRemove`.
+  `GetMessagePollAnswerVotersAsync` (pagination `after`) et `EndMessagePollAsync`, lit `MessagePoll.Results` et le
+  type `PollResult`, et expose `MessagePollVoteAdd` et `MessagePollVoteRemove`.
 - **Un bot ne vote pas** : les votes ne peuvent venir que du seed. **Aucun minuteur** n'existe dans le fake (ADR 0009,
   § 4), et l'[ADR 0020](0020-threads.md), § 5, a déjà tranché le même problème pour l'archivage des fils.
 
@@ -53,12 +52,12 @@ qui prend le verrou de l'état pendant que le test avance l'horloge ; un fake qu
 ### Option C — Fin explicite seulement
 
 Seuls la route `expire` et un geste du seed terminent un sondage. Simple, mais un `expiry` passé resterait ouvert aux
-votes, et un test qui avance l'horloge de deux jours verrait un sondage de 24 heures toujours en cours.
+votes, et un sondage de 24 heures serait toujours en cours deux jours d'horloge plus tard.
 
 ### Option D — Fin calculée à la lecture, sans fait
 
-`is_finalized` vaut « l'échéance est passée » dans chaque réponse. Ni `MESSAGE_UPDATE` ni message de résultat : le bot
-connecté n'apprend jamais la fin, et le message de type 46, seule chose qu'un bot écoute ici, n'existe pas.
+`is_finalized` vaut « l'échéance est passée ». Ni `MESSAGE_UPDATE` ni message de résultat : le bot connecté n'apprend
+jamais la fin.
 
 ## Décision
 
@@ -84,6 +83,7 @@ Un seul validateur, celui qui est livré (question 1 à 300 caractères, 1 à 10
 | Voie | Auteur du sondage | `SEND_POLLS` |
 | --- | --- | --- |
 | `POST /channels/{channel_id}/messages` (livré) | le bot | exigée en guilde, 403 `50013` (ADR 0019, § 2) |
+| `POST /channels/{channel_id}/threads` d'un forum : premier message du post (livré) | le bot | exigée, lue dans le forum |
 | exécution d'un webhook entrant (livré) | le webhook | aucune : le jeton fait foi |
 | callback 4, followup, `PATCH …/@original` après un callback 5 | le bot | aucune |
 | seed : `SeededMessageOptions.Poll` | l'auteur du message seedé | aucune (`Fixture`) |
@@ -104,8 +104,11 @@ Un seul validateur, celui qui est livré (question 1 à 300 caractères, 1 à 10
 
 - Toute modification d'un message qui porte un sondage répond **400 `520003`**, quels que soient le corps et
   l'auteur : `PATCH` du message, `PATCH` par jeton d'interaction ou de webhook, callback 7. Le geste `EditMessage` du
-  seed lève. Source : `poll.mdx` (« the poll message cannot be edited ») et le code documenté ; statut, portée et ordre
-  sont des hypothèses.
+  seed lève. Le refus tient au message : il passe avant l'état de son fil (`50083`, `160005`) et avant `50005`.
+- **Sources, qui se contredisent** : `poll.mdx` (« the poll message cannot be edited ») et le code documenté ; contre
+  elles, la note de `flags` de `message.mdx`, « Edit Message », et de `webhook.mdx`, « Edit Webhook Message », fait
+  remettre `poll` à `null` pour poser `IS_COMPONENTS_V2`, ce qui suppose qu'un message à sondage se modifie. Le fake
+  suit `poll.mdx`, sans exception : la conversion en V2 est à sonder. Statut, portée et ordre sont des hypothèses.
 - **Ceci révise** ce que M1-REST-03D a livré (UR-104) : l'édition d'un autre champ passait, le `poll` étant ignoré. Un
   `poll` envoyé à l'édition d'un message **sans** sondage reste ignoré, sauf le cas du § 2.
 - Rien d'autre ne change : il s'épingle, reçoit des réactions et des réponses, se supprime, et ne se transfère pas
@@ -120,6 +123,8 @@ Un seul validateur, celui qui est livré (question 1 à 300 caractères, 1 à 10
   destinataires. Comme pour une réaction, l'adhésion à la guilde n'est pas exigée.
 - **Choix unique** (`allow_multiselect` faux) : un utilisateur a une voix au plus. Voter pour une autre réponse sans
   retirer la première **lève** : le test écrit `RemoveVote` puis `Vote`, et lit les deux events qu'il a provoqués.
+- **Dans un fil**, un vote suit la règle d'une réaction (ADR 0020, § 5) : `Vote` lève dans un fil archivé, sans le
+  désarchiver ; `RemoveVote` y passe ; un fil verrouillé ne ferme rien au seed (hypothèse).
 - **Refus** (`InvalidOperationException`, rien d'écrit) : message absent ou sans sondage, réponse inconnue, sondage
   terminé, votant inconnu ou bot, voix déjà donnée, voix absente au retrait. Un geste sans effet lève (04G).
 - *Rejetés* : `Vote(messageId, userId, params int[] answerIds)`, calqué sur la requête du client, qui remplace la
@@ -145,35 +150,42 @@ Un sondage se termine **une fois**, de trois façons aux mêmes effets :
   seule). Il suit les règles des messages système : on ne lui répond pas, on ne l'épingle pas ; il se supprime. Dans un
   fil, il n'ajoute personne, ne désarchive pas et ne compte pas comme activité.
 - **Sondage d'un webhook** : le message de résultat a le même auteur webhook et ne mentionne personne (hypothèse).
-- **Route `expire`** : portée de salon (`10003`, `50001`), aucune permission déclarée ; puis `10008` ; message sans
-  sondage, 400 `520006` ; sondage d'un autre auteur, webhook compris, 403 `50005` ; sondage déjà terminé, 400 `520001`.
-  Succès : 200 et le message. Codes documentés ; statuts, ordre et choix de `50005` : hypothèses.
+- **Route `expire`** : portée de salon, aucune permission déclarée, aucun refus dans un fil archivé ou verrouillé. Le
+  bot ne clôt que **son** sondage (403 `50005` sinon, webhook compris) ; 400 `520006` sans sondage, 400 `520001` s'il
+  est déjà terminé. Succès : 200 et le message. Codes documentés ; statuts et ordre : hypothèses (`rest-validation.md`).
 
 ### 6. L'échéance, sans minuteur
 
-- **Règle.** Toute opération d'état qui résout un salon ou un message, et toute projection d'une session Gateway,
-  termine d'abord **tous** les sondages échus du fake (`expiry` ≤ horloge de l'état), par échéance puis par ID de message
-  croissants, avant les archivages de fils échus. C'est un commit à part, qui précède l'opération : une lecture, ou une
-  opération ensuite refusée, laisse ces fins écrites et leurs faits publiés (même écart avec l'ADR 0003 que l'ADR 0020).
-- **Le résultat ne dépend pas du moment où on le lit.** Un vote, l'envoi d'un message et la route `expire` passent par
-  cette règle : aucune voix n'entre après l'échéance, `expiry` ne change pas, et le message de résultat précède dans le
-  salon tout message envoyé après elle. Seuls l'ID et le `timestamp` du message de résultat sont ceux de l'opération qui
-  a constaté l'échéance : les ID alloués sont croissants (ADR 0003).
+- **Règle.** Toute opération d'état sur une guilde, un salon, un message ou une interaction, et toute projection
+  (session Gateway, guilde d'une interaction), termine d'abord **tous** les sondages échus du fake (`expiry` ≤ horloge de
+  l'état), par échéance puis par ID de message croissants, avant les archivages de fils échus. C'est un commit à part,
+  qui précède l'opération : une lecture, ou une opération ensuite refusée, laisse ces fins écrites et leurs faits
+  publiés (même écart avec l'ADR 0003 que l'ADR 0020).
+- **Pourquoi aussi les opérations de guilde.** La fin se voit et se joue hors des routes de messages : le
+  `last_message_id` d'un salon ou d'un fil sort par la liste des salons et par les listes de fils ; un ban purge les
+  messages récents du banni, son message de résultat compris ; et les faits de la fin partent selon ce que le bot voit
+  **au moment de la passe**, qui doit donc précéder son départ, son exclusion et tout changement de rôle ou de permission.
+- **Exceptions**, qui n'écrivent jamais : les lectures d'inspection du fake (`Find…`, pour le seed et ses messages
+  d'erreur) et la résolution de la portée d'une route. Les opérations sans guilde ni salon (utilisateurs, commandes
+  globales, emojis d'application, présence) ne montrent aucun message et ne changent rien à ce que le bot reçoit.
+- **Le résultat ne dépend pas du moment où on le lit.** Aucune voix n'entre après l'échéance, `expiry` ne change pas, et
+  le message de résultat précède dans le salon tout message envoyé après elle. **Limite** : l'ID et le `timestamp` du
+  message de résultat, donc son âge (purge d'un ban, 14 jours d'une suppression en lot), sont ceux de l'opération qui a
+  constaté l'échéance : un ID alloué est croissant et date son message (ADR 0003).
 - **Ce que le test fait pour voir la fin** : pour le sondage du bot, `EndMessagePollAsync` ; pour tout sondage,
   `EndPoll` ; pour l'échéance elle-même, avancer l'horloge injectée (`FakeDiscordOptions.TimeProvider`) puis faire
-  n'importe quelle requête ou n'importe quel geste du seed sur un salon. Avec l'horloge par défaut, figée, aucun
-  sondage n'arrive à échéance.
+  n'importe quelle requête ou n'importe quel geste du seed sur une guilde ou un salon. Avec l'horloge par défaut,
+  figée, aucun sondage n'arrive à échéance.
 - *Rejetés* : les options B, C et D ; un déclenchement par `Gateway.FlushAsync` (une barrière attend les faits, elle
-  n'en produit pas : ADR 0020, § 5) ; une règle par salon ou par guilde (le `last_message_id` d'un salon se lit par la
-  liste des salons de sa guilde, un salon privé n'a pas de guilde, et une règle globale se dit en une phrase).
+  n'en produit pas : ADR 0020, § 5) ; une règle par salon ou par guilde (un salon privé n'a pas de guilde, la fin d'un
+  sondage se voit hors de son salon, et une règle globale se dit en une phrase).
 
 ### 7. Route des votants
 
 `GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}` : portée de salon, aucune permission déclarée
-(comme la liste des réactions ; hypothèse). `answer_id` est un entier de 1 à 10 (spec), `limit` de 1 à 100 (25 par
-défaut), `after` un Snowflake exclusif : `50035` sinon. Puis `10008`, pour un message absent ou sans sondage. Une
-réponse de 1 à 10 que le sondage n'a pas rend une liste vide (hypothèse). Les votants sortent par ID croissant, l'ordre
-que la pagination de NetCord suppose ; la route vaut aussi après la fin.
+(comme la liste des réactions ; hypothèse). `answer_id` de 1 à 10, `limit` de 1 à 100 (25 par défaut), `after` exclusif
+(spec) ; `10008` pour un message absent ou sans sondage. Les votants sortent par ID croissant, l'ordre que la pagination
+de NetCord suppose ; la route vaut aussi après la fin. Ordre des refus et hypothèses : `rest-validation.md`.
 
 ### 8. Gateway
 
@@ -191,29 +203,26 @@ que la pagination de NetCord suppose ; la route vaut aussi après la fin.
 
 ### 9. Hors périmètre
 
-| Quoi | Pourquoi |
-| --- | --- |
-| route de vote du client, `520000` | les docs ne la décrivent pas, NetCord ne l'appelle pas, un bot ne vote pas |
-| `520002`, `520004` | le type de salon refusé n'est pas documenté ; l'emoji d'une réponse n'est pas résolu (ADR 0017, § 7) |
-| décompte approximatif, `results` absent, délai avant `is_finalized` | « implementation detail » de Discord, non déterministe |
-| `layout_type` autre que 1, sondage sans échéance | absents de la spec |
-| recherche `has: poll` | la route de recherche n'est pas implémentée |
+- La route de vote du client et `520000` : les docs ne la décrivent pas, NetCord ne l'appelle pas, un bot ne vote pas.
+- `520002` et `520004` : le type de salon refusé n'est pas documenté ; l'emoji d'une réponse n'est pas résolu
+  (ADR 0017, § 7).
+- Le décompte approximatif, `results` absent, le délai avant `is_finalized` : « implementation detail » de Discord.
+- `layout_type` autre que 1 (absent de la spec) ; la recherche `has: poll` (route non implémentée).
 
 ### 10. Lots
 
 | ID | Agent | Contenu | Dépend de |
 | --- | --- | --- | --- |
-| M4-REST-06A | rest-implementer | § 1, § 3 à § 7 et le seed du § 2 : votes, fin, message de résultat, passe des échéances, deux faits et leur silence dans un salon non vu ; `Rest/Routes/Polls/` (les deux routes) ; `520003` par la route de salon et par le jeton d'un webhook entrant ; `SeededMessageOptions.Poll`, `Vote`, `RemoveVote`, `EndPoll`. Absorbe le reste de PAR-REST-12 | M4-ADR-21, M4-REST-01D (`State/`, `Seed/` : tâches sérialisées) |
+| M4-REST-06A | rest-implementer | § 1, § 3 à § 7 et le seed du § 2 : votes, fin, message de résultat, passe des échéances, deux faits et leur silence dans un salon non vu ; `Rest/Routes/Polls/` (les deux routes) ; `520003` par la route de salon et par le jeton d'un webhook entrant ; `SeededMessageOptions.Poll`, `Vote`, `RemoveVote`, `EndPoll`. Absorbe le reste de PAR-REST-12 | M4-ADR-21, M4-REST-01F, M4-REST-01G (`State/`, `Seed/` : tâches sérialisées) |
 | M4-REST-06B | gateway-implementer | § 8 : traduction des deux faits, payload, tests avec un vrai `GatewayClient` ; rien dans `State/` | 06A |
-| M4-REST-06C | interactions-implementer | § 2 et § 3 pour une interaction : `poll` du callback 4, d'un followup et du `PATCH …/@original` d'une réponse différée, refus d'un éphémère, `520003` du callback 7 et des modifications par jeton | 06A |
+| M4-REST-06C | interactions-implementer | § 2 et § 3 pour une interaction : `poll` du callback 4, d'un followup et du `PATCH …/@original` d'une réponse différée, refus d'un éphémère, `520003` du callback 7 et des modifications par jeton ; dernier à poser le refus, il retire le code partagé que `520003` rend inatteignable | 06A |
 
 06B et 06C peuvent courir ensemble : `Gateway/` d'un côté, `Interactions/` et `Rest/Routes/{Interactions,Webhooks}/`
-de l'autre. 06C passe après M4-REST-01F s'il n'est pas livré, qui écrit dans les mêmes fichiers.
+de l'autre.
 
-**Hypothèses à confirmer** : P1 à P22 dans [`rest-validation.md`](../technical/rest-validation.md), « Sondages »
-(statuts et ordre des refus, portée de `520003`, `expiry` après `expire`, ordre et forme des events de la fin, champs
-de l'embed, auteur du résultat d'un webhook, éphémère, permission et ordre des votants). En corriger une change une
-ligne de table, pas le modèle.
+**Hypothèses à confirmer** : P1 à P23 dans [`rest-validation.md`](../technical/rest-validation.md), « Sondages »
+(statuts et ordre des refus, portée de `520003`, events et message de la fin, éphémère, votants, fil archivé). En
+corriger une change une ligne de table, pas le modèle.
 
 ## API publique proposée
 
@@ -234,7 +243,7 @@ public void RemoveVote(ulong messageId, int answerId, ulong userId);
 /// <summary>Ends a poll now, as its author would or as Discord does when it expires.</summary>
 /// <remarks>
 /// The Gateway sends MESSAGE_UPDATE, then the MESSAGE_CREATE of the poll result message. A poll also ends by itself: once the clock
-/// passes its expiry, the next request or seed gesture on any channel ends it first. The default clock is frozen.
+/// passes its expiry, the next request or seed gesture on any guild or channel ends it first. The default clock is frozen.
 /// </remarks>
 public void EndPoll(ulong messageId);
 ```
@@ -277,24 +286,14 @@ async Task Poll_VotesAndExpiry_ReachTheBot()                             // need
     Assert.Equal(1, Assert.Single(ended.Poll.Results.Answers).Count);    // only the answers that have votes
     Assert.Equal(poll.Id, Assert.Single(results).MessageReference!.MessageId);
     Assert.Throws<InvalidOperationException>(() => general.Vote(poll.Id, 2, bob));     // the poll has ended
-    var again = await Assert.ThrowsAsync<RestException>(() => client.Rest.EndMessagePollAsync(general.Id, poll.Id));
-    Assert.Equal(520001, again.Error!.Code);
-}
 
-async Task PollOfAnotherUser_IsEndedByTheSeedOnly()                      // needs M4-REST-06A
-{
-    await using var discord = FakeDiscord.Create();                      // frozen clock: no poll expires by itself
-    var guild = discord.Seed.Guild("Test");
-    var alice = guild.Member("alice");
-    var general = guild.TextChannel("general");
-    var poll = general.Message("", alice, options: new() { Poll = new(new() { Text = "Ship it?" }, [new(new() { Text = "Yes" })]) });
-    using var rest = discord.CreateRestClient();
-
-    var refused = await Assert.ThrowsAsync<RestException>(() => rest.EndMessagePollAsync(general.Id, poll));
-    general.EndPoll(poll);                                               // alice ends her own poll
-
+    // The poll of another user: the bot cannot end it, the seed can.
+    var theirs = general.Message("", alice, options: new() { Poll = new(new() { Text = "Ship it?" }, [new(new() { Text = "Yes" })]) });
+    var refused = await Assert.ThrowsAsync<RestException>(() => client.Rest.EndMessagePollAsync(general.Id, theirs));
+    general.EndPoll(theirs);                                             // alice ends her own poll
+    await discord.Gateway.FlushAsync();
     Assert.Equal(50005, refused.Error!.Code);                            // "You cannot end polls from other users"
-    Assert.Equal(MessageType.PollResult, (await rest.GetMessagesAsync(general.Id).FirstAsync()).Type);
+    Assert.Equal(theirs, results[^1].MessageReference!.MessageId);
 }
 ```
 
@@ -304,21 +303,19 @@ async Task PollOfAnotherUser_IsEndedByTheSeedOnly()                      // need
   clôt, et reçoit le message de résultat. L'échéance suit l'horloge du test, sans minuteur ni attente, et le décompte
   est exact. Une propriété et trois gestes publics, aucun type nouveau, aucun type NetCord hérité, aucune dépendance.
 - **Négatif.** La fin à l'échéance part à l'opération suivante, pas à l'instant dit : un test qui attend le message de
-  résultat sans rien appeler ne le verra pas, et l'ID du résultat date de cette opération. Des lectures et des
-  projections écrivent dans l'état, comme pour les fils. `520003` change un comportement livré : un test qui modifiait un
-  message à sondage échoue désormais. Le fake ne montre ni le décompte approximatif ni le délai du décompte final. La
-  plupart des statuts et des ordres sont des hypothèses.
-- **ADR antérieures.** Complète l'amendement 04G de l'ADR 0004 (le vote, qu'il reportait ici) et son amendement 04I
-  (un second champ de message écrit avec un type de NetCord). **S'écarte de l'ADR 0003** sur les deux phrases que
-  l'ADR 0020 a déjà nommées (une lecture ne produit pas de fait ; un refus n'écrit rien) : la passe des échéances est un
-  commit à part. Aucun texte ne change.
-- **AOT, déterminisme.** Un DTO de plus dans chaque contexte source-generated ; le sondage du seed se lit par ses
-  propriétés publiques, sans réflexion ; l'échéance se lit sur l'horloge de l'état, sous son verrou ; l'ID du message de
-  résultat vient du générateur.
-- **Parité.** Prépare, sans les promouvoir : `rest.md`, les deux routes `…/polls/…` (⬜), les routes de messages, de
-  webhooks et d'interactions (note `poll`) ; `gateway.md`, `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (⬜), `MESSAGE_CREATE`,
-  `MESSAGE_UPDATE` ; `errors.md`, lignes à créer pour `520001`, `520003`, `520006`, et ➖ justifiés pour `520000`,
-  `520002`, `520004` ; `interactions.md`, `callback:4`, `callback:5`, `callback:7`.
-- **Tâches.** M4-REST-06 est remplacée par M4-REST-06A à 06C (§ 10) ; 06A clôt PAR-REST-12. À créer aussi : scénarios de
-  sonde des hypothèses (`discord-prober`), lignes `520xxx` d'`errors.md` (`parity-auditor`), conformité de l'objet
-  sondage et du message de type 46 (`test-engineer`), recette « sondages » des guides (`docs-writer`).
+  résultat sans rien appeler ne le verra pas, et l'ID du résultat, donc son âge, date de cette opération. Des lectures
+  et des projections écrivent dans l'état, comme pour les fils, et presque toute opération lance la passe. `520003`
+  change un comportement livré : un test qui modifiait un message à sondage échoue désormais. La plupart des statuts
+  et des ordres sont des hypothèses.
+- **ADR antérieures.** Complète les amendements 04G (le vote, qu'il reportait ici) et 04I (un second champ écrit avec
+  un type de NetCord) de l'ADR 0004. **S'écarte de l'ADR 0003** sur les deux phrases que l'ADR 0020 a déjà nommées (une
+  lecture ne produit pas de fait ; un refus n'écrit rien) : la passe est un commit à part. Aucun texte ne change.
+- **AOT, déterminisme.** Un DTO de plus par contexte source-generated ; le sondage du seed se lit par ses propriétés
+  publiques, sans réflexion ; l'échéance se lit sur l'horloge de l'état, sous son verrou.
+- **Parité.** Prépare, sans les promouvoir : `rest.md`, les deux routes `…/polls/…` (⬜) et la note `poll` des routes de
+  messages, de webhooks et d'interactions ; `gateway.md`, `MESSAGE_POLL_VOTE_ADD` et `_REMOVE` (⬜) ; `errors.md`,
+  lignes à créer pour `520001`, `520003`, `520006`, ➖ justifiés pour `520000`, `520002`, `520004` ; `interactions.md`,
+  `callback:4`, `callback:5`, `callback:7`.
+- **Tâches.** M4-REST-06 est remplacée par M4-REST-06A à 06C (§ 10). À créer aussi : scénarios de sonde
+  (`discord-prober`), lignes `520xxx` (`parity-auditor`), conformité de l'objet sondage et du message de type 46
+  (`test-engineer`), recette des guides (`docs-writer`).

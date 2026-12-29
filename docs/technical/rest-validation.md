@@ -1658,7 +1658,7 @@ Code : `Rest/Routes/Polls/` (`PollRoutes`, `PollValidators`, `PollWire`). Les de
 | Route | Forme (amendement 05I) | État, dans l'ordre | Succès |
 | --- | --- | --- | --- |
 | `GET /channels/{channel_id}/polls/{message_id}/answers/{answer_id}` | `message_id` Snowflake ; `answer_id` entier de 1 à 10 (`NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN`, `NUMBER_TYPE_MAX`) ; `after` Snowflake ; `limit` entier de 1 à 100, 25 par défaut ; un seul `50035` | `ListPollVoters` : `10008` (absent, ou sans sondage) | 200 `{"users": […]}`, objets utilisateur de `UserWire`, ID croissant |
-| `POST /channels/{channel_id}/polls/{message_id}/expire` | `message_id` Snowflake ; aucun corps lu | `EndPoll` : `10008` ; `520006` ; `50005` ; `520001` | 200, le message (`MessageWire`), `MESSAGE_CONTENT` appliqué comme pour toute route qui rend un message |
+| `POST /channels/{channel_id}/polls/{message_id}/expire` | `message_id` Snowflake ; aucun corps lu | `EndPoll` : `10008` ; `520006` ; `50005` ; `520001` ; ni `50083` ni `160005` dans un fil archivé ou verrouillé (P10) | 200, le message (`MessageWire`), `MESSAGE_CONTENT` appliqué comme pour toute route qui rend un message |
 
 NetCord envoie toujours `limit=100` et, à partir de la deuxième page, `after` : l'ID du dernier utilisateur reçu. Une
 page de moins de `limit` utilisateurs arrête sa pagination.
@@ -1677,11 +1677,26 @@ le `CannotEditOtherAuthor` existant (403).
 ### Modification d'un message à sondage
 
 `PATCH /channels/{channel_id}/messages/{message_id}` : le corps est lu comme aujourd'hui (phase 1, `50035`), puis
-l'état rend `520003` dès que le message existe et porte un sondage, avant `50005` et quel que soit le corps, `flags`
-seul compris (P1, P2). Même refus par `PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook
-entrant (06A), par le callback 7 et par les deux `PATCH` à jeton d'une interaction (06C ; P3). Un `poll` envoyé à
-l'édition d'un message **sans** sondage reste ignoré (P4), sauf par `PATCH …/@original` d'une réponse différée, qui le
-crée (06C).
+l'état rend `520003` dès que le message existe et porte un sondage, quel que soit le corps, `flags` seul compris (P1).
+Ordre des refus de l'état (P2) :
+
+1. `10008` : message absent du salon ;
+2. **400 `520003`** : le message a un sondage ;
+3. 400 `50083`, puis 403 `160005` : fil archivé, fil verrouillé sans `MANAGE_THREADS` (« Fils », T15 et T17) ;
+4. 403 `50005`, puis les permissions, puis le reste, inchangés.
+
+Un message à sondage dans un fil archivé et verrouillé répond donc `520003`. Même refus, à la même place, par
+`PATCH /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` d'un webhook entrant (06A), par le callback 7 et
+par les deux `PATCH` à jeton d'une interaction (06C ; P3). Un `poll` envoyé à l'édition d'un message **sans** sondage
+reste ignoré (P4), sauf par `PATCH …/@original` d'une réponse différée, qui le crée (06C).
+
+**Les docs se contredisent** (P1). `poll.mdx` : « After creation, the poll message cannot be edited », avec le code
+`520003`. Mais la note de `flags` de `message.mdx`, « Edit Message », dit que pour poser `IS_COMPONENTS_V2` les champs
+utilisés doivent être vidés, « For `content` and `poll` this is `null` », et `webhook.mdx`, « Edit Webhook Message »,
+dit la même chose : un message à sondage deviendrait un message V2. Le fake suit `poll.mdx`, sans exception. La sonde
+doit donc envoyer, sur un message à sondage du bot, `{"flags":32768,"content":null,"poll":null,"components":[…]}` en
+plus des corps de P1 : si Discord l'accepte, `520003` ne vaut que hors de cette conversion, et la décision du § 3 de
+l'ADR 0021 est à amender.
 
 ### Création : ce qui s'ajoute
 
@@ -1692,6 +1707,9 @@ crée (06C).
   est rapporté, par des tiers (P5).
 - **Combinaisons** : rien d'autre n'est refusé à côté d'un `poll` (P6) ; `IS_COMPONENTS_V2` l'est déjà (« Champs hérités
   d'un message V2 »).
+- **Post de forum** (`POST /channels/{channel_id}/threads`, livré par M4-REST-01D) : le `poll` de `message` est lu par
+  le même `PollValidation.ReadPoll` et `SEND_POLLS` jugée dans le forum (« Forums et posts »). 06A n'y ajoute que le
+  suivi de l'échéance ([`state.md`](state.md), « Création ») et un test.
 - **Salon** : aucun refus par type de salon, `520002` n'est pas produit (P7). L'emoji d'une réponse n'est pas cherché,
   `520004` non plus ([ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 7).
 
@@ -1702,8 +1720,8 @@ rapporté par des sites tiers, jamais observé par ce dépôt.
 
 | | Règle retenue | Source |
 | --- | --- | --- |
-| P1 | toute modification d'un message à sondage ⇒ **400** `520003`, `flags` seul et corps vide compris | `poll.mdx` (« the poll message cannot be edited ») et le code documenté ; statut et portée : tiers |
-| P2 | `520003` après le `50035` du corps et le `10008`, avant `50005` (message d'autrui) et `MANAGE_MESSAGES` | hypothèse |
+| P1 | toute modification d'un message à sondage ⇒ **400** `520003`, `flags` seul, corps vide et conversion en `IS_COMPONENTS_V2` (`poll: null`) compris | `poll.mdx` (« the poll message cannot be edited ») et le code documenté, **contre** la note de `flags` de `message.mdx` (« Edit Message ») et de `webhook.mdx` (« Edit Webhook Message ») ; statut et portée : tiers |
+| P2 | `520003` après le `50035` du corps et le `10008`, avant `50083` et `160005` (fil archivé, verrouillé), `50005` (message d'autrui) et `MANAGE_MESSAGES` | hypothèse |
 | P3 | même refus par le jeton d'un webhook entrant, par le callback 7 et par les `PATCH` à jeton d'une interaction | tiers pour `@original` ; le reste : extrapolé |
 | P4 | `poll` à l'édition d'un message sans sondage : ignoré, hors réponse différée | route de salon : absent de `MessageEditRequestPartial` ; routes à jeton : `webhook.mdx` (« can only be added when editing a deferred interaction response »), le refus éventuel n'est pas décrit |
 | P5 | éphémère avec `poll` ⇒ 400 `50035` au champ ; code et texte du champ inventés | tiers |
@@ -1724,6 +1742,7 @@ rapporté par des sites tiers, jamais observé par ce dépôt.
 | P20 | `MESSAGE_POLL_VOTE_*` partent sans `MESSAGE_CONTENT` ; un vote ne produit pas de `MESSAGE_UPDATE` | `gateway.mdx` (intents des deux events) ; hypothèse |
 | P21 | `MESSAGE_POLL_VOTE_*` tus dans un salon non vu | hypothèse, celle des réactions (UR-214) |
 | P22 | à l'échéance : mêmes events que par `expire`, `expiry` inchangé | hypothèse |
+| P23 | dans un fil archivé, un vote est refusé sans désarchiver et un retrait de voix passe, comme une réaction (T15) ; un fil verrouillé ne ferme rien aux votes ; un vote n'est pas une activité du fil | hypothèse (docs muettes) ; ne se voit que par le seed |
 
 Déjà suivies ailleurs : les bornes du `poll` (UR-104), le 403 `50013` de `SEND_POLLS` (HM5, UR-213).
 

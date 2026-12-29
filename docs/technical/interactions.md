@@ -1122,9 +1122,15 @@ Aucun ne change une décision.
     dans l'opération d'état si l'éphémère vient du callback 5 ; refus gardé dans `RejectedCallbacks` comme tout refus
     de callback. Code de champ et texte : `rest-validation.md`, « Création : ce qui s'ajoute ».
   - **Modification** : `UpdateSourceMessageUnderLock` (callback 7) et `ApplyInteractionEditUnderLock` rendent
-    `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage ; les branches « un message à sondage
-    n'est jamais vide » de `WouldBeEmpty` et `WouldUpdateBeEmpty` deviennent inatteignables et partent ; les deux lignes
-    `EmptyMessage` des tableaux de refus (« Réponse initiale », « Routes à jeton »), qui citent le sondage, sont récrites.
+    `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage, juste après la recherche du message :
+    avant l'état de son fil (`50083`, `160005`) et tout autre refus (P2). Ce lot est le **dernier** à poser le refus
+    (06A l'a posé pour la route de salon et le webhook entrant) : c'est lui qui retire le code partagé devenu
+    inatteignable, soit le paramètre `hasPoll` de `MessageComponents.CheckEdited` et ses quatre appels, et la condition
+    de sondage de `WouldBeEmpty` et de `WouldUpdateBeEmpty`, avec leurs tests. Les deux lignes `EmptyMessage` des
+    tableaux de refus (« Réponse initiale », « Routes à jeton »), qui citent le sondage, sont récrites.
+  - **Échéance** : rien à lancer. La passe des échéances court déjà par les points d'entrée de ces chemins (création
+    d'une interaction, `RespondToInteraction`, routes à jeton, `GetInteractionOutcome`) ; un test : le clic sur un
+    composant d'un message à sondage échu porte, dans son payload, le sondage terminé.
   - **`InteractionResult`** : aucun membre nouveau. Le sondage d'une réponse se lit dans le message que rend NetCord
     (`RestMessage.Poll`) ou par `GET` ; le message de résultat est un message ordinaire du salon, hors de la photographie.
   - Parité : `callback:4`, `callback:5`, `callback:7` (`interactions.md`), `create_interaction_response` et les routes à
