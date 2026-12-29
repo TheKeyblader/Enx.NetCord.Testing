@@ -297,5 +297,5 @@ Skills (`.opencode/skills/`) : `netcord-seams`, `discord-parity`, `fake-rest-end
   (`X-Signature-Ed25519` + `X-Signature-Timestamp`, via `HttpEventValidator` → libsodium
   natif) : le fake signe avec sa propre paire de clés et injecte la clé publique dans
   `IDiscordOptions.PublicKey`. Le signeur est managé, dans le cœur
-  ([ADR 0010](docs/adr/0010-hosting-integration.md), à implémenter par M5-02A) ; libsodium reste
+  ([ADR 0010](docs/adr/0010-hosting-integration.md), `Interactions/Http/`) ; libsodium reste
   nécessaire à NetCord pour vérifier, donc dans les projets de test et les samples HTTP.

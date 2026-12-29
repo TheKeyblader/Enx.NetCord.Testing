@@ -4,9 +4,9 @@
 > signature Ed25519, voie HTTP des interactions. Décision : [ADR 0010](../adr/0010-hosting-integration.md) (proposée).
 > Tenu par l'`interactions-implementer` ([README](README.md)).
 
-**Livré : les projets et les paquets (« Lot préparatoire »), sans code de la lib.** Le reste de ce fichier est « à
-implémenter », lot par lot : chaque lot récrit sa section au présent, telle que le code est livré, et retire sa ligne
-du tableau des lots. « § N » désigne une section de l'ADR 0010.
+**Livré : les projets et les paquets (« Lot préparatoire »), et la signature (« Signature Ed25519 »), interne au
+cœur.** Le reste de ce fichier est « à implémenter », lot par lot : chaque lot récrit sa section au présent, telle que
+le code est livré, et retire sa ligne du tableau des lots. « § N » désigne une section de l'ADR 0010.
 
 ## Lots
 
@@ -15,15 +15,13 @@ Chaque lot n'écrit que dans le périmètre que les permissions de son agent ouv
 
 | Lot | Agent | Contenu | Écrit dans | Dépend de |
 | --- | --- | --- | --- | --- |
-| M5-02A | `interactions-implementer` | signature Ed25519 managée, paire de clés d'un fake | `src/Enx.NetCord.Testing/Interactions/Http/`, `tests/Enx.NetCord.Testing.Tests/Interactions/Http/`, ce fichier | — |
-| M5-01A | `gateway-implementer` | API de branchement du cœur : `Token`, `PublicKey`, `Create…Configuration` | `src/Enx.NetCord.Testing/FakeDiscord.cs`, `Gateway/GatewayClientFactory.cs`, `tests/Enx.NetCord.Testing.Tests/{Gateway,Facade}/`, [`gateway.md`](gateway.md) (« Fabriques », « À implémenter ») ; **pas** ce fichier | M5-02A |
+| M5-01A | `gateway-implementer` | API de branchement du cœur : `Token`, `PublicKey`, `Create…Configuration` | `src/Enx.NetCord.Testing/FakeDiscord.cs`, `Gateway/GatewayClientFactory.cs`, `tests/Enx.NetCord.Testing.Tests/{Gateway,Facade}/`, [`gateway.md`](gateway.md) (« Fabriques », « À implémenter ») ; **pas** ce fichier | — |
 | M5-01 | `interactions-implementer` | package Hosting : `AddFakeDiscord`, `UseFakeDiscord`, gardes, cycle de vie | `src/Enx.NetCord.Testing.Hosting/` (code ; le `csproj` est celui de M5-00), `tests/Enx.NetCord.Testing.Tests/Hosting/`, ce fichier (dont la section de M5-01A), `docs/parity/interactions.md` | M5-01A |
-| M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode`, retenue des routes à jeton | `src/Enx.NetCord.Testing/{Interactions,State,Serialization}/`, `Rest/Routes/{Webhooks,Interactions}/`, `tests/Enx.NetCord.Testing.Tests/{Interactions/Http,Rest/Interactions,Architecture}/`, ce fichier, [`interactions.md`](interactions.md), [`state.md`](state.md), `docs/parity/{interactions,errors}.md` | M5-02A, M5-01A, M5-01 |
+| M5-02 | `interactions-implementer` | voie HTTP : `PostAsync`, `PingAsync`, `EndpointStatusCode`, retenue des routes à jeton | `src/Enx.NetCord.Testing/{Interactions,State,Serialization}/`, `Rest/Routes/{Webhooks,Interactions}/`, `tests/Enx.NetCord.Testing.Tests/{Interactions/Http,Rest/Interactions,Architecture}/`, ce fichier, [`interactions.md`](interactions.md), [`state.md`](state.md), `docs/parity/{interactions,errors}.md` | M5-01A, M5-01 |
 | M5-03 | `test-engineer` | samples : host réel du bot Gateway, bot HTTP | `samples/` (dont les `csproj` ; le `.slnx` est celui de M5-00) | M5-01, M5-02 |
 | PAR-SEAM-05 | `parity-auditor` | seams Hosting dans « Seams NetCord surveillés » de `sources.md` | `docs/parity/sources.md` | M5-01 |
 
-- M5-02A précède M5-01A parce que `PublicKey` appelle le signataire. M5-02 dépend **fermement** de M5-01 : ses tests
-  passent par un host, et les deux lots écrivent dans ce fichier.
+- M5-02 dépend **fermement** de M5-01 : ses tests passent par un host, et les deux lots écrivent dans ce fichier.
 - **Section de M5-01A.** Le `gateway-implementer` n'écrit pas ici : il décrit ce qu'il livre dans `gateway.md`. M5-01,
   qui consomme cette API, remplace alors « API de branchement du cœur » par un renvoi à `gateway.md`.
 - M5-02 n'a besoin d'aucun fichier du pipeline REST : `RouteBinding` se construit avec un `RestRouteHandler`
@@ -101,7 +99,7 @@ renvoi dans M5-01 (« Lots »).
 | Membre | Rend |
 | --- | --- |
 | `Token` | l'instance `BotToken` du fake, typée `IEntityToken` ; lisible après la fermeture |
-| `PublicKey` | la clé publique de la paire du fake (M5-02A), 64 caractères hexadécimaux minuscules ; calculée une fois, à la première lecture ; lisible après la fermeture |
+| `PublicKey` | `InteractionSigningKey.PublicKey` de la paire du fake (« Signature Ed25519 »), 64 caractères hexadécimaux minuscules ; calculée une fois, à la première lecture ; lisible après la fermeture |
 | `CreateRestClientConfiguration(configuration)` | `RestClientFactory.CreateConfiguration` (hôte, handler et gestionnaire de quotas neufs) plus `Version`, `DefaultRequestProperties` et `Logger` de l'appelant : la fonction privée `CreateRestConfiguration` de `GatewayClientFactory`, à partager |
 | `CreateGatewayClientConfiguration(configuration)` | `GatewayClientFactory.CreateConfiguration` |
 | `CreateShardedGatewayClientConfiguration(configuration)` | `GatewayClientFactory.CreateShardedConfiguration` |
@@ -120,27 +118,47 @@ renvoi dans M5-01 (« Lots »).
 - Le lot retire de `gateway.md` (« À implémenter ») ce qu'il livre du renvoi « M5-01A, M5-01 » et décrit les membres dans
   « Fabriques ».
 
-## Signature Ed25519 — à implémenter (M5-02A)
+## Signature Ed25519
 
-`Interactions/Http/Ed25519.cs`, `internal static`, sans dépendance : `System.Numerics.BigInteger` et
-`System.Security.Cryptography.SHA512`. Transcription de la RFC 8032, § 5.1.5 et § 5.1.6 (code de référence du § 6).
-Pas de temps constant : la clé est jetable (§ « Options »).
+Dossier `src/Enx.NetCord.Testing/Interactions/Http/`, tout est interne. Aucun code de la lib ne s'en sert encore :
+M5-01A publie la clé, M5-02 signe les requêtes.
 
-- Constantes : `p = 2^255 − 19` ; `L = 2^252 + 27742317777372353535851937790883648493` ; `d = −121665 / 121666 mod p` ;
-  point de base `B`, `y = 4/5 mod p`, `x` pair. Points en coordonnées étendues, addition complète, multiplication
-  scalaire par doublements et additions.
-- Clé : `h = SHA-512(graine)` ; `a` = les 32 premiers octets, petit-boutistes, bornés (trois bits bas à 0, bit 255 à
-  0, bit 254 à 1) ; `préfixe` = les 32 suivants ; clé publique `A = encode([a]B)`.
-- Signature de `M` : `r = SHA-512(préfixe ‖ M) mod L` ; `R = encode([r]B)` ; `k = SHA-512(R ‖ A ‖ M) mod L` ;
-  `S = (r + k·a) mod L` ; résultat `R ‖ S`, 64 octets. `encode` : `y` sur 32 octets petit-boutistes, bit de poids
-  fort = bit bas de `x`.
-- **Paire d'un fake** (`InteractionSigningKey`, calculée une fois, à la demande) : graine =
-  `SHA-256(UTF-8("Enx.NetCord.Testing/ed25519/v1/" + ID d'application en décimal))`. **Clé étrangère** (signature
-  `Invalid`) : même formule, suffixe `/invalid`.
-- Tests sans bibliothèque native : vecteurs de la RFC 8032, § 7.1 (TEST 1, 2, 3, 1024 et SHA(abc)) : clé publique et
-  signature. Test croisé, avec `libsodium` : `new HttpEventValidator(clé).Validate(signature, horodatage, corps)`
-  accepte la signature du fake, refuse un corps altéré et la clé étrangère. Mesurer le coût d'une signature ; s'il
-  dépasse quelques millisecondes, une table de multiples de `B` suffit.
+**`Ed25519`** (statique) signe, sans vérifier : `CreateKey(graine)` rend une `Ed25519.Key` (scalaire, préfixe, clé
+publique), `Sign(clé, message)` rend 64 octets. Transcription de la
+[RFC 8032](https://www.rfc-editor.org/rfc/rfc8032), § 5.1, avec `BigInteger` et `SHA512` / `IncrementalHash` de la
+BCL, sans réflexion. Elle n'est **pas à temps constant** et ne protège pas la clé : elle ne sert qu'à signer de
+fausses requêtes avec une clé jetable, sa XML doc l'interdit ailleurs.
+
+- Constantes : `p = 2^255 − 19` ; `L = 2^252 + 27742317777372353535851937790883648493` ; `d = −121665 / 121666 mod p`
+  et le point de base `B`, écrits en décimal comme dans la table 1 du § 5.1 (`TwoD` garde `2·d`, seule forme utile).
+- Points en coordonnées étendues, une seule addition, complète (§ 5.1.4), qui sert aussi au doublement ;
+  multiplication scalaire par doublements et additions, depuis le bit de poids fort.
+- Clé (§ 5.1.5) : `h = SHA-512(graine)` ; `a` = les 32 premiers octets, petit-boutistes, bornés (trois bits bas à 0,
+  bit 255 à 0, bit 254 à 1) ; `préfixe` = les 32 suivants ; clé publique `A = encode([a]B)`. Une graine qui n'a pas
+  32 octets lève `ArgumentOutOfRangeException`.
+- Signature de `M` (§ 5.1.6) : `r = SHA-512(préfixe ‖ M) mod L` ; `R = encode([r]B)` ;
+  `k = SHA-512(R ‖ A ‖ M) mod L` ; `S = (r + k·a) mod L` ; résultat `R ‖ S`. `encode` : `y` sur 32 octets
+  petit-boutistes, bit de poids fort = bit bas de `x`.
+
+**`InteractionSigningKey`** est la paire de clés, calculée une fois, à la première lecture, quel que soit le fil :
+la construire ne coûte rien.
+
+| Membre | Rend |
+| --- | --- |
+| `ForApplication(applicationId)` | la paire du fake ; graine = `SHA-256(UTF-8("Enx.NetCord.Testing/ed25519/v1/" + ID d'application en décimal))` |
+| `ForeignTo(applicationId)` | la clé étrangère (signature `Invalid`) : même texte, suffixe `/invalid` |
+| `PublicKey` | la clé publique, 64 caractères hexadécimaux minuscules |
+| `Sign(timestamp, body)` | la valeur de `X-Signature-Ed25519` pour `UTF-8(timestamp) ‖ body`, 128 caractères hexadécimaux minuscules |
+
+**Coût** (mesure ponctuelle, Release, corps de 2 Kio) : environ 1 ms par signature, 4,5 ms pour la première, compilation
+JIT comprise ; autant pour la clé publique, une fois par paire. Une table de multiples de `B` n'est donc pas nécessaire ;
+c'est le repli si ce coût devait gêner.
+
+**Tests** (`tests/Enx.NetCord.Testing.Tests/Interactions/Http/`) : `Ed25519Tests`, sans bibliothèque native, vérifie clé
+publique et signature sur les vecteurs de la RFC 8032, § 7.1 (TEST 1, 2, 3, 1024 et SHA(abc)).
+`InteractionSigningKeyTests` passe par `HttpEventValidator` de NetCord (`libsodium`) : signature acceptée, sur une
+interaction réaliste et sur 64 paires et corps de tailles différentes ; refusée si un octet du corps, de l'horodatage
+ou de la signature change, ou si la clé est l'étrangère. Il fixe aussi le déterminisme et le texte des graines.
 
 ## Package Hosting — à implémenter (M5-01)
 
