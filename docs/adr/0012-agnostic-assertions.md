@@ -543,3 +543,86 @@ frames.ShouldNotHaveSent(GatewayOpcode.Resume);       // it never resumed a sess
 - **Parité** : une ligne `harness:gateway-frames` (`gateway.md`). **Tâches** : `M3-10A` (`gateway-implementer`), puis
   `M3-10B` (`rest-implementer`, qui détient `Assertions/`) ; consignes : [`assertions.md`](../technical/assertions.md).
   Points : UR-157, UR-158. `ShouldHaveSentMessage` (M3-ADR-12D de la roadmap) reste une tâche séparée.
+
+---
+
+## Amendement 12E — Messages d'un salon : lecture, attente et assertions
+
+- **Statut** : Proposé
+- **Date** : 2026-12-30
+- **Tâche** : M5-ERGO-01 et M3-ADR-12D de la roadmap (implémentation : M5-ERGO-01P, 01A, 01B)
+
+### Contexte
+
+Une commande texte n'a pas d'`InteractionResult` : `samples/SampleBot.Tests` (`HostTests`, `TextCommandTests`, M3-T-02) lit la
+réponse du bot dans le JSON brut de `Recorded`, jusqu'au message cité. Sur un host réel, rien ne dit non plus quand un handler
+qui se suspend a répondu : `FlushAsync` ne l'attend pas, et `WaitForCommandAsync` n'existe que dans le harnais
+`discord.Services()`, qui tient la tâche du module. Seam : `NetCord.Rest.RestMessage`, constructeur public (`1.0.0-beta.30`, `92e737c`).
+
+### Décision
+
+1. **L'état, pas le journal.** `discord.Messages.In(channelId)` rend une photographie détachée, `ChannelMessages` : ce qu'un
+   utilisateur verrait dans le salon. Un message modifié y a son contenu courant, un message supprimé n'y est plus ; la
+   tentative reste au journal (§ 2). *Rejeté :* typer le journal (le corps de NetCord ne se relit pas en un type, la réponse d'un
+   webhook sans `wait` n'a pas de message) ; lire par `CreateRestClient()` (journal chargé, permissions et intents du bot).
+2. **`RestMessage`**, construit comme ceux d'`InteractionResult` (ADR 0007, § 4) : message cité, embeds, pièces jointes,
+   composants et `WebhookId` s'y lisent. Lecture d'observateur : contenu entier quels que soient les intents, ni permission ni
+   requête au journal, ni dispatch hors ceux d'une échéance qu'elle constate (fil à archiver). *Rejeté :* un miroir de NetCord.
+3. **`All` et `Sent`.** `All` : tous les messages du salon, de tous, messages système compris. `Sent` : ceux que le bot a
+   **écrits** : auteur le bot ou un webhook de son application, type 0, 19, 20 ou 23 (aucun message système), sans le drapeau
+   `LOADING` : une réponse différée en attente n'est pas encore un message (12B, point 3). Tout salon à messages convient :
+   texte, annonces, vocal, fil (un post de forum est son fil), DM, group DM. Un éphémère n'est dans aucun salon.
+4. **Assertions** : `ChannelMessagesAssertions`, aux règles du § 6 : le trio du § 2 sur `Sent`, prédicat facultatif sur
+   `RestMessage` (12B, point 2). *Rejeté :* un récepteur `discord.Messages` (12B, point 1) ; des paramètres `content`, `replyTo`
+   (§ 3) ; `ShouldHaveEdited`, `ShouldHaveDeleted` (des tentatives : `ShouldHaveRequested`) ; des assertions sur `All` (LINQ).
+5. **Attente** : `discord.Messages.WaitForAsync(channelId, condition, ct)`, calquée sur celle des interactions (ADR 0007,
+   amendement 07C) : condition réévaluée sur une photographie neuve après chaque changement commis dans l'état, signal armé
+   avant la lecture, ni minuteur ni sondage, bornée par le jeton du test et la fermeture du fake. Ce n'est pas le chemin
+   courant : pour un handler qui n'attend que le fake, `FlushAsync` puis l'assertion échouent tout de suite, une attente au
+   délai du test. *Rejeté :* une attente dans les assertions (§ 2) ; `WaitForSentAsync(predicate)` (ni absence, ni nombre).
+6. **Mauvais usage** : `InvalidOperationException` pour un salon inconnu ou supprimé, pendant une attente aussi, et pour un
+   salon qui ne porte pas de messages (catégorie, forum, media), sans quoi `ShouldNotHaveSent` réussirait sur l'ID d'un forum.
+7. **Message d'échec** (§ 5) : la phrase, les messages du bot, les autres messages du salon, puis les requêtes REST refusées du
+   journal. L'annulation de `WaitForAsync` porte le même état. L'exception d'un handler de message n'est pas relancée (UR-156).
+
+```csharp
+public FakeDiscordMessages Messages { get; }           // on FakeDiscord
+public sealed class FakeDiscordMessages                // reads the messages of a channel, as a user would see them
+{
+    public ChannelMessages In(ulong channelId);        // a detached snapshot
+    /// <summary>Completes when the condition holds; it is reevaluated after each committed change. Pass the test's token.</summary>
+    public Task<ChannelMessages> WaitForAsync(ulong channelId, Func<ChannelMessages, bool> condition, CancellationToken cancellationToken = default);
+}
+public sealed class ChannelMessages                    // the messages a channel held at one instant
+{
+    public ulong ChannelId { get; }
+    public IReadOnlyList<RestMessage> All { get; }     // everyone's, system messages included, oldest first
+    public IReadOnlyList<RestMessage> Sent { get; }    // those the bot wrote (itself or a webhook of its application), none still loading
+}
+public static class ChannelMessagesAssertions          // asserts on what the bot wrote in a channel; nothing waits here
+{
+    /// <summary>Asserts that at least one message the bot wrote satisfies the predicate; returns the matches, oldest first.</summary>
+    public static IReadOnlyList<RestMessage> ShouldHaveSent(this ChannelMessages messages, Func<RestMessage, bool>? predicate = null,
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+    // Same parameters: RestMessage ShouldHaveSentOnce(…) (exactly one) and void ShouldNotHaveSent(…) (none).
+}
+
+var command = bot.General.Message("!roll", bot.Alice);   // pseudo-test: HostTests
+await bot.Discord.Gateway.FlushAsync(ct);
+bot.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{bot.General.Id}/messages", request =>   // before: raw JSON
+    request.RequestBody?.GetProperty("content").GetString() == "You rolled 4 (d6).");
+var reply = bot.Discord.Messages.In(bot.General.Id).ShouldHaveSentOnce();                              // after: what Alice sees
+Assert.Equal("You rolled 4 (d6).", reply.Content);
+Assert.Equal(command, reply.ReferencedMessage?.Id);
+// A handler that really suspends (a database, an HTTP call): wait on the state, then assert on the snapshot returned.
+var messages = await discord.Messages.WaitForAsync(general.Id, c => c.Sent.Count == 2, ct);
+messages.ShouldHaveSentOnce(m => m.Embeds.Count == 1 && m.Attachments.Any(a => a.FileName == "report.csv"));
+```
+
+### Conséquences
+
+- Coût : trois types, une propriété et cinq méthodes publics, un message d'échec et un signal d'état de plus. `Sent` suit
+  l'auteur : un message du bot posé par le seed en fait partie, un message envoyé puis supprimé n'y est plus.
+- **Parité** : une ligne `harness:channel-messages` (`interactions.md`, « Harnais »), dont les tests portent `[Parity]`.
+- **Tâches** : `M5-ERGO-01P` (`interactions-implementer`), puis `M5-ERGO-01A` et `01B` (`rest-implementer`), `M5-ERGO-01C`
+  (`test-engineer`, samples), `M5-ERGO-01D` (`docs-writer`) ; consignes : [`assertions.md`](../technical/assertions.md).

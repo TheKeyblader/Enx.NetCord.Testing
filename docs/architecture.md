@@ -271,6 +271,10 @@ cette livraison est en cours, les routes à jeton de l'interaction attendent sa 
   `ShouldHaveSent…` sur une suite de frames Gateway (`RecordedGatewayFrameAssertions`), après la barrière `FlushAsync`.
   Détail : [`assertions.md`](technical/assertions.md) (dont « Assertions sur les frames Gateway »),
   [`services.md`](technical/services.md).
+- **Messages d'un salon** (amendement 12E de l'[ADR 0012](adr/0012-agnostic-assertions.md), proposé, à implémenter par
+  M5-ERGO-01P, 01A et 01B) : `discord.Messages.In(channelId)` photographie ce que le salon contient et ce que le bot y a
+  écrit, `WaitForAsync` attend un changement de l'état, `ShouldHaveSent…` l'affirme ; détail :
+  [`assertions.md`](technical/assertions.md), « Messages d'un salon ».
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).
