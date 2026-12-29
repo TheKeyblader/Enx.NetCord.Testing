@@ -197,6 +197,114 @@ public sealed class ThreadLazyArchivalTests
         Assert.Equal(Start.AddHours(1), read.Metadata.ArchiveTimestamp);
     }
 
+    // The thread of a response is part of the picture of the interaction: a wait on it wakes when it changes.
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [InlineData("archived")]
+    [InlineData("member added")]
+    [InlineData("deleted")]
+    public async Task WaitForAsync_OnTheThreadOfAResponse_WakesWhenItChanges(string change)
+    {
+        await using var f = ThreadTestContext.Create();
+        var bob = f.Guild.Member("bob");
+        var (interaction, response) = await RespondAsync(f, f.General.Id);
+        var thread = (await f.CreateThreadFromMessageAsync(response)).Id;
+        var waiting = f.Discord.Interactions.WaitForAsync(
+            interaction.Id,
+            r =>
+                change switch
+                {
+                    "archived" => r.Response!.StartedThread!.Metadata.Archived,
+                    "member added" => r.Response!.StartedThread!.UserCount == 2,
+                    _ => r.Response!.StartedThread is null,
+                },
+            Ct
+        );
+        Assert.False(waiting.IsCompleted);
+
+        await (
+            change switch
+            {
+                "archived" => f.ModifyAsync(thread, options => options.Archived = true),
+                "member added" => f.Rest.AddGuildThreadUserAsync(thread, bob, cancellationToken: Ct),
+                _ => f.Rest.DeleteChannelAsync(thread, cancellationToken: Ct),
+            }
+        );
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    // Neither the creation of the thread nor its counters have a thread fact of their own.
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [InlineData("created")]
+    [InlineData("message sent")]
+    [InlineData("message deleted")]
+    [InlineData("messages bulk deleted")]
+    public async Task WaitForAsync_OnTheThreadOfAResponse_WakesWhenItAppearsOrItsCountersChange(string change)
+    {
+        await using var f = ThreadTestContext.Create();
+        var (interaction, response) = await RespondAsync(f, f.General.Id);
+        ulong[] sent = [];
+        if (change != "created")
+        {
+            await f.CreateThreadFromMessageAsync(response);
+            if (change != "message sent")
+            {
+                sent = [(await f.SendAsync(response)).Id, (await f.SendAsync(response)).Id];
+            }
+        }
+
+        var waiting = f.Discord.Interactions.WaitForAsync(
+            interaction.Id,
+            r =>
+                change switch
+                {
+                    "created" => r.Response!.StartedThread is not null,
+                    "message sent" => r.Response!.StartedThread!.MessageCount == 1,
+                    "message deleted" => r.Response!.StartedThread!.MessageCount == 1,
+                    _ => r.Response!.StartedThread!.MessageCount == 0,
+                },
+            Ct
+        );
+        Assert.False(waiting.IsCompleted);
+
+        switch (change)
+        {
+            case "created":
+                await f.CreateThreadFromMessageAsync(response);
+                break;
+            case "message sent":
+                await f.SendAsync(response);
+                break;
+            case "message deleted":
+                await f.Rest.DeleteMessageAsync(response, sent[0], cancellationToken: Ct);
+                break;
+            default:
+                await f.Rest.DeleteMessagesAsync(response, sent, cancellationToken: Ct);
+                break;
+        }
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    // The picture which archives a due thread wakes the waits once, itself included, and the next one wakes nobody.
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task Picture_WhichArchivesTheThreadOfItsResponse_DoesNotWakeItselfAgain()
+    {
+        await using var f = ThreadTestContext.Create();
+        var (interaction, response) = await RespondAsync(f, f.General.Id);
+        await f.CreateThreadFromMessageAsync(response);
+        f.Clock.Advance(TimeSpan.FromDays(2));
+
+        f.Discord.State.GetInteractionOutcome(interaction.Id, out var first);
+        f.Discord.State.GetInteractionOutcome(interaction.Id, out var second);
+
+        Assert.True(first.IsCompleted);
+        Assert.False(second.IsCompleted);
+    }
+
     private static async Task<(Interaction Interaction, ulong Response)> RespondAsync(
         ThreadTestContext f,
         ulong channelId,

@@ -4,7 +4,8 @@ namespace Enx.NetCord.Testing.State;
 // show a thread of their guild or depend on one, in a commit of their own, before anything of that operation. A thread shows up well beyond
 // its own routes (message.thread on the messages of its parent, the resolved channels of an interaction), so the rule is by guild: every
 // operation on a channel or a message of a guild runs the pass (ArchiveDueThreadsOfChannelUnderLock), as do the thread lists and the
-// projections. What an archived or a locked thread then refuses is judged by the operations with the checks below.
+// projections. The exception is the execution of an incoming webhook, which neither shows nor writes a thread. What an archived or a locked
+// thread then refuses is judged by the operations with the checks below.
 internal sealed partial class FakeDiscordState
 {
     // The flag of a thread pinned in its forum: it is never archived for inactivity, and archiving it removes the flag.

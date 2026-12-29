@@ -287,7 +287,10 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   ou d'un 7). Un ID n'en sort jamais (les IDs ne sont pas réutilisés).
 - `_interactionMessageIds` sert à `Publish` : `ConcernsInteractionMessageUnderLock` dit si un fait
   change ce que montre un message d'interaction (création, édition, pin compris, suppression seule
-  ou en lot, les quatre faits de réaction) ; alors le signal de réveil est levé.
+  ou en lot, les quatre faits de réaction) ; alors le signal de réveil est levé. Il l'est aussi pour le
+  fil ouvert depuis un tel message, qui en porte l'ID : `ThreadUpdated`, `ThreadMembersUpdated`,
+  `ThreadDeleted`, et les messages créés ou supprimés dans ce fil, qui changent ses compteurs sans fait
+  de fil.
 - **Destinataire d'un éphémère** : il n'est pas stocké sur le message ; `EphemeralRecipientUnderLock`
   le retrouve par l'interaction dont l'éphémère est la réponse originale ou un followup (son
   utilisateur). Une requête de composant sur un éphémère d'un autre utilisateur lève

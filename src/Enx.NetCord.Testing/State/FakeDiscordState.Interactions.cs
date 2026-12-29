@@ -720,20 +720,27 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Whether a committed change is about a message of an interaction (an original response or a followup): a waiter of the interactions must
     /// then re-read it. Covers the facts that change what a snapshot shows of a message: created, edited (a pin included), deleted (alone or
-    /// in bulk) and its reactions. Call only under the lock, from <see cref="Publish"/>.
+    /// in bulk) and its reactions, and the changes of the thread started from it, which has its ID and shows on it. Call only under the lock,
+    /// from <see cref="Publish"/>.
     /// </summary>
     private bool ConcernsInteractionMessageUnderLock(StateChange change) =>
         _interactionMessageIds.Count > 0
         && change switch
         {
-            MessageCreated created => _interactionMessageIds.Contains(created.Message.Id),
+            MessageCreated created => _interactionMessageIds.Contains(created.Message.Id)
+                || _interactionMessageIds.Contains(created.Message.ChannelId), // Counted by the thread started from one.
             MessageEdited edited => _interactionMessageIds.Contains(edited.Message.Id),
-            MessageDeleted deleted => _interactionMessageIds.Contains(deleted.MessageId),
-            MessagesBulkDeleted bulk => bulk.MessageIds.Any(_interactionMessageIds.Contains),
+            MessageDeleted deleted => _interactionMessageIds.Contains(deleted.MessageId)
+                || _interactionMessageIds.Contains(deleted.ChannelId),
+            MessagesBulkDeleted bulk => bulk.MessageIds.Any(_interactionMessageIds.Contains)
+                || _interactionMessageIds.Contains(bulk.ChannelId),
             ReactionAdded reaction => _interactionMessageIds.Contains(reaction.MessageId),
             ReactionRemoved reaction => _interactionMessageIds.Contains(reaction.MessageId),
             ReactionsCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
             ReactionEmojiCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
+            ThreadUpdated updated => _interactionMessageIds.Contains(updated.Thread.Id),
+            ThreadMembersUpdated members => _interactionMessageIds.Contains(members.Thread.Id),
+            ThreadDeleted removed => _interactionMessageIds.Contains(removed.Thread.Id),
             _ => false,
         };
 
