@@ -2645,6 +2645,21 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `CreateThread`, les résolutions de salon (invitations, webhooks, overwrites), `CreateMessage`, `UpdateChannelPositions`.
 - **Réponse** : _(à remplir)_
 
+### UR-225 — Forums : cas limites (`test-manuel`, complète UR-207)
+
+- **Statut** : Ouvert (scénario de sonde : à joindre à MP-THREAD-02)
+- **Origine** : M4-REST-01D (`bc420ef8`) ; ADR 0020
+- **Concerne** : `PATCH /channels/{channel_id}` (forum, post), `POST /guilds/{guild_id}/channels` ; `10014`, `50013`, `50035`
+- **Hypothèse / décision** : désépingler un post compte comme une activité ; retirer un tag `moderated` demande `MANAGE_THREADS`, comme l'ajouter ; `flags` n'est pas lu à la création d'un salon.
+- **Procédure** :
+  1. Épingler un post à archivage d'une heure, attendre plus d'une heure, désépingler, relire tout de suite puis une heure plus tard.
+  2. Forum : un tag avec `emoji_id` **et** `emoji_name` ; `default_reaction_emoji: {}` ; un `emoji_id` d'une autre guilde. Relever le code de champ (`FORUM_EMOJI_EXCLUSIVE` est inventé).
+  3. Le bot, auteur d'un post et sans `MANAGE_THREADS`, en retire un tag `moderated`.
+  4. Créer un forum avec `flags: 16`, puis le relire.
+- **Résultat attendu (fake)** : 1 ⇒ actif, puis archivé une heure après le désépinglage ; 2 ⇒ 400 `50035` deux fois, puis 400 `10014` ; 3 ⇒ 403 `50013` ; 4 ⇒ `REQUIRE_TAG` absent.
+- **Si différent** : « Fils » de [`rest-validation.md`](technical/rest-validation.md) et de [`state.md`](technical/state.md).
+- **Réponse** : _(à remplir)_
+
 ### UR-223 — Fils : archivage, cas limites (`test-manuel`, complète UR-206)
 
 - **Statut** : Ouvert (scénario de sonde : à joindre à UR-206 dans un lot suivant)
