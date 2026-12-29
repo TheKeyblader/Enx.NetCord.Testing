@@ -205,7 +205,7 @@ Agents (`.opencode/agents/`) :
 | Agent | Rôle | Écrit dans |
 | --- | --- | --- |
 | `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md`, `docs/roadmap-done.md` |
-| `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` (consignes « à implémenter » d'une ADR nouvelle seulement, et `hosting.md` à sa création) |
+| `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` (consignes « à implémenter » d'une ADR nouvelle seulement) |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
 | `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state,assertions}.md` |
 | `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event`, `docs/technical/{gateway,state}.md` |
@@ -242,11 +242,7 @@ Règles de coordination :
    manuels à faire ; « aucun » sinon).
 5. « Fini » = build sans warning + tests verts + matrices à jour + fichier
    `docs/technical/<domaine>.md` à jour + XML docs + skill à jour si une convention nouvelle est
-   apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un). Transition : un fichier
-   technique qui existe est mis à jour ; seul `docs/technical/hosting.md` n'existe pas encore : il
-   est créé par l'`architect` avec l'ADR de M5-ADR-10. D'ici là, un implementer qui toucherait
-   au Hosting ne le crée pas ; son rapport porte « fichier technique pas encore créé
-   (`hosting.md`) » et met ce qu'il faudrait y reporter dans « Tâches à créer ».
+   apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un).
 6. **Permissions** : chaque agent n'édite que son périmètre (`permissions` de son fichier). On
    écrit avec `edit`/`write` ; un refus signale un fichier hors périmètre : ne jamais le
    contourner par le shell (`cat >`, `python3`, `sed -i`), mais s'arrêter et le signaler dans
@@ -300,5 +296,6 @@ Skills (`.opencode/skills/`) : `netcord-seams`, `discord-parity`, `fake-rest-end
 - HTTP interactions (NetCord.Hosting.AspNetCore) vérifient une signature Ed25519
   (`X-Signature-Ed25519` + `X-Signature-Timestamp`, via `HttpEventValidator` → libsodium
   natif) : le fake signe avec sa propre paire de clés et injecte la clé publique dans
-  `IDiscordOptions.PublicKey`. Le moyen de signer (libsodium P/Invoke vs implémentation
-  managée) est à trancher par ADR (cf. `docs/roadmap.md` M5).
+  `IDiscordOptions.PublicKey`. Le signeur est managé, dans le cœur
+  ([ADR 0010](docs/adr/0010-hosting-integration.md), à implémenter par M5-02A) ; libsodium reste
+  nécessaire à NetCord pour vérifier, donc dans les projets de test et les samples HTTP.
