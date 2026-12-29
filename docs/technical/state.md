@@ -974,6 +974,11 @@ Un fil n'a pas d'overwrite : les fonctions de calcul reçoivent le fil et lisent
 interactions (`MaySendTtsUnderLock`). Les filtres de mentions et de `tts` des routes de salon et des interactions n'ont
 ainsi aucune règle propre aux fils (`ThreadPermissionTests`, `ThreadInteractionPermissionTests`).
 
+La visibilité d'une commande (`FakeDiscordState.CommandVisibility.cs`) lit de même sur le parent le `nsfw`
+(`threads.mdx`), les overwrites et les permissions de commande de salon ; ses messages nomment le parent et la
+permission manquante y porte le nom `SEND_MESSAGES_IN_THREADS` (`LackedInChannel`). Tests :
+`Interactions/ThreadCommandVisibilityTests`.
+
 - **Valeur calculée** (`ChannelPermissionsUnderLock`, celle qui est **rendue** : `app_permissions`,
   `member.permissions`, salons résolus) : celle du parent, telle quelle, bit `SEND_MESSAGES` compris. Rien ne change dans
   ce qui est rendu.
@@ -2589,7 +2594,8 @@ avant toute écriture, `CheckPermissionEntriesUnderLock` contrôle les cibles, p
 refus dans l'ordre de la liste. Aucun `StateFailureKind`, aucun fait de plus ; `ResourceId` est l'ID de la cible.
 
 ```csharp
-// Null when every overwrite names something of the guild; else UnknownRole, UnknownUser or UnknownChannel, with the ID of the first one that does not.
+// Null when every overwrite names something of the guild; else UnknownRole, UnknownUser, UnknownChannel or
+// CannotExecuteOnChannelType (a thread), with the ID of the first one that does not.
 private StateFailure? CheckPermissionEntriesUnderLock(ulong guildId, ImmutableArray<CommandPermissionEntry> permissions);
 ```
 
@@ -2597,7 +2603,12 @@ private StateFailure? CheckPermissionEntriesUnderLock(ulong guildId, ImmutableAr
 | --- | --- | --- |
 | 1, rôle | un rôle de `_roles` dont `GuildId` est la guilde ; `guildId` est donc `@everyone`, sans cas particulier | `UnknownRole` |
 | 2, utilisateur | un utilisateur de `_users`, membre ou non, bot compris | `UnknownUser` |
-| 3, salon | `guildId - 1` (« tous les salons », **avant** toute recherche : la constante l'emporte sur un salon qui aurait cet ID) ; sinon un salon de `_channels` dont `GuildId` est la guilde, de tout type, catégorie comprise | `UnknownChannel` |
+| 3, salon | `guildId - 1` (« tous les salons », **avant** toute recherche : la constante l'emporte sur un salon qui aurait cet ID) ; sinon un salon de `_channels` dont `GuildId` est la guilde, de tout type, catégorie comprise, **sauf un fil** | `UnknownChannel` ; un fil : `CannotExecuteOnChannelType` |
+
+Un fil suit les overwrites de commande de son salon parent (`application-commands.mdx`, « Permissions ») et n'en a pas
+à lui : une entrée qui le nomme ne serait jamais lue, elle est donc refusée (**hypothèse**). Le message du seed :
+« Channel {id} is a thread: a channel overwrite of command permissions names a channel, and applies to its threads.
+Name its parent channel {parentId}. »
 
 Le reste de l'opération : la commande visée est une commande de la guilde, une commande globale ou
 l'ID de l'application (`ResolvePermissionTarget`) ; avec `Fixture`, `CheckCommandScope` accepte une guilde sans le bot ;

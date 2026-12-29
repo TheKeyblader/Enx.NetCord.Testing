@@ -1040,6 +1040,10 @@ internal static class SeedGuard
                 StateFailureKind.UnknownChannel => new InvalidOperationException(
                     $"Channel {failure.ResourceId} is not a channel of guild {guildId}: a channel overwrite names one of its channels, or {guildId - 1} for all channels."
                 ),
+                StateFailureKind.CannotExecuteOnChannelType => new InvalidOperationException(
+                    $"Channel {failure.ResourceId} is a thread: a channel overwrite of command permissions names a channel, and applies to its "
+                        + $"threads. Name its parent channel {fake.State.FindChannel(failure.ResourceId)?.ParentId}."
+                ),
                 _ => Describe(failure),
             };
         }

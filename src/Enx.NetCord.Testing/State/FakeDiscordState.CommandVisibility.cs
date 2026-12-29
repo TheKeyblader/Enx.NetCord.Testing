@@ -44,10 +44,18 @@ internal sealed partial class FakeDiscordState
         }
 
         var label = CommandLabel(command.Definition.Type, command.Definition.Name);
-        if (command.Definition.Nsfw && !channel.Nsfw)
+
+        // A thread takes the age restriction, the overwrites and the command permissions of its parent channel (threads.mdx;
+        // application-commands.mdx, « Permissions »).
+        var configured = OverwrittenChannelUnderLock(channel);
+        if (command.Definition.Nsfw && !configured.Nsfw)
         {
+            var unrestricted = channel.Thread is null
+                ? $"channel {channel.Id}"
+                : $"parent channel {configured.Id} of the thread {channel.Id}";
+
             // An administrator is not exempt (hypothesis): the restriction is about the channel, not about a permission.
-            return $"The {label} is age-restricted (nsfw) and the channel {channel.Id} is not: Discord does not show it there. "
+            return $"The {label} is age-restricted (nsfw) and the {unrestricted} is not: Discord does not show it there. "
                 + "Invoke it in an age-restricted channel (SeededChannelOptions.Nsfw), or register the command without nsfw.";
         }
 
@@ -73,16 +81,17 @@ internal sealed partial class FakeDiscordState
         {
             var own = CommandPermissionEntriesUnderLock(guild.Id, command.Id);
             var shared = CommandPermissionEntriesUnderLock(guild.Id, _botId!.Value);
-            if (FindChannelEntry(own, guild, channel) is { } ownChannel)
+            var inThread = channel.Thread is not null;
+            if (FindChannelEntry(own, guild, configured) is { } ownChannel)
             {
                 if (!ownChannel.Permission)
                 {
-                    return hidden + DeniedMessage(ownChannel, guild, command.Id, isApplication: false);
+                    return hidden + DeniedMessage(ownChannel, guild, command.Id, isApplication: false, inThread);
                 }
             }
-            else if (FindChannelEntry(shared, guild, channel) is { Permission: false } sharedChannel)
+            else if (FindChannelEntry(shared, guild, configured) is { Permission: false } sharedChannel)
             {
-                return hidden + DeniedMessage(sharedChannel, guild, _botId.Value, isApplication: true);
+                return hidden + DeniedMessage(sharedChannel, guild, _botId.Value, isApplication: true, inThread);
             }
 
             if (FindMemberEntry(own, guild, member) is { } ownMember)
@@ -110,7 +119,7 @@ internal sealed partial class FakeDiscordState
             return $"{hidden}its default_member_permissions is \"0\", which hides it from everyone but the administrators. Invoke it as one{allow}";
         }
 
-        var lacked = required & ~permissions;
+        var lacked = LackedInChannel(channel, required & ~permissions);
         var (reason, remedy) = ExplainLackedPermissionsUnderLock(guild, channel, member, lacked);
         return $"{hidden}its default_member_permissions requires {(Permissions)required}, and the user lacks {(Permissions)lacked} there{reason}. "
             + remedy
@@ -163,15 +172,32 @@ internal sealed partial class FakeDiscordState
             type == CommandType.User && (lacked & (ulong)Permissions.SendMessages) != 0
                 ? " (Discord answers them \"Permission Denied\")"
                 : string.Empty;
+        var named = LackedInChannel(channel, lacked);
+        if (named != lacked)
+        {
+            rule += " (in a thread, SendMessagesInThreads stands for SendMessages)";
+            lacked = named;
+        }
+
         var (reason, remedy) = ExplainLackedPermissionsUnderLock(guild, channel, member, lacked);
         return $"The {label} cannot be invoked by the user {member.UserId} in the channel {channel.Id} of the guild {guild.Id}{denied}: {rule}, and "
             + $"the user lacks {(Permissions)lacked} there{reason}. {remedy}, or invoke it as an administrator.";
     }
 
     /// <summary>
+    /// Names what a member lacks by the permission to grant: in a thread, <c>SEND_MESSAGES_IN_THREADS</c> stands for <c>SEND_MESSAGES</c>
+    /// (<see cref="EffectivePermissionsUnderLock"/>).
+    /// </summary>
+    private static ulong LackedInChannel(ChannelEntity channel, ulong lacked) =>
+        channel.Thread is not null && (lacked & (ulong)Permissions.SendMessages) != 0
+            ? (lacked & ~(ulong)Permissions.SendMessages) | (ulong)Permissions.SendMessagesInThreads
+            : lacked;
+
+    /// <summary>
     /// Says what takes permissions away from a member in a channel, when it is not only that no role grants them, and how to give them back: a
-    /// timeout, the permissions whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>), the overwrites of the channel.
-    /// Following the whole remedy is enough. Call only under the lock.
+    /// timeout, the permissions whose absence implies the others' (<see cref="EffectivePermissionsUnderLock"/>), the overwrites of the channel,
+    /// those of its parent for a thread. <paramref name="lacked"/> is named as in the channel (<see cref="LackedInChannel"/>). Following the
+    /// whole remedy is enough. Call only under the lock.
     /// </summary>
     private (string Reason, string Remedy) ExplainLackedPermissionsUnderLock(
         GuildEntity guild,
@@ -195,7 +221,7 @@ internal sealed partial class FakeDiscordState
 
         if ((lacked & PermissionsImpliedBySendMessages) != 0)
         {
-            implied |= (ulong)Permissions.SendMessages;
+            implied |= LackedInChannel(channel, (ulong)Permissions.SendMessages);
         }
 
         implied &= ~held;
@@ -215,7 +241,9 @@ internal sealed partial class FakeDiscordState
 
         // The levels of ChannelPermissionsUnderLock: @everyone, the roles together, the member. What a level allows, no lower one takes back.
         var wanted = (lacked | implied) & ~held;
-        var overwrites = channel.Overwrites.Where(overwrite => AppliesTo(overwrite, guild, member)).ToList();
+        var overwritten = OverwrittenChannelUnderLock(channel);
+        var place = channel.Thread is null ? $"channel {channel.Id}" : $"parent channel {overwritten.Id}";
+        var overwrites = overwritten.Overwrites.Where(overwrite => AppliesTo(overwrite, guild, member)).ToList();
         ulong everyoneAllow = 0;
         ulong roleAllow = 0;
         foreach (var overwrite in overwrites.Where(overwrite => overwrite.Kind == PermissionOverwriteKind.Role))
@@ -247,9 +275,15 @@ internal sealed partial class FakeDiscordState
                     overwrite.Kind == PermissionOverwriteKind.Member ? "their own overwrite"
                     : overwrite.TargetId == guild.Id ? "the overwrite of @everyone"
                     : $"the overwrite of their role {overwrite.TargetId}";
-                reasons.Add($"{target} in the channel {channel.Id} denies {(Permissions)denied}");
-                remedies.Add($"call {LiftingCall(overwrite, denied)} on the channel {channel.Id}");
+                reasons.Add($"{target} in the {place} denies {(Permissions)denied}");
+                remedies.Add($"call {LiftingCall(overwrite, denied)} on the {place}");
             }
+        }
+
+        // Every way a permission is lacked has its remedy above; should one be missing, the message still says what to give.
+        if (remedies.Count == 0)
+        {
+            remedies.Add($"give them {(Permissions)lacked} in the {place}");
         }
 
         var remedy = string.Join(" and ", remedies);
@@ -341,7 +375,13 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>The end of the message of an overwrite that denies: which one, of what, and the call that changes it.</summary>
-    private static string DeniedMessage(CommandPermissionEntry entry, GuildEntity guild, ulong targetId, bool isApplication)
+    private static string DeniedMessage(
+        CommandPermissionEntry entry,
+        GuildEntity guild,
+        ulong targetId,
+        bool isApplication,
+        bool inThread = false
+    )
     {
         var (target, remedy) = entry switch
         {
@@ -352,6 +392,7 @@ internal sealed partial class FakeDiscordState
             ),
             { Type: RolePermissionEntry } => ($"their role {entry.Id}", "allow the user or another of their roles there"),
             _ when entry.Id == guild.Id - 1 => ("all channels", "allow this channel there"),
+            { Type: ChannelPermissionEntry } when inThread => ("the parent channel of the thread", "invoke it elsewhere"),
             _ => ("this channel", "invoke it in another channel"),
         };
         var owner = isApplication ? "the application (every command without an overwrite of its own)" : "the command";

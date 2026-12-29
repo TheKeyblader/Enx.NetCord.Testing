@@ -415,7 +415,8 @@ public sealed class SeededGuild
     /// They decide who can invoke the command, and in which channels: an interaction request for a command they hide from the invoking
     /// user is refused (see <see cref="FakeDiscordInteractions.SlashCommand"/>). The owner and the administrators can always invoke it.
     /// An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
-    /// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).
+    /// overwrite whose ID is <c>Id - 1</c> targets all channels. The overwrites of a channel apply to its threads, which take none of their
+    /// own. The bot cannot do this through REST (403 <c>20001</c>).
     /// The list is copied at the call and reads return it in the given order. No REST request is recorded and no ID is allocated;
     /// a change publishes the fact the Gateway sends as <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c>, an identical list publishes nothing.
     /// A guild created without the bot accepts the call: the bot cannot read these permissions (<c>50001</c>) until the application is
@@ -426,7 +427,7 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentNullException"><paramref name="permissions"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">More than 100 overwrites, a null or duplicate one, or an undefined type.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist. Nothing is written.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist, or a channel overwrite names a thread. Nothing is written.</exception>
     public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions) =>
         SeedGuard.SetCommandPermissions(_fake, Id, commandId, permissions);
 }
