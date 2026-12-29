@@ -170,8 +170,8 @@ internal static class GuildValidators
     /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The topic is at most
     /// 1024, 4096 for a forum or media channel (UR-010); the widest bounds of the spec are checked for the rest (bitrate at least 8000,
     /// user limit at least 0); the voice ceilings, the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is read by
-    /// <see cref="ChannelValidators.ReadPermissionOverwrites"/> and <c>available_tags</c>, <c>default_reaction_emoji</c> and
-    /// <c>default_tag_setting</c> are validated and ignored (M4-REST-01).
+    /// <see cref="ChannelValidators.ReadPermissionOverwrites"/>; <c>available_tags</c> and <c>default_reaction_emoji</c> are kept by a forum
+    /// or media channel and <c>default_tag_setting</c> is validated and ignored. <c>flags</c> is no creation parameter and is not read.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="CreateGuildChannelInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
@@ -248,7 +248,7 @@ internal static class GuildValidators
                 ChannelValidators.AutoArchiveDurations,
                 errors
             );
-            ChannelValidators.ValidateDefaultReactionEmoji(root, errors);
+            var reaction = ChannelValidators.ReadDefaultReactionEmoji(root, errors, out _);
             var threadRateLimit = FormValidation.ReadOptionalInteger(
                 root,
                 "default_thread_rate_limit_per_user",
@@ -259,7 +259,7 @@ internal static class GuildValidators
             var sortOrder = FormValidation.ReadEnumeration(root, "default_sort_order", ChannelValidators.SortOrders, errors);
             var forumLayout = FormValidation.ReadEnumeration(root, "default_forum_layout", ChannelValidators.ForumLayouts, errors);
             ChannelValidators.ValidateTagSetting(root, errors);
-            ChannelValidators.ValidateAvailableTags(root, errors);
+            var tags = ChannelValidators.ReadAvailableTags(root, errors);
 
             return errors.IsEmpty
                 ? RestValidation.Valid(
@@ -276,7 +276,9 @@ internal static class GuildValidators
                         Forum: new ForumSettings(sortOrder, forumLayout ?? 0),
                         DefaultAutoArchiveDuration: autoArchive,
                         DefaultThreadRateLimitPerUser: threadRateLimit,
-                        Overwrites: overwrites
+                        Overwrites: overwrites,
+                        AvailableTags: tags,
+                        DefaultReactionEmoji: reaction
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);

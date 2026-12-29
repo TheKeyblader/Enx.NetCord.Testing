@@ -102,6 +102,61 @@ internal sealed class InteractionCreatePayload
     public required long AttachmentSizeLimit { get; init; }
 }
 
+/// <summary>
+/// The interaction object of a <c>PING</c>, the check Discord makes of an HTTP endpoint. The docs show <c>type</c> alone
+/// (<c>interactions/overview.mdx</c>); the other fields are a hypothesis (UR-220), <c>user</c> and <c>entitlements</c> being read by NetCord.
+/// </summary>
+internal sealed class InteractionPingPayload
+{
+    /// <summary>Gets the interaction ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the ID of the application whose endpoint is checked.</summary>
+    [JsonPropertyName("application_id")]
+    public required string ApplicationId { get; init; }
+
+    /// <summary>Gets the interaction type; always <c>1</c>.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the system user of Discord.</summary>
+    [JsonPropertyName("user")]
+    public required SystemUserResponse User { get; init; }
+
+    /// <summary>Gets the continuation token.</summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; init; }
+
+    /// <summary>Gets the version; always <c>1</c>.</summary>
+    [JsonPropertyName("version")]
+    public required int Version { get; init; }
+
+    /// <summary>Gets the permissions of the application, a decimal string.</summary>
+    [JsonPropertyName("app_permissions")]
+    public required string AppPermissions { get; init; }
+
+    /// <summary>Gets the entitlements; always empty.</summary>
+    [JsonPropertyName("entitlements")]
+    public required List<InteractionEntitlementPlaceholder> Entitlements { get; init; }
+
+    /// <summary>Gets the installations that authorize the interaction; always empty.</summary>
+    [JsonPropertyName("authorizing_integration_owners")]
+    public required Dictionary<string, string> AuthorizingIntegrationOwners { get; init; }
+
+    /// <summary>Gets the attachment size limit in bytes.</summary>
+    [JsonPropertyName("attachment_size_limit")]
+    public required long AttachmentSizeLimit { get; init; }
+}
+
+/// <summary>The system user of Discord: a user with <c>system</c> (<c>resources/user.mdx</c>).</summary>
+internal sealed class SystemUserResponse : UserResponse
+{
+    /// <summary>Gets whether the user is an official system user of Discord; always <see langword="true"/>.</summary>
+    [JsonPropertyName("system")]
+    public required bool System { get; init; }
+}
+
 /// <summary>An element of <c>entitlements</c>; entitlements are not modeled yet (M4-REST-09), so the list is always empty and this shape never appears.</summary>
 internal sealed class InteractionEntitlementPlaceholder
 {

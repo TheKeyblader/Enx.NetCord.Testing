@@ -17,7 +17,7 @@
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
 > journal), et l'installation par l'utilisateur (`WithUserInstall()`, M2-13B), salons privés sans le bot compris
-> (M2-13G). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
+> (M2-13G), et la voie HTTP signée (`PostAsync`, `PingAsync`, M5-02 : [`hosting.md`](hosting.md), « Voie HTTP »).
 
 ## Types et fichiers
 
@@ -503,10 +503,11 @@ messages d'`InteractionResult` : un même message a le même JSON partout.
 | Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, guild, responder, client)` (`guild` : celle du cache, voir « `Interaction.Guild` »), handler attendu, `TakeResult` |
 | Directe, transport `Http` | livrée | même chemin, `guild` `null`, répondeur inline |
 | Gateway | livrée | `DispatchAsync` : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` ([`gateway.md`](gateway.md)), reçu par les clients connectés du test ; barrière : `FlushAsync` (voir « Voie Gateway ») |
-| HTTP signée | à implémenter (M5-02) | `PostAsync` : POST des mêmes octets, signés ([ADR 0010](../adr/0010-hosting-integration.md), § 3). Un 2xx avec corps est l'entrée inline, un 2xx sans corps l'absence de réponse inline ; hors 2xx, le corps n'est jamais lu, et une signature valide lève. Tant que la livraison est en cours, les routes à jeton de l'interaction sans réponse sont retenues. Consignes : [`hosting.md`](hosting.md), « Voie HTTP » |
+| HTTP signée | livrée | `PostAsync` : POST des mêmes octets, signés ([ADR 0010](../adr/0010-hosting-integration.md), § 3). Un 2xx avec corps est l'entrée inline, un 2xx sans corps l'absence de réponse inline ; hors 2xx, le corps n'est jamais lu, et une signature valide lève. Tant que la livraison est en cours, les routes à jeton de l'interaction sans réponse sont retenues (« Routes à jeton »). `PingAsync` suit le même chemin pour un `PING`. Détail : [`hosting.md`](hosting.md), « Voie HTTP » |
 
 `InteractionDelivery` (`Direct`, `Gateway`, `Http`) est porté par le fait `InteractionCreated` :
-la Gateway ne traduit que ceux de sa voie. `Http` n'a pas encore d'appelant public (M5-02).
+la Gateway ne traduit que ceux de sa voie. `Http` est la voie de `PostAsync` et de `PingAsync` (qui ne publie aucun
+fait) ; le transport `Http` d'`ExecuteAsync` reste de voie `Direct`.
 
 ### Exécution directe
 
@@ -632,7 +633,8 @@ reproduit les deux :
   `joined_at` du bot, `voice_states` = les membres présents dans un salon vocal ou stage, bot compris
   ([`state.md`](state.md), « États vocaux »), `members` = **le bot et les membres en vocal** (comme un bot réel
   sans `GUILD_PRESENCES`), `presences` = celles des membres en vocal qui ne sont pas hors ligne
-  ([`gateway.md`](gateway.md), « Présences » et « `GUILD_CREATE` ») ; `threads`… vides. L'invocateur n'est donc
+  ([`gateway.md`](gateway.md), « Présences » et « `GUILD_CREATE` »), `threads` = les fils actifs que le bot voit (`GuildProjection.Threads`,
+  [`gateway.md`](gateway.md), « Fils ») ; `stage_instances`… vides. L'invocateur n'est donc
   dans `Guild.Users`, et sa présence dans `Guild.Presences`, que s'il est en vocal. `VoiceState.User` est `null` :
   un élément de `voice_states` n'a pas de `member` (à confirmer, UR-144) ; lire `Guild.Users[userId]`. Aucune
   projection propre aux interactions : un champ ajouté au `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
@@ -891,6 +893,13 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
   portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
 - Un jeton ne lit que les messages de son interaction.
 
+**Retenue pendant une livraison HTTP** (M5-02). Avant l'opération d'état, la liaison que construit `WebhookRoutes.Bind` appelle
+`HoldInteractionTokenRequest` : si le refus serait `NotAcknowledged` (ordre 3) et que l'interaction est livrée par
+`PostAsync` ou `PingAsync` sans que la réponse de l'endpoint soit réglée, la requête attend, hors du verrou, une réponse
+initiale acceptée ou ce règlement, puis l'opération ordinaire juge tout de nouveau, horloge relue. Elle n'entre dans le
+journal qu'à sa fin. Les autres voies ne sont jamais retenues. C'est, avec le délai d'interception, la seule suspension
+possible d'un appel REST. Conditions, libération et diagnostic : [`hosting.md`](hosting.md), « Livraison en cours ».
+
 Lecture et refus (`WebhookValidators`, `WebhookRoutes`) :
 
 - Les erreurs de `webhook_id` et du `message_id` éventuel sont regroupées dans **un seul**
@@ -946,7 +955,9 @@ est dans [`state.md`](state.md). Côté interactions :
 (`RestJournal.SnapshotAttachedTo`, puis projection partagée), **puis** appelle
 `GetInteractionOutcome(id, out changed)` : en une prise de verrou, l'interaction, `Callback`, la
 réponse originale (éphémère comprise), les followups existants, le modal, les choix et les refus. Tout
-ce que `Requests` montre a donc déjà son effet dans le reste.
+ce que `Requests` montre a donc déjà son effet dans le reste. `GetInteractionOutcome` **écrit** aussi : avant de lire,
+il archive les fils échus de la guilde de l'interaction ([`state.md`](state.md), « Passe d'archivage »). `GetResult` et
+chaque tour de `WaitForAsync` peuvent donc publier `ThreadUpdated`.
 
 Assertions sur la photographie : `InteractionResultAssertions` (amendement 12B de
 l'[ADR 0012](../adr/0012-agnostic-assertions.md)), détail dans [`assertions.md`](assertions.md).
@@ -961,10 +972,14 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
 - `Response` : `null` si le message est absent ou parti avec son salon ; pour 6 et 7, le message
   du composant.
 - `Requests` : les tentatives rattachées (voir « Rattachement au journal »), dans l'ordre du journal,
-  erreurs comprises. Ce sont **les instances** de `Recorded.Requests` (ADR 0012, « Identité ») :
+  erreurs comprises. L'inverse n'est pas vrai : l'effet d'une requête est dans l'état **avant** qu'elle entre au
+  journal, donc une attente sur `Followups` ne dit rien de `Requests`. Ce sont **les instances** de `Recorded.Requests` (ADR 0012, « Identité ») :
   `DiscordRecording` garde, à côté de sa projection, un dictionnaire tentative → enregistrement (égalité
   de référence) pour les seules tentatives rattachées, rempli par la même mise à jour
   (`CatchUpUnderLock`) que `Requests`. Une liste vide n'alloue rien.
+
+- `EndpointStatusCode` : le statut de l'endpoint pour `PostAsync` et `PingAsync`, `null` par les autres voies et tant
+  qu'il n'a pas répondu.
 
 ### Attentes
 
@@ -984,7 +999,10 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   `RecordInteractionCallbackRefusal`, `RecordInteractionHandlerFault` (exception d'un handler),
   `RemoveChannelUnderLock`, et `Publish` pour un fait sur un
   message d'interaction (`ConcernsInteractionMessageUnderLock` : création, édition (pin compris),
-  suppression, suppression en lot, réactions). Un waiter réveillé reprend le verrou pour sa
+  suppression, suppression en lot, réactions ; et le fil ouvert depuis un tel message, qui en porte l'ID :
+  `ThreadUpdated`, `ThreadMembersUpdated`, `ThreadDeleted`, messages créés ou supprimés dans le fil, pour ses
+  compteurs), et la livraison HTTP (requête retenue, statut de l'endpoint, règlement). Le signal est armé avant la
+  passe d'archivage : une photographie qui archive un tel fil réveille son propre waiter une fois, sans boucler. Un waiter réveillé reprend le verrou pour sa
   photographie : il voit un commit entier. Un signal par fake réveille aussi pour une autre
   interaction ; la condition est réévaluée au moins à chaque changement de la sienne.
 - **Signal du journal** (seconde source). `RestJournal.Record` remplace puis complète son signal,
@@ -1089,11 +1107,6 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **M5-02** : voie HTTP signée, dans le cœur ([ADR 0010](../adr/0010-hosting-integration.md), § 3) ; elle atteint
-  l'état par `Materialize`, l'entrée inline et la photographie, et retient les routes à jeton d'une interaction en
-  livraison (« Routes à jeton » : une requête que l'ordre 3, `NotAcknowledged`, refuserait attend l'issue de la
-  livraison avant d'être jugée). Le package Hosting n'y prend aucune part. Consignes : [`hosting.md`](hosting.md),
-  « Voie HTTP » et « Livraison en cours ».
 - **M4-REST-06C** : sondage d'une interaction ([ADR 0021](../adr/0021-polls.md), § 2 et § 3), après M4-REST-06A, qui
   livre l'état (`CreatePoll`, `CannotEditPollMessage`, la passe des échéances : [`state.md`](state.md), « Sondages »).
   Hypothèses P3 à P5 : [`rest-validation.md`](rest-validation.md), « Sondages ».
@@ -1234,7 +1247,7 @@ payload, sur tous les chemins qui montrent le message (callback, routes à jeton
 
 - **Voie Gateway** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
   pas membre de la guilde (le filtre d'adhésion de [`gateway.md`](gateway.md) ne s'y applique pas) ; shard de
-  `guild_id` s'il est présent, sinon 0. **M5-02** : rien de propre.
+  `guild_id` s'il est présent, sinon 0. Voie HTTP : rien de propre.
 - **Messages d'une guilde sans le bot**, application installée ou non : rien de propre dans `Gateway/`. Un
   message public y est un fait de guilde, que le filtre d'adhésion écarte ; un éphémère est traduit sans guilde
   (amendement 07B, § 2) et passe donc au bot sous `DIRECT_MESSAGES`, comme tout éphémère
@@ -1536,15 +1549,16 @@ l'entrée inline — évaluée seulement après ce retour ; réveil par une rép
 `GatewayClient` prêt : chaque famille reçue et comparée au payload direct, chaque famille refusée sans rien créer
 quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator` et numéro du dernier fait —, puis les
 conséquences listées dans « Voie Gateway » et la relance d'« Exceptions des handlers » ; le dispatch lui-même est testé par
-`Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`). Gardes :
+`Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`), et `Http/`
+(voie HTTP, retenue : [`hosting.md`](hosting.md), « Voie HTTP »). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
 `Architecture/RestIsolationTests` (`AllowedUnguardedMembers` : membres de l'état permis à `Rest/`
 sans `StateCaller` ; côté interactions, `RespondToInteraction`, `RecordInteractionCallbackRefusal`
 et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionCallbackRouteTests`, qui fige
-aussi les listes à une valeur de `type` — « (8,) » par la route pour une autocomplétion, « (1,) » par
-`InteractionCallbackRefusals.ToError` pour un ping, que le fake ne crée pas —, et `InteractionWebhookRouteTests`, par les alias
+aussi les listes à une valeur de `type` par la route — « (8,) » pour une autocomplétion, « (1,) » pour un ping reçu de
+`PingAsync` —, et `InteractionWebhookRouteTests`, par les alias
 NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
 de 15 min − 1 ms puis + 1 ms), `InteractionUploadLimitTests` (`40005` : fichier à la limite accepté, un
 octet de trop ou corps de plus de 25 Mio refusés sur le callback, l'entrée inline, le followup et les deux

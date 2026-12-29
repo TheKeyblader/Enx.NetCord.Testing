@@ -221,43 +221,14 @@ internal sealed partial class FakeDiscordState
 
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
-            var attachments = AllocateAttachments(input.Attachments, now);
-
-            var type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type;
-            // A webhook is no user: a reply to its message pings nobody (hypothesis, UR-187).
-            var repliedAuthorId = type == ReplyMessageType && referenced?.Webhook is null ? referenced?.AuthorId : null;
-            var message = new MessageEntity(id, channel.Id, author.Id, NextOrdinal())
-            {
-                Content = input.Content,
-                Tts = input.Tts && CheckChannelPermissionsUnderLock(caller, channel, SendTtsPermission) is null,
-                PinnedAt = input.Pinned ? NextPinTime(channel, now) : null,
-                Type = type,
-                RepliedAuthorId = repliedAuthorId,
-                PingsRepliedAuthor = repliedAuthorId is not null && (input.AllowedMentions is null || input.AllowedMentions.RepliedUser),
-                Flags = forwarded is null ? input.Flags : input.Flags | HasSnapshotFlag,
-                Reference = reference,
-
-                // Only an interaction of the bot creates a message with an Interaction value. A forward leaves `referenced` null.
-                RepliesToInteractionResponse = referenced?.Interaction is not null,
-                Forwarded = forwarded,
-                Stickers = stickers,
-                Nonce = input.Nonce,
-                NumericNonce = input.NumericNonce,
-                Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
-                Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
-            };
-            if (input.Embeds is not null)
-            {
-                message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, attachments));
-            }
-
-            message.Attachments.AddRange(attachments);
-            ApplyMentions(
-                message,
-                channel.GuildId,
-                input.AllowedMentions,
-                referenced?.Webhook is null ? referenced?.AuthorId : null,
-                MayMentionEveryoneUnderLock(caller, channel)
+            var message = BuildMessageUnderLock(
+                caller,
+                id,
+                channel,
+                permissionChannel: channel,
+                input,
+                new MessageLinks(referenced, reference, forwarded, stickers),
+                now
             );
             UnarchiveForNewMessageUnderLock(channel, now);
             if (message.PinnedAt is { } pinnedAt)
@@ -266,14 +237,7 @@ internal sealed partial class FakeDiscordState
             }
 
             JoinAsAuthorUnderLock(channel, author.Id, now);
-            _messages.Add(id, message);
-            channel.MessageIds.Add(id);
-            if (channel.LastMessageId is not { } lastId || id > lastId)
-            {
-                channel.LastMessageId = id;
-            }
-
-            channel.Thread?.LastActivityAt = now;
+            StoreMessageUnderLock(channel, message, now);
             if (input is { EnforceNonce: true, Nonce: { } enforcedNonce })
             {
                 _nonces[(author.Id, enforcedNonce)] = (id, now);
@@ -290,6 +254,82 @@ internal sealed partial class FakeDiscordState
 
             return snapshot;
         }
+    }
+
+    // What a new message points to, resolved and judged by the operation that creates it.
+    private readonly record struct MessageLinks(
+        MessageEntity? Referenced,
+        MessageReferenceValue? Reference,
+        ForwardedMessageValue? Forwarded,
+        ImmutableArray<MessageStickerValue> Stickers
+    );
+
+    // Builds a new message of a channel once nothing can refuse it any more: it allocates the IDs of the attachments, of the media of the
+    // components and of the poll, and writes nothing else. `permissionChannel` is where the permissions of the bot for tts and mentions are
+    // read: the channel itself, or the forum of a post that is not stored yet. Call only under the lock.
+    private MessageEntity BuildMessageUnderLock(
+        StateCaller caller,
+        ulong id,
+        ChannelEntity channel,
+        ChannelEntity permissionChannel,
+        CreateMessageInput input,
+        MessageLinks links,
+        DateTimeOffset now
+    )
+    {
+        var (referenced, reference, forwarded, stickers) = links;
+        var attachments = AllocateAttachments(input.Attachments, now);
+
+        var type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type;
+        // A webhook is no user: a reply to its message pings nobody (hypothesis, UR-187).
+        var repliedAuthorId = type == ReplyMessageType && referenced?.Webhook is null ? referenced?.AuthorId : null;
+        var message = new MessageEntity(id, channel.Id, input.AuthorId, NextOrdinal())
+        {
+            Content = input.Content,
+            Tts = input.Tts && CheckChannelPermissionsUnderLock(caller, permissionChannel, SendTtsPermission) is null,
+            PinnedAt = input.Pinned ? NextPinTime(channel, now) : null,
+            Type = type,
+            RepliedAuthorId = repliedAuthorId,
+            PingsRepliedAuthor = repliedAuthorId is not null && (input.AllowedMentions is null || input.AllowedMentions.RepliedUser),
+            Flags = forwarded is null ? input.Flags : input.Flags | HasSnapshotFlag,
+            Reference = reference,
+
+            // Only an interaction of the bot creates a message with an Interaction value. A forward leaves `referenced` null.
+            RepliesToInteractionResponse = referenced?.Interaction is not null,
+            Forwarded = forwarded,
+            Stickers = stickers,
+            Nonce = input.Nonce,
+            NumericNonce = input.NumericNonce,
+            Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
+        };
+        if (input.Embeds is not null)
+        {
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, attachments));
+        }
+
+        message.Attachments.AddRange(attachments);
+        ApplyMentions(
+            message,
+            channel.GuildId,
+            input.AllowedMentions,
+            referenced?.Webhook is null ? referenced?.AuthorId : null,
+            MayMentionEveryoneUnderLock(caller, permissionChannel)
+        );
+        return message;
+    }
+
+    // Stores a new message in its channel: its index, the last message ID and, for a thread, the activity. Call only under the lock.
+    private void StoreMessageUnderLock(ChannelEntity channel, MessageEntity message, DateTimeOffset now)
+    {
+        _messages.Add(message.Id, message);
+        channel.MessageIds.Add(message.Id);
+        if (channel.LastMessageId is not { } lastId || message.Id > lastId)
+        {
+            channel.LastMessageId = message.Id;
+        }
+
+        channel.Thread?.LastActivityAt = now;
     }
 
     /// <summary>

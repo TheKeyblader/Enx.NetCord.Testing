@@ -57,7 +57,10 @@ public sealed class SeededTextChannel
     /// <returns>The thread.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> or an option is out of bounds.</exception>
-    /// <exception cref="ArgumentException"><see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/> for a public thread.</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/> for a public thread, or
+    /// <see cref="SeededThreadOptions.AppliedTagIds"/> is set.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists, the owner is not a member of its guild, or the ID was already assigned. Nothing is written.
@@ -74,6 +77,7 @@ public sealed class SeededTextChannel
     /// <returns>The thread.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> or an option is out of bounds.</exception>
+    /// <exception cref="ArgumentException"><see cref="SeededThreadOptions.AppliedTagIds"/> is set.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists or is an announcement channel, the owner is not a member of its guild, or the ID was already assigned.
@@ -95,7 +99,9 @@ public sealed class SeededTextChannel
     /// <returns>The thread.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="name"/> or an option is out of bounds.</exception>
-    /// <exception cref="ArgumentException"><see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="SeededThreadOptions.Invitable"/> is <see langword="false"/>, or <see cref="SeededThreadOptions.AppliedTagIds"/> is set.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists, the message is not one of its messages, is a system message or already had a thread, or the owner is

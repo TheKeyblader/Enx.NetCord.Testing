@@ -106,8 +106,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   reste un `int?` lu par `ReadOptionalInteger`. Un test de route qui envoie `null` construit la requête à la main
   (`SendRequestAsync` + `StringContent`) et note l'écart avec NetCord dans la ligne de parité ; l'opération
   d'état se teste aussi directement.
-- Champ « validé puis ignoré » (tags, `default_reaction_emoji`, `flags`) : le validateur lit et borne la valeur,
+- Champ « validé puis ignoré » (`default_tag_setting`) : le validateur lit et borne la valeur,
   le payload ne la porte pas.
+- Liste relue puis renvoyée par le client : une référence qu'elle porte déjà, supprimée depuis (emoji d'un tag de
+  forum), ne doit pas faire refuser la requête (`CheckForumTagsUnderLock`).
 
 ### Familles : conventions qui se réutilisent
 
@@ -720,6 +722,10 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   messages et callback d'interaction sont des **paramètres explicites** (`rejectParseWithList`,
   `checkTitleLength`) : une route de webhook choisit sa valeur par la règle de Discord, pas par copie. Test :
   `Rest/Validation/MessageFormReadersTests.cs`.
+- **Message imbriqué dans un corps** (post de forum) : un objet qui est « un message envoyé » se lit par
+  `MessageValidators.ReadNewMessage(element, channelId, files, errors.Scope("message"), ofPost: true)`, qui rend aussi
+  s'il est vide (`50006`, une fois la forme valide). Côté état, le message d'une autre ressource se construit et se range
+  par `BuildMessageUnderLock` et `StoreMessageUnderLock`, jamais par un second `new MessageEntity`.
 - **Refus d'état qui vise un élément d'un tableau du corps** (pièce à conserver inconnue) : le validateur garde la
   position envoyée avec la valeur (`RetainedAttachment(Id, Index)`), l'état rend `StateFailure(..., Index: i)` ou
   l'indice sur son issue (`AttachmentIndex`), et une fabrique de `DiscordError` compose le chemin

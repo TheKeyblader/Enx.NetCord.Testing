@@ -39,6 +39,41 @@ internal static class InteractionWire
     internal static byte[] Serialize(InteractionCreation creation, ulong applicationId) =>
         JsonSerializer.SerializeToUtf8Bytes(ToPayload(creation, applicationId), FakeDiscordJsonContext.Default.InteractionCreatePayload);
 
+    /// <summary>Serializes the payload of a <c>PING</c>, which has neither place nor data (its fields are a hypothesis, UR-220).</summary>
+    /// <param name="ping">The interaction.</param>
+    /// <param name="applicationId">The ID of the fake's application.</param>
+    /// <returns>The UTF-8 JSON bytes.</returns>
+    internal static byte[] SerializePing(InteractionSnapshot ping, ulong applicationId)
+    {
+        ArgumentNullException.ThrowIfNull(ping);
+
+        var payload = new InteractionPingPayload
+        {
+            Id = Id(ping.Id),
+            ApplicationId = Id(applicationId),
+            Type = ping.Type,
+            User = new SystemUserResponse
+            {
+                Id = Id(ping.UserId),
+                Username = "discord",
+                Avatar = null,
+                Discriminator = "0000",
+                PublicFlags = 1,
+                Flags = 0,
+                Bot = true,
+                GlobalName = "Discord",
+                System = true,
+            },
+            Token = ping.Token,
+            Version = 1,
+            AppPermissions = Id(ping.AppPermissions),
+            Entitlements = [],
+            AuthorizingIntegrationOwners = [],
+            AttachmentSizeLimit = AttachmentSizeLimit,
+        };
+        return JsonSerializer.SerializeToUtf8Bytes(payload, FakeDiscordJsonContext.Default.InteractionPingPayload);
+    }
+
     /// <summary>Projects an interaction to its wire DTO.</summary>
     /// <param name="creation">The interaction and what it names.</param>
     /// <param name="applicationId">The ID of the fake's application.</param>

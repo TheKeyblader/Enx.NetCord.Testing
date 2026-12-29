@@ -610,7 +610,7 @@ internal sealed partial class FakeDiscordState
                 };
             }
 
-            return input.Type switch
+            var outcome = input.Type switch
             {
                 InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.DeferredChannelMessageWithSource =>
                     CreateResponseUnderLock(interaction, input, now, elapsed),
@@ -622,6 +622,13 @@ internal sealed partial class FakeDiscordState
                 ),
                 _ => AcknowledgeUnderLock(interaction, input, now, elapsed),
             };
+            if (interaction.Callback is not null)
+            {
+                // The requests an HTTP delivery holds only waited for a response, whichever entry received it (ADR 0010, § 3).
+                interaction.HttpDelivery?.Release();
+            }
+
+            return outcome;
         }
     }
 
@@ -686,6 +693,7 @@ internal sealed partial class FakeDiscordState
             {
                 Followups = followups.ToImmutable(),
                 HandlerFaults = [.. interaction.HandlerFaults],
+                EndpointStatusCode = interaction.HttpDelivery?.EndpointStatusCode,
             };
         }
     }
