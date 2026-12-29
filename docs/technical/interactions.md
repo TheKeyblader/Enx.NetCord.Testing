@@ -494,12 +494,16 @@ accepte et que NetCord ne sait pas relire ; acceptation extrapolée du `type` d'
 sont normalisés à la soumission (`ModalSubmissions.FromModal`), comme ses booléens. Les booléens (`BooleanFields` : `disabled`,
 `spoiler`, `divider`, `required`, `default` d'une case à cocher ; `default` d'une option, par `WriteOptions`) sont écrits en
 booléens JSON, quelle que soit l'écriture acceptée par la phase 1 (`"true"`, `"False"`, `1`, `"0"`…), et `ReadBool` les lit de même.
-`min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null` ;
-un `null` à `disabled` ou au `default` d'une option, booléens facultatifs que la réponse n'admet pas `null`, est omis (que Discord
-les omette plutôt que d'écrire `false` : à confirmer (UR-098)) ; pour les types 1 à 8, seuls les champs
+`min_values`/`max_values`, entiers requis de la réponse, valent 1 pour un menu qui ne les donne pas ou les envoie `null`.
+**Un champ envoyé `null` est un champ omis**, dans un composant (`label`, `custom_id`, `emoji`, `sku_id`, `placeholder`,
+`default_values`, `channel_types`, `disabled`…) comme dans une option (`description`, `emoji`, `default`) : les schémas de
+requête admettent ce `null`, pas ceux de réponse, sauf pour l'`url` d'un bouton, gardée telle qu'envoyée, et pour la
+`description` d'une miniature ou d'un élément de galerie et l'`accent_color` d'un conteneur, dont `null` est la valeur par
+défaut (`Defaults`). Que Discord omette ces champs plutôt que d'écrire une valeur par défaut (`false`, `""`) : à confirmer
+(UR-098). Pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Les Snowflakes d'un composant (`sku_id`, `emoji.id`,
-`default_values.K.id`) sont écrits en **chaîne** (`SnowflakeType`), alors que NetCord les envoie en nombre ; un `sku_id` `null` est
-omis ; un `emoji` ne garde que son `id` et son `name` non `null` (`animated` est dit par l'état à l'écriture, [`state.md`](state.md),
+`default_values.K.id`) sont écrits en **chaîne** (`SnowflakeType`), alors que NetCord les envoie en nombre ;
+un `emoji` ne garde que son `id` et son `name` non `null` (`animated` est dit par l'état à l'écriture, [`state.md`](state.md),
 « Emojis et Snowflakes des composants »). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
 `component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
@@ -1083,7 +1087,8 @@ Aucun ne change une décision.
 | type d'un composant de modal hors de sa position ⇒ `UNION_TYPE_CHOICES` à son `type` | règle de la spec, code et message : hypothèses | à confirmer (UR-098) |
 | autres refus de structure d'un modal, et cas acceptés faute de source ([`rest-validation.md`](rest-validation.md), « Hypothèses des composants d'un modal ») | règles : spec et docs ; codes, messages et cas acceptés : hypothèses | à confirmer (UR-195) |
 | `type` et autres entiers d'un composant (`id`, `style`, `min_values`, `max_values`, `min_length`, `max_length`…), message ou modal, écrits en chaîne (`"1"`) acceptés, rendus en entiers | acceptation : hypothèse (la spec déclare un entier), extrapolée du `type` d'un salon (UR-004) ; rendu en entier : schémas `*ComponentResponse` | à confirmer (UR-098) |
-| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens ; `null` à `disabled` ou au `default` d'une option omis | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu et absence de `null` : schémas `*ComponentResponse` ; omission plutôt que `false` : hypothèse | à confirmer (UR-098) |
+| booléens d'un composant (`disabled`, `default`, `spoiler`, `divider`, `required`) écrits `"true"`, `1`… acceptés, rendus en booléens | acceptation : hypothèse, extrapolée des booléens d'un salon (UR-004) ; rendu : schémas `*ComponentResponse` | à confirmer (UR-098) |
+| champ facultatif d'un composant ou d'une option envoyé `null` (`label`, `emoji`, `placeholder`, `disabled`…) rendu absent | acceptation : schémas de requête ; absence de `null` : schémas `*ComponentResponse` ; omission plutôt qu'une valeur par défaut : hypothèse | à confirmer (UR-098) |
 | fichier d'un `FileUpload` jugé sur l'extension de son nom, casse ignorée, groupes compris | documenté (`reference.mdx`, « File Type Filtering ») | — |
 | `file_types` : extension composée (`.tar.gz`) comparée à la fin du nom ; liste vide = tout fichier ; refus à la soumission (faute du test), jamais une interaction reçue sans le fichier | hypothèses (docs muettes) | à confirmer (point utilisateur PAR-INT-HTTP-03) |
 | Color Picker (28) dans un `Label` refusé de même | limite du fake (NetCord ne l'a pas) ; Discord l'accepte (`components/reference.mdx`) | — |
@@ -1613,7 +1618,9 @@ soumis ; un test échoue quand NetCord gagne un composant de modal ou de `Label`
 d'un composant écrits en chaîne, V2 imbriqués compris : relus en entiers par `GET` et par NetCord, `id` gardé et sauté par les
 `id` générés, bornes d'un modal appliquées à la soumission) et `ComponentBooleanSpellingTests` (booléens dans les autres écritures :
 réponse d'interaction, `POST`, `PATCH` et `GET` d'un message lus par NetCord, clic refusé, composants V2, soumission d'un modal ;
-`null` de `min_values`, `max_values`, `disabled` et `default`).
+`null` de `min_values`, `max_values`, `disabled` et `default`) et `ComponentNullFieldTests` (chaque autre champ envoyé `null`
+rendu absent par `POST`, `PATCH`, `GET` et une réponse d'interaction ; `null` gardé là où le schéma l'admet ; `min_values`
+au-dessus de 1 avec `max_values` `null` refusé pour les cinq menus).
 Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.
