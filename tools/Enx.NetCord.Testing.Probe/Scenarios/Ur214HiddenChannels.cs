@@ -356,6 +356,7 @@ internal sealed class Ur214HiddenChannels : IProbeScenario
                         "no voice state is read: you are not in the channel, or Discord does not give it for a channel the bot does not see",
                         Expect.Status(404)
                     )
+                    .Or("refused for a channel the bot does not see", Expect.Status(403))
             );
         // Sent only once the join is proved: a join that was not made sends nothing either.
         scenario

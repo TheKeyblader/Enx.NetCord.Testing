@@ -600,7 +600,8 @@ internal sealed class ScenarioRunner(
     }
 
     // What may be written of a body: a value quoted out of its object is read from this, never from the answer itself.
-    private JsonNode? Shown(JsonNode? body) => journal.ThirdParties is { } thirdParties ? thirdParties.Filter(body) : body;
+    private JsonNode? Shown(JsonNode? body) =>
+        PathMasks.Masked(journal.ThirdParties is { } thirdParties ? thirdParties.Filter(body) : body);
 
     private void WriteObservations(ProbeStep step, JsonNode? body)
     {
@@ -1136,6 +1137,24 @@ internal sealed class ScenarioRunner(
             return unread;
         }
 
+        if (capture.PositionOf is { } role && capture.Reference is { } place)
+        {
+            if (
+                response.Status is >= 200 and < 300
+                && ExpectationEvaluator.ElementOf(response.Json as JsonArray, state.TryResolve(role))?["position"] is JsonValue number
+                && number.TryGetValue<long>(out var position)
+            )
+            {
+                // Not an ID: neither allowed as a target nor journaled as a resource.
+                state.Define(place, position.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return null;
+            }
+
+            var unplaced = $"the position of {role.Label} was not read (status {response.Status}): the steps that use it are inconclusive";
+            pending.Add(("observation", new JsonObject { ["name"] = "capture failed", ["value"] = unplaced }));
+            return unplaced;
+        }
+
         string? captured = null;
         if (
             response.Status is >= 200 and < 300
@@ -1173,7 +1192,12 @@ internal sealed class ScenarioRunner(
         }
         else if (capture.Secret is { } secret)
         {
-            redactor.Register(captured, secret.Kind);
+            // A short invite code is masked where it sits (PathMasks), not by the registry, which would throw.
+            if (secret.Kind != "invite" || captured.Length >= Redactor.MinimumSecretLength)
+            {
+                redactor.Register(captured, secret.Kind);
+            }
+
             state.Define(secret, captured);
         }
 

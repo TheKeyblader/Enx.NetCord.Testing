@@ -901,7 +901,8 @@ internal sealed class GatewaySession
     }
 
     // What may be written of a payload: a value quoted out of its object is read from this, never from the frame itself.
-    private JsonNode? Shown(JsonNode? payload) => _journal.ThirdParties is { } thirdParties ? thirdParties.Filter(payload) : payload;
+    private JsonNode? Shown(JsonNode? payload) =>
+        PathMasks.Masked(_journal.ThirdParties is { } thirdParties ? thirdParties.Filter(payload) : payload);
 
     private string RenderFrame(RawFrame frame, RunState state)
     {

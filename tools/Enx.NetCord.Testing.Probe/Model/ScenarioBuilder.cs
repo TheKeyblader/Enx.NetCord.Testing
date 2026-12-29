@@ -1387,6 +1387,17 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the <c>position</c> of <paramref name="role"/> in the roles the response lists (<c>GET /guilds/{guild}/roles</c>), for
+    /// <see cref="Json.AtLeast"/> and <see cref="Json.AtMost"/>.
+    /// </summary>
+    public StepBuilder CaptureRolePosition(Ref role, out Ref position, [CallerArgumentExpression(nameof(position))] string? name = null)
+    {
+        position = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec("$", position, null) { PositionOf = role });
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(
         string path,

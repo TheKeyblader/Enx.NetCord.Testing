@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
@@ -174,6 +175,50 @@ public sealed class PermissionContentRunTests
         Assert.DoesNotContain("8.k", run.Sent);
     }
 
+    // Codes too short for the registry, and a vanity code: the run goes on, and neither is written or summed up.
+    [Fact]
+    public async Task Run_Ur088_ShortCodesAndAVanityCode_AreNeverWritten()
+    {
+        var run = await PlayAsync("UR-088", arrange: replica =>
+        {
+            replica.SecretValue = "abc1234";
+            replica.Overrides["4.a"] = Replies.Json(
+                200,
+                """{"code":"abc1234","uses":0,"guild":{"id":"1","vanity_url_code":"my-server"}}"""
+            );
+            replica.Overrides["8.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","system_channel_id":"1","vanity_url_code":"my-server"}""");
+        });
+
+        Assert.Contains(run.Requests, request => request.Path == "/invites/abc1234");
+        var summary = SummaryWriter.Build(run.Fixture.Journal.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.All([run.Fixture.Journal.Text, summary], written =>
+        {
+            Assert.DoesNotContain("abc1234", written, StringComparison.Ordinal);
+            Assert.DoesNotContain("my-server", written, StringComparison.Ordinal);
+        });
+        Assert.Contains(PathMasks.Invite, run.Fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.Contains(PathMasks.VanityCode, run.Fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    // UR-216: the list of step 3 is judged only once the bot is read to have View Audit Log.
+    [Fact]
+    public async Task Run_Ur216_ViewAuditLogNotRead_TheListIsNotJudged()
+    {
+        var run = await PlayAsync("UR-216", arrange: replica => replica.Overrides["3.c2"] = Replies.Json(200, "[]"));
+
+        Assert.Equal("inconclusive", run.Verdicts["3.d"]);
+        Assert.DoesNotContain("3.d", run.Sent);
+    }
+
+    // UR-214: a refusal of the voice state is named, and proves no join.
+    [Fact]
+    public async Task Run_Ur214_TheVoiceStateRefused_WhatCameWhileJoiningIsNotJudged()
+    {
+        var run = await PlayAsync("UR-214", arrange: replica => replica.Overrides["5.v"] = Refused());
+
+        Assert.DoesNotContain("5.v2", run.Sent);
+    }
+
     private static ProbeRestResponse Refused() => Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");
 
     private static async Task<Run> PlayAsync(string id, string? skipped = null, Action<PlanReplica>? arrange = null)
@@ -292,6 +337,13 @@ public sealed class PermissionContentRunTests
             JsonExpectation.Text text => text.Value,
             JsonExpectation.Item item => new JsonArray(
                 new JsonObject { ["id"] = replica.Resolve(item.Id), [item.Path] = Value(item.Value, replica) }
+            ),
+            JsonExpectation.PermissionBits bits => (bits.Held ? bits.Permissions : 0).ToString(
+                System.Globalization.CultureInfo.InvariantCulture
+            ),
+            JsonExpectation.Against against => long.Parse(
+                replica.Resolve(against.Bound),
+                System.Globalization.CultureInfo.InvariantCulture
             ),
             _ => throw new NotSupportedException($"No gesture holds {expected}."),
         };

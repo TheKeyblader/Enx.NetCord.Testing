@@ -22,6 +22,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
     /// <summary>The answer to give to a step instead of its main expectation, by step number.</summary>
     public Dictionary<string, ProbeRestResponse> Overrides { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The value every captured secret gets, instead of a new long one each time.</summary>
+    public string? SecretValue { get; set; }
+
     /// <summary>The text a value expected as non-empty holds.</summary>
     public string NotEmptyText { get; init; } = "replica";
 
@@ -249,6 +252,24 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 continue;
             }
 
+            // The position of one role: it is listed with the others, at 5 unless an expectation already ranked it.
+            if (capture.PositionOf is { } role && capture.Reference is { } place)
+            {
+                var listed = root as JsonArray ?? new JsonArray();
+                var id = Resolve(role);
+                var element = ExpectationEvaluator.ElementOf(listed, id);
+                if (element is null)
+                {
+                    element = new JsonObject { ["id"] = id };
+                    listed.Add(element);
+                }
+
+                element["position"] ??= 5;
+                _ids[place.Label] = element["position"]!.ToString();
+                root = listed;
+                continue;
+            }
+
             // The positions of roles are the whole list of the response, not a value to write in it.
             // A value only expected to be there is one too: the steps that compare with the capture read it.
             if (
@@ -269,7 +290,7 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
             }
             else if (capture.Secret is not null)
             {
-                Set(ref root, capture.Path, JsonValue.Create("replica-secret-" + NewId()));
+                Set(ref root, capture.Path, JsonValue.Create(SecretValue ?? "replica-secret-" + NewId()));
             }
         }
 

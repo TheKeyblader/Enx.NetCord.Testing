@@ -216,7 +216,10 @@ internal static partial class PlanRenderer
 
         foreach (var capture in step.Captures)
         {
-            var positions = capture.RolePositions is null ? string.Empty : " (id and position of the roles below the bot's)";
+            var positions =
+                capture.RolePositions is not null ? " (id and position of the roles below the bot's)"
+                : capture.PositionOf is { } role ? $" (position of the role {role.Label})"
+                : string.Empty;
             lines.Add(
                 $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}{(capture.OnlyIfMatched ? " (only if as expected)" : string.Empty)}{positions}"
             );

@@ -92,6 +92,9 @@ internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secre
     /// every role below its own, <c>@everyone</c> (the ID of the guild) left out.
     /// </summary>
     public (Ref Guild, Ref Bot)? RolePositions { get; init; }
+
+    /// <summary>The role whose <c>position</c> the capture keeps, from the list of the roles of a guild.</summary>
+    public Ref? PositionOf { get; init; }
 }
 
 /// <summary>A value recorded without any expectation.</summary>

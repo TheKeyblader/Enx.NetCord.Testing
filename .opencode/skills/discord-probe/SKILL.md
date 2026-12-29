@@ -126,6 +126,10 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    (`TargetPolicy.OwnInvites`, filtre à la réception) ; les codes sont masqués
    (`<redacted:invite#n>`, réponses et `INVITE_*`). Un scénario crée ses invitations sur ses salons
    temporaires ; il compare deux codes par leur `created_at` ou par leur alias à l'analyse.
+    Ce qui est trop court pour le registre, et `vanity_url_code`, se masque par chemin
+    (`PathMasks`), jamais dans ce que les attendus jugent ; une nouvelle valeur secrète courte s'y
+    ajoute. Un geste sur un rôle attend l'état demandé (`Json.Grants`/`Withholds`,
+    `AtLeast`/`AtMost` avec `CaptureRolePosition`), pas tout `GUILD_ROLE_UPDATE`.
 7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
    puis fusible sur la forme des jetons :
    - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un

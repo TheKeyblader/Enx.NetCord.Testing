@@ -163,6 +163,12 @@ internal static class ExpectationEvaluator
                 && PositionOf(value as JsonArray, resolve(above.Lower)) is { } lower
                 && higher > lower,
             JsonExpectation.BotRoleAtLeast role => BotIsAt(value as JsonArray, resolve(role.Bot), role.Position),
+            JsonExpectation.PermissionBits wanted => Mask(value) is { } held
+                && (held & wanted.Permissions) == (wanted.Held ? wanted.Permissions : 0),
+            JsonExpectation.Against against => value is JsonValue v
+                && v.TryGetValue<long>(out var number)
+                && long.TryParse(resolve(against.Bound), NumberStyles.None, CultureInfo.InvariantCulture, out var bound)
+                && (against.AtLeast ? number >= bound : number <= bound),
             JsonExpectation.Entry entry => value is JsonObject keyed
                 && resolve(entry.Key) is { } key
                 && keyed.TryGetPropertyValue(key, out var held)
@@ -246,7 +252,11 @@ internal static class ExpectationEvaluator
         id is not null
         && roles?.OfType<JsonObject>().FirstOrDefault(r => r["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id)
             is { } role
-        && role["permissions"] is JsonValue text
+            ? Mask(role["permissions"])
+            : null;
+
+    private static System.Numerics.BigInteger? Mask(JsonNode? permissions) =>
+        permissions is JsonValue text
         && text.TryGetValue<string>(out var bits)
         && System.Numerics.BigInteger.TryParse(bits, NumberStyles.None, CultureInfo.InvariantCulture, out var held)
             ? held

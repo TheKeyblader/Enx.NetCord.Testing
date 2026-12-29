@@ -31,7 +31,9 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             scenario.TempRole(g1, "ur216-lower"),
             scenario.TempRole(g1, "ur216-perm"),
             scenario.TempRole(g1, "ur216-above"),
-            scenario.UndoByHand("turn Manage Roles back on for the role of the bot in $G1, Save Changes, then run sweep twice"),
+            scenario.UndoByHand(
+                "in $G1, Server Settings > Roles: turn Manage Roles back on for the role of the bot, and drag the role probe-ur216-above-… back below it if it is still above, Save Changes, then run sweep twice"
+            ),
             scenario.UndoByHand("turn Manage Server back off for the role of the bot in $G1"),
             scenario.UndoByHand("drag the role probe-ur216-above-… back below the role of the bot in $G1, or delete it")
         );
@@ -43,7 +45,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
                 "before the run: the bot of $G1 has ONE role, WITHOUT Administrator, Manage Server and Priority Speaker, and WITH View Channels, Create Invite, Manage Channels, Manage Roles and View Audit Log; @everyone has no Priority Speaker; $Operator administers $G1"
             ),
             Cost.Note(
-                "if the run is killed between 3.b and 4.g, the bot still holds a role of the run that hides a channel: run sweep twice (the first pass deletes the role, the second sees and deletes the channel)"
+                "if the run is killed, BEFORE sweep: in $G1, Server Settings > Roles, turn Manage Roles back on for the role of the bot, drag the role probe-ur216-above-… back below it (sweep cannot delete a role above the bot's) and turn Manage Server off; then run sweep twice (between 3.b and 4.g the bot holds a role of the run that hides a channel: the first pass deletes the role, the second sees and deletes the channel)"
             )
         );
         scenario.Deviation("the order is 3, 4, 1, 2: the list of step 3 then holds the invite of the hidden channel only");
@@ -130,9 +132,15 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .CaptureIfMatched("user.id", out var veiled)
             .Expect(Expect.Status(200).WithBody("roles", Json.Holds(veil)));
         scenario
+            .Step("3.c2", "guard: the bot has VIEW_AUDIT_LOG")
+            .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
+            .Needs(botRole)
+            .CaptureIfMatched("[0].id", out var audits)
+            .Expect(Expect.Status(200).WithBody("$", Json.RoleWith(botRole, ViewAuditLog)));
+        scenario
             .Step("3.d", "list the invites of the guild, with View Audit Log only of the two")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/invites")
-            .Needs(invited, veiled)
+            .Needs(invited, veiled, audits)
             .Expect(
                 Expect
                     .Status(200)
@@ -155,7 +163,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Step("4.b", "you turn Manage Server on for the role of the bot")
             .Human(
                 $"in $G1, Server Settings > Roles, open the role of the bot: turn Manage Server ON and click Save Changes (you will turn it off in a moment)",
-                RoleUpdate(botRole).On(bot)
+                RoleUpdate(botRole, "role.permissions", Json.Grants(ManageGuild)).On(bot)
             )
             .Leaves(serverOn);
         scenario
@@ -171,7 +179,10 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Expect(Expect.Status(200).Or("refused", Expect.Status(403)).Or("already deleted by 4.a", Expect.Status(404).Code(10006)));
         scenario
             .Step("4.e", "you turn Manage Server off again")
-            .Human($"in the same role of the bot of $G1: turn Manage Server back OFF and click Save Changes", RoleUpdate(botRole).On(bot));
+            .Human(
+                $"in the same role of the bot of $G1: turn Manage Server back OFF and click Save Changes",
+                RoleUpdate(botRole, "role.permissions", Json.Withholds(ManageGuild)).On(bot)
+            );
         scenario
             .Step("4.f", "read the roles: MANAGE_GUILD is gone")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
@@ -243,7 +254,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
         scenario
             .Step("2.d", "an unknown role")
             .Rest(HttpMethod.Post, $"/channels/{open}/invites")
-            .Json($$"""{"max_age": 300, "max_uses": 1, "unique": true, "role_ids": ["1"]}""")
+            .Json($$"""{"max_age": 300, "max_uses": 1, "unique": true, "role_ids": [{{scenario.Unknown}}]}""")
             .Expect(Accepted())
             .Observe("error message", "message");
 
@@ -251,12 +262,13 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Step("2.e", "you give the role probe-ur216-perm Priority Speaker")
             .Human(
                 $"in $G1, Server Settings > Roles, open the role probe-ur216-perm-…: turn Priority Speaker ON and click Save Changes",
-                RoleUpdate(withPermission).On(bot)
+                RoleUpdate(withPermission, "role.permissions", Json.Is("256")).On(bot)
             );
         scenario
             .Step("2.f", "guard: it has a permission the bot lacks")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
             .CaptureIfMatched("[0].id", out var carries)
+            .CaptureRolePosition(botRole, out var botBefore)
             .Expect(Expect.Status(200).WithBody("$", Json.ExactPermissions(withPermission, PrioritySpeaker)));
         WithRoles(scenario, "2.g", "a role below the bot with a permission the bot lacks", open, withPermission, Accepted(), carries);
 
@@ -264,22 +276,25 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Step("2.h", "you drag the role probe-ur216-above above the role of the bot")
             .Human(
                 $"in $G1, Server Settings > Roles: drag the role probe-ur216-above-… ABOVE the role of the bot and click Save Changes (you will drag it back in a moment)",
-                RoleUpdate(above).On(bot)
+                RoleUpdate(above, "role.position", Json.AtLeast(botBefore)).On(bot)
             )
+            .Needs(botBefore)
             .Leaves(aboveOn);
         scenario
             .Step("2.i", "read the roles: it is above")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
             .Needs(botRole)
             .CaptureIfMatched("[0].id", out var higher)
+            .CaptureRolePosition(botRole, out var botUnder)
             .Expect(Expect.Status(200).WithBody("$", Json.RoleAbove(above, botRole)));
         WithRoles(scenario, "2.j", "a role above the bot", open, above, Missing(), higher);
         scenario
             .Step("2.k", "you drag it back below")
             .Human(
                 $"in the same list of $G1, drag the role probe-ur216-above-… back BELOW the role of the bot and click Save Changes",
-                RoleUpdate(above).On(bot)
-            );
+                RoleUpdate(above, "role.position", Json.AtMost(botUnder)).On(bot)
+            )
+            .Needs(botUnder);
         scenario
             .Step("2.l", "read the roles: it is below again")
             .Rest(HttpMethod.Get, $"/guilds/{guild}/roles")
@@ -291,7 +306,7 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
             .Step("2.off", "you turn Manage Roles off for the role of the bot")
             .Human(
                 $"in $G1, Server Settings > Roles, open the role of the bot: turn Manage Roles OFF and click Save Changes (you will turn it back on in a moment)",
-                RoleUpdate(botRole).On(bot)
+                RoleUpdate(botRole, "role.permissions", Json.Withholds(ManageRoles)).On(bot)
             )
             .Leaves(rolesOff);
         scenario
@@ -329,7 +344,10 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
         WithRoles(scenario, "2.r", "with MANAGE_ROLES by overwrite only", open, lower, Missing(), without, granted);
         scenario
             .Step("2.on", "you give Manage Roles back")
-            .Human($"in the role of the bot of $G1: turn Manage Roles back ON and click Save Changes", RoleUpdate(botRole).On(bot));
+            .Human(
+                $"in the role of the bot of $G1: turn Manage Roles back ON and click Save Changes",
+                RoleUpdate(botRole, "role.permissions", Json.Grants(ManageRoles)).On(bot)
+            );
         scenario
             .Step("2.back", "rename a role of the run: the bot has MANAGE_ROLES again")
             .Rest(HttpMethod.Patch, $"/guilds/{guild}/roles/{lower}")
@@ -365,8 +383,9 @@ internal sealed class Ur216InvitePermissions : IProbeScenario
 
     private static RestExpectation Missing() => Expect.Status(403).Code(50013).Or("accepted", Expect.Status(200));
 
-    private static HumanCompletion RoleUpdate(Ref role) =>
-        HumanCompletion.Event(Dispatch.Named("GUILD_ROLE_UPDATE").Where("role.id", Json.Is(role)));
+    // The gesture ends on the state it asks for, not on any change of the role.
+    private static HumanCompletion RoleUpdate(Ref role, string path, JsonExpectation state) =>
+        HumanCompletion.Event(Dispatch.Named("GUILD_ROLE_UPDATE").Where("role.id", Json.Is(role)).Where(path, state));
 
     private static Ref Channel(
         ScenarioBuilder scenario,

@@ -231,7 +231,7 @@ internal sealed class GatewayRuntime
             frame is { Op: 0, Type: "INVITE_CREATE" or "INVITE_DELETE", Data: JsonObject invite }
             && invite["code"] is JsonValue code
             && code.TryGetValue<string>(out var text)
-            && text.Length >= 8
+            && text.Length >= Redactor.MinimumSecretLength
         )
         {
             Secrets.Register(text, "invite");

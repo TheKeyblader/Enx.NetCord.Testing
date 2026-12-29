@@ -29,11 +29,20 @@ internal sealed class Ur088InviteBounds : IProbeScenario
         scenario.Costs(
             Cost.Quota("channels-create", 7, "no documented limit: Discord may rate-limit the creation of channels in a guild"),
             Cost.Note(
-                "before the run: the bot of $G1 has Create Invite, Manage Channels and Manage Server; $Operator is in no voice channel; the run waits about 5 minutes for an invite to expire"
-            ),
-            Cost.Note(
-                "8 sets the system channel, then the AFK channel of $G1 to channels of the run and deletes them: what was set is put back by the cleanup only, so a killed run leaves it unset (read it in 8.a and 8.f); a setting that was unset leaves 8.a or 8.f inconclusive, with nothing to put back"
+                "before the run: the bot of $G1 has View Channels, Connect, Create Invite, Manage Channels and Manage Server; $Operator is in no voice channel; the run waits about 5 minutes for an invite to expire"
             )
+        );
+        scenario.CostsOf(
+            Cost.Destructive(
+                "8 makes channels of the run the system channel, then the AFK channel, of $G1 and deletes them, which replaces the two channels the guild had. BEFORE the run, write both down (Server Settings > Engagement, or Overview on an older client: System Messages Channel and Inactive Channel). The cleanup puts back what 8.a and 8.f read; after a killed run set them there again by hand: sweep restores no guild setting. A setting that was unset leaves 8.a or 8.f inconclusive, with nothing to put back"
+            ),
+            "8.c",
+            "8.e",
+            "8.h",
+            "8.k"
+        );
+        scenario.Deviation(
+            "8: a partial rerun (--steps) takes 8 whole (0,8), never 8.c or 8.h without 8.a or 8.f, which read what is put back"
         );
         scenario.Deviation(
             "4 and 7 read invites of temporary channels only; 5 targets a voice channel, and the text channel for the last case"
@@ -228,7 +237,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
         scenario
             .Step("5.e", "target_type 1 with an unknown user")
             .Rest(HttpMethod.Post, $"/channels/{voice}/invites")
-            .Json($$"""{"max_age": 300, "target_type": 1, "target_user_id": "1"}""")
+            .Json($$"""{"max_age": 300, "target_type": 1, "target_user_id": {{scenario.Unknown}} }""")
             .Expect(Expect.Status(404).Code(10013).Or("a form error", Expect.Status(400).Code(50035)).Or("accepted", Expect.Status(200)))
             .Observe("error message", "message");
         scenario
@@ -257,7 +266,7 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Expect(Expect.Status(200).WithBody("channel.id", Json.Is(channel)));
         scenario.Step("7.w", "past its 60 s").Wait(TimeSpan.FromSeconds(62), "the invite of 7.a expires");
         scenario
-            .Step("7.b", "read it after 61 s")
+            .Step("7.b", "read it after 62 s")
             .Rest(HttpMethod.Get, $"/invites/{code}")
             .Needs(made)
             .Expect(Expect.Status(404).Code(10006).Or("still readable", Expect.Status(200)));
@@ -308,7 +317,8 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
             .Capture("system_channel_id", out var originalSystem)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"system_channel_id": {{originalSystem}} }""")
-            .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)));
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)))
+            .Observe("system_channel_id", "system_channel_id");
         var system = Channel(
             scenario,
             "8.b",
@@ -344,7 +354,8 @@ internal sealed class Ur088InviteBounds : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{guild}")
             .Capture("afk_channel_id", out var originalAfk)
             .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"afk_channel_id": {{originalAfk}} }""")
-            .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)));
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(guild)))
+            .Observe("afk_channel_id", "afk_channel_id");
         var afk = Channel(
             scenario,
             "8.g",

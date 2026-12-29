@@ -640,7 +640,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
                     (obj.ContainsKey("channel") || obj.ContainsKey("channel_id") || obj.ContainsKey("guild"))
                     && obj["code"] is JsonValue code
                     && code.TryGetValue<string>(out var invite)
-                    && invite.Length >= 8
+                    && invite.Length >= Redactor.MinimumSecretLength
                 )
                 {
                     runtime.Redactor.Register(invite, "invite");
