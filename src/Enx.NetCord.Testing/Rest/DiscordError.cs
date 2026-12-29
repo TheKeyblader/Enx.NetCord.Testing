@@ -378,6 +378,13 @@ internal sealed class DiscordError
     public static DiscordError InvalidMessageType() => new(HttpStatusCode.BadRequest, 50068, "Invalid message type");
 
     /// <summary>
+    /// 400 with code 30033: the thread already has 1000 members. The code and message are documented; the status is a hypothesis.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxThreadMembersReached() =>
+        new(HttpStatusCode.BadRequest, 30033, "Maximum number of thread participants has been reached (1000)");
+
+    /// <summary>
     /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
     /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
     /// </summary>
@@ -901,6 +908,7 @@ internal sealed class DiscordError
 
             StateFailureKind.ThreadAlreadyCreated => ThreadAlreadyCreated(),
             StateFailureKind.InvalidMessageType => InvalidMessageType(),
+            StateFailureKind.MaxThreadMembers => MaxThreadMembersReached(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -991,6 +999,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30018) => MaxAnimatedEmojisReached(),
             (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
+            (HttpStatusCode.BadRequest, 30033) => MaxThreadMembersReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.Forbidden, 50021) => CannotDeleteSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),

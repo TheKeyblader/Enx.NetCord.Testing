@@ -4,13 +4,46 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Threads;
 
+/// <summary>The query of <c>GET /channels/{channel_id}/thread-members/{user_id}</c>.</summary>
+/// <param name="WithMember">Whether to include the membership of the guild.</param>
+internal sealed record ThreadMemberQuery(bool WithMember);
+
+/// <summary>The query of <c>GET /channels/{channel_id}/thread-members</c>.</summary>
+/// <param name="WithMember">Whether to include the membership of the guild.</param>
+/// <param name="After">The highest user ID of the previous page, or <see langword="null"/>.</param>
+/// <param name="Limit">The page size, 100 when not sent (the documented default).</param>
+internal sealed record ThreadMembersQuery(bool WithMember, ulong? After, int Limit);
+
 /// <summary>
-/// Structural validators of the thread routes (ADR 0005, step 3): no state is read. <c>null</c> is the same as absent for every optional
-/// field, the spec making them all nullable.
+/// Query readers and structural validators of the thread routes (ADR 0005, steps 2 bis a and 3): no state is read. <c>null</c> is the same as
+/// absent for every optional field of a body, the spec making them all nullable.
 /// </summary>
 internal static class ThreadValidators
 {
     private const int NameMaxLength = 100;
+    private const int MaxMembersLimit = 100;
+
+    /// <summary>Reads the query of <c>GET /channels/{channel_id}/thread-members/{user_id}</c>: <c>with_member</c>.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>A <see cref="ThreadMemberQuery"/>.</returns>
+    public static object ReadMemberQuery(FakeRestRequest request, FormErrors errors) =>
+        new ThreadMemberQuery(FormValidation.ReadQueryBoolean(request, "with_member", errors) ?? false);
+
+    /// <summary>
+    /// Reads the query of <c>GET /channels/{channel_id}/thread-members</c>: <c>with_member</c>, <c>after</c> and <c>limit</c> (1-100,
+    /// default 100).
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="errors">The collector of the query errors.</param>
+    /// <returns>A <see cref="ThreadMembersQuery"/>.</returns>
+    public static object ReadListMembersQuery(FakeRestRequest request, FormErrors errors)
+    {
+        var withMember = FormValidation.ReadQueryBoolean(request, "with_member", errors) ?? false;
+        var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
+        var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxMembersLimit, errors);
+        return new ThreadMembersQuery(withMember, after, limit ?? MaxMembersLimit);
+    }
 
     /// <summary>
     /// Validates <c>POST /channels/{channel_id}/messages/{message_id}/threads</c> (<c>CreateTextThreadWithMessageRequest</c>): <c>name</c>
