@@ -657,8 +657,9 @@ public sealed class FakeDiscordInteractions
     /// <remarks>
     /// The REST requests attached to the interaction are read in the journal first; then, in the fake's state in one step: the accepted initial
     /// response, the original response and the followups in their current state, the modal, the choices and the refused initial responses. The
-    /// messages keep a client owned by the fake: their methods act on the fake. Reading is not passive: in a guild, the threads whose auto-archive
-    /// delay has elapsed are archived first, as by any operation there.
+    /// messages keep a client owned by the fake: their methods act on the fake. Reading is not passive: the polls that have reached their expiry end
+    /// first, each with its result message, wherever they are; then, in a guild, the threads whose auto-archive delay has elapsed are archived, as
+    /// by any operation there.
     /// </remarks>
     /// <param name="interactionId">The ID of an interaction this fake created, such as <see cref="InteractionResult.InteractionId"/>.</param>
     /// <returns>The snapshot.</returns>

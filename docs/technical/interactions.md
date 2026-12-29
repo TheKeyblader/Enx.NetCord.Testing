@@ -711,7 +711,7 @@ juge d'abord les limites d'envoi : corps de plus de 25 Mio ou fichier `files[n]`
 
 | Type | Lecture de `data` |
 | --- | --- |
-| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` puis normalisés (« Composants d'un message » ; structure des composants, y compris le jugement à l'édition : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ») ; `poll` accepté sans modèle |
+| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` puis normalisés (« Composants d'un message » ; structure des composants, y compris le jugement à l'édition : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ») ; `poll` lu par `PollValidation.ReadPoll` pour 4 et 5, jamais pour 7 (« Sondages ») |
 | 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
 | 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
 | 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` jugés par `ComponentValidation.ReadModalComponents` (« Composants d'un modal ») |
@@ -771,11 +771,13 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 3 | `AlreadyAcknowledged` | `Callback` déjà posé | 400 `40060` « Interaction has already been acknowledged. » |
 | 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
 | 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
+| 5 | `EphemeralPoll` | callback 4 à `poll` dont l'état force l'éphémère (`ForcesEphemeral`) ; un corps qui porte lui-même le drapeau est refusé à la lecture | 400 `50035` sur `data.poll` (« Sondages » ; hypothèse P5, UR-233) |
 | 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
+| 5 bis | `CannotEditPollMessage` | callback 7, même sans données, sur un message à sondage ; un 6 passe | 400 `520003` « Cannot edit a poll message » (portée : hypothèses P1 à P3, UR-233) |
 | 5 bis | `ThreadArchived` | callback 7 avec des données, sur un message non éphémère d'un fil archivé depuis l'interaction (`IsInArchivedThreadUnderLock`) ; un 6, ou un 7 sans données, n'écrit rien et passe | 400 `50083` « Thread is archived » (code documenté pour l'édition d'un message ; callback : hypothèse T28) |
 | 6 | `UnknownAttachment` | callback 7 qui veut conserver une pièce (`data.attachments[].id`) que le message n'a pas ; la première seulement (`UnknownAttachmentIndex`) | 400 `50035` sur `data.attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 7 | `InvalidComponents` | callback 7 : premier niveau des composants, ou champs hérités, incompatibles avec le drapeau `IS_COMPONENTS_V2` du message après la mise à jour (`MessageComponents.CheckEdited`) | 400 `50035` sous `data` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
-| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) ; un message à sondage ou à stickers, que le callback ne peut pas retirer, n'est jamais vide | 400 `50006` « Cannot send an empty message » |
+| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) ; un message à stickers, que le callback ne peut pas retirer, n'est jamais vide | 400 `50006` « Cannot send an empty message » |
 
 `AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
 modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
@@ -904,11 +906,13 @@ jeton par `ResolveInteractionTokenUnderLock`, dans cet ordre :
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
+| 4 bis | `CannotEditPollMessage` | édition, quel que soit le corps, d'un message à sondage | 400 `520003` « Cannot edit a poll message » (P1 à P3, UR-233) |
 | 4 bis | `ThreadArchived` | édition d'un message non éphémère d'un fil archivé (`IsInArchivedThreadUnderLock`) ; le verrou ne la refuse pas, et la suppression passe | 400 `50083` « Thread is archived » (hypothèse T28, UR-231) |
 | 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
+| 5 | `EphemeralPoll` | `poll` ajouté à la réponse éphémère d'un callback 5 (`@original` ou premier followup), ou à un followup que l'état force éphémère (après `FollowupLimitReached`) | 400 `50035` sur `poll` (« Sondages » ; P5, UR-233) |
 | 5 | `UnknownAttachment` | édition qui veut conserver une pièce (`attachments[].id`) que le message n'a pas ; la première seulement | 400 `50035` sur `attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
 | 6 | `InvalidComponents` | édition : même contrôle que le callback 7 (`MessageComponents.CheckEdited`) | 400 `50035` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
-| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde ; un message à sondage ou à stickers, que l'édition ne peut pas retirer, n'est jamais vide (même règle au callback 7) | 400 `50006` (à confirmer, UR-091) |
+| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde ; un `poll` compte s'il est ajouté (`AddsPoll`), pas s'il est ignoré ; un message à stickers, que l'édition ne peut pas retirer, n'est jamais vide (même règle au callback 7) | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
@@ -990,8 +994,9 @@ est dans [`state.md`](state.md). Côté interactions :
 `GetInteractionOutcome(id, out changed)` : en une prise de verrou, l'interaction, `Callback`, la
 réponse originale (éphémère comprise), les followups existants, le modal, les choix et les refus. Tout
 ce que `Requests` montre a donc déjà son effet dans le reste. `GetInteractionOutcome` **écrit** aussi : avant de lire,
-il archive les fils échus de la guilde de l'interaction ([`state.md`](state.md), « Passe d'archivage »). `GetResult` et
-chaque tour de `WaitForAsync` peuvent donc publier `ThreadUpdated`.
+il termine les sondages échus du fake entier, puis archive les fils échus de la guilde de l'interaction ([`state.md`](state.md),
+« Où la passe est lancée »). `GetResult` et chaque tour de `WaitForAsync` peuvent donc publier `MessageEdited`,
+`MessageCreated` et `ThreadUpdated`.
 
 Assertions sur la photographie : `InteractionResultAssertions` (amendement 12B de
 l'[ADR 0012](../adr/0012-agnostic-assertions.md)), détail dans [`assertions.md`](assertions.md).
@@ -1145,41 +1150,41 @@ Aucun ne change une décision.
 | aucune interaction dans un fil archivé ; réponse ou followup non éphémère qui désarchive, verrou compris ; édition par jeton et callback 7 ⇒ 400 `50083`, suppression permise | commandes : documenté (`threads.mdx`) ; le reste : hypothèses T28 | à confirmer (UR-231) |
 | `applied_tags` dans le `channel` racine d'un post, pas dans `resolved.channels` | hypothèse (docs muettes sur le `channel` racine) | à confirmer (UR-231) |
 | commande refusée dans un fil privé que l'utilisateur ne voit pas | visibilité documentée (`threads.mdx`, « Private Threads ») ; refus local du fake | — |
+| `poll` d'un message éphémère ⇒ 400 `50035` au champ ; `poll` d'une édition ignoré hors réponse différée ; `520003` au callback 7 et aux éditions par jeton | hypothèses P3 à P5 (« Sondages ») ; ajout à une réponse différée : documenté (`webhook.mdx`) | à confirmer (UR-233) |
 | `attachment_size_limit` = 20 Mio | `reference.mdx` (maximum des limites ; Nitro et boost non modélisés) | — |
 
-## À implémenter
+## Sondages
 
-- **M4-REST-06C** : sondage d'une interaction ([ADR 0021](../adr/0021-polls.md), § 2 et § 3), après M4-REST-06A, qui
-  livre l'état (`CreatePoll`, `CannotEditPollMessage`, la passe des échéances : [`state.md`](state.md), « Sondages »).
-  Hypothèses P3 à P5 : [`rest-validation.md`](rest-validation.md), « Sondages ».
-  - **Lecture** : le `poll` du callback 4 (`data.poll`), d'un followup et des deux `PATCH` à jeton passe par
-    `PollValidation.ReadPoll`, le lecteur de la route de salon, au lieu d'être « accepté sans modèle » ; ses erreurs
-    entrent dans le `50035` de la requête. Le callback 5 n'a pas de message, le 7 ne crée jamais de sondage.
-  - **Création** : `CreateResponseUnderLock` (callback 4) et `CreateInteractionFollowup` passent le `PollInput` à
-    `CreatePoll` ; `ApplyInteractionEditUnderLock` le fait **seulement** quand il remplit la réponse d'un callback 5 qui
-    n'a pas encore été modifiée (`webhook.mdx` : « Polls can only be added when editing a deferred interaction
-    response »). Partout ailleurs, le `poll` d'une modification est ignoré. Aucune permission : le jeton fait foi
-    (ADR 0019, § 2). L'auteur du sondage est le bot : il le clôt par `EndMessagePollAsync`.
-  - **Éphémère** : un `poll` dans un message éphémère ⇒ 400 `50035` au champ, en phase 1 si le corps porte le drapeau,
-    dans l'opération d'état si l'éphémère vient du callback 5 ; refus gardé dans `RejectedCallbacks` comme tout refus
-    de callback. Code de champ et texte : `rest-validation.md`, « Création : ce qui s'ajoute ».
-  - **Modification** : `CannotEditPollMessage` (400 `520003`) pour un message qui a déjà un sondage, à deux endroits.
-    `EditInteractionWebhookMessage` (`@original`, `{message_id}`), juste après `FindMessageOfInteractionUnderLock` :
-    avant ses propres refus (`50035`, `50006`), l'état du fil (`50083`, `160005`) et tout le reste (P2).
-    `UpdateSourceMessageUnderLock`, pour le **callback 7 seulement** (`!deferred`), après la recherche du message
-    source ; le callback 6 ne modifie rien et reste accepté, c'est la modification par jeton qui le suit qui est
-    refusée. `ApplyInteractionEditUnderLock` ne refuse rien : ses appelants ont déjà jugé. Ce lot est le **dernier** à poser le refus
-    (06A l'a posé pour la route de salon et le webhook entrant) : c'est lui qui retire le code partagé devenu
-    inatteignable, soit le paramètre `hasPoll` de `MessageComponents.CheckEdited` et ses quatre appels, et la condition
-    de sondage de `WouldBeEmpty` et de `WouldUpdateBeEmpty`, avec leurs tests. Les deux lignes `EmptyMessage` des
-    tableaux de refus (« Réponse initiale », « Routes à jeton »), qui citent le sondage, sont récrites.
-  - **Échéance** : rien à lancer. La passe des échéances court déjà par les points d'entrée de ces chemins (création
-    d'une interaction, `RespondToInteraction`, routes à jeton, `GetInteractionOutcome`) ; un test : le clic sur un
-    composant d'un message à sondage échu porte, dans son payload, le sondage terminé.
-  - **`InteractionResult`** : aucun membre nouveau. Le sondage d'une réponse se lit dans le message que rend NetCord
-    (`RestMessage.Poll`) ou par `GET` ; le message de résultat est un message ordinaire du salon, hors de la photographie.
-  - Parité : `callback:4`, `callback:5`, `callback:7` (`interactions.md`), `create_interaction_response` et les routes à
-    jeton (`rest.md`). Tests : `Interactions/InteractionPollTests`.
+Décision : [ADR 0021](../adr/0021-polls.md), § 2 et § 3. Modèle, fin et passe des échéances : [`state.md`](state.md),
+« Sondages » ; bornes du `poll`, code et texte du refus éphémère, hypothèses P1 à P5 (UR-233) :
+[`rest-validation.md`](rest-validation.md), « Sondages ». Tests : `Interactions/InteractionPollTests`.
+
+- **Lecture** : `PollValidation.ReadPoll`, le lecteur de la route de salon, pour les callbacks 4 et 5 (`data.poll`), le
+  followup et les deux `PATCH` à jeton ; ses erreurs entrent dans le `50035` de la requête, même quand le sondage serait
+  ensuite ignoré. Celui d'un 5 est jugé puis abandonné avec le reste de son message ; celui d'un 7 n'est pas lu
+  (`IncomingWebhookUpdateForInteractionCallbackRequestPartial` ne l'a pas). L'entrée le porte dans
+  `InteractionMessageData.Poll` ou `InteractionWebhookMessageInput.Poll`, que l'exécution d'un webhook entrant partage.
+- **Création** : `CreateResponseUnderLock` (callback 4), `CreateInteractionFollowup` et `ApplyInteractionEditUnderLock`.
+  Cette dernière n'ajoute le sondage que si `AddsPoll` : message encore `LOADING` et jamais modifié (`webhook.mdx` : « Polls
+  can only be added when editing a deferred interaction response »), par `@original` ou par le premier followup. Partout
+  ailleurs, le `poll` d'une modification est ignoré, et ne sauve pas le message d'être vide (`50006`). Le message étant
+  déjà dans `_messages`, elle appelle `TrackPollUnderLock` elle-même. L'échéance part de l'écriture du sondage, pas du `defer`.
+  Aucune permission : le jeton fait foi (ADR 0019, § 2). L'auteur est le bot : il le clôt par `EndMessagePollAsync`.
+- **Éphémère** : à la lecture si le corps d'un 4 ou d'un followup porte `EPHEMERAL` ; dans l'état (`EphemeralPoll`) si l'éphémère
+  vient du callback 5 ou de `ForcesEphemeral`. `DiscordError.AddEphemeralPoll` est le seul écrivain du champ. Un refus de
+  callback entre dans `RejectedCallbacks`, et l'interaction peut encore recevoir une réponse.
+- **Components V2** : `poll` et `IS_COMPONENTS_V2` dans le même corps ⇒ 400 `50035` à la lecture, édition comprise ; aucun autre
+  chemin ne mène un message V2 à un sondage, donc `MessageComponents.CheckEdited` ne le regarde pas.
+- **Modification** : `CannotEditPollMessage` dans `EditInteractionWebhookMessage`, juste après
+  `FindMessageOfInteractionUnderLock`, et dans `UpdateSourceMessageUnderLock` pour le **callback 7 seulement**, avant l'état
+  du fil et tout autre refus du message (P2). Le callback 6 est accepté ; c'est l'édition par jeton qui le suit qui est refusée.
+- **Fin** : `expire`, `EndPoll` du seed ou l'échéance. Aucun appel propre : la passe court par les points d'entrée de ces
+  chemins (création d'une interaction, `RespondToInteraction`, routes à jeton, `GetInteractionOutcome`), donc `GetResult`
+  termine aussi les sondages échus, et le clic sur un message à sondage échu porte le sondage terminé.
+- **`InteractionResult`** : aucun membre propre. Le sondage se lit dans `Response.Poll` et `Followups[n].Poll` ; le message de
+  résultat est un message ordinaire du salon, sans champ d'interaction (P15), hors de la photographie.
+- **Piège NetCord** : `MessageOptions` (`ModifyResponseAsync`) n'a pas de `Poll`. Un bot NetCord ajoute un sondage après un
+  `defer` par `SendFollowupMessageAsync` ; `PATCH …/@original` avec `poll` se teste en JSON brut.
 
 ## Installation par l'utilisateur
 

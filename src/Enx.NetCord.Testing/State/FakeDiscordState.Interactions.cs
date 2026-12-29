@@ -560,7 +560,8 @@ internal sealed partial class FakeDiscordState
     /// A message of a callback 4 or 5 is authored by the bot. An ephemeral one is kept apart from the channel: the channel routes do not know it,
     /// it does not move <c>last_message_id</c>, and its <see cref="MessageCreated"/> fact carries the <c>EPHEMERAL</c> flag for the Gateway to
     /// shape (M3-03, ADR 0007, amendment 07B, § 2). In a thread archived since the interaction, one that is not ephemeral unarchives it first
-    /// (<see cref="ThreadUpdated"/>), and a callback 7 is refused. Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
+    /// (<see cref="ThreadUpdated"/>), and a callback 7 is refused. A message with a poll takes no callback 7, wherever it is. Callbacks 1, 6, 8, 9
+    /// and 12 acknowledge without a fact: no Discord event matches them.
     /// </remarks>
     /// <param name="input">The validated response.</param>
     /// <returns>The outcome.</returns>
@@ -924,6 +925,12 @@ internal sealed partial class FakeDiscordState
         var requested = ResponseFlags(interaction.Snapshot, data?.Flags);
         var flags = deferred ? LoadingFlag | (requested & EphemeralFlag) : requested;
         var ephemeral = (flags & EphemeralFlag) != 0;
+        var poll = deferred ? null : data?.Poll;
+        if (ephemeral && poll is not null)
+        {
+            // The flag of the body was judged with its form: here it is forced (InteractionSnapshot.ForcesEphemeral).
+            return Refuse(interaction, input, InteractionCallbackRefusal.EphemeralPoll, elapsed);
+        }
 
         var id = ResolveNewId(null, now);
         _assigned.Add(id);
@@ -939,6 +946,7 @@ internal sealed partial class FakeDiscordState
             Components = deferred
                 ? MessageComponents.Empty
                 : CompleteComponents(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Poll = poll is null ? null : CreatePoll(poll, now),
             Reference = ResponseReference(interaction.Snapshot, channel),
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
@@ -996,6 +1004,12 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred && message.Poll is not null)
+        {
+            // Whatever the 7 sends, and before the state of the thread (ADR 0021, § 3). A 6 modifies nothing: the edit that follows is refused.
+            return Refuse(interaction, input, InteractionCallbackRefusal.CannotEditPollMessage, elapsed);
+        }
+
         if (!deferred && input.Message is not null && IsInArchivedThreadUnderLock(message))
         {
             // As the edit of a channel message; a 6, or a 7 without data, writes nothing.
@@ -1016,8 +1030,7 @@ internal sealed partial class FakeDiscordState
                 sent.Components,
                 sent.ChangeContent ? sent.Content ?? string.Empty : message.Content,
                 sent.Embeds?.Count ?? message.Embeds.Count,
-                message.Stickers.Length > 0,
-                message.Poll is not null
+                message.Stickers.Length > 0
             )
                 is { } componentsRefusal
         )
@@ -1095,9 +1108,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether a callback 7 would leave the message with no content, embed, attachment, component, sticker or poll, as the edits through the token
+    /// Whether a callback 7 would leave the message with no content, embed, attachment, component or sticker, as the edits through the token
     /// and the channel routes are refused (<c>50006</c>). An update that changes none of them is never refused, nor is one of a message with
-    /// stickers or a poll, which a callback cannot remove.
+    /// stickers, which a callback cannot remove. The update of a message that has a poll was refused before.
     /// Every message has a list of components (<c>[]</c> when none); an update that sends none keeps the stored ones, as
     /// <see cref="MessageComponents.HasAny"/> reads them.
     /// </summary>
@@ -1109,8 +1122,7 @@ internal sealed partial class FakeDiscordState
             || update.RetainedAttachments is not null
             || update.Attachments.Count > 0
             || update.Components is not null;
-        // A message with a poll is never emptied: the poll cannot be edited, so it still shows it.
-        if (!touches || message.Stickers.Length > 0 || message.Poll is not null)
+        if (!touches || message.Stickers.Length > 0)
         {
             return false;
         }

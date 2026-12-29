@@ -43,6 +43,8 @@ internal static class InteractionCallbackRefusals
             InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
             InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
             InteractionCallbackRefusal.ThreadArchived => DiscordError.ThreadArchived(),
+            InteractionCallbackRefusal.CannotEditPollMessage => DiscordError.CannotEditPollMessage(),
+            InteractionCallbackRefusal.EphemeralPoll => DiscordError.EphemeralPoll(inData: true),
             InteractionCallbackRefusal.EmptyMessage => DiscordError.EmptyMessage(),
             InteractionCallbackRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
                 components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail."),

@@ -45,8 +45,10 @@ internal sealed partial class FakeDiscordState
     /// Edits a message of an interaction through its token (<c>Edit Webhook Message</c>): the absent fields stay unchanged, the ephemeral state
     /// never changes (<c>receiving-and-responding.mdx:479</c>), and a message still loading after a callback 5 is completed (<c>LOADING</c>
     /// removed). Like any edit, it sets <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. An edit that would leave the message
-    /// with nothing to show is refused (<see cref="InteractionWebhookRefusal.EmptyMessage"/>) before anything is written, and so is, first, the
-    /// edit of a message of an archived thread (<see cref="InteractionWebhookRefusal.ThreadArchived"/>).
+    /// with nothing to show is refused (<see cref="InteractionWebhookRefusal.EmptyMessage"/>) before anything is written, and so are, first, any
+    /// edit of a message with a poll (<see cref="InteractionWebhookRefusal.CannotEditPollMessage"/>), then the edit of a message of an archived
+    /// thread (<see cref="InteractionWebhookRefusal.ThreadArchived"/>). A poll is added only when the edit completes the response of a callback 5
+    /// (<see cref="AddsPoll"/>), never to an ephemeral one (<see cref="InteractionWebhookRefusal.EphemeralPoll"/>).
     /// </summary>
     /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
     /// <param name="token">The token of the route.</param>
@@ -76,9 +78,20 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
             }
 
+            // Before the state of the thread and every other rule: the refusal is that of the message (ADR 0021, § 3).
+            if (message.Poll is not null)
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.CannotEditPollMessage);
+            }
+
             if (IsInArchivedThreadUnderLock(message))
             {
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.ThreadArchived);
+            }
+
+            if (AddsPoll(message, input) && (message.Flags & EphemeralFlag) != 0)
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
             }
 
             if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
@@ -93,8 +106,7 @@ internal sealed partial class FakeDiscordState
                     input.Components,
                     input.ChangeContent ? input.Content ?? string.Empty : message.Content,
                     input.Embeds?.Count ?? message.Embeds.Count,
-                    message.Stickers.Length > 0,
-                    message.Poll is not null
+                    message.Stickers.Length > 0
                 ) is
                 { } componentsRefusal
             )
@@ -164,6 +176,7 @@ internal sealed partial class FakeDiscordState
     /// bot does not join the thread (hypothesis T9, UR-221). The channel is checked first: gone with its messages, the followup is refused with
     /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis). An interaction only a user installation authorizes
     /// takes <see cref="MaxUserInstallFollowups"/> created followups, deleted ones included, then <see cref="InteractionWebhookRefusal.FollowupLimitReached"/>.
+    /// Last, a poll in a message that is ephemeral, created or completed, is refused with <see cref="InteractionWebhookRefusal.EphemeralPoll"/>.
     /// </summary>
     /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
     /// <param name="token">The token of the route.</param>
@@ -199,6 +212,11 @@ internal sealed partial class FakeDiscordState
                 // It is sent as a followup all the same, so it unarchives the thread the edit alone could not change.
                 var loaded = input with { ChangeContent = true };
                 var unarchived = (pending.Flags & EphemeralFlag) == 0 ? channel : null;
+                if (AddsPoll(pending, loaded) && unarchived is null)
+                {
+                    return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
+                }
+
                 return InteractionWebhookOutcome.Accepted(
                     ApplyInteractionEditUnderLock(pending, loaded, now, mayMentionEveryone, unarchived)
                 );
@@ -213,6 +231,11 @@ internal sealed partial class FakeDiscordState
             var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
             var flags = ResponseFlags(interaction.Snapshot, input.Flags);
             var ephemeral = (flags & EphemeralFlag) != 0;
+            if (ephemeral && input.Poll is not null)
+            {
+                // The flag of the body was judged with its form: here it is forced (InteractionSnapshot.ForcesEphemeral).
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EphemeralPoll);
+            }
 
             var id = ResolveNewId(null, now);
             _assigned.Add(id);
@@ -224,6 +247,7 @@ internal sealed partial class FakeDiscordState
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
                 Components = CompleteComponents(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+                Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
                 Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, interaction.ResponseMessageId),
             };
             if (input.Embeds is { } embeds)
@@ -339,9 +363,17 @@ internal sealed partial class FakeDiscordState
         && CheckThreadNotArchived(channel) is not null;
 
     /// <summary>
-    /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or a poll, or
-    /// that changes none of the three, or a message that keeps its components or has stickers or a poll (which an edit through a token cannot
-    /// remove), is never refused.
+    /// Whether an edit through a token adds the poll it sends: only the first edit of the response of a callback 5, still loading, does (<c>webhook.mdx</c>,
+    /// Edit Webhook Message: "Polls can only be added when editing a deferred interaction response"). Any other edit ignores its poll
+    /// (hypothesis P4, UR-233), that of an incoming webhook included: its messages never load.
+    /// </summary>
+    private static bool AddsPoll(MessageEntity message, InteractionWebhookMessageInput input) =>
+        input.Poll is not null && (message.Flags & LoadingFlag) != 0 && message.EditedTimestamp is null;
+
+    /// <summary>
+    /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or adds a poll, or
+    /// that changes none of the three, or a message that keeps its components or has stickers (which an edit through a token cannot remove), is
+    /// never refused. A message that has a poll was refused before.
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {
@@ -349,10 +381,9 @@ internal sealed partial class FakeDiscordState
             input.ChangeContent || input.Embeds is not null || input.RetainedAttachments is not null || input.Attachments.Count > 0;
         if (
             !editsContent
-            || input.HasOtherParts
+            || AddsPoll(message, input)
             || message.Stickers.Length > 0
-            || message.Poll is not null
-            || (input.Components is null && MessageComponents.HasAny(message.Components))
+            || MessageComponents.HasAny(input.Components ?? message.Components)
         )
         {
             return false;
@@ -365,8 +396,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, sets
-    /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
+    /// Applies an edit sent through a token to the message where it is (the ephemeral state never changes), completes a loading response, with
+    /// its poll if one is sent, sets <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Shared by the messages of an interaction and of an incoming webhook.
     /// Call only under the lock, after every check. The caller of the token judges <paramref name="mayMentionEveryone"/> (ADR 0019, § 2).
     /// <paramref name="unarchived"/> is the thread the edit unarchives, when it is a followup that completes a loading response.
     /// </summary>
@@ -379,6 +410,7 @@ internal sealed partial class FakeDiscordState
     )
     {
         var channel = _channels[message.ChannelId];
+        var addsPoll = AddsPoll(message, input);
 
         // Allocated first: a fault of the generator leaves the message unchanged.
         var added = AllocateAttachments(input.Attachments, now);
@@ -412,6 +444,13 @@ internal sealed partial class FakeDiscordState
         );
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
+        if (addsPoll)
+        {
+            // The caller refused an ephemeral message, so this one is in _messages, where the deadline pass looks its polls up.
+            message.Poll = CreatePoll(input.Poll!, now);
+            TrackPollUnderLock(message);
+        }
+
         if (unarchived is not null)
         {
             // The components may have allocated the IDs of their media: only now can nothing fail any more.
