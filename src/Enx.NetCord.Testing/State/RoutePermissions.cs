@@ -80,7 +80,18 @@ internal static class RoutePermissions
     /// <summary><c>POST /guilds/{guild_id}/emojis</c> and <c>/stickers</c>.</summary>
     public static readonly RequiredPermissions CreateExpression = RequiredPermissions.All(Permissions.CreateGuildExpressions);
 
-    /// <summary>Creating, editing and deleting a channel: in the guild for a creation, in the channel otherwise.</summary>
+    /// <summary><c>POST /channels/{channel_id}/invites</c>.</summary>
+    public static readonly RequiredPermissions CreateInvite = RequiredPermissions.All(Permissions.CreateInstantInvite);
+
+    /// <summary><c>GET /guilds/{guild_id}/invites</c>: either permission is enough.</summary>
+    public static readonly RequiredPermissions ListGuildInvites = RequiredPermissions.Any(
+        Permissions.ManageGuild | Permissions.ViewAuditLog
+    );
+
+    /// <summary>
+    /// Creating, editing and deleting a channel: in the guild for a creation, in the channel otherwise. Also
+    /// <c>GET /channels/{channel_id}/invites</c>.
+    /// </summary>
     public static readonly RequiredPermissions ManageChannels = RequiredPermissions.All(Permissions.ManageChannels);
 
     /// <summary>The webhook routes of the bot: in the channel, or in the guild for the list of a guild.</summary>

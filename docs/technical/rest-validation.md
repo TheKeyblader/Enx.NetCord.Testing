@@ -421,7 +421,7 @@ Rien n'est observé ; tout est à confirmer contre Discord.
 
 ## `PATCH /channels/{channel_id}`
 
-Portée : `RouteScope.Channel()`. Validateur : `ChannelValidators.ValidateChannelPatch`, qui choisit
+Portée : `RouteScope.Channel(RoutePermissions.ManageChannels)`. Validateur : `ChannelValidators.ValidateChannelPatch`, qui choisit
 son schéma par `request.Scope.ChannelSchema` et rend un `ChannelPatch`. Opération :
 `FakeDiscordState.UpdateChannel`.
 
@@ -925,17 +925,17 @@ un validateur.
 Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; opérations :
 `FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
 guilde déclarent une portée. Pour les deux routes de salon, le rang 4 la résout, accès compris, **avant** la
-forme du corps (`10003`, `50001` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
+forme du corps (`10003`, `50001`, `50013` précèdent tout `50035` du corps) et leur validateur lit `request.Scope.Id` ;
 `GET /guilds/{guild_id}/invites` est une sous-ressource de guilde (rang 5 bis), sans validateur. Les deux routes
 `/invites/{code}` n'ont pas de portée (la guilde se déduit du code).
 
 | Route | Phase 1 | Phase 2, dans l'ordre |
 | --- | --- | --- |
-| `GET …/channels/{channel_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
-| `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) |
-| `GET /guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) |
+| `GET …/channels/{channel_id}/invites` | rien (ID jugé au pas 2 bis a) | accès et `50013` (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
+| `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50013` ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) ; `role_ids` ⇒ 403 `50013` |
+| `GET /guilds/{guild_id}/invites` | rien (ID jugé au pas 2 bis a) | accès (profil `Denied`) ; `50013` |
 | `GET /invites/{code}` | query : `with_counts` (`BOOLEAN_TYPE_CONVERT`), `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` (snowflakes, `NUMBER_TYPE_COERCE`) ; `with_expiration` (NetCord) **ignoré** | `UnknownInvite` (404 `10006`) |
-| `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) |
+| `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) ; `50013` |
 
 Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullable (`null` = défaut) :
 
@@ -946,7 +946,7 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 | `temporary`, `unique` | `ReadOptionalBoolean` | `BOOLEAN_TYPE_CONVERT` sinon ; défaut faux |
 | `target_type` | `ReadEnumeration` (1, 2) | hors énumération ⇒ `ENUM_TYPE_COERCE` ; 1 sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_user_id` ; 2 sans `target_application_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_application_id` (hypothèse : la forme de l'erreur, UR-088) |
 | `target_user_id`, `target_application_id` | `TryReadSnowflake` | `NUMBER_TYPE_COERCE` ; l'application n'est ni vérifiée ni rendue |
-| `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | **validés puis ignorés** |
+| `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | **validés, puis non stockés** ; les `role_ids` d'un tableau sont d'abord jugés contre les permissions du bot (« Permissions ») |
 
 - Un corps qui n'est pas un objet : `50035` `MODEL_TYPE_CONVERT` à la racine ; un JSON mal formé : `50109`. Un
   corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
@@ -1417,8 +1417,8 @@ Modèle, opérations et faits : [`state.md`](state.md), « Fils ». Code : `Rest
 
 Toutes ont une portée de salon (`RouteScope.Channel`, avant le corps : E1), sauf la liste active, portée de guilde avec
 le profil de `GET /guilds/{guild_id}/channels`. « Déclarée » et « Dans l'opération » ont le sens de la section
-« Permissions » ; une liaison nouvelle déclare sa permission dès son lot (ADR 0019, § 2), sans passer par la liste
-transitoire de la garde. « — » en « Déclarée » s'écrit `RoutePermissions.None`.
+« Permissions » ; une liaison nouvelle déclare sa permission, paramètre obligatoire de sa portée (ADR 0019, § 2).
+« — » en « Déclarée » s'écrit `RoutePermissions.None`.
 
 **Une valeur par liaison.** `RouteScope.Permissions` est une valeur unique, et `POST /channels/{channel_id}/threads` est
 une seule liaison pour trois fils (public, privé, post) dans des salons de même schéma `Guild` : elle déclare
@@ -1556,7 +1556,7 @@ Fichiers : `Routes/Emojis/` (`EmojiRoutes`, `EmojiValidators`, `EmojiWire`), `Ro
 d'application et `GET /stickers/{sticker_id}` n'en ont pas.
 
 **Ordre.** Les routes de guilde déclarent `RouteScope.Guild(GuildAccessProfile.Denied,
-RouteScopeOrder.AfterValidation)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
+RouteScopeOrder.AfterValidation, permissions)` : ID mal formé ⇒ `50035`, puis le corps, puis guilde inconnue ⇒ `10004`, guilde
 sans le bot ⇒ `50001`, puis `CREATE_GUILD_EXPRESSIONS` à la création (`50013`), puis l'état (`10014` ou `10060`,
 puis la permission qui dépend du créateur, puis les limites) ; extrapolé (« Ordre de la portée sous
 `/guilds/{guild_id}` »). Les routes d'application, `GET /stickers/{sticker_id}` et
@@ -1606,9 +1606,8 @@ L'état refuse ensuite au bot le Lottie (`50046`) puis le 6ᵉ sticker (`30039`)
 
 Décision : [ADR 0019](../adr/0019-permissions.md) (proposée). Livrées : les lignes « 05A » (accès au salon, liste des
 salons, rôle géré du bot, pins, saisie), « 05B » (rôles, membres, bans, hiérarchie), « 05C » (salons et overwrites),
-« 05D » (réactions, réglages de guilde, emojis, stickers, webhooks) de la table ci-dessous et les messages
-(M1-REST-03C, « Permissions des messages »). Les autres sont **à implémenter** par le lot de leur ligne,
-qui réécrit ici ce qu'il livre et reporte ses règles dans la section de sa famille. Calcul et refus d'état :
+« 05D » (réactions, réglages de guilde, emojis, stickers, webhooks), « M4-REST-03C » (invitations) de la table
+ci-dessous et les messages (M1-REST-03C, « Permissions des messages »). Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; mécanisme : [`rest-pipeline.md`](rest-pipeline.md), « Permission d'une
 route ».
 
@@ -1673,8 +1672,11 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 | 05C | `PUT`, `DELETE /channels/{channel_id}/permissions/{overwrite_id}` | `MANAGE_ROLES` | `PUT` : les bits (plus bas) ; `DELETE` : aucun |
 | 05C | `POST /guilds/{guild_id}/channels` | `MANAGE_CHANNELS` | `permission_overwrites` envoyé : les bits (plus bas) |
 | 05C | `PATCH /guilds/{guild_id}/channels` | `RoutePermissions.None` | **par entrée** (`guild.mdx`, « Modify Guild Channel Positions ») : `position` seule ⇒ `MANAGE_CHANNELS` dans la guilde **ou** sur la catégorie parente actuelle, **sans** exiger de voir le salon (H18 pour le code) ; `parent_id` ⇒ salon vu et `MANAGE_CHANNELS` sur le salon et sur la destination, sinon 403 `50001` (documenté) ; `lock_permissions` ⇒ `MANAGE_ROLES` en plus (H18) |
-| M4-REST-03C | `GET /channels/{channel_id}/invites` ; `POST` | `MANAGE_CHANNELS` ; `CREATE_INSTANT_INVITE` | `role_ids` et le reste : M4-REST-03C |
-| M4-REST-03C | `GET /guilds/{guild_id}/invites` | `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` | — |
+| M4-REST-03C | `GET /channels/{channel_id}/invites` | `MANAGE_CHANNELS` | — |
+| M4-REST-03C | `POST /channels/{channel_id}/invites` | `CREATE_INSTANT_INVITE` | `role_ids` non vide : `MANAGE_ROLES` dans la guilde, puis chaque rôle sous le bot (HI1, HI2), après la cible |
+| M4-REST-03C | `GET /guilds/{guild_id}/invites` | `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` | jamais de refus de plus : sans `MANAGE_GUILD`, les métadonnées sont omises (documenté, `guild.mdx`) |
+| M4-REST-03C | `DELETE /invites/{code}` | sans portée | après `10006` et l'accès à la guilde : `MANAGE_CHANNELS` dans le salon de l'invitation ou `MANAGE_GUILD` ⇒ 403 `50013` (HI3) |
+| M4-REST-03C | `GET /invites/{code}` | sans portée | rien : les docs ne citent aucune permission |
 | 05D | `PATCH /guilds/{guild_id}` | `MANAGE_GUILD` | — |
 | 05D | `POST …/emojis`, `POST …/stickers` | `CREATE_GUILD_EXPRESSIONS` | — |
 | 05D | `PATCH`, `DELETE …/emojis/{emoji_id}`, `…/stickers/{sticker_id}` | — | créé par le bot : `CREATE_GUILD_EXPRESSIONS` ou `MANAGE_GUILD_EXPRESSIONS` ; sinon `MANAGE_GUILD_EXPRESSIONS` |
@@ -1690,6 +1692,15 @@ ressource des docs, sauf mention. Routes non citées (`GET` d'une guilde, d'un s
 
 Les routes de messages ont leur table ci-dessous ; la visibilité des commandes relève de M2-11B, `USE_EXTERNAL_APPS`
 de M2-13E : ces tâches ajoutent leurs lignes ici.
+
+Invitations (`Rest/Invites/InvitePermissionTests`), hors des H1 à H20 de l'ADR, à confirmer (UR-216) :
+
+| | Règle retenue |
+| --- | --- |
+| HI1 | `role_ids` : `MANAGE_ROLES` (documenté, `channel.mdx`) jugé **dans la guilde**, un overwrite de salon ne le donne pas ; une liste vide, `null` ou une chaîne (que la spec admet, sans dire ce qu'elle contient) n'exigent rien |
+| HI2 | « cannot assign roles with higher permissions than the sender » lu comme la hiérarchie : chaque rôle strictement sous le plus haut du bot, `ADMINISTRATOR` compris (403 `50013`) ; les bits du rôle ne sont pas comparés à ceux du bot ; `@everyone` et un ID qui n'est pas un rôle de la guilde sont ignorés, comme la liste l'est une fois acceptée |
+| HI3 | `DELETE /invites/{code}` avec le seul `MANAGE_CHANNELS` d'un salon que le bot ne voit pas, ou vocal sans `CONNECT` ⇒ 403 `50013` (aucune permission n'y vaut), non `50001` ; `MANAGE_GUILD` supprime sans voir le salon |
+| HI4 | `GET /guilds/{guild_id}/invites` liste aussi les invitations des salons que le bot ne voit pas, et `VIEW_AUDIT_LOG` seul omet `uses`, `max_uses`, `max_age`, `temporary`, `created_at` (`expires_at` reste) |
 
 ### Permissions des messages
 

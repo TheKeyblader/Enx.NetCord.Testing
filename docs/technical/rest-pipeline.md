@@ -139,9 +139,9 @@ Précisions :
 Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la forme du chemin et de la query
 (§ 1) et pour l'ordre de la portée et du corps (§ 2 à § 4).
 
-- **Déclaration.** `RouteScope.Channel(parameter = "channel_id")` ou
-  `RouteScope.Guild(profile, order = RouteScopeOrder.BeforeValidation, parameter = "guild_id")`, passé à
-  `RouteBinding.Of(…, scope: …)`. Une liaison sans portée saute les deux étapes.
+- **Déclaration.** `RouteScope.Channel(permissions, parameter = "channel_id")` ou
+  `RouteScope.Guild(profile, order, permissions, parameter = "guild_id")` (`permissions` : « Permission d'une route »),
+  passé à `RouteBinding.Of(…, scope: …)`. Une liaison sans portée saute les deux étapes.
   - `profile` est le `GuildAccessProfile` de l'opération d'état de la route : `Hidden` pour
     `/guilds/{guild_id}`, `…/preview` et les sous-ressources observées comme elles (guilde hors du bot : 404
     `10004`), `Denied` pour le reste (403 `50001`) ; liste : [`state.md`](state.md), `GuildAccess`.
@@ -206,12 +206,12 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2 ; amendement 05I pour la 
 
 | Routes | Portée | État |
 | --- | --- | --- |
-| `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel()` | livré |
-| `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel()` | livré (M4-REST-03) |
-| 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` ; `queryReader` pour les messages, les pins et les réacteurs | livré |
-| `POST /channels/{channel_id}/threads`, `POST …/messages/{message_id}/threads` | `RouteScope.Channel()` | livré (M4-REST-01A) |
-| `GET`, `PATCH /guilds/{guild_id}` | `RouteScope.Guild(GuildAccessProfile.Hidden)` ; `queryReader` pour `with_counts` | livré |
-| sous-ressources `/guilds/{guild_id}/…` (preview, salons, membres, rôles, bans, emojis, stickers, invitations) | `RouteScope.Guild(profile, RouteScopeOrder.AfterValidation)` ; `queryReader` pour la liste et la recherche de membres et la liste des bans | livré |
+| `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel` | livré |
+| `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel` | livré (M4-REST-03) |
+| 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel` ; `queryReader` pour les messages, les pins et les réacteurs | livré |
+| `POST /channels/{channel_id}/threads`, `POST …/messages/{message_id}/threads` | `RouteScope.Channel` | livré (M4-REST-01A) |
+| `GET`, `PATCH /guilds/{guild_id}` | `RouteScope.Guild`, profil `Hidden`, ordre `BeforeValidation` ; `queryReader` pour `with_counts` | livré |
+| sous-ressources `/guilds/{guild_id}/…` (preview, salons, membres, rôles, bans, emojis, stickers, invitations) | `RouteScope.Guild`, ordre `AfterValidation` ; `queryReader` pour la liste et la recherche de membres et la liste des bans | livré |
 | commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
 
 Sur une route sans portée, le validateur lit lui-même les ID et c'est l'opération d'état du handler qui résout
@@ -261,28 +261,23 @@ La permission de la route (`50013`) se contrôle à cette étape : section suiva
 ### Permission d'une route
 
 Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : le mécanisme et l'accès au salon
-(M4-REST-05A), et les routes qui déclarent (05A, 05B, 05C, 05D, M1-REST-03C). Calcul et refus d'état :
+(M4-REST-05A), et la déclaration de toutes les liaisons à portée (05A, 05B, 05C, 05D, M1-REST-03C, M4-REST-03C).
+Calcul et refus d'état :
 [`state.md`](state.md), « Permissions » ; table par route et hypothèses : [`rest-validation.md`](rest-validation.md),
 « Permissions ».
 
-- **Déclaration.** Un paramètre de la portée, `RouteScope.Permissions` : `RouteScope.Channel(permissions: …)` et
-  `RouteScope.Guild(profile, order, permissions: …)`, de type `RequiredPermissions` (`All` : tous les bits ; `Any` :
+- **Déclaration.** `RouteScope.Permissions`, paramètre **obligatoire** de `RouteScope.Channel(permissions)` et de
+  `RouteScope.Guild(profile, order, permissions)`, de type `RequiredPermissions` (`All` : tous les bits ; `Any` :
   l'un d'eux, pour « `BAN_MEMBERS` ou `VIEW_AUDIT_LOG` »), dont la valeur est une constante nommée de
   `State/RoutePermissions.cs`, que lit aussi l'opération d'état. Une liaison qui n'exige rien à la portée écrit
   `RoutePermissions.None` : celle qui n'exige rien du tout, et celle dont les droits se jugent dans l'opération
   (`PATCH …/members/{user_id}`, `PATCH /guilds/{guild_id}/channels`, où ils se jugent par entrée).
-- **Permission d'un fil** (ADR 0020, § 4). `RouteScope.Channel(permissions, threadPermissions)` : quand le
-  salon résolu est un fil, `ResolveChannelScope` juge `ThreadPermissions` à la place de `Permissions`
+- **Permission d'un fil** (ADR 0020, § 4). `RouteScope.Channel(permissions, threadPermissions: …)`, facultatif :
+  quand le salon résolu est un fil, `ResolveChannelScope` juge `ThreadPermissions` à la place de `Permissions`
   (`null` : la même). `DELETE /channels/{channel_id}` y déclare `ManageThreads`, `PATCH` y déclare `None`.
-  `RouteScopeArchitectureTests.DeclaredRoutePermissions` ne compare que `Permissions`.
-- **Transition (tant qu'un lot reste à livrer).** `null`, la valeur par défaut, veut dire « permissions pas encore livrées ». Une liaison
-  à portée déclare (des bits ou `None`) **si et seulement si** toutes ses permissions sont livrées, celles de son
-  opération d'état comprises ; sinon elle ne déclare rien, ne fait juger **aucune** permission, et figure dans
-  `PendingRoutePermissions` de `RouteScopeArchitectureTests`, une table « clé d'opération → tâche attendue »
-  (reste `M4-REST-03C`, les invitations). Une liaison aux droits conditionnels y reste jusqu'à son lot. Chaque lot retire ses
-  lignes en déclarant. La garde échoue pour une liaison qui ne déclare rien hors de la table, et pour une ligne dont la liaison déclare. Le lot qui vide la table la supprime et rend
-  le paramètre obligatoire. L'**accès au salon** ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif
-  sur toute route de salon.
+  `RouteScopeArchitectureTests` les compare à `DeclaredThreadPermissions`.
+- **Accès au salon.** Il ne dépend pas de la déclaration : il est dans `GuildAccess`, donc actif sur toute route de
+  salon.
 - **Pas.** `ApplyScope` passe les bits à `ResolveChannelScope` et `ResolveGuildScope`, qui jugent sous le verrou, dans
   l'ordre : accès à la guilde (`10003`, `10004`, `50001`), accès au salon (`50001`), permission (`50013`). Aucun pas
   nouveau : le refus sort au pas 2 bis c ou à l'étape 3 bis, selon l'ordre de la liaison, avec le traitement d'un refus
@@ -291,15 +286,16 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : l
   `roles` est envoyé, `MANAGE_MESSAGES` pour le message d'autrui, hiérarchie) est jugée par l'opération d'état, au
   rang 7. Une route **sans portée** n'a rien à déclarer : les commandes de guilde et les routes à jeton ne demandent
   aucune permission au bot ; `PATCH` et `DELETE /webhooks/{webhook_id}` jugent `MANAGE_WEBHOOKS` dans leur opération
-  d'état (`ResolveManagedWebhookUnderLock`), hors de la table transitoire, qui ne suit que les liaisons à portée.
-  Une lecture peut aussi ne rien refuser et **masquer** un champ : l'opération marque le snapshot (`CreatorHidden`
-  des emojis et stickers) et le `…Wire` l'omet ; `Rest/` ne lit toujours aucun bit.
+  d'état (`ResolveManagedWebhookUnderLock`), et `DELETE /invites/{code}` `MANAGE_CHANNELS` ou `MANAGE_GUILD` dans la
+  sienne (`DeleteInvite`). Une lecture peut aussi ne rien refuser et **masquer** un champ : l'opération marque le
+  snapshot (`CreatorHidden` des emojis et stickers, `MetadataHidden` des invitations d'une guilde) et le `…Wire`
+  l'omet ; `Rest/` ne lit toujours aucun bit.
 - **Seconde résolution.** L'opération d'état rejuge l'accès à la guilde, l'accès au salon et la permission sous son
   verrou : entre les deux, un rôle ou un overwrite peut changer (autre client, effet `Delay`).
-- **Gardes** (`RouteScopeArchitectureTests`) : toute liaison à portée déclare ses permissions ou figure dans la table
-  transitoire ; `DeclaredRoutePermissions` associe chaque clé d'opération déclarée à la permission documentée (source :
-  `permissions.mdx` et la page de la ressource), et une ligne qui déroge le dit ; aucune source de `Rest/` ne lit de bit
-  de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et `PermissionsUnderLock`).
+- **Gardes** (`RouteScopeArchitectureTests`) : `DeclaredRoutePermissions` associe chaque clé d'opération à portée à
+  la permission documentée (source : `permissions.mdx` et la page de la ressource), et une ligne qui déroge le dit ;
+  aucune source de `Rest/` ne lit de bit de permission (balayage de `NetCord.Permissions.*`, `AllPermissions` et
+  `PermissionsUnderLock`).
 - **Routes qui exigent une permission** : messages (envoi et crosspost : `SEND_MESSAGES` ; lecture d'un message :
   `READ_MESSAGE_HISTORY` ; `bulk-delete` : `MANAGE_MESSAGES` ; liste, édition et suppression déclarent `None`, leur
   règle est dans l'opération), pins (`PIN_MESSAGES` pour `PUT` et `DELETE` ; la liste déclare `None`, elle
@@ -308,8 +304,10 @@ Décision : [ADR 0019](../adr/0019-permissions.md), § 2 (proposée). Livré : l
   guilde (`MANAGE_GUILD`), création d'emoji et de sticker (`CREATE_GUILD_EXPRESSIONS`) et routes de webhooks à portée
   (`MANAGE_WEBHOOKS`), rôles et rôles d'un membre (`MANAGE_ROLES`), ajout d'un membre (`CREATE_INSTANT_INVITE`,
   hypothèse), expulsion (`KICK_MEMBERS`), lecture des bans (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`), ban et déban
-  (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`). Tests dans `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon
-  (`50001`), filtre de `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
+  (`BAN_MEMBERS`), `bulk-ban` (`BAN_MEMBERS` et `MANAGE_GUILD`), invitations (`CREATE_INSTANT_INVITE` à la création,
+  `MANAGE_CHANNELS` pour la liste d'un salon, `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` pour celle d'une guilde). Tests dans
+  `Rest/RoutePermissionPipelineTests.cs` : `50013` avant la ressource, accès au salon (`50001`), filtre de
+  `GET /guilds/{guild_id}/channels`, règle `Intercept` gardée, course avec `Delay` ; et un fichier
   `*PermissionTests.cs` par famille.
 
 ## Interception

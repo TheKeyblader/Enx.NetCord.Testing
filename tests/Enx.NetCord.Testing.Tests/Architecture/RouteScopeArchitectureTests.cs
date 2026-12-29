@@ -34,7 +34,7 @@ public sealed class RouteScopeArchitectureTests
     ];
 
     /// <summary>
-    /// ADR 0019, § 2: what each route that declares its permissions requires with its scope (<c>permissions.mdx</c> and the page of the
+    /// ADR 0019, § 2: what each route with a scope requires with it (<c>permissions.mdx</c> and the page of the
     /// resource in the docs; a row that departs from them cites its point of <c>docs/user-review.md</c> or says it is a hypothesis).
     /// </summary>
     private static readonly Dictionary<string, RequiredPermissions> DeclaredRoutePermissions = new(StringComparer.Ordinal)
@@ -135,17 +135,12 @@ public sealed class RouteScopeArchitectureTests
         ),
         // The permission depends on the thread the body asks for: judged by the operation (ADR 0020, § 2).
         ["POST /channels/{channel_id}/threads"] = RoutePermissions.None,
-    };
-
-    /// <summary>
-    /// The routes whose permissions, those of their state operation included, come with a later task (ADR 0019, § 8): they declare nothing and
-    /// nothing is judged for them. Each task removes its rows; the one that empties the table removes it and makes the declaration mandatory.
-    /// </summary>
-    private static readonly Dictionary<string, string> PendingRoutePermissions = new(StringComparer.Ordinal)
-    {
-        ["GET /channels/{channel_id}/invites"] = "M4-REST-03C",
-        ["POST /channels/{channel_id}/invites"] = "M4-REST-03C",
-        ["GET /guilds/{guild_id}/invites"] = "M4-REST-03C",
+        // MANAGE_ROLES and the hierarchy for `role_ids` are judged by the operation (channel.mdx).
+        ["GET /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.ManageChannels),
+        ["POST /channels/{channel_id}/invites"] = RequiredPermissions.All(global::NetCord.Permissions.CreateInstantInvite),
+        ["GET /guilds/{guild_id}/invites"] = RequiredPermissions.Any(
+            global::NetCord.Permissions.ManageGuild | global::NetCord.Permissions.ViewAuditLog
+        ),
     };
 
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
@@ -184,7 +179,7 @@ public sealed class RouteScopeArchitectureTests
             {
                 if (scope.Kind != RouteScopeKind.Channel || scope.Parameter != "channel_id")
                 {
-                    problems.Add($"{binding.Key}: a channel route must declare RouteScope.Channel()");
+                    problems.Add($"{binding.Key}: a channel route must declare RouteScope.Channel(permissions)");
                 }
             }
             else if (IsUnder(template, GuildPrefix))
@@ -195,7 +190,7 @@ public sealed class RouteScopeArchitectureTests
                 var order = template == GuildPrefix ? RouteScopeOrder.BeforeValidation : RouteScopeOrder.AfterValidation;
                 if (scope.Kind != RouteScopeKind.Guild || scope.Parameter != "guild_id" || scope.Profile != profile || scope.Order != order)
                 {
-                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({profile}, {order})");
+                    problems.Add($"{binding.Key}: a guild route must declare RouteScope.Guild({profile}, {order}, permissions)");
                 }
             }
             else
@@ -210,31 +205,19 @@ public sealed class RouteScopeArchitectureTests
     }
 
     [Fact]
-    public void Bindings_WithAScope_DeclareTheirPermissionsOrAreListedAsPending()
+    public void Bindings_WithAScope_DeclareTheDocumentedPermissions()
     {
         var problems = new List<string>();
         foreach (var binding in RestRoutes.Bindings.Where(binding => binding.Scope is not null))
         {
-            var declared = binding.Scope!.Permissions;
-            var pending = PendingRoutePermissions.TryGetValue(binding.Key, out var task);
-            if (declared is null && !pending)
+            var permissions = binding.Scope!.Permissions;
+            if (!DeclaredRoutePermissions.TryGetValue(binding.Key, out var expected))
             {
-                problems.Add($"{binding.Key}: declare the permissions of its scope (RoutePermissions), RoutePermissions.None included");
+                problems.Add($"{binding.Key}: add the documented permissions of this route to the table of this test");
             }
-            else if (declared is not null && pending)
+            else if (permissions != expected)
             {
-                problems.Add($"{binding.Key}: declares its permissions, so remove its pending row ({task})");
-            }
-            else if (declared is { } permissions)
-            {
-                if (!DeclaredRoutePermissions.TryGetValue(binding.Key, out var expected))
-                {
-                    problems.Add($"{binding.Key}: add the documented permissions of this route to the table of this test");
-                }
-                else if (permissions != expected)
-                {
-                    problems.Add($"{binding.Key}: declares {permissions}, the table of this test says {expected}");
-                }
+                problems.Add($"{binding.Key}: declares {permissions}, the table of this test says {expected}");
             }
         }
 
@@ -242,11 +225,11 @@ public sealed class RouteScopeArchitectureTests
     }
 
     [Fact]
-    public void PermissionTables_EveryKey_IsARealBindingWithAScope()
+    public void PermissionTable_EveryKey_IsARealBindingWithAScope()
     {
         var scoped = RestRoutes.Bindings.Where(binding => binding.Scope is not null).Select(binding => binding.Key).ToHashSet();
 
-        Assert.All(DeclaredRoutePermissions.Keys.Concat(PendingRoutePermissions.Keys), key => Assert.Contains(key, scoped));
+        Assert.All(DeclaredRoutePermissions.Keys, key => Assert.Contains(key, scoped));
     }
 
     [Fact]

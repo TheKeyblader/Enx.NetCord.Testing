@@ -283,6 +283,7 @@ Implémentation :
 - [x] M4-T-03 — Fait (merge PERM-FIN, commit `6fdffa7` ; APPROVE) — Reprendre l'exemple « Ce que le bot voit » de `03-gateway.md` dans `samples/SampleBot.Tests/Guides/GatewayGuideTests.cs` (lot PERM-FIN, après M3-10C) — test-engineer — DOC-PERM-03
 - [x] M4-REST-10E-A — Fait (merge PERM-FIN, commits `94cf150`, `5a8c188` ; APPROVE) — `docs/architecture.md` : « de 10E, … reste le guide des recettes » devient faux avec la fusion de DOC-INT-05 ; de même, 05C (overwrites, `SetPermissionOverwrite`) n'est plus « à implémenter » une fois fusionnée, ni 05E (partie REST) ; à joindre au prochain lot d'architecte (PAR-PERM-06) — architect — DOC-INT-05
 - [x] PAR-PERM-05 — Fait (merge PERM-FIN, commits `0c8571f`, `a8984ad` ; APPROVE) — (`gateway.md`, `CHANNEL_CREATE` : « `permission_overwrites` toujours vide » est périmé) (les notes de `gateway.md` sont récrites par M4-REST-05E, `execute_webhook` par PAR-PERM-02 : à vérifier seulement) `rest.md` : conformité des overwrites sur les sept types de salon (M4-T-01) ; `GET …/roles/{role_id}` et `GET …/roles` : « manques » `managed`, `tags.bot_id` et `GUILD_ROLE_*` périmés — parity-auditor — PAR-PERM-03
+- [x] M4-REST-03C — Fait (merge M4-REST-03C, commits `9675c0f`, `b5328b1` ; APPROVE, MINOR/NIT traités ; hypothèses UR-216) — Invitations après UR-088 et M4-REST-05 : permissions `CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`, `MANAGE_ROLES` (`role_ids`) ; alignement sur la réponse d'UR-088 — rest-implementer — M4-REST-05A
 
 ## M6 — Qualité, docs, release
 

@@ -288,7 +288,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
     private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
     {
         var id = request.GetRouteId(scope.Parameter);
-        var required = scope.Permissions ?? RoutePermissions.None;
+        var required = scope.Permissions;
         switch (scope.Kind)
         {
             case RouteScopeKind.Channel:

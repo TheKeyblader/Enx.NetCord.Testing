@@ -76,8 +76,9 @@ internal sealed class FakeRestRequest
     public ResolvedRouteScope Scope =>
         _scope
         ?? throw new InvalidOperationException(
-            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or "
-                + "RouteScope.Guild(profile). In the validator of an AfterValidation scope it is not resolved yet, read the ID with GetRouteId."
+            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel(permissions) or "
+                + "RouteScope.Guild(profile, order, permissions). In the validator of an AfterValidation scope it is not resolved yet, "
+                + "read the ID with GetRouteId."
         );
 
     /// <summary>

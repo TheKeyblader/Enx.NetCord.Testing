@@ -125,6 +125,27 @@ public sealed class InvitesConformanceTests
 
     [Fact]
     [Parity("GET /guilds/{guild_id}/invites")]
+    [Parity("50013")]
+    public async Task GetGuildInvitesAsync_WithViewAuditLogOnlyThenNeither_ConformsWithoutMetadataAndWithTheErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        guild.SetRolePermissions(guild.Id, Permissions.ViewChannel | Permissions.CreateInstantInvite | Permissions.ViewAuditLog);
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGuildChannelInviteAsync(general.Id, cancellationToken: Ct);
+
+        var invite = Assert.Single(await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct));
+        guild.SetRolePermissions(guild.Id, Permissions.ViewChannel);
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct));
+
+        Assert.Null(invite.Uses);
+        Assert.Equal((HttpStatusCode.Forbidden, 50013), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/invites");
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/invites")]
     [Parity("10004")]
     public async Task GetGuildInvitesAsync_UnknownGuild_Returns10004WithTheDiscordErrorEnvelope()
     {
