@@ -154,7 +154,8 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   qu'aux autres (`gateway.md`, « `Dispatch` ») : passe `guildId` **et** écris `guild_id` dans le JSON (l'un ne déduit pas
   l'autre), et demande l'intent de l'event, sinon il est filtré sans erreur. Il ne prouve **aucune** ligne d'event de la
   matrice, le `d` venant du test : jamais de `[Parity("<EVENT>")]` ni de promotion sur un test qui l'emploie. Quand tu
-  livres la traduction d'un event, remplace les `Dispatch` des tests qui le simulaient par le vrai geste.
+  livres la traduction d'un event, remplace les `Dispatch` des tests qui le simulaient par le vrai geste ; ceux de
+  `GatewayDispatchCommandTests`, qui testent la commande elle-même (filtre d'intents par nom), restent.
 - **Commandes de test** (`gateway.md`, « Commandes de test ») : `discord.Gateway.Disconnect(code, client)`,
   `RequestReconnect(client)`, `InvalidateSession(resumable, client)` ; sans `client`, toutes les sessions prêtes ; un
   shard se vise par `sharded[1]`. Synchrones, sans barrière : `await FlushAsync(ct)` (ou `WaitForReadyAsync`) après
@@ -285,6 +286,11 @@ Pièges et conventions de test :
   bot, ou lui donner `MANAGE_THREADS`, ajoute un `THREAD_LIST_SYNC` en dernier, même sans aucun fil (`gateway.md`,
   « Fils »). L'archivage est paresseux : après `clock.Advance(…)`, lire le fil (`GetChannelAsync`) **avant** `FlushAsync`,
   sinon aucun `THREAD_UPDATE` ne part. Modèle : `ThreadDispatchTests` (`FramesOfAsync`).
+- **Sondage** : `channel.Vote(messageId, answerId, userId)` et `RemoveVote` dispatchent `MESSAGE_POLL_VOTE_ADD`/`_REMOVE`
+  sous `GuildMessagePolls` ou `DirectMessagePolls`, inclus dans les intents par défaut de NetCord, sans `MESSAGE_UPDATE` ;
+  sondage à choix unique : `RemoveVote` avant de voter autrement. La fin (`EndPoll`, route `expire`, échéance) dispatche un
+  `MESSAGE_UPDATE` puis un `MESSAGE_CREATE` de type 46. L'échéance est paresseuse, comme l'archivage d'un fil : après
+  `clock.Advance(…)`, une opération REST ou du seed **avant** `FlushAsync`. Modèle : `PollDispatchTests`.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
