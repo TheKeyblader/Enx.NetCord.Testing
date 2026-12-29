@@ -104,14 +104,14 @@ internal sealed class RestTestHarness : IDisposable
                     RateLimitManager = new NoWaitRateLimitManager(),
                 }
             )
-            : RestClientFactory.Create(Context, new BotToken(rawToken));
+            : new RestClient(new BotToken(rawToken), RestClientFactory.CreateConfiguration(Context));
         _owned.Add(client);
         return client;
     }
 
     public RestClient CreateBearerClient(string rawToken)
     {
-        var client = RestClientFactory.Create(Context, new BearerToken(rawToken));
+        var client = new RestClient(new BearerToken(rawToken), RestClientFactory.CreateConfiguration(Context));
         _owned.Add(client);
         return client;
     }
