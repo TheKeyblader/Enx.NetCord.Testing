@@ -45,6 +45,7 @@ internal sealed class ScenarioCatalog
             new Ur042InteractionMessageRules(),
             new Ur043DeletedChannelTokenRoutes(),
             new Ur044EphemeralDispatches(),
+            new Ur088InviteBounds(),
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
             new Ur125UserInstall(),
@@ -72,6 +73,7 @@ internal sealed class ScenarioCatalog
             new Ur213MessagePermissions(),
             new Ur214HiddenChannels(),
             new Ur215ThreadRefusals(),
+            new Ur216InvitePermissions(),
         ]);
 
     /// <summary>Every scenario, by identifier.</summary>

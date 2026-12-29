@@ -80,6 +80,9 @@ internal abstract record JsonExpectation
     /// </summary>
     internal sealed record RoleAbove(Ref Higher, Ref Lower) : JsonExpectation;
 
+    /// <summary>The value is a list of roles whose role <paramref name="Role"/> grants every bit of <paramref name="Permissions"/>.</summary>
+    internal sealed record RoleWith(Ref Role, ulong Permissions) : JsonExpectation;
+
     /// <summary>The references the expectation reads: the plan checks that something defines them.</summary>
     public IEnumerable<Ref> References =>
         this switch
@@ -87,6 +90,7 @@ internal abstract record JsonExpectation
             IsReference reference => [reference.Reference],
             Holds holds => [holds.Reference],
             RoleWithout role => [role.Role],
+            RoleWith role => [role.Role],
             ExactPermissions exact => [exact.Id],
             RoleAbove above => [above.Higher, above.Lower],
             BotRoleAtLeast role => [role.Bot],
@@ -128,6 +132,7 @@ internal abstract record JsonExpectation
             RoleWithout role when role.Permissions >= 100_000_000_000_000 =>
                 $"the role {role.Role.Label} without the permission bits {new PermissionMask(role.Permissions).Label}",
             RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
+            RoleWith role => $"the role {role.Role.Label} with the permission bits {role.Permissions}",
             ExactPermissions exact =>
                 $"a list whose element of id {exact.Id.Label} holds exactly the permissions 0x{exact.Value.ToString("X", System.Globalization.CultureInfo.InvariantCulture)}",
             RoleAbove above => $"the role {above.Higher.Label} above the role {above.Lower.Label}",
@@ -190,6 +195,9 @@ internal static class Json
 
     /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
     public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
+
+    /// <summary>In a list of roles, the role of <paramref name="role"/> grants all of <paramref name="permissions"/>.</summary>
+    public static JsonExpectation RoleWith(Ref role, ulong permissions) => new JsonExpectation.RoleWith(role, permissions);
 
     /// <summary>In a list, the element of <paramref name="id"/> holds exactly <paramref name="permissions"/>.</summary>
     public static JsonExpectation ExactPermissions(Ref id, ulong permissions) => new JsonExpectation.ExactPermissions(id, permissions);

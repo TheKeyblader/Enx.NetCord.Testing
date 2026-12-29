@@ -36,10 +36,10 @@ modifié) ; le journal la porte.
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
-UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
+UR-081, UR-088, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
 UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
-UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215.
+UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215, UR-216.
 
 ## Commandes
 
@@ -276,6 +276,18 @@ corps et la query par ceux de NetCord, marque `Via = "netcord"` et passe par
 `IProbeRestTransport` : mêmes gardes, même espacement, même journal. NetCord reçoit le statut et le
 corps, **sans en-tête de quota** (les reprises appartiennent au transport) ; les en-têtes par défaut
 de NetCord sont ignorés.
+
+**Invitations.** Deux protections valent pour tous les scénarios.
+
+- **Listes** (`TargetPolicy.OwnInvites`) : une 2xx à `GET /guilds/{guild}/invites` ou
+  `GET /channels/{channel}/invites` est réduite, dès sa réception dans `ProbeHttpHandler`, aux
+  invitations des salons **créés par la run** ; une réponse qui n'est pas une liste devient `[]`.
+  Le journal, les attendus, les captures et NetCord ne voient rien des invitations qui étaient là
+  avant, pas même leur nombre.
+- **Codes** : un `code` de type chaîne, d'au moins 8 caractères, dans un objet qui porte `channel`,
+  `channel_id` ou `guild` est inscrit au registre (`<redacted:invite#n>`, `ProbeHttpHandler.Walk`),
+  y compris quand l'étape ne le capture pas. Deux alias identiques désignent le même code : c'est
+  ainsi que l'analyse lit une réutilisation.
 
 `User-Agent` : `DiscordBot (<UserAgentUrl>, <version>)`, l'URL par défaut étant neutre.
 
@@ -1082,7 +1094,9 @@ porte `dropped`.
   rien.
 - **Jetons des dispatchs** (`GatewayRuntime.RegisterSecrets`) : `d.token` d'un dispatch
   (`interaction-token` pour `INTERACTION_CREATE`, `gateway-token` sinon) est inscrit au registre à
-  la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture.
+  la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture. De même
+  `d.code` d'un `INVITE_CREATE` ou d'un `INVITE_DELETE` (`invite`), qui peut précéder la réponse
+  qui crée l'invitation.
 - **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : `Screen` est
   appelé une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
   la réponse voyage (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`).
@@ -1277,7 +1291,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `PermissionContentRunTests` (UR-209, UR-210, UR-212 à UR-214 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
+| Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `InvitePrivacyTests` (listes réduites aux salons de la run, codes masqués à la Gateway, invitations créées sur des salons de la run seulement), `PermissionContentRunTests` (UR-088, UR-209, UR-210, UR-212 à UR-214 et UR-216 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Fils | `ThreadRunTests` (UR-204 à UR-208 et UR-215 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
@@ -1393,6 +1407,8 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-212 | hors geste passé ou expiré (6 gestes) ; 4 sans `Guilds:G2` (clé facultative) ; exige `Users:Second` | aucun connu, jamais observé : les attendus sont HO6 à HO10. 3.b peut répondre 404 `10009` |
 | UR-213 | 7 (`NotAutomated`) ; 4.b hors geste passé (1 geste) | aucun connu, jamais observé : les attendus sont HM5 à HM9. 6 ne vaut que si `@everyone` de `$G1` n'a jamais été modifié |
 | UR-214 | aucun `NotAutomated` ; hors geste passé (5 gestes) ; 2.v et 2.t si les gestes de 2.act ne sont pas relus (2.p) ou si le masquage ne l'est pas (1.c1, 2.o) ; 2.t sans le témoin 0.m ; 5.v2 si 5.v ne lit pas l'état vocal ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`FakeDiscordState.BotView.cs`, `state.md`, « Ce que la Gateway dit au bot ») |
+| UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
+| UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.j sans 2.i, 2.n, 2.o, 2.r et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -1891,6 +1907,43 @@ les créations de salons : ils s'exécutent avant les suppressions.
   `MANAGE_ROLES`, `MANAGE_WEBHOOKS`, `SEND_MESSAGES`, `READ_MESSAGE_HISTORY`, `PIN_MESSAGES` et
   `CONNECT` ; `$Operator` propriétaire ou administrateur de `$G1`, hors de tout vocal.
 - **À défaire à la main** : rien. `$Operator` reste dans le vocal jusqu'à sa suppression.
+
+### Invitations (MP-UR088)
+
+`Ur088InviteBounds` et `Ur216InvitePermissions`. Toute invitation est créée sur un salon temporaire
+de la run et part avec lui ; la seule exception de chemin est le message privé d'UR-088 5, où la
+création attendue est un refus.
+
+**UR-088.** Bot `GUILDS`, `GUILD_INVITES`, `GUILD_VOICE_STATES`.
+
+- 3 juge une réutilisation par `created_at`, égal à celui du premier `POST`, et par le silence
+  d'`INVITE_CREATE` ; le journal donne le même alias aux deux codes.
+- 6 reste à la main : il faut le code d'une invitation d'une guilde que le bot a quittée, que
+  l'outil ne reçoit pas.
+- 7 attend 61 s, puis environ quatre minutes ; l'absence d'`INVITE_DELETE` se juge depuis 7.a
+  (`ExpectDispatchesSince`).
+- 8 désigne un salon de la run comme salon système, puis comme salon AFK, et le supprime. Les
+  valeurs lues en 8.a et 8.f sont rendues par le nettoyage seul : processus tué, le réglage reste
+  vide ; réglage vide au départ, l'étape de lecture est `inconclusive` et il n'y a rien à rendre.
+  8.k ne part que si le `VOICE_STATE_UPDATE` d'`$Operator` a prouvé le geste.
+
+**UR-216.** Bot `GUILDS`, à un seul rôle, sans `ADMINISTRATOR`, `MANAGE_GUILD` ni
+`PRIORITY_SPEAKER` (précondition 0.b).
+
+- **Ce que le bot se retire.** La vue d'un salon, par un rôle temporaire qu'il se donne (3.b),
+  comme pour UR-214 ; `CREATE_INSTANT_INVITE`, par des overwrites sur lui-même qui ne touchent ni
+  `MANAGE_CHANNELS` ni `MANAGE_ROLES`. Processus tué entre 3.b et 4.g : `sweep` deux fois.
+- **Ce que l'utilisateur change.** `MANAGE_SERVER` (4.b, 4.e), Priority Speaker d'un rôle (2.e),
+  la position d'un rôle au-dessus de celui du bot (2.h, 2.k), `MANAGE_ROLES` du bot (2.off, 2.on)
+  et un overwrite *Manage Permissions* (2.p). Les trois changements à défaire restent listés
+  jusqu'à la lecture qui les montre défaits (4.f, 2.l, 2.back).
+- **Ordre.** 3 et 4 d'abord : la liste de la guilde ne porte alors que l'invitation du salon caché.
+  Puis 1, avec un témoin 1.w (le même corps est refusé en `50035` là où le bot peut inviter), puis 2.
+- **Préparation.** `VIEW_CHANNEL`, `CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_ROLES`,
+  `VIEW_AUDIT_LOG` ; `@everyone` sans Priority Speaker.
+
+`Json.RoleWith(rôle, bits)` est le pendant de `Json.RoleWithout` : le rôle est listé et porte tous
+ces bits (4.c).
 
 ### `MESSAGE_CONTENT` (MP-UR128)
 
@@ -2692,12 +2745,6 @@ garde sur ce qui partirait.
 
 ## À implémenter
 
-- **UR-088** n'a pas de scénario (MP-07). Son étape 8 (suppression d'un salon qui porte une
-  invitation et que la guilde désigne, puis d'un salon AFK occupé) demande la Gateway avec `GUILDS`,
-  `GUILD_INVITES` et `GUILD_VOICE_STATES`, une fenêtre ordonnée `INVITE_DELETE`, `GUILD_UPDATE`,
-  `CHANNEL_DELETE`, puis `VOICE_STATE_UPDATE`, et, pour la seconde moitié, un geste humain (un membre
-  qui rejoint le salon vocal, comme UR-144). La première moitié ne demande que le bot, sur des salons
-  temporaires, avec `system_channel_id` rendu ensuite (comme UR-016 0.a).
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
   UR-017 3.d, UR-001 7, UR-023 2), qui remplacent leur `NotAutomated` **sans toucher à leur
   attendu**. Un `INTERACTION_CREATE` arrive quels que soient les intents. UR-019 4 et UR-027 4

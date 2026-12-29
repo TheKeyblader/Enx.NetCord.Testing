@@ -122,6 +122,10 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    (d) `{member#n}` numérote des apparitions, pas des membres : un même membre isolé (sans clé ni voisin
    qui le relie à un compte) vu deux fois reçoit deux numéros ; (e) une présence est reconnue **avant** un
    utilisateur : un objet qui porte `user.id` et un `status` en chaîne s'affiche `{presence of …}`.
+   **Invitations** : une liste (`GET …/invites`) ne garde que les salons **créés par la run**
+   (`TargetPolicy.OwnInvites`, filtre à la réception) ; les codes sont masqués
+   (`<redacted:invite#n>`, réponses et `INVITE_*`). Un scénario crée ses invitations sur ses salons
+   temporaires ; il compare deux codes par leur `created_at` ou par leur alias à l'analyse.
 7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
    puis fusible sur la forme des jetons :
    - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un

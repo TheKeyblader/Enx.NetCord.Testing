@@ -7,7 +7,7 @@ using Enx.NetCord.Testing.Probe.Scenarios;
 namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
-/// Whole runs of UR-209, UR-210 and UR-212 to UR-214 against a Discord that answers each step with its main expectation, with a user
+/// Whole runs of UR-088, UR-209, UR-210, UR-212 to UR-214 and UR-216 against a Discord that answers each step with its main expectation, with a user
 /// who makes every gesture, or skips one.
 /// </summary>
 public sealed class PermissionContentRunTests
@@ -18,6 +18,8 @@ public sealed class PermissionContentRunTests
     [InlineData("UR-212")]
     [InlineData("UR-213")]
     [InlineData("UR-214")]
+    [InlineData("UR-088")]
+    [InlineData("UR-216")]
     public async Task Run_EveryGesturePlayed_EveryRequestMatches(string id)
     {
         var run = await PlayAsync(id);
@@ -147,6 +149,29 @@ public sealed class PermissionContentRunTests
         var deleted = cleanups.FindIndex(request => request.Path.StartsWith("/channels/", StringComparison.Ordinal));
         Assert.Equal(3, cleanups.Count(request => request.Path.Contains("/members/")));
         Assert.True(takenBack >= 0 && takenBack < deleted, $"last role taken back at {takenBack}, first channel deleted at {deleted}");
+    }
+
+    // UR-216: a skipped gesture leaves the guard unproved, and what rests on it is not sent.
+    [Theory]
+    [InlineData("4.b", "4.c", "4.d")]
+    [InlineData("2.off", "2.m", "2.n,2.o,2.r")]
+    [InlineData("2.e", "2.f", "2.g")]
+    [InlineData("2.h", "2.i", "2.j")]
+    public async Task Run_Ur216_AGestureSkipped_WhatRestsOnItIsNotSent(string gesture, string guard, string dependents)
+    {
+        var run = await PlayAsync("UR-216", gesture, replica => replica.Overrides[guard] = Replies.Json(200, "[]"));
+
+        Assert.All(dependents.Split(','), step => Assert.Equal("inconclusive", run.Verdicts[step]));
+        Assert.Empty(run.Sent.Intersect(dependents.Split(',')));
+    }
+
+    // UR-088: the AFK channel is deleted to disconnect you only once you are in it.
+    [Fact]
+    public async Task Run_Ur088_TheJoinSkipped_TheAfkChannelIsNotJudged()
+    {
+        var run = await PlayAsync("UR-088", "8.j");
+
+        Assert.DoesNotContain("8.k", run.Sent);
     }
 
     private static ProbeRestResponse Refused() => Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""");

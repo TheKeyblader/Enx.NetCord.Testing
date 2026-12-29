@@ -139,6 +139,9 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                 case JsonExpectation.Null:
                     Set(ref root, body.Path, null);
                     break;
+                case JsonExpectation.CountAtMost when body.Path == "$":
+                    root = new JsonArray();
+                    break;
                 case JsonExpectation.CountAtMost:
                     Set(ref root, body.Path, new JsonArray());
                     break;
@@ -200,6 +203,24 @@ internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration con
                     var roles = root as JsonArray ?? new JsonArray();
                     roles.Add(new JsonObject { ["id"] = Resolve(without.Role), ["permissions"] = "0" });
                     root = roles;
+                    break;
+                case JsonExpectation.RoleWith with when body.Path == "$":
+                    var granting = root as JsonArray ?? new JsonArray();
+                    granting.Add(
+                        new JsonObject
+                        {
+                            ["id"] = Resolve(with.Role),
+                            ["permissions"] = with.Permissions.ToString(CultureInfo.InvariantCulture),
+                        }
+                    );
+                    root = granting;
+                    break;
+                case JsonExpectation.ExactPermissions exact when body.Path == "$":
+                    var masked = root as JsonArray ?? new JsonArray();
+                    masked.Add(
+                        new JsonObject { ["id"] = Resolve(exact.Id), ["permissions"] = exact.Value.ToString(CultureInfo.InvariantCulture) }
+                    );
+                    root = masked;
                     break;
                 // The two roles are listed with positions in the order asked; a role already listed keeps its own.
                 case JsonExpectation.RoleAbove above when body.Path == "$":

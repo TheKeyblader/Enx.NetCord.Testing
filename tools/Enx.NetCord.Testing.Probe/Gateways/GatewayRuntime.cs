@@ -225,6 +225,17 @@ internal sealed class GatewayRuntime
         {
             Secrets.Register(token, frame.Type == "INTERACTION_CREATE" ? "interaction-token" : "gateway-token");
         }
+
+        // The code of an invite can come in before the response that creates it.
+        if (
+            frame is { Op: 0, Type: "INVITE_CREATE" or "INVITE_DELETE", Data: JsonObject invite }
+            && invite["code"] is JsonValue code
+            && code.TryGetValue<string>(out var text)
+            && text.Length >= 8
+        )
+        {
+            Secrets.Register(text, "invite");
+        }
     }
 
     /// <summary>The factories of the transports; the real ones exist in <c>LiveSession</c> only.</summary>

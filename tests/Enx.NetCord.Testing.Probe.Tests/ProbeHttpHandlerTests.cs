@@ -76,6 +76,29 @@ public sealed class ProbeHttpHandlerTests
         Assert.Equal("bot", rig.Journal.Of("rest").Single()["auth"]!.GetValue<string>());
     }
 
+    // MP-UR088: the invites that were there before the run reach neither the caller nor the journal, and no code is written in clear.
+    [Fact]
+    public async Task SendAsync_ListOfInvites_KeepsThoseOfTheRunOnly_WithTheirCodeMasked()
+    {
+        var channel = "700000000000000001";
+        var rig = new Rig(_ =>
+            StubHandler.Reply(
+                HttpStatusCode.OK,
+                """[{"code":"theirCode1","channel":{"id":"700000000000000002"}},{"code":"ownCode123","channel":{"id":"700000000000000001"}}]"""
+            )
+        );
+        rig.Runtime.Policy.Record(HttpMethod.Post, $"/guilds/{Ids.G1}/channels", GuardPayload.Of("{}"), null, $$"""{"id":"{{channel}}"}""");
+
+        var response = await rig.SendAsync(Get($"/guilds/{Ids.G1}/invites"));
+
+        Assert.DoesNotContain("theirCode1", response.BodyText, StringComparison.Ordinal);
+        Assert.Contains("ownCode123", response.BodyText, StringComparison.Ordinal);
+        Assert.DoesNotContain("theirCode1", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("700000000000000002", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ownCode123", rig.Journal.Text, StringComparison.Ordinal);
+        Assert.Contains("<redacted:invite#1>", rig.Journal.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task SendAsync_AuthNone_SendsNoAuthorizationHeader()
     {
