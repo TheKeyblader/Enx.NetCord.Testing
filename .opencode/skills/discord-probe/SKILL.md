@@ -805,6 +805,11 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
   littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1` (un emoji
   écrit `1` se passe donc par `Unknown`).
+- **Numéro dans un chemin qui n'est pas un ID** (`answers/5`) : la garde des cibles lit tout segment de
+  chiffres autre que `1` comme un ID et la requête ne part pas. Jouer le cas avec `1`, sinon
+  `NotAutomated` avec la requête à envoyer à la main (UR-233 7.b) ; la garde ne s'assouplit pas.
+- **Emoji dans une chaîne** : `{{new EmojiText(emoji, "nom")}}` part en `<:nom:id>` et se juge par
+  `Json.Kept(préfixe, emoji)` ou, réduit, par `Json.Is("… :nom:")`.
 - **Nettoyage** : il passe toujours par le registre (`Cleanup`, `CleanupEach`, ressources temporaires), jamais par
   une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
   « Exécution d'un scénario »).

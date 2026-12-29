@@ -40,7 +40,7 @@ UR-081, UR-088, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139
 point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
 UR-153, UR-161, UR-162, UR-163, UR-176, UR-192, UR-193, UR-194, UR-204, UR-205 (qui porte aussi
 UR-221), UR-206, UR-207, UR-208, UR-209, UR-210, UR-212, UR-213, UR-214, UR-215, UR-216, UR-223,
-UR-225, UR-226, UR-228, UR-231.
+UR-225, UR-226, UR-228, UR-231, UR-104, UR-230, UR-233.
 
 ## Commandes
 
@@ -359,6 +359,10 @@ internal sealed class Ur900Example : IProbeScenario
   trou `SecretRef`. `ProbeJson.FromLiteral` pour un corps construit. Une chaîne ou un nombre de
   15 chiffres ou plus dans la partie littérale est une erreur de plan ; `Query(nom, texte)` et
   `RawBody` refusent aussi un ID littéral.
+- `EmojiText(ref, nom)` (`Model/ProbeJson.cs`) est le trou d'un emoji écrit **dans** une chaîne :
+  `<:nom:id>` à l'envoi, l'alias dans `plan`. Le nom est fait de 2 à 32 lettres, chiffres ou `_`
+  (`ScenarioException` sinon). Le refus des ID littéraux lit aussi la forme `<:nom:chiffres>` et
+  `<a:nom:chiffres>` d'un ID de 15 chiffres ou plus. UR-230 3.
 - `FromNow(décalage)` est l'autre trou de `ProbeJson` : une date écrite quand la requête est
   construite (`RequestFactory`, horloge de la run, `RunState.Time`), en ISO 8601 UTC ; `plan` la
   montre en `now+27d23h59m`, si bien que l'empreinte ne dépend pas du jour. UR-019 15.a et 15.b.
@@ -611,6 +615,9 @@ ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Seco
   chemin `$` désigne tout le corps.
 - `Json.AnyBit(masque)` et `NoBit(masque)` : un nombre dont au moins un bit, ou aucun, du masque est mis
   (les `flags` de `GET /applications/@me`).
+- `Json.Kept(préfixe, emoji)` (`JsonExpectation.EmojiKept`) : la chaîne est exactement le préfixe
+  suivi de `<:nom:id>` de l'`EmojiText` ; `plan` l'écrit avec l'alias. Un texte réduit à `:nom:` se
+  juge par `Json.Is` (UR-230 3).
 - `Json.Holds(ref)` : une liste de chaînes qui contient l'ID de la référence (les `roles` d'un membre, où le
   rôle géré du bot empêche de juger un index).
 - `Json.Includes(mots…)` et `Lacks(mots…)` : une liste de chaînes qui contient tous ces mots, ou aucun
@@ -1334,6 +1341,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Permissions et fonctionnalités de guilde | `PermissionScenarioTests` (ordre du nettoyage d'UR-192, rôle du bot jamais retiré ni supprimé, écritures de `features` gardées, témoins de la hiérarchie et de `$OtherBot` non membre, champ ignoré, attente tenue par `Needs`, attentes nouvelles), `PermissionContentScenarioTests` (`PermissionMask`, aucun ID littéral ni `@everyone` envoyé, masque refusé, salons créés tous nettoyés, Ogg engendré), `InvitePrivacyTests` (listes réduites aux salons de la run, codes masqués à la Gateway, invitations créées sur des salons de la run seulement), `PathMaskTests` (masques par chemin à la Gateway, effet destructeur d'UR-088 8, gestes d'UR-216 qui ne finissent que sur l'état demandé), `ProbeHttpHandlerTests` (les mêmes masques au journal REST), `PermissionContentRunTests` (UR-088, UR-209, UR-210, UR-212 à UR-214 et UR-216 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; gestes passés avec une garde qui ne lit aucun changement ; rôle qui refuse `CONNECT` repris avant la suppression de son salon ; UR-214 : preuves manquantes et gestes passés qui retiennent le jugement, rôles repris avant toute suppression), `WindowSinceTests` (`ExpectDispatchesSince`) |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02ADispatchWindowTests` (fenêtres d'UR-016 2.b et d'UR-023 3.b, 5.a et 5.c), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Fils | `ThreadRunTests` (UR-204 à UR-208, UR-215, UR-223, UR-225, UR-226, UR-228 et UR-231 joués en entier contre `PlanReplica`, gestes construits d'après leurs conditions ; nombre de salons créés et tous nettoyés ; gestes passés ; étapes lourdes envoyées sur demande seulement, avec les attentes d'UR-225 ; second `THREAD_LIST_SYNC` en `mismatch` ; timeout non posé qui retient sa levée ; accès d'UR-228 pris par des rôles seulement, tous repris ; followup d'UR-231 après le refus de `MANAGE_THREADS` ; aucune écriture qui nomme un autre membre ; refus d'overwrite qui retient la suite d'UR-206 ; témoins et préconditions qui retiennent ce qu'ils prouvent ; dispatchs en retard d'une seconde virtuelle pris par la fenêtre de leur étape), `AtMostOnceWindowTests`, `GatewayThirdPartyTests` (`members` de `THREAD_LIST_SYNC`), `PreconditionTests`, `InstructionTests` (consignes du catalogue) |
+| Sondages, DM refusés, invitations, emoji d'une autre guilde | `PollRunTests` (UR-104 et UR-233 joués en entier contre `PlanReplica` ; aucune requête ne finit un sondage ; fin naturelle sur demande seulement ; conversion en components V2 en dernière modification ; sondage de `$Operator` non créé), `DirectMessageInviteEmojiRunTests` (UR-230 en entier, sans `Guilds:G5`, départ puis dernier retour passés, `EmojiText` et ID d'emoji littéral refusé) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1454,6 +1462,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-214 | aucun `NotAutomated` ; hors geste passé (5 gestes) ; 2.v et 2.t si les gestes de 2.act ne sont pas relus (2.p) ou si le masquage ne l'est pas (1.c1, 2.o) ; 2.t sans le témoin 0.m ; 5.v2 si 5.v ne lit pas l'état vocal (404 ou 403, tous deux nommés) ; tout ce qui suit 0.b et 0.c si elles ne sont pas `match` | aucun connu, jamais observé : les attendus sont le fake (`FakeDiscordState.BotView.cs`, `state.md`, « Ce que la Gateway dit au bot ») |
 | UR-088 | 6 (`NotAutomated`) ; 8.k hors geste passé ou expiré (1 geste) ; 7.b et 7.c si 7.a ne crée pas ; 7.f, 8.e et 8.k sans leurs invitations ; 8.a ou 8.f si le réglage n'était pas posé ; 8.c sans 8.a `match`, 8.h sans 8.f `match` | aucun connu, jamais observé : les attendus sont l'hypothèse du point |
 | UR-216 | aucun `NotAutomated` ; hors geste passé ou expiré (8 gestes) ; 3.d si 3.c2 ne lit pas `VIEW_AUDIT_LOG` ; 4.d si 4.c ne lit pas `MANAGE_GUILD` ; 2.g sans 2.f, 2.h sans la position lue en 2.f, 2.j sans 2.i, 2.k sans 2.i, 4.e sans 4.c, 2.n, 2.o, 2.p, 2.r, 2.on et 2.back sans 2.m ; tout ce qui suit 0.b si elle n'est pas `match` | aucun connu, jamais observé : les attendus sont le fake (HI1 à HI4) |
+| UR-104 | aucun | aucun connu, jamais observé. 6 (`{"emoji":{}}`) attend le refus `BASE_TYPE_REQUIRED` ; « an empty emoji object counts as an emoji » est l'hypothèse écrite dans le point |
+| UR-233 | 2, 7.b, 10.e, 11.d (`NotAutomated`) ; 3 et 4 sans `--steps` ; hors geste passé ou expiré (12 gestes) ; 6.n et 6.s sans Community | aucun connu, jamais observé : les attendus sont ceux de l'ADR 0021 (P1 à P23). Une relance de 3 et 4 : `--steps 0.connect,3,4` |
+| UR-230 | 0.n si `$Second` n'a pas de pseudo, 0.r*n* au-delà de ses rôles (captures impossibles) ; hors geste passé ou expiré (8 gestes) ; sans `Guilds:G5`, les étapes de 3 qui écrivent l'emoji de `$G5` (3.q et 3.s restent) | aucun connu, jamais observé : attendus des amendements 04S et 04H de l'ADR 0004 et 19B de l'ADR 0019. 1.close passé sans avoir fermé les DM rend 1.d à 1.m sans valeur (rien ne le montre) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
 des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
@@ -2254,6 +2265,56 @@ during the timeout, then run sweep », listé dès 5.1 et rayé par la levée lu
 par 5.5. Après 5.5, seul un message du bot accepté prouve l'échéance (5.8, comme UR-194 3.e) : la
 lecture de son membre répond 200 pendant un timeout aussi. Refusé (durée choisie plus longue que
 5 min), la ligne reste et 5.8r à 5 ne partent pas : aucune fenêtre n'affirme rien d'une échéance.
+
+### Sondages (MP-POLL-01)
+
+`Ur104PollBounds` (10 requêtes, environ 5 s, ni geste ni `IDENTIFY`) et `Ur233Polls` (80 requêtes,
+environ 56 s, 12 gestes, 1 `IDENTIFY`). Chaque sondage vit dans un salon de la run, ou dans un DM où
+il est supprimé à la fin.
+
+- **L'outil ne finit jamais un sondage** : `POST …/polls/{message}/expire` est une route à effet de
+  bord (« Routes à effet de bord »). UR-233 2, le `expire` de 3 et 10.e sont `NotAutomated`. La fin
+  explicite se lit sur un sondage que `$Operator` crée (2.h) et clôt (2.e) ; la fin naturelle par 3
+  et 4, `OnRequest` : `run UR-233 --steps 0.connect,3,4` (17 requêtes, environ 62 min d'attente,
+  1 geste).
+- **Numéro de réponse** : `TargetPolicy` lit comme un ID tout segment de chemin fait de chiffres,
+  sauf la sentinelle `1` (`scenario.Unknown`). Seul `answers/1` est lu ; `answers/5` et `/11` (7.b)
+  sont à la main.
+- **Step 11** (routes d'interaction) reprend les gestes de 5 et de 1.o0 ; le refus du callback 7
+  (1.o) laisse le clic sans réponse, ce qui sert à 11.b. 11.d demanderait un geste de plus :
+  `NotAutomated`.
+- **Résultat d'un webhook** (4, P15) : jugé par la lecture REST, les frames d'un auteur webhook
+  étant écartées comme celles d'un tiers.
+
+Le bot a un seul rôle, sans `ADMINISTRATOR`, avec `VIEW_CHANNEL`, `MANAGE_CHANNELS`,
+`MANAGE_ROLES`, `MANAGE_WEBHOOKS`, `SEND_MESSAGES`, `SEND_POLLS`, `EMBED_LINKS`, `ATTACH_FILES`,
+`READ_MESSAGE_HISTORY`, `CREATE_PUBLIC_THREADS` et `SEND_MESSAGES_IN_THREADS` ; l'intent
+`MESSAGE_CONTENT` est activé au portail (le sondage de `$Operator` relu en REST) et `$Operator`
+accepte un DM du bot.
+
+### DM refusés, invitations, emoji d'une autre guilde (MP-UR230)
+
+`Ur230DirectMessagesInvitesEmojis` : 69 requêtes, environ 39 s, 8 gestes, 1 `IDENTIFY`
+(`GUILDS`, `GUILD_INVITES`, `GUILD_MEMBERS`).
+
+| Gestes | Compte | Preuve |
+| --- | --- | --- |
+| 1.close, 2.h : fermer puis rouvrir les DM de `$G1` | `$Second` | `Entrée` ; la réouverture est prouvée par 2.i (200) |
+| 1.j, 1.t : lancer la commande globale dans le DM, avant et après le départ | `$Second` | `INTERACTION_CREATE` ; 1.t passe par `skip` si le client ne la propose plus |
+| 1.leave, 2.a, 2.f : partir, entrer par l'invitation à usage unique, repartir et revenir par l'illimitée | `$Second` | `GUILD_MEMBER_REMOVE`, `GUILD_MEMBER_ADD` |
+| 3.k : lancer la commande dans le salon | `$Operator` | `INTERACTION_CREATE` |
+
+- Le « compte sans guilde commune » est `$Second` une fois parti : `$G1` doit être sa seule guilde
+  commune avec le bot. L'ouverture du DM se juge sur un DM ouvert avant la fermeture.
+- Le code d'une invitation est un secret : aucune consigne ne le porte, `$Operator` le copie dans
+  les réglages du serveur.
+- `$Second` perd ses rôles en partant. 0.n et 0.r1 à 0.r3 inscrivent le rétablissement du pseudo et
+  de trois rôles (un rôle géré ressort en geste manuel). « À défaire à la main » liste le retour dans
+  `$G1` (rayé par 2.a ou 2.f) et la réouverture des DM (rayée par 2.i).
+- L'emoji d'une autre guilde est le premier de `Guilds:G5` (facultative), écrit
+  `<:probe_ext:{id}>` ; témoins : le même avant le refus de `USE_EXTERNAL_EMOJIS` au bot par
+  overwrite de membre, un emoji d'application et `<:ghost:1>`. Pas de bouton par le webhook : un
+  composant interactif demande un webhook d'une application.
 
 ### Effets qui restent après un run (MP-02A)
 
