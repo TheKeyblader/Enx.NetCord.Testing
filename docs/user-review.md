@@ -2680,7 +2680,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Votants : `answers/5` d'un sondage à deux réponses, `answers/11`, message sans sondage, bot sans `READ_MESSAGE_HISTORY` ; ordre avec deux votants humains (P19).
   8. Un compte humain vote puis retire sa voix : events reçus sans `MESSAGE_CONTENT`, absence de `MESSAGE_UPDATE`, silence dans un salon non vu, `answer_counts` avant et après (P17, P20, P21).
   9. Un compte humain vote dans un fil archivé : vote accepté ou non, fil désarchivé ou non, events (P23).
-- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; pour le reste, relever et comparer aux hypothèses.
+  10. Créer un fil depuis un message à sondage, puis `expire` et votants sur le message de départ du fil (type 21).
+- **Résultat attendu (fake prévu)** : 1 ⇒ 400 `520003` partout ; 2 ⇒ 400 `520006`, 400 `520001`, 403 `50005` ; 5 ⇒ 400 `50035` ; 8 ⇒ `MESSAGE_POLL_VOTE_ADD` puis `_REMOVE`, sans `MESSAGE_UPDATE` ; 9 ⇒ vote impossible ; 10 ⇒ `520006`, puis `10008` ; pour le reste, relever et comparer aux hypothèses.
 - **Si différent** : ADR 0021 § 3 pour 1, sinon les lignes P1 à P23.
 - **Réponse** : _(à remplir)_
 
