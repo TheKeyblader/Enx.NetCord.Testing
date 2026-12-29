@@ -1338,8 +1338,8 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **puis** de la catégorie | observé le 2026-12-10 ; reproduit : l'état publie deux `ChannelUpdated` ([`state.md`](state.md)), traduits sans règle propre | UR-009 |
 | aucun `CHANNEL_UPDATE` de catégorie pour l'ancienne catégorie, la sortie d'une catégorie, un `parent_id` inchangé, un déplacement par le lot de positions ou la création sous une catégorie | hypothèse : à confirmer | UR-178 |
 | salon non vu : dispatché masqué dans `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` (nom, drapeau, un overwrite ; `id`, `type`, `position`, `parent_id` gardés) ; `CHANNEL_UPDATE` complet au retour de la vue, catégorie parente comprise ; interactions en clair | documenté (`channel.mdx`, « Obfuscated Channels » ; `change-log.mdx`) | — |
-| le même : `CHANNEL_UPDATE` masqué à la **perte** de la vue ; valeur des autres champs réduits ; après l'event de la cause, par ID croissant, catégories en dernier | hypothèse : à confirmer | rapport de M4-REST-05E |
-| salon non vu : aucun event de message, réaction, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | rapport de M4-REST-05E |
+| le même : `CHANNEL_UPDATE` masqué à la **perte** de la vue ; valeur des autres champs réduits ; après l'event de la cause, par ID croissant, catégories en dernier | hypothèse : à confirmer | UR-214 |
+| salon non vu : aucun event de message, réaction, pin ou saisie, réponse publique du bot à une interaction comprise ; `VOICE_STATE_UPDATE` et `WEBHOOKS_UPDATE` envoyés | hypothèse : à confirmer | UR-214 |
 | `GUILD_BAN_*` réservés à `BAN_MEMBERS` ou `VIEW_AUDIT_LOG`, `INVITE_*` à `MANAGE_CHANNELS` dans le salon | documenté (`gateway-events.mdx`) ; valeur jugée au moment du fait : hypothèse | UR-210 |
 | op 4 vers un salon plein sans `MOVE_MEMBERS` : ignoré ; sans `CONNECT` : ignoré, sans close | limite documentée (`voice-connections.mdx`) ; le reste : hypothèse | UR-210 |
 

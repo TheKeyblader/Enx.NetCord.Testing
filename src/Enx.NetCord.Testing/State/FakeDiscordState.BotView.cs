@@ -142,8 +142,9 @@ internal sealed partial class FakeDiscordState
     {
         private readonly FakeDiscordState _state;
         private readonly GuildEntity _guild;
-        private readonly Dictionary<ulong, bool> _unseenBefore;
+        private readonly HashSet<ulong> _unseenBefore;
         private readonly bool _wasMember;
+        private readonly bool _sawEveryChannel;
         private readonly List<StateChange> _held = [];
 
         internal BotViewCommit(FakeDiscordState state, GuildEntity guild)
@@ -151,7 +152,8 @@ internal sealed partial class FakeDiscordState
             _state = state;
             _guild = guild;
             _wasMember = IsBotMember();
-            _unseenBefore = guild.ChannelIds.ToDictionary(id => id, id => state.IsUnseenByBotUnderLock(state._channels[id]));
+            _sawEveryChannel = SeesEveryChannel();
+            _unseenBefore = _sawEveryChannel ? [] : [.. guild.ChannelIds.Where(id => state.IsUnseenByBotUnderLock(state._channels[id]))];
         }
 
         internal void Hold(StateChange change) => _held.Add(change);
@@ -162,7 +164,11 @@ internal sealed partial class FakeDiscordState
             var announced = new HashSet<ulong>();
             foreach (var change in _held)
             {
-                if (change is ChannelUpdated updated)
+                if (change is ChannelCreated created)
+                {
+                    announced.Add(created.Channel.Id);
+                }
+                else if (change is ChannelUpdated updated)
                 {
                     announced.Add(updated.Channel.Id);
                 }
@@ -170,17 +176,16 @@ internal sealed partial class FakeDiscordState
                 _state._subscriber?.Write(AsSeenByBot(change));
             }
 
-            // A bot that arrives or leaves is told about the whole guild, not channel by channel.
-            if (!_wasMember || !IsBotMember())
+            // A bot that arrives or leaves is told about the whole guild, not channel by channel; one that saw every channel and still
+            // does has no change to be told.
+            if (!_wasMember || !IsBotMember() || (_sawEveryChannel && SeesEveryChannel()))
             {
                 return;
             }
 
             var changed = _guild
                 .ChannelIds.Where(id =>
-                    !announced.Contains(id)
-                    && _unseenBefore.TryGetValue(id, out var unseen)
-                    && unseen != _state.IsUnseenByBotUnderLock(_state._channels[id])
+                    !announced.Contains(id) && _unseenBefore.Contains(id) != _state.IsUnseenByBotUnderLock(_state._channels[id])
                 )
                 .Select(id => _state._channels[id])
                 .OrderBy(channel => channel.Kind == ChannelKind.GuildCategory)
@@ -198,7 +203,7 @@ internal sealed partial class FakeDiscordState
             {
                 ChannelCreated created when IsUnseen(created.Channel) => created with { Channel = Obfuscated(created.Channel) },
                 ChannelUpdated updated when IsUnseen(updated.Channel) => updated with { Channel = Obfuscated(updated.Channel) },
-                ChannelDeleted deleted when _unseenBefore.GetValueOrDefault(deleted.Channel.Id) => deleted with
+                ChannelDeleted deleted when _unseenBefore.Contains(deleted.Channel.Id) => deleted with
                 {
                     Channel = Obfuscated(deleted.Channel),
                 },
@@ -207,6 +212,12 @@ internal sealed partial class FakeDiscordState
 
         private bool IsUnseen(ChannelSnapshot channel) =>
             _state._channels.TryGetValue(channel.Id, out var entity) && _state.IsUnseenByBotUnderLock(entity);
+
+        // The owner or an administrator, whatever the overwrites (permissions.mdx, "Permission Overwrites").
+        private bool SeesEveryChannel() =>
+            _state._botId is { } botId
+            && _state._members.TryGetValue((_guild.Id, botId), out var bot)
+            && (_state.GuildPermissionsUnderLock(_guild, bot) & AdministratorPermission) != 0;
 
         private bool IsBotMember() => _state._botId is { } botId && _state._members.ContainsKey((_guild.Id, botId));
     }

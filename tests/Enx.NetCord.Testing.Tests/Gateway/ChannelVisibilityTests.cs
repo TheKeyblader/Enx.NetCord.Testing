@@ -22,6 +22,7 @@ public sealed class ChannelVisibilityTests
         | GatewayIntents.GuildModeration
         | GatewayIntents.GuildInvites
         | GatewayIntents.GuildVoiceStates
+        | GatewayIntents.GuildWebhooks
         | GatewayIntents.GuildMessages
         | GatewayIntents.GuildMessageReactions
         | GatewayIntents.GuildMessageTyping;
@@ -304,6 +305,86 @@ public sealed class ChannelVisibilityTests
         );
     }
 
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
+    public async Task ChannelPositions_ParentChangedWithAndWithoutLockPermissions_TheViewFollows()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var lobby = guild.Category("lobby");
+        var staff = guild.Category("staff");
+        staff.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        var plans = guild.TextChannel("plans");
+        using var client = await StartAsync(discord);
+
+        Task<string[]> MoveAsync(ulong? parentId, bool lockPermissions) =>
+            DispatchesOfAsync(discord, () =>
+                discord
+                    .State.UpdateChannelPositions(
+                        StateCaller.Fixture,
+                        guild.Id,
+                        [new ChannelPlacement(plans.Id, Position: null, Change<ulong?>.To(parentId), lockPermissions)]
+                    )
+                    .ValueOrThrow()
+            );
+
+        // Without lock_permissions the channel stays seen, and shows then hides the category it enters and leaves.
+        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} plans", $"CHANNEL_UPDATE {staff.Id} staff"], await MoveAsync(staff.Id, false));
+        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} plans", $"CHANNEL_UPDATE {staff.Id} hidden"], await MoveAsync(null, false));
+
+        // With it, the channel takes the list of its new category: hidden in staff, which stays hidden, seen again in lobby.
+        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} hidden"], await MoveAsync(staff.Id, true));
+        Assert.Equal(staff.Id, Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, plans.Id)).ParentId);
+        Assert.Equal([$"CHANNEL_UPDATE {plans.Id} plans"], await MoveAsync(lobby.Id, true));
+        Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, plans.Id));
+    }
+
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
+    public async Task UpdateChannel_MovedBetweenHiddenCategories_EachCategoryIsToldOnce()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var former = guild.Category("former");
+        var next = guild.Category("next");
+        var plans = former.TextChannel("plans");
+        plans.SetPermissionOverwrite(guild.Id, allow: Permissions.ViewChannel);
+        former.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        next.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        using var client = await StartAsync(discord);
+        Assert.IsType<CategoryGuildChannel>(Cached(client, guild.Id, former.Id)); // seen through its channel
+        Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, next.Id));
+
+        // The move itself tells the new category (UR-009), in clear: no second event for it. The former one is no longer seen.
+        var move = new UpdateChannelInput(plans.Id, ParentId: next.Id, ChangeParent: true);
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {plans.Id} plans", $"CHANNEL_UPDATE {next.Id} next", $"CHANNEL_UPDATE {former.Id} hidden"],
+            await DispatchesOfAsync(discord, () => discord.State.UpdateChannel(StateCaller.Fixture, move).ValueOrThrow())
+        );
+        Assert.IsType<CategoryGuildChannel>(Cached(client, guild.Id, next.Id));
+        Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, former.Id));
+    }
+
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE"), Parity("VOICE_STATE_UPDATE")]
+    public async Task UpdateGuildMember_MovesTheBotBetweenHiddenVoiceChannels_BothAreTold()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var first = guild.VoiceChannel("first");
+        var second = guild.VoiceChannel("second");
+        using var client = await StartAsync(discord);
+        await client.UpdateVoiceStateAsync(new(guild.Id, first.Id), cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        first.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        second.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+
+        var move = new UpdateMemberInput(guild.Id, discord.ApplicationId, ChannelId: Change<ulong?>.To(second.Id));
+        Assert.Equal(
+            ["VOICE_STATE_UPDATE", $"CHANNEL_UPDATE {first.Id} hidden", $"CHANNEL_UPDATE {second.Id} second"],
+            await DispatchesOfAsync(discord, () => discord.State.UpdateGuildMember(StateCaller.Fixture, move).ValueOrThrow())
+        );
+        Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, first.Id));
+        Assert.IsType<VoiceGuildChannel>(Cached(client, guild.Id, second.Id));
+    }
+
     [Fact, Parity("CHANNEL_UPDATE"), Parity("GUILD_MEMBER_UPDATE"), Parity("GUILD_ROLE_UPDATE"), Parity("GUILD_ROLE_DELETE")]
     public async Task Role_GivenTakenEditedOrDeleted_TheChannelFollowsTheRoleEvent()
     {
@@ -424,6 +505,73 @@ public sealed class ChannelVisibilityTests
             }));
     }
 
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
+    public async Task OwnerBot_WithoutAnyPermission_NothingIsHiddenFromIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", ownerId: discord.ApplicationId, botPermissions: 0);
+        guild.SetRolePermissions(guild.Id, default);
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(discord);
+        Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, general.Id));
+
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {general.Id} general", "MESSAGE_CREATE", "GUILD_MEMBER_REMOVE", "GUILD_BAN_ADD"],
+            await DispatchesOfAsync(discord, () =>
+            {
+                general.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+                general.Message("hello", alice);
+                guild.Ban(alice);
+            })
+        );
+    }
+
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
+    public async Task AdministratorBot_LosesThenRegainsAdministrator_TheHiddenChannelFollows()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var open = guild.TextChannel("open");
+        var secret = guild.TextChannel("secret");
+        secret.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        using var client = await StartAsync(discord);
+        Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, secret.Id));
+
+        Assert.Equal(
+            ["GUILD_ROLE_UPDATE", $"CHANNEL_UPDATE {secret.Id} hidden"],
+            await DispatchesOfAsync(discord, () => guild.SetRolePermissions(guild.BotRoleId!.Value, default))
+        );
+        Assert.IsType<TextGuildChannel>(Cached(client, guild.Id, open.Id));
+        Assert.Equal(
+            ["GUILD_ROLE_UPDATE", $"CHANNEL_UPDATE {secret.Id} secret"],
+            await DispatchesOfAsync(discord, () => guild.SetRolePermissions(guild.BotRoleId!.Value, Permissions.Administrator))
+        );
+    }
+
+    [Fact, Parity("channel-visibility"), Parity("CHANNEL_UPDATE")]
+    public async Task RefusedOperation_ThenASuccessfulOne_TellsTheSecondOnly()
+    {
+        // The refusal happens inside the tracked commit, which must close: a commit left open would hold every later fact.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = await StartAsync(discord);
+
+        Assert.Empty(await DispatchesOfAsync(discord, () =>
+            {
+                var refused = discord.State.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(general.Id, Name: "renamed"));
+                Assert.False(refused.TryGetValue(out _));
+                Assert.Equal(StateFailureKind.MissingPermissions, refused.Failure.Kind);
+            }));
+        Assert.Equal(["MESSAGE_CREATE"], await DispatchesOfAsync(discord, () => general.Message("hello", alice)));
+        Assert.Equal(
+            [$"CHANNEL_UPDATE {general.Id} hidden"],
+            await DispatchesOfAsync(discord, () => general.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel))
+        );
+    }
+
     // ----- Silence --------------------------------------------------------------------------
 
     [Fact]
@@ -533,6 +681,30 @@ public sealed class ChannelVisibilityTests
         Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[alice].ChannelId);
         Assert.Equal(["VOICE_STATE_UPDATE"], await DispatchesOfAsync(discord, () => lounge.Join(bob)));
         Assert.IsType<ObfuscatedGuildChannel>(Cached(client, guild.Id, lounge.Id));
+    }
+
+    [Fact, Parity("channel-visibility"), Parity("WEBHOOKS_UPDATE")]
+    public async Task Webhook_OfAnUnseenChannel_IsStillTold()
+    {
+        // The docs put no condition on WEBHOOKS_UPDATE (hypothesis, UR-214).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", botPermissions: 0);
+        var general = guild.TextChannel("general");
+        general.SetPermissionOverwrite(guild.Id, deny: Permissions.ViewChannel);
+        using var client = await StartAsync(discord);
+        WebhooksUpdateEventArgs? received = null;
+        client.WebhooksUpdate += args =>
+        {
+            received = args;
+            return default;
+        };
+
+        var input = new CreateWebhookInput(general.Id, discord.ApplicationId, "hook", AvatarHash: null);
+        Assert.Equal(
+            ["WEBHOOKS_UPDATE"],
+            await DispatchesOfAsync(discord, () => discord.State.CreateWebhook(StateCaller.Fixture, input).ValueOrThrow())
+        );
+        Assert.Equal((guild.Id, general.Id), (received!.GuildId, received.ChannelId));
     }
 
     [Fact, Parity("channel-visibility"), Parity("INTERACTION_CREATE"), Parity("MESSAGE_CREATE")]

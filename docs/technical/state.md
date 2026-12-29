@@ -3546,6 +3546,9 @@ permission, et un `RESUME` rejoue ce qui a été mis en file, même si la vue a 
 guilde dont le bot n'est pas membre (application installée sans utilisateur bot, bot parti) : aucun membre à calculer, le
 filtre d'adhésion de la Gateway écarte déjà ces faits.
 
+Hypothèses de cette section, à confirmer : **UR-214** (forme masquée, perte de la vue, ordre, silence, états vocaux,
+webhooks, réponse publique d'interaction) ; UR-210 pour l'op 4 et les events réservés.
+
 `IsUnseenByBotUnderLock(channel)` est la question unique : bot membre, et `IsViewedUnderLock` faux (pas
 `IsAccessibleToBotUnderLock` : un salon vocal verrouillé, vu sans `CONNECT`, reste en clair et ses messages sont dits).
 
@@ -3570,7 +3573,9 @@ lock (_gate)
     using var view = TrackBotViewUnderLock(guildId); // ou TrackBotViewOfChannelUnderLock(channelId)
 ```
 
-- À l'ouverture : quels salons de la guilde le bot ne voit pas. Pendant l'opération, `Publish` confie les faits au suivi.
+- À l'ouverture : quels salons de la guilde le bot ne voit pas ; aucun n'est jugé si le bot est propriétaire ou
+  administrateur (`SeesEveryChannel`). Pendant l'opération, `Publish` confie les faits au suivi. La comparaison finale n'est
+  sautée que s'il voit tout avant **et** après.
 - À la fin : les faits partent dans leur ordre, `ChannelCreated` et `ChannelUpdated` sous la forme due d'après l'état
   **committé en entier**, `ChannelDeleted` d'après la vue d'**avant** (le salon n'est plus là). Sans cette attente, une
   catégorie dont les enfants synchronisés suivent serait jugée sur un état à moitié écrit.
@@ -3593,9 +3598,9 @@ réactions, pins, saisie) n'est pas mis en file (hypothèse : aucune source ne l
 | Fait | Pourquoi il est dit |
 | --- | --- |
 | `InteractionCreated` | documenté : les interactions suivent une autre voie, sans masquage (`channel.mdx`) ; `channel` y est en clair |
-| message éphémère | adressé à son interaction, sans guilde ; la réponse **publique** du bot dans un salon non vu, elle, est tue (hypothèse) |
-| `VoiceStateUpdated`, `GuildProjection.VoiceStates` | les docs n'y mettent pas de condition (hypothèse) |
-| `WebhooksUpdated` | pas de condition dans les docs |
+| message éphémère | adressé à son interaction, sans guilde ; la réponse **publique** du bot dans un salon non vu, elle, est tue (hypothèse, UR-214) |
+| `VoiceStateUpdated`, `GuildProjection.VoiceStates` | les docs n'y mettent pas de condition (hypothèse, UR-214) |
+| `WebhooksUpdated` | de même (hypothèse, UR-214) |
 
 **Op 4** (`SetVoiceState`, appelant `Bot`, `MayBotEnterUnderLock` ; hypothèses HG1, HG2 et HG4 de
 [`rest-validation.md`](rest-validation.md)). Jugé après les refus existants et seulement quand le bot **entre** dans
